@@ -1,0 +1,138 @@
+"""Made-up people of the request tests: a company, users and employees with invented names, no real person or amount.
+
+Builders only (no test case here); the bench tests of requests call them inside their class transaction.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+import frappe
+
+COMPANY = "VET HRM Requests Test Company"
+DEPARTMENT_NAME = "Phòng Đơn Thử"
+HOLIDAY_LIST = "VET HRM Requests Test 2027"
+NEW_YEAR = "2027-01-01"
+# A made-up advance: the tests look for it in what a reader gets back.
+FAKE_AMOUNT = 4321987
+
+
+def ensure_company() -> None:
+	"""The company, the genders and a 2027 holiday list (1 January) assigned to the company, committed once: a Company
+	is too heavy to make per test."""
+	for gender in ("Male", "Female"):
+		if not frappe.db.exists("Gender", gender):
+			frappe.get_doc({"doctype": "Gender", "gender": gender}).insert(ignore_permissions=True)
+	if not frappe.db.exists("Company", COMPANY):
+		frappe.get_doc(
+			{
+				"doctype": "Company",
+				"company_name": COMPANY,
+				"abbr": "VHRQ",
+				"default_currency": "VND",
+				"country": "Vietnam",
+			}
+		).insert(ignore_permissions=True)
+	if not frappe.db.exists("Holiday List", HOLIDAY_LIST):
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": HOLIDAY_LIST,
+				"from_date": NEW_YEAR,
+				"to_date": "2027-12-31",
+				"holidays": [{"holiday_date": NEW_YEAR, "description": "Tết Dương lịch"}],
+			}
+		).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List Assignment",
+				"applicable_for": "Company",
+				"assigned_to": COMPANY,
+				"holiday_list": HOLIDAY_LIST,
+				"from_date": NEW_YEAR,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- a test fixture shared by the classes
+
+
+def ensure_role(role: str) -> str:
+	if not frappe.db.exists("Role", role):
+		frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(
+			ignore_permissions=True
+		)
+	return role
+
+
+def make_user(email: str, *roles: str) -> str:
+	if not frappe.db.exists("User", email):
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "Requests Test",
+				"send_welcome_email": 0,
+				"roles": [{"role": ensure_role(role)} for role in roles],
+			}
+		).insert(ignore_permissions=True)
+	return email
+
+
+def department() -> str:
+	name = frappe.db.get_value("Department", {"department_name": DEPARTMENT_NAME, "company": COMPANY})
+	if name:
+		return name
+	return (
+		frappe.get_doc({"doctype": "Department", "department_name": DEPARTMENT_NAME, "company": COMPANY})
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
+def make_employee(first_name: str, user: str | None = None, **values) -> str:
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Employee",
+				"first_name": first_name,
+				"gender": "Female",
+				"date_of_birth": "1990-01-01",
+				"date_of_joining": "2025-01-01",
+				"company": COMPANY,
+				"department": department(),
+				"status": "Active",
+				"user_id": user,
+				**values,
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
+def lark_ms(moment: str) -> int:
+	"""Epoch milliseconds of an Asia/Bangkok time, as Lark gives a date cell."""
+	return int(datetime.fromisoformat(moment).replace(tzinfo=timezone(timedelta(hours=7))).timestamp() * 1000)
+
+
+def lark_request(
+	record_id: str,
+	employee_number: str,
+	kind: str,
+	start: str,
+	end: str,
+	status: str = "Approved",
+	annual: bool = False,
+):
+	"""One made-up record of Lark table 37 (the carried fields only)."""
+	return {
+		"record_id": record_id,
+		"fields": {
+			"4M_Request No": f"9999{record_id[-4:]}",
+			"4L_NV-ID": [{"type": "text", "text": employee_number}],
+			"4M_Loại đơn từ": kind,
+			"4M_Ca làm việc": "Cả ngày",
+			"4M_Ngày bắt đầu": lark_ms(start),
+			"4M_Ngày kết thúc": lark_ms(end),
+			"4M_Sử dụng phép năm": "Có" if annual else "Không",
+			"2M_Status": status,
+		},
+	}

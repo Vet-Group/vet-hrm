@@ -85,6 +85,7 @@ def test_dump_keeps_only_allow_listed_fields(tmp_path):
 	assert meta["allow_list_version"] == F.VERSION
 	assert meta["tables"] == list(F.ALLOW)
 	assert meta["ignored_fields"] == {F.HISTORY: ["4M_LS Chi nhánh"]}
+	assert meta["records"][F.EMPLOYEES] == 3 and set(meta["records"]) == set(F.ALLOW)
 	assert json.loads((out / "_meta.json").read_text(encoding="utf-8"))["dumped_at"] == meta["dumped_at"]
 	# Lark is asked for the allow-listed fields only.
 	for args in cli.calls:

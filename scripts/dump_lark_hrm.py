@@ -6,9 +6,9 @@ HRM Lark app's tenant token (`--as bot`):
     LARK_HRM_BASE_TOKEN=<Base id> python scripts/dump_lark_hrm.py --out <dir> [--profile <lark-cli profile>] [--as bot]
 
 Writes `<dir>/<table_id>.json` (a list of `{"record_id", "fields"}`) for each table of `vet_hrm.lark_fields.ALLOW` and
-`<dir>/_meta.json` (`dumped_at`, the table ids, the allow-list version, and the allow-listed fields Lark did not
-know). lark-cli is asked for the allow-listed fields only (`--field-id`), and any other field in its answer is dropped
-too. Read-only: it only lists records. The dump holds personal data: the folder is 0700 and every file 0600, lark-cli's
+`<dir>/_meta.json` (`dumped_at`, the table ids, the record count of each table, the allow-list version, and the
+allow-listed fields Lark did not know). lark-cli is asked for the allow-listed fields only (`--field-id`), and any
+other field in its answer is dropped too. Read-only: it only lists records. The dump holds personal data: the folder is 0700 and every file 0600, lark-cli's
 raw pages live in a temporary folder removed on any exit, and an --out inside a git work tree is refused. Copy it to the
 ERP host only for an import the PO ordered (the nightly job dumps to a tmpfs there), and delete it afterwards. The Base
 id comes from LARK_HRM_BASE_TOKEN (or --base-token) and is never echoed.
@@ -156,12 +156,14 @@ def dump(out: Path, base_args: list[str], run=run_cli, allow_missing_fields: boo
 			"dumped_at": datetime.now(UTC).isoformat(timespec="seconds"),
 			"allow_list_version": F.VERSION,
 			"tables": list(F.ALLOW),
+			"records": {},
 			"ignored_fields": {},
 		}
 		with tempfile.TemporaryDirectory(prefix="lark-hrm-pages-") as work:
 			for table_id in F.ALLOW:
 				records, ignored = dump_table(table_id, base_args, Path(work), run)
 				write_private(staging / f"{table_id}.json", json.dumps(records, ensure_ascii=False))
+				meta["records"][table_id] = len(records)
 				if ignored:
 					meta["ignored_fields"][table_id] = ignored
 				print(f"{table_id}: {len(records)} records", file=sys.stderr)

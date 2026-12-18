@@ -10,6 +10,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.permissions import add_permission, update_permission_property
 
 from vet_hrm import vn_pit
+from vet_hrm.requests import leave_types
 
 EMPLOYEE_FIELDS = {
 	"Employee": [
@@ -177,7 +178,9 @@ def install():
 				**extra,
 			}
 		).insert(ignore_permissions=True)
-	# The walls around pay and personal data; a fresh install marks their patch done without running it.
+	leave_types.install()  # requests: Leave Types, request types, Leave Application fields
+	# The walls around pay and personal data, last: they list the fields every step before made. A fresh install marks
+	# their patch done without running it.
 	from vet_hrm.access import apply
 
 	apply()

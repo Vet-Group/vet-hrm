@@ -184,7 +184,7 @@ then), and Lark companies beyond the three.
 
 ## Lark import v2 and employee identity
 
-Allow-list version 2 (`vet_hrm/lark_fields.py`) adds the Lark user of each employee (table 19), the stage rules
+Allow-list version 3 (`vet_hrm/lark_fields.py`; the requests carry-over table 37 is in it too) adds the Lark user of each employee (table 19), the stage rules
 (table 1.5: official flag, tax method, standard-day reduction on the Employment Type), identity papers, addresses,
 hometown and social insurance (permlevel 7 like the dependants: HR Manager and HR User only), education, the work
 history (`internal_work_history`, one row per table 21 row), probation and confirmation dates, the resignation and the
@@ -216,6 +216,82 @@ or HR User (`user_privileged`). A bound `user_id` is never changed: a differing 
 [...]`. The confirmation fields are at permlevel 8, which no role has a rule on. HR binds a joiner with the POST method
 `vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the
 same site flag as the import.
+## Requests and approvals
+
+Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 2026-12-31).
+
+- Leave on hrms **Leave Application**: Leave Types `Phép năm` and `Việc riêng có lương` (may go negative, like the
+  Base) and the leave without pay of the company (`Ốm đau`, `Con ốm`, `Thai sản`, `Không lương`, `Tạm hoãn HĐ`).
+  Custom fields `custom_request_type` and `custom_session` (morning or afternoon of a half day).
+- Every other request on **VET HR Request**: late, early, explanation, overtime (start/end), go-out, work from home,
+  business trip, training, health check, ordered work, resignation. The type rules live in **VET Request Type**,
+  seeded from the Base catalogue (table 37.2): group, approval chain, counts as workday, may use annual leave, công of
+  a session, voids punches, health type. HR edits a type in Desk; a later install keeps the edit.
+- **VET Salary Advance**: the amount sits at level 8; only the requester, HR and `VET HR Viewer` read it. No Version
+  rows, never in a list or a notification.
+- Who reads (`requests/approval.py`): a requester their own, an approver a request only while it waits on them, HR all;
+  an advance its requester, HR and `VET HR Viewer`. User Permissions on Employee do not decide this (the `employee`
+  link ignores them). Status and decision fields change only through the approval actions; a requester's text is
+  frozen once the request is sent; the công overrides are HR only (level 1); a health type carries no reason. HR may keep a note in **VET HR Request Health Note** (HR roles only, no Version
+  rows), so the request keeps its Version history of approver, override and decision changes without health text. A
+  named direct manager reads and lists a request only while it waits on their step; the board reads advances but
+  never writes them, and only HR files or edits for another employee.
+- `vet_hrm/identity.py` is a stand-in for the identity module of the Lark identity work (`employee_of`).
+
+Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).
+
+Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) accept POST only. The direct-manager
+step uses the Employee's leave approver or the nearest Department's first enabled leave approver, then falls back
+to HR. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
+as approved by them with the note "Same approver as the previous step" (a Version row per step); a later step that is
+not next to it still waits. Nobody approves their own request:
+a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.
+A record that was decided (approved or rejected) is cancelled, never deleted.
+The next deciders and the requester receive Frappe bell notices without amounts or reasons. Department approvers
+come from table 53 and HR's reviewed list: `set_department_approvers(path, apply=0)` previews a local JSON mapping of
+Department names to ordered user lists; `apply=1` saves it. A Saturday is a half workday and
+its afternoon is off: a paid leave may span Saturdays but is never a whole Saturday alone, and a Saturday half day is
+the morning. hrms deducts a whole day for every Saturday of a range except the one named as the half day, so name one
+as the half day (hrms keeps one half day per leave: each further Saturday of a range deducts a whole day).
+
+A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
+and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as hrms
+`total_leave_days`, together with the same Leave Type's leave next to it: touching, or only Sundays and holidays
+between). A Saturday half day is the morning. Asking again after an edit cancels every live approval of older details,
+so one stays live.
+Submitting the leave (the ledger entry) stays HR's step and needs an approval of its current details; it is refused on
+a day that carries Lark leave. `leave_awaiting_submit()` (GET, HR only) lists approved leave not yet submitted, by name
+and dates.
+
+Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
+
+- `month_requests(employee, month)`: dictionaries with `date`, `session`, `type`, `counts_as_workday`, `voids_punch`,
+  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime.
+- `month_overtime(employee, month)`: tuples `(date, day_minutes, night_minutes, day_type)`; night is 22:00–06:00,
+  day types are `NL` (public holiday), `CN` (Sunday), `NT` (other). The start date owns an overnight span.
+- `month_advances(employee, month)`: approved advance names, never amounts.
+
+At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
+It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
+February included; a request that ended before 2027-01-01 stays in the Base. It does not call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
+unchanged records; a carried record withdrawn or rejected in Lark (the same record, still in the dump) becomes
+Cancelled, while one missing from the dump is left as it is and listed as `missing_from_dump`. A dump is refused when a
+table holds another number of records than `_meta.json` says (a short copy) or no employee at all. A row ERP refuses
+is listed with its Lark record id under `skipped` (`request_refused`, `missing_dates`) and the rest is carried, in a
+dry-run too. The report holds only counts and record IDs.
+Run the confirmed carry-over on January 1 and reconcile it again on January 3, with HR checking unknown types and
+unmapped employee codes before payroll. The dump must use the current allow-list version and include table 37.
+ERP opens with the closing 2026 leave balance, so ERP deducts the carried January leave: a carried request of a leave
+type gets a Leave Application from January 1 (same Leave Type, end and half day), linked to it as its approval and
+submitted to the leave ledger. A rerun leaves it as it is; a date or type change in Lark cancels it (the ledger entry
+reverses) and submits a new one; a withdrawn, rejected or deleted Lark row cancels it and the carried request. A
+record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
+not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
+overlap; HR files it in ERP). A Lark half-day, short or long leave whose "use annual leave" cell is No is leave without pay: it is carried as the
+unpaid leave type and Leave Type, never deducted from annual leave. A full-day leave takes the first Saturday of its range as its morning half day. Late arrival and
+early leave using annual leave are carried as requests; the monthly leave close deducts 0.25 day for each, carried
+ones included. `overlaps_native_leave` lists carried records that overlap another Leave
+Application. An apply that fails with an unexpected error part way writes nothing.
 
 ## Not covered yet
 

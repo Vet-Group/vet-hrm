@@ -7,7 +7,7 @@ reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the e
 Raise `VERSION` whenever `ALLOW` changes: the import refuses a dump made with another version.
 """
 
-VERSION = 2
+VERSION = 3
 
 DEPARTMENTS = "tbldkNcY0J8nSI5K"  # 53. Trung tâm - Phòng ban
 EMPLOYEES = "tblgNBVSQCa3vGnv"  # 20. Danh sách nhân sự
@@ -160,6 +160,29 @@ EXCLUDED: dict[str, tuple[str, ...]] = {
 	LEAVE: ("Đơn giá", "4F_Tính tiền hoàn phép"),
 	CONTRACTS: ("4M_Tập tin đính kèm",),
 }
+
+# --- requests carry-over: table 37, no money column and no reason (begin) ---
+REQUESTS = "tblUTFSk5wyqm8AJ"  # 37. Approval ALL - Tổng hợp ĐƠN TỪ
+ALLOW[REQUESTS] = (
+	"4M_Request No",
+	"4L_NV-ID",
+	"4M_Loại đơn từ",
+	"4M_Ca làm việc",
+	"4M_Ngày bắt đầu",
+	"4M_Ngày kết thúc",
+	"4M_Sử dụng phép năm",
+	"2M_Status",
+	# HR's own workday credits of the Base: the whole request, and the Sundays of a business trip.
+	"2M_Công được tính 2 (manual)",
+	"4F_Công công tác CN (manual)",
+)
+EXCLUDED[REQUESTS] = (
+	"4F_Lương tăng ca",
+	"4F_Lương công tác CN",
+	"4L_TTL-Lương gross (LS cũ)",
+	"4L_TTL-Lương gross (LS mới)",
+)
+# --- requests carry-over (end) ---
 
 # Words of a money, salary or bank field name: no allow-listed field of any table may hold one, the names of
 # MONEY_WORD_EXCEPTIONS aside.

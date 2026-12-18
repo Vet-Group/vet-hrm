@@ -26,16 +26,34 @@ after_install = "vet_hrm.setup.install"
 # hrms re-syncs its standard records on migrate (its Employee Self Service rules among them), so the walls of
 # vet_hrm.access are written again after each one; it writes only what differs. Guards declared in SAVE_GUARDS.
 after_migrate = "vet_hrm.access.apply"
+# --- access and secrecy (end) ---
+# --- requests: who reads requests and salary advances (begin) ---
+# Own records, the approver of the step a request waits on, HR; an advance only its requester, HR and the board.
+has_permission = {
+	"VET HR Request": "vet_hrm.requests.approval.request_permission",
+	"VET Salary Advance": "vet_hrm.requests.approval.advance_permission",
+}
+permission_query_conditions = {
+	"VET HR Request": "vet_hrm.requests.approval.request_query",
+	"VET Salary Advance": "vet_hrm.requests.approval.advance_query",
+}
+# --- requests (end) ---
+# --- save guards: access and requests share the one doc_events (begin) ---
+# Every entry is declared in SAVE_GUARDS of vet_contract.py.
 doc_events = {
 	"Data Import": {
 		"before_insert": "vet_hrm.guards.refuse_pay_import",
 		"before_validate": "vet_hrm.guards.refuse_personal_employee_import",
-	},
+	},  # access and secrecy
 	"Employee": {
 		"validate": [
 			"vet_hrm.guards.refuse_money_on_employee",
 			"vet_hrm.guards.refuse_personal_values_from_import",
 		]
-	},
+	},  # access and secrecy
+	"Leave Application": {
+		"validate": ["vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"],
+		"before_submit": "vet_hrm.requests.guards.approved_leave",
+	},  # requests
 }
-# --- access and secrecy (end) ---
+# --- save guards (end) ---

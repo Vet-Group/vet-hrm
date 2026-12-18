@@ -1,0 +1,195 @@
+"""Save guards of the requests on hrms DocTypes (declared in `vet_contract.SAVE_GUARDS`): they only check and raise."""
+
+import frappe
+from frappe import _
+from frappe.utils import add_days, flt, getdate
+from hrms.utils.holiday_list import get_holiday_dates_between_range
+from vet_erp.contract.guards import locked_read, save_guard
+
+from vet_hrm.requests import rules as R
+
+
+def work_saturdays(employee: str, leave_type: str, start, end) -> list:
+	"""The Saturdays of a leave range that hrms deducts: not the public holidays of the employee (a Leave Type that
+	counts holidays deducts them all), none for leave without pay (it counts no day)."""
+	if frappe.db.get_value("Leave Type", leave_type, "is_lwp"):
+		return []
+	holiday_dates = set()
+	if not frappe.db.get_value("Leave Type", leave_type, "include_holiday"):
+		holiday_dates = {getdate(d) for d in get_holiday_dates_between_range(employee, start, end)}
+	return R.saturdays(getdate(start), getdate(end), holiday_dates)
+
+
+@save_guard
+def saturday_half_day(doc, method=None):
+	"""A Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a
+	whole Saturday alone (hrms would deduct a whole day for it), and a Saturday half day is the morning. hrms deducts
+	a whole day for every other Saturday of a range: name one as the half day to take half of it."""
+	if not (doc.leave_type and doc.from_date and doc.to_date):
+		return
+	half = getdate(doc.half_day_date or doc.from_date) if doc.half_day else None
+	saturdays = work_saturdays(doc.employee, doc.leave_type, doc.from_date, doc.to_date)
+	whole = [d for d in saturdays if d != half]
+	if whole and flt(doc.total_leave_days) <= 1:
+		frappe.throw(
+			_("Thứ Bảy là nửa ngày công: chọn nghỉ nửa ngày cho ngày {0}.").format(
+				frappe.utils.formatdate(whole[0])
+			),
+			title=_("Nghỉ cả ngày thứ Bảy"),
+		)
+	# The Saturday afternoon is no workday, yet hrms would still deduct its half day.
+	if half in saturdays and doc.custom_session == R.AFTERNOON:
+		frappe.throw(
+			_("Chiều thứ Bảy không phải giờ làm: nghỉ nửa ngày thứ Bảy là buổi sáng."),
+			title=_("Nghỉ chiều thứ Bảy"),
+		)
+
+
+def leave_kind(doc):
+	label = doc.custom_request_type
+	if not label:
+		frappe.throw(_("Choose a request type before saving leave."))
+	kind = frappe.get_doc("VET Request Type", label)
+	if kind.target_doctype != "Leave Application" or kind.leave_type != doc.leave_type or kind.disabled:
+		frappe.throw(_("The request type does not match this Leave Type."))
+	# The type decides the approval chain, so a leave longer than its type covers would skip steps, and so would one
+	# long leave filed as several short ones back to back.
+	if kind.name in R.MAX_LEAVE_DAYS and R.too_long(kind.name, days := _run_days(doc)):
+		frappe.throw(
+			_(
+				"{0} covers at most {1} leave days; this leave and the leave next to it count {2}. Choose the longer "
+				"leave type."
+			).format(kind.name, R.MAX_LEAVE_DAYS[kind.name], days),
+			title=_("Leave type too short"),
+		)
+	return kind
+
+
+def _run_days(doc) -> float:
+	"""The leave days of `doc` plus those of the live Leave Applications of the same Leave Type that run on from it:
+	they touch it, or only Sundays and holidays lie between. A draft counts once it has a live approval, so a forgotten
+	draft cannot push a new leave over the limit of its type."""
+	start, end, total = getdate(doc.from_date), getdate(doc.to_date), flt(doc.total_leave_days)
+	window = (add_days(start, -45), add_days(end, 45))
+	others = frappe.get_all(
+		"Leave Application",
+		filters={
+			"employee": doc.employee,
+			"leave_type": doc.leave_type,
+			"docstatus": ["!=", 2],
+			"status": ["not in", ["Cancelled", "Rejected"]],
+			"name": ["!=", doc.name or ""],
+			"from_date": ["<=", window[1]],
+			"to_date": [">=", window[0]],
+		},
+		fields=["name", "docstatus", "from_date", "to_date", "total_leave_days"],
+	)
+	drafts = [other.name for other in others if other.docstatus == 0]
+	asked = set()
+	if drafts:
+		asked = set(
+			frappe.get_all(
+				"VET HR Request",
+				filters={
+					"leave_application": ["in", drafts],
+					"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
+				},
+				pluck="leave_application",
+			)
+		)
+	others = [other for other in others if other.docstatus == 1 or other.name in asked]
+	if not others:
+		return total
+	off = {getdate(d) for d in get_holiday_dates_between_range(doc.employee, *window)}
+
+	def bridged(
+		last, first
+	) -> bool:  # nothing but days off from the day after `last` to the day before `first`
+		day = add_days(last, 1)
+		while day < first:
+			if day.weekday() != R.SUNDAY and day not in off:
+				return False
+			day = add_days(day, 1)
+		return True
+
+	joined = True
+	while joined:
+		joined = False
+		for other in list(others):
+			if bridged(getdate(other.to_date), start) and bridged(end, getdate(other.from_date)):
+				start, end = min(start, getdate(other.from_date)), max(end, getdate(other.to_date))
+				total += flt(other.total_leave_days)
+				others.remove(other)
+				joined = True
+	return total
+
+
+def leave_fingerprint(doc) -> str:
+	import hashlib
+	import json
+
+	values = [
+		doc.employee,
+		doc.leave_type,
+		doc.custom_request_type,
+		str(doc.from_date),
+		str(doc.to_date),
+		int(doc.half_day or 0),
+		str(doc.half_day_date or ""),
+		doc.custom_session or "",
+		float(doc.total_leave_days or 0),
+	]
+	return hashlib.sha256(json.dumps(values, ensure_ascii=True).encode()).hexdigest()
+
+
+@save_guard
+def leave_privacy(doc, method=None):
+	kind = leave_kind(doc)
+	if kind.is_health and doc.description:
+		frappe.throw(_("Health leave carries no reason; keep medical notes with HR only."))
+
+
+@save_guard
+def approved_leave(doc, method=None):
+	"""Submitting a leave posts its ledger: only with an approval of its current details (a carried Lark request is the
+	approval of the Leave Application the carry-over made for it), and never on a day another carried request already
+	takes as leave. The approval row is read under `FOR UPDATE`, so a cancel of it waits."""
+	leave_kind(doc)
+	approval = locked_read(
+		"VET HR Request",
+		{
+			"leave_application": doc.name,
+			"leave_fingerprint": leave_fingerprint(doc),
+			"employee": doc.employee,
+			"request_type": doc.custom_request_type,
+			"status": R.APPROVED,
+		},
+		"name",
+		shared=False,
+	)
+	if not approval:
+		frappe.throw(
+			_(
+				"This leave needs approval for its current employee, type, dates and duration before submission."
+			)
+		)
+	# Day level on purpose (stricter than sessions): a carried half day still blocks a native half day on that date.
+	leave_kinds = set(
+		frappe.get_all("VET Request Type", filters={"target_doctype": R.LEAVE_APPLICATION}, pluck="name")
+	)
+	for carried in frappe.get_all(
+		"VET HR Request",
+		filters={
+			"employee": doc.employee,
+			"lark_legacy_key": ["is", "set"],
+			"status": ["!=", R.CANCELLED],
+			"start_at": ["<=", f"{doc.to_date} 23:59:59"],
+			"end_at": [">=", f"{doc.from_date} 00:00:00"],
+		},
+		fields=["name", "request_type", "uses_annual_leave"],
+	):
+		if carried.name != approval and (carried.uses_annual_leave or carried.request_type in leave_kinds):
+			frappe.throw(
+				_("{0} already carries leave from Lark on these days.").format(carried.name),
+				title=_("Leave already carried"),
+			)

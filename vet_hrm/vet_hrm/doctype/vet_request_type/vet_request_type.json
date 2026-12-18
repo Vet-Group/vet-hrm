@@ -1,0 +1,150 @@
+{
+ "actions": [],
+ "autoname": "field:request_type",
+ "creation": "2026-12-18 20:00:00.000000",
+ "description": "Loại đơn từ (bảng 37.2): nhóm, luồng duyệt và tác động lên công. Không có số tiền.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "request_type",
+  "request_group",
+  "approval_chain",
+  "target_doctype",
+  "leave_type",
+  "disabled",
+  "column_break_effect",
+  "counts_as_workday",
+  "may_use_annual_leave",
+  "cong_per_shift",
+  "voids_punch",
+  "is_overtime",
+  "is_health"
+ ],
+ "fields": [
+  {
+   "fieldname": "request_type",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Loại đơn từ",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_group",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Nhóm đơn từ",
+   "options": "I. VẮNG MẶT & SẮP XẾP CÔNG VIỆC ĐẶC THÙ\nII. NGHỈ HƯỞNG LƯƠNG DO NSDLĐ CHI TRẢ\nIII. NGHỈ HƯỞNG TRỢ CẤP TỪ QUỸ BẢO HIỂM XÃ HỘI (BHXH)\nIV. NGHỈ KHÔNG HƯỞNG LƯƠNG & TẠM NGƯNG CÔNG VIỆC\nV. LIÊN QUAN ĐẾN THỜI GIAN LÀM VIỆC",
+   "reqd": 1
+  },
+  {
+   "fieldname": "approval_chain",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Luồng phê duyệt",
+   "options": "Quản lý trực tiếp\nQuản lý trực tiếp → HCNS\nQuản lý trực tiếp → HCNS → CEO\nHCNS → CEO",
+   "reqd": 1
+  },
+  {
+   "default": "VET HR Request",
+   "description": "Đơn nghỉ phép nộp bằng Leave Application; các loại khác bằng VET HR Request",
+   "fieldname": "target_doctype",
+   "fieldtype": "Select",
+   "label": "Nộp bằng",
+   "options": "VET HR Request\nLeave Application",
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:doc.target_doctype == 'Leave Application'",
+   "fieldname": "leave_type",
+   "fieldtype": "Link",
+   "label": "Leave Type",
+   "options": "Leave Type"
+  },
+  {
+   "default": "0",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Ngừng dùng"
+  },
+  {
+   "fieldname": "column_break_effect",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "counts_as_workday",
+   "fieldtype": "Check",
+   "label": "Tính công"
+  },
+  {
+   "default": "0",
+   "fieldname": "may_use_annual_leave",
+   "fieldtype": "Check",
+   "label": "Được dùng ngày phép"
+  },
+  {
+   "description": "Để trống: công của buổi theo lịch làm việc",
+   "fieldname": "cong_per_shift",
+   "fieldtype": "Float",
+   "label": "Công được tính (theo ca)",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "description": "Chấm công trong thời gian đơn không được tính",
+   "fieldname": "voids_punch",
+   "fieldtype": "Check",
+   "label": "Bỏ qua chấm công"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_overtime",
+   "fieldtype": "Check",
+   "label": "Tăng ca"
+  },
+  {
+   "default": "0",
+   "description": "Dữ liệu sức khỏe: chỉ ghi loại và ngày, không ghi lý do",
+   "fieldname": "is_health",
+   "fieldtype": "Check",
+   "label": "Loại sức khỏe"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-18 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Request Type",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Employee"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "request_type",
+ "sort_order": "ASC",
+ "states": [],
+ "track_changes": 1
+}

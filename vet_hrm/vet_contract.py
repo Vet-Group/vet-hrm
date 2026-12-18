@@ -18,4 +18,8 @@ SAVE_GUARDS = {
 			"vet_hrm.guards.refuse_personal_values_from_import",
 		)
 	},
+	"Leave Application": {
+		"validate": ("vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"),
+		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
+	},
 }

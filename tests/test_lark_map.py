@@ -45,6 +45,22 @@ def test_load_refuses_a_dump_without_meta_another_version_or_a_table(tmp_path):
 		M.load_dump(folder)
 
 
+def test_load_refuses_an_empty_or_truncated_dump(tmp_path):
+	folder = fake.write_dump(tmp_path / "a")
+	meta = json.loads((folder / "_meta.json").read_text(encoding="utf-8"))
+	meta["records"][F.EMPLOYEES] += 1  # one record lost on the way
+	(folder / "_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+	with pytest.raises(ValueError, match=r"_meta\.json says"):
+		M.load_dump(folder)
+	meta.pop("records")
+	(folder / "_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+	with pytest.raises(ValueError, match="no record counts"):
+		M.load_dump(folder)
+	emptied = {**fake.TABLES, F.EMPLOYEES: []}
+	with pytest.raises(ValueError, match="dump is cut"):
+		M.load_dump(fake.write_dump(tmp_path / "b", emptied))
+
+
 @pytest.mark.parametrize(
 	("value", "expected"),
 	[
