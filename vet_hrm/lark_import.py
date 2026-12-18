@@ -469,6 +469,9 @@ def run(
 	returns the step counts. A dry-run unless `apply`."""
 	started = time.monotonic()
 	apply = bool(cint(apply))
+	if not Path(report_path).parent.is_dir():
+		# Refused before any write: an apply must leave its report.
+		raise ValueError("the folder of report_path does not exist")
 	dump = lark_map.load_dump(dump_dir)
 	data = config if isinstance(config, dict) else json.loads(Path(config).read_text(encoding="utf-8"))
 	conf = lark_map.config(data, dump["dumped_at"].astimezone(lark_map.TZ).date())
@@ -485,7 +488,7 @@ def run(
 		"errors": [],
 	}
 	ctx = frappe._dict(conf=conf, plan=plan, report=report, employees={})
-	step, done = None, {}
+	step, done, failure = None, {}, None
 	try:
 		for step in STEPS:
 			done = json.loads(json.dumps(report["steps"]))
@@ -493,6 +496,7 @@ def run(
 			if apply:
 				_commit()
 	except Exception as e:
+		failure = e
 		frappe.db.rollback()
 		# What this step counted was rolled back with it; earlier steps of an apply stay committed.
 		for key, counted in list(report["steps"].items()):
@@ -502,7 +506,15 @@ def run(
 		raise
 	finally:
 		report["seconds"] = round(time.monotonic() - started, 1)
-		lark_map.write_private(report_path, json.dumps(report, ensure_ascii=False, indent=1, default=str))
+		try:
+			lark_map.write_private(report_path, json.dumps(report, ensure_ascii=False, indent=1, default=str))
+		except OSError as write_error:
+			# Type only (a message names the path); the error of the run, if any, is the one that propagates.
+			frappe.logger("vet_hrm").error(
+				f"Lark HRM import report not written: {type(write_error).__name__}"
+			)
+			if failure is None:
+				raise
 	if not apply:
 		frappe.db.rollback()
 	return {"mode": report["mode"], "steps": report["steps"], "errors": len(report["errors"])}

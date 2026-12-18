@@ -136,6 +136,28 @@ class TestDryRun(LarkImportCase):
 		report = json.loads(self.report.read_text(encoding="utf-8"))
 		self.assertIn("employee_read_public: the Guest role reads Employee", report["apply_problems"])
 
+	def test_a_missing_report_folder_is_refused_before_any_work(self):
+		before = counts()
+		with self.assertRaisesRegex(ValueError, "report_path"):
+			lark_import.run(
+				str(self.dump), {"company": COMPANY}, str(self.report.parent / "missing" / "r.json")
+			)
+		self.assertEqual(counts(), before)
+
+	def test_a_report_that_cannot_be_written_keeps_the_error_of_the_run(self):
+		def failing(ctx):
+			raise RuntimeError
+
+		unwritable = self.report.parent / "a-folder"  # a folder, not a file: the write fails with an OSError
+		unwritable.mkdir()
+		with patch.object(lark_import, "STEPS", (failing,)):
+			with self.assertRaises(RuntimeError):
+				lark_import.run(str(self.dump), {"company": COMPANY}, str(unwritable))
+		# Without a failure of the run, the write error itself is raised.
+		with patch.object(lark_import, "STEPS", ()):
+			with self.assertRaises(OSError):
+				lark_import.run(str(self.dump), {"company": COMPANY}, str(unwritable))
+
 	def test_a_dry_run_without_a_company_reports_it(self):
 		summary = self.run_import(config={})
 		report = json.loads(self.report.read_text(encoding="utf-8"))
