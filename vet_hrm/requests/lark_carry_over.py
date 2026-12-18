@@ -19,7 +19,7 @@ from frappe.utils import cint
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map
 from vet_hrm.requests import rules as R
-from vet_hrm.requests.approval import DECISION_FLAG, REQUEST
+from vet_hrm.requests.approval import _DECISION_TOKEN, DECISION_FLAG, REQUEST
 
 FIRST_MONTH = "2027-01"
 CARRIED = (
@@ -65,11 +65,9 @@ def run(
 	frappe.db.savepoint("lark_carry_over")
 	for record in records:
 		row = R.lark_request(record)
-		if not R.in_month(row, month):
-			continue
 		key = row["lark_legacy_key"]
 		existing = frappe.get_doc(REQUEST, carried[key]) if key in carried else None
-		if row["lark_status"] != R.LARK_APPROVED:
+		if row["lark_status"] != R.LARK_APPROVED or not R.in_month(row, month):
 			if existing and existing.status != R.CANCELLED:
 				_save(existing, {"status": R.CANCELLED, "waiting_on": None, "current_approver": None})
 				counts["cancelled"] += 1
@@ -113,7 +111,7 @@ def run(
 
 def _save(doc, values: dict) -> None:
 	doc.update(values)
-	doc.flags[DECISION_FLAG] = True
+	doc.flags[DECISION_FLAG] = _DECISION_TOKEN
 	if doc.is_new():
 		doc.insert(ignore_permissions=True)
 	else:

@@ -11,8 +11,21 @@ class VETHRRequest(Document):
 		approval.check_save(self)
 		kind = frappe.get_cached_doc("VET Request Type", self.request_type)
 		carried = bool(self.lark_legacy_key)
-		if not carried and (kind.target_doctype != rules.HR_REQUEST or (kind.disabled and self.is_new())):
+		if (
+			not carried
+			and not self.leave_application
+			and (kind.target_doctype != rules.HR_REQUEST or (kind.disabled and self.is_new()))
+		):
 			frappe.throw(_("{0} is not filed as a VET HR Request.").format(self.request_type))
+		if self.leave_application and self.status != rules.CANCELLED:
+			from vet_hrm.requests.guards import leave_fingerprint, leave_kind
+
+			leave = frappe.get_doc("Leave Application", self.leave_application)
+			if (
+				leave_kind(leave).name != self.request_type
+				or leave_fingerprint(leave) != self.leave_fingerprint
+			):
+				frappe.throw(_("Leave details changed; request approval again."))
 		if self.uses_annual_leave and not kind.may_use_annual_leave:
 			frappe.throw(_("{0} cannot use annual leave.").format(self.request_type))
 		if kind.is_health and self.reason:

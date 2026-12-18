@@ -71,7 +71,7 @@ class RequestsCase(IntegrationTestCase):
 		"""Change status fields as the approval actions do."""
 		doc.reload()
 		doc.update(values)
-		doc.flags[approval.DECISION_FLAG] = True
+		doc.flags[approval.DECISION_FLAG] = approval._DECISION_TOKEN
 		doc.save(ignore_permissions=True, ignore_version=False)
 		return doc
 

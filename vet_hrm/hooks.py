@@ -33,6 +33,9 @@ permission_query_conditions = {
 	"VET Salary Advance": "vet_hrm.requests.approval.advance_query",
 }
 doc_events = {
-	"Leave Application": {"validate": "vet_hrm.requests.guards.saturday_half_day"},  # requests
+	"Leave Application": {
+		"validate": ["vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"],
+		"before_submit": "vet_hrm.requests.guards.approved_leave",
+	},  # requests
 }
 # --- requests (end) ---

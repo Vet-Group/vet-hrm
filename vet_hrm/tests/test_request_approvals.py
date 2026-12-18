@@ -126,6 +126,7 @@ class TestLeaveGuard(ApprovalCase):
 				"doctype": "Leave Application",
 				"employee": self.requester,
 				"leave_type": "Phép năm",
+				"custom_request_type": "Nghỉ phép (≤ 3 ngày)",
 				"company": fake.COMPANY,
 				"from_date": "2027-01-02",
 				"to_date": "2027-01-02",
@@ -141,9 +142,12 @@ class TestLeaveGuard(ApprovalCase):
 				from_date="2027-01-01", to_date="2027-01-04", half_day=1, half_day_date="2027-01-04"
 			).insert(ignore_permissions=True)
 		self.leave(half_day=1, half_day_date="2027-01-02").insert(ignore_permissions=True)
-		self.leave(leave_type="Không lương", from_date="2027-01-02", to_date="2027-01-05").insert(
-			ignore_permissions=True
-		)
+		self.leave(
+			leave_type="Không lương",
+			custom_request_type="Nghỉ việc riêng không hưởng lương",
+			from_date="2027-01-02",
+			to_date="2027-01-05",
+		).insert(ignore_permissions=True)
 
 
 class TestMonth(ApprovalCase):
@@ -168,6 +172,7 @@ class TestMonth(ApprovalCase):
 				"doctype": "Leave Application",
 				"employee": self.requester,
 				"leave_type": "Phép năm",
+				"custom_request_type": "Nghỉ phép (≤ 3 ngày)",
 				"company": fake.COMPANY,
 				"from_date": "2027-01-07",
 				"to_date": "2027-01-07",
@@ -177,6 +182,13 @@ class TestMonth(ApprovalCase):
 				"status": "Approved",
 			}
 		).insert(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			leave.submit()
+		frappe.set_user(REQUESTER)
+		companion = approval.request_leave_approval(leave.name)
+		frappe.set_user("Administrator")
+		self.act(MANAGER, approval.approve, REQUEST, companion)
+		leave.reload()
 		leave.submit()
 		rows = api.month_requests(self.requester, "2027-01")
 		kind = frappe.get_doc("VET Request Type", remote.request_type)
@@ -273,3 +285,110 @@ class TestCarryOver(ApprovalCase):
 		fake_lark_dump.write_dump(root / "dump", fake_lark_dump.TABLES | {F.REQUESTS: records})
 		third = run(str(dump), report, apply=1, confirm=frappe.local.site)
 		self.assertEqual((third["cancelled"], third["unchanged"]), (1, 1))
+
+
+class TestTransitionSafety(ApprovalCase):
+	def test_pending_chain_is_frozen_and_unknown_steps_fail_closed(self):
+		doc = self.request(kind=RESIGN)
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		frappe.db.set_value("VET Request Type", RESIGN, "approval_chain", rules.QLTT)
+		self.act(MANAGER, approval.approve, REQUEST, doc.name)
+		doc.reload()
+		self.assertEqual(doc.waiting_on, rules.HCNS)
+		frappe.db.set_value(REQUEST, doc.name, "waiting_on", "invalid-step")
+		with self.assertRaises(frappe.ValidationError):
+			self.act(HR, approval.approve, REQUEST, doc.name)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "status"), rules.PENDING)
+
+	def test_inactive_hr_cannot_approve_their_own_request_or_advance(self):
+		doc = self.request(as_user=HR, kind=RESIGN)
+		self.act(HR, approval.send, REQUEST, doc.name)
+		frappe.db.set_value(REQUEST, doc.name, "waiting_on", rules.HCNS)
+		frappe.set_user(HR)
+		advance = frappe.get_doc(
+			{
+				"doctype": ADVANCE,
+				"advance_date": "2027-01-10",
+				"kind": "Ứng lương",
+				"amount": fake.FAKE_AMOUNT,
+			}
+		).insert()
+		self.act(HR, approval.send, ADVANCE, advance.name)
+		frappe.db.set_value("Employee", self.hr, "status", "Inactive")
+		for doctype, name in ((REQUEST, doc.name), (ADVANCE, advance.name)):
+			with self.assertRaises(frappe.PermissionError):
+				self.act(HR, approval.approve, doctype, name)
+
+	def test_client_boolean_flag_cannot_authorize_a_status_change(self):
+		doc = self.request()
+		frappe.set_user(REQUESTER)
+		forged = frappe.get_doc(REQUEST, doc.name)
+		forged.status = rules.APPROVED
+		forged.flags[approval.DECISION_FLAG] = True
+		with self.assertRaises(frappe.ValidationError):
+			forged.save()
+
+	def test_disabled_manager_falls_back_to_hr_and_repeat_approval_is_refused(self):
+		doc = self.request()
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		frappe.db.set_value("User", MANAGER, "enabled", 0)
+		self.act(HR, approval.approve, REQUEST, doc.name)
+		with self.assertRaises(frappe.ValidationError):
+			self.act(HR, approval.approve, REQUEST, doc.name)
+
+
+class TestNativeLeaveSafety(TestLeaveGuard):
+	def test_native_leave_needs_matching_approval_and_edits_invalidate_it(self):
+		leave = self.leave(
+			from_date="2027-01-11",
+			to_date="2027-01-15",
+			custom_request_type=rules.OVER_3_DAYS,
+			status="Approved",
+		).insert(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			leave.submit()
+		frappe.set_user(REQUESTER)
+		name = approval.request_leave_approval(leave.name)
+		frappe.set_user("Administrator")
+		for user in (MANAGER, HR):
+			self.act(user, approval.approve, REQUEST, name)
+			with self.assertRaises(frappe.ValidationError):
+				leave.reload().submit()
+		self.act(BOARD, approval.approve, REQUEST, name)
+		leave.reload()
+		leave.to_date = "2027-01-14"
+		leave.save(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			leave.submit()
+		self.act(HR, approval.cancel, REQUEST, name)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.CANCELLED)
+
+	def test_health_leave_rejects_description_before_any_version(self):
+		kind = next(
+			t
+			for t in rules.REQUEST_TYPES
+			if t.get("is_health") and t.get("target_doctype") == "Leave Application"
+		)
+		leave = self.leave(
+			from_date="2027-01-11",
+			to_date="2027-01-11",
+			custom_request_type=kind["request_type"],
+			leave_type=kind["leave_type"],
+			description="made-up medical detail",
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "Health leave"):
+			leave.insert(ignore_permissions=True)
+		self.assertFalse(frappe.db.exists("Leave Application", leave.name))
+
+	def test_saturday_public_holiday_does_not_require_half_day(self):
+		frappe.get_doc(
+			{
+				"doctype": "Holiday",
+				"parent": fake.HOLIDAY_LIST,
+				"parenttype": "Holiday List",
+				"parentfield": "holidays",
+				"holiday_date": "2027-01-09",
+				"description": "Test holiday",
+			}
+		).db_insert()
+		self.leave(from_date="2027-01-08", to_date="2027-01-11").insert(ignore_permissions=True)

@@ -21,6 +21,7 @@
   "reason",
   "section_approval",
   "status",
+  "approval_chain",
   "waiting_on",
   "current_approver",
   "column_break_decision",
@@ -32,7 +33,9 @@
   "sunday_cong",
   "column_break_lark",
   "lark_request_no",
-  "lark_legacy_key"
+  "lark_legacy_key",
+  "leave_application",
+  "leave_fingerprint"
  ],
  "fields": [
   {
@@ -222,6 +225,28 @@
    "no_copy": 1,
    "read_only": 1,
    "unique": 1
+  },
+  {
+   "fieldname": "approval_chain",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Approval chain at submission",
+   "read_only": 1
+  },
+  {
+   "fieldname": "leave_application",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Leave Application",
+   "options": "Leave Application",
+   "read_only": 1
+  },
+  {
+   "fieldname": "leave_fingerprint",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Leave approval binding",
+   "read_only": 1
   }
  ],
  "links": [],

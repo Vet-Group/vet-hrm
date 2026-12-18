@@ -44,7 +44,12 @@ def month_requests(employee: str, month) -> list[dict]:
 	rows = []
 	for doc in frappe.get_all(
 		REQUEST,
-		filters={"employee": employee, "status": R.APPROVED, "start_at": ["<=", f"{last} 23:59:59"]},
+		filters={
+			"employee": employee,
+			"status": R.APPROVED,
+			"leave_application": ["is", "not set"],
+			"start_at": ["<=", f"{last} 23:59:59"],
+		},
 		fields=[
 			"request_type",
 			"session",
@@ -64,7 +69,7 @@ def month_requests(employee: str, month) -> list[dict]:
 			end,
 			first,
 			doc.session,
-			kind.counts_as_workday,
+			bool(kind.counts_as_workday or doc.uses_annual_leave),
 			kind.cong_per_shift,
 			_holidays(employee, start, end),
 			doc.override_cong,

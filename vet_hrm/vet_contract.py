@@ -6,6 +6,9 @@ Pure data, read by vet_erp and by erp's `scripts/child_app_contract.py` without 
 CONTRACT = "1.17"
 # --- requests (begin) ---
 SAVE_GUARDS = {
-	"Leave Application": {"validate": ("vet_hrm.requests.guards.saturday_half_day",)},  # requests
+	"Leave Application": {
+		"validate": ("vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"),
+		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
+	},  # requests
 }
 # --- requests (end) ---

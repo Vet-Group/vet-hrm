@@ -21,11 +21,15 @@ from vet_hrm.requests import rules as R
 
 REQUEST, ADVANCE = "VET HR Request", "VET Salary Advance"
 DECISION_FLAG = "vet_hrm_decision"
+_DECISION_TOKEN = object()
 DECISION_FIELDS = {
 	REQUEST: (
 		"status",
 		"waiting_on",
 		"current_approver",
+		"approval_chain",
+		"leave_application",
+		"leave_fingerprint",
 		"decided_by",
 		"decided_on",
 		"decision_note",
@@ -60,11 +64,14 @@ def waits_on(doc, user: str | None = None) -> bool:
 	"""Whether `user` decides the step request `doc` waits on: the named direct manager (HR when none is named), HR,
 	or the board for the CEO step (HR Manager while nobody holds the board role). Never the requester."""
 	user = user or frappe.session.user
-	if doc.status != R.PENDING or (doc.employee and doc.employee == employee_of(user)):
+	if doc.status != R.PENDING or is_requester(doc, user):
 		return False
 	roles = set(frappe.get_roles(user))
 	if doc.waiting_on == R.QLTT:
-		return user == doc.current_approver if doc.current_approver else bool(roles & set(R.HR_ROLES))
+		named = doc.current_approver
+		if named and frappe.db.get_value("User", named, "enabled"):
+			return user == named
+		return bool(roles & set(R.HR_ROLES))
 	if doc.waiting_on == R.HCNS:
 		return bool(roles & set(R.HR_ROLES))
 	if doc.waiting_on == R.CEO:
@@ -129,9 +136,9 @@ def advance_query(user=None):
 def check_save(doc) -> None:
 	"""The rules every save of a request or an advance keeps, whoever saves it."""
 	user = frappe.session.user
-	if not is_hr(user) and user != "Administrator" and not doc.flags.get(DECISION_FLAG):
+	if not is_hr(user) and user != "Administrator" and doc.flags.get(DECISION_FLAG) is not _DECISION_TOKEN:
 		own = employee_of(user)
-		if not own:
+		if not own or (doc.is_new() and frappe.db.get_value("Employee", own, "status") != "Active"):
 			frappe.throw(_("Your login is not linked to an active Employee."), frappe.PermissionError)
 		if doc.employee and doc.employee != own:
 			frappe.throw(_("You can only file for yourself."), frappe.PermissionError)
@@ -139,7 +146,7 @@ def check_save(doc) -> None:
 	if doc.doctype == REQUEST and doc.waiting_on != R.QLTT:
 		doc.current_approver = None  # the named manager decides only their own step
 	before = doc.get_doc_before_save()
-	if not doc.flags.get(DECISION_FLAG):
+	if doc.flags.get(DECISION_FLAG) is not _DECISION_TOKEN:
 		if before is None:
 			changed = [f for f in DECISION_FIELDS[doc.doctype] if f != "status" and doc.get(f)]
 			changed += ["status"] if doc.status != R.DRAFT else []
@@ -147,7 +154,7 @@ def check_save(doc) -> None:
 			changed = _changed(doc, before, DECISION_FIELDS[doc.doctype])
 		if changed:
 			frappe.throw(_("{0} change only through the approval actions.").format(", ".join(changed)))
-	if before is not None and before.status != R.DRAFT and not is_hr(user):
+	if before is not None and before.status != R.DRAFT:
 		if changed := _changed(doc, before, CONTENT_FIELDS[doc.doctype]):
 			frappe.throw(_("{0} cannot change after the record was sent.").format(", ".join(changed)))
 
@@ -196,7 +203,11 @@ def deciders(doc) -> list[str]:
 		return []
 	if doc.doctype == ADVANCE:
 		return sorted({*_hr_users(), *_enabled_holders(R.VIEWER)})
-	if doc.waiting_on == R.QLTT and doc.current_approver:
+	if (
+		doc.waiting_on == R.QLTT
+		and doc.current_approver
+		and frappe.db.get_value("User", doc.current_approver, "enabled")
+	):
 		return [doc.current_approver]
 	if doc.waiting_on == R.CEO:
 		return _enabled_holders(R.VIEWER) or _enabled_holders("HR Manager")
@@ -207,11 +218,25 @@ def may_decide(doc, user: str | None = None) -> bool:
 	user = user or frappe.session.user
 	if doc.doctype == REQUEST:
 		return waits_on(doc, user)
-	own = doc.employee and doc.employee == employee_of(user)
+	own = is_requester(doc, user)
 	return doc.status == R.PENDING and not own and reads_all_advances(user)
 
 
 # ---------------------------------------------------------------- bell
+
+
+def is_requester(doc, user: str) -> bool:
+	return bool(doc.employee and frappe.db.get_value("Employee", doc.employee, "user_id") == user)
+
+
+def pending_chain(doc) -> tuple:
+	try:
+		chain = R.steps(doc.approval_chain)
+	except (ValueError, TypeError):
+		frappe.throw(_("The request has no valid approval chain; cancel and file it again."))
+	if doc.status != R.PENDING or doc.waiting_on not in chain:
+		frappe.throw(_("The request is not waiting on a valid approval step."))
+	return chain
 
 
 def requester_user(doc) -> str | None:
@@ -247,13 +272,16 @@ def bell(doc, users, text: str) -> None:
 def _load(doctype: str, name: str):
 	if doctype not in (REQUEST, ADVANCE):
 		frappe.throw(_("Not a request DocType."), frappe.PermissionError)
-	return frappe.get_doc(doctype, name)
+	return frappe.get_doc(doctype, name, for_update=True)
 
 
 def _save(doc, **values) -> None:
 	doc.update(values)
-	doc.flags[DECISION_FLAG] = True
-	doc.save(ignore_permissions=True)
+	doc.flags[DECISION_FLAG] = _DECISION_TOKEN
+	try:
+		doc.save(ignore_permissions=True, ignore_version=False)
+	finally:
+		doc.flags.pop(DECISION_FLAG, None)
 
 
 def _enter(doc, step: str | None) -> dict:
@@ -271,10 +299,13 @@ def send(doctype: str, name: str) -> str:
 	doc.check_permission("write")
 	if doc.status != R.DRAFT:
 		frappe.throw(_("Only a draft is sent."))
+	if frappe.db.get_value("Employee", doc.employee, "status") != "Active":
+		frappe.throw(_("Only an active employee can send a request."))
 	values = {"status": R.PENDING}
 	if doctype == REQUEST:
 		chain = frappe.db.get_value("VET Request Type", doc.request_type, "approval_chain")
 		values |= _enter(doc, R.steps(chain)[0])
+		values["approval_chain"] = chain
 	_save(doc, **values)
 	bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
 	return doc.status
@@ -284,13 +315,15 @@ def send(doctype: str, name: str) -> str:
 def approve(doctype: str, name: str) -> str:
 	"""The decider of the current step approves: the request moves to the next step of its chain, or is approved."""
 	doc = _load(doctype, name)
+	if doctype == REQUEST:
+		pending_chain(doc)
 	if not may_decide(doc):
 		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
 	values = {"decided_by": frappe.session.user, "decided_on": frappe.utils.now_datetime()}
 	following = ()
 	if doctype == REQUEST:
-		chain = R.steps(frappe.db.get_value("VET Request Type", doc.request_type, "approval_chain"))
-		following = chain[chain.index(doc.waiting_on) + 1 :] if doc.waiting_on in chain else ()
+		chain = pending_chain(doc)
+		following = chain[chain.index(doc.waiting_on) + 1 :]
 		values |= _enter(doc, following[0] if following else None)
 	if not following:
 		values["status"] = R.APPROVED
@@ -306,6 +339,8 @@ def approve(doctype: str, name: str) -> str:
 def reject(doctype: str, name: str, note: str | None = None) -> str:
 	"""The decider of the current step rejects; the requester is told."""
 	doc = _load(doctype, name)
+	if doctype == REQUEST:
+		pending_chain(doc)
 	if not may_decide(doc):
 		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
 	values = {
@@ -326,9 +361,15 @@ def cancel(doctype: str, name: str) -> str:
 	"""The requester cancels a draft or a pending request; HR cancels any that is not cancelled yet."""
 	doc = _load(doctype, name)
 	doc.check_permission("read")
-	own = doc.employee and doc.employee == employee_of(frappe.session.user)
+	own = is_requester(doc, frappe.session.user)
 	if doc.status == R.CANCELLED or not (is_hr() or (own and doc.status in R.OPEN)):
 		frappe.throw(_("You cannot cancel this request."), frappe.PermissionError)
+	if (
+		doctype == REQUEST
+		and doc.leave_application
+		and frappe.db.get_value("Leave Application", doc.leave_application, "docstatus") == 1
+	):
+		frappe.throw(_("Cancel the submitted Leave Application before cancelling its approval."))
 	values = {"status": R.CANCELLED}
 	if doctype == REQUEST:
 		values |= _enter(doc, None)
@@ -364,3 +405,48 @@ def set_department_approvers(path: str, apply: int = 0) -> dict:
 			doc.set("leave_approvers", [{"approver": user} for user in known])
 			doc.save(ignore_permissions=True)
 	return report
+
+
+# Native leave keeps its ledger; the companion records only the approval chain.
+@frappe.whitelist(methods=["POST"])
+def request_leave_approval(name: str) -> str:
+	from vet_hrm.requests.guards import leave_fingerprint, leave_kind
+
+	leave = frappe.get_doc("Leave Application", name, for_update=True)
+	leave.check_permission("write")
+	if leave.docstatus != 0 or leave.status not in ("Open", "Approved"):
+		frappe.throw(_("Only a draft Leave Application can request approval."))
+	kind = leave_kind(leave)
+	fingerprint = leave_fingerprint(leave)
+	previous = frappe.get_all(
+		REQUEST,
+		filters={
+			"leave_application": name,
+			"leave_fingerprint": fingerprint,
+			"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
+		},
+		pluck="name",
+	)
+	if previous:
+		return previous[0]
+	doc = frappe.get_doc(
+		{
+			"doctype": REQUEST,
+			"employee": leave.employee,
+			"request_type": kind.name,
+			"session": leave.custom_session if leave.half_day else R.FULL_DAY,
+			"start_at": f"{leave.from_date} 00:00:00",
+			"end_at": f"{leave.to_date} 23:59:59",
+			"uses_annual_leave": int(leave.leave_type == "Phép năm"),
+			"status": R.DRAFT,
+			"leave_application": name,
+			"leave_fingerprint": fingerprint,
+		}
+	)
+	# Check filing identity before granting the server-only initialization token.
+	if not is_hr() and not is_requester(doc, frappe.session.user):
+		frappe.throw(_("You can only file for yourself."), frappe.PermissionError)
+	doc.flags[DECISION_FLAG] = _DECISION_TOKEN
+	doc.insert(ignore_permissions=True)
+	send(REQUEST, doc.name)
+	return doc.name
