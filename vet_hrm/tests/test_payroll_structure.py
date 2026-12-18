@@ -101,7 +101,7 @@ class TestPayrollStructure(IntegrationTestCase):
 		cls.policy_patch = patch.object(vn_payroll, "VERIFIED_POLICIES", fake.policies())
 		cls.policy_patch.start()
 		cls.addClassCleanup(cls.policy_patch.stop)
-		# The synthetic January policy has region I only; the real default region stays in the field after the tests.
+		# The tests run on region I; the real default region stays in the field after the tests.
 		cls.region_default = frappe.db.get_value(
 			"Custom Field", "Salary Slip-custom_vn_payroll_region", "default"
 		)
@@ -268,9 +268,9 @@ class TestPayrollStructure(IntegrationTestCase):
 			with self.assertRaises(frappe.ValidationError):
 				payroll_structure.make_structures(COMPANY, region=1)
 		self.assertEqual(frappe.db.count("Salary Structure"), before)
-		# The default region II has no January 2027 minimum wage, even among the synthetic fixtures.
+		# A region outside the four needs explicit review.
 		with self.assertRaises(frappe.ValidationError):
-			payroll_structure.make_structures(COMPANY)
+			payroll_structure.make_structures(COMPANY, region=5)
 
 	def test_a_refusal_is_a_validation_message_not_a_server_error(self):
 		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):

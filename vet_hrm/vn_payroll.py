@@ -49,8 +49,8 @@ UI_CAP_MULTIPLE = 20  # TODO-verify: 20 x regional minimum wage, employment law 
 # The payroll region of every slip and structure unless one is set explicitly; the one value to change.
 # Provisional region II, accounting to confirm (owner decision 2026-12-18): the only workplace is in Nha Trang,
 # Khanh Hoa, region II under Decree 293/2025 Annex item 24, and the owner wants the lowest lawful contribution.
-# No 2027 region II minimum wage is known, so January 2027 stays refused until one is verified. A slip whose region
-# is cleared still refuses.
+# Region II is still the Nha Trang annex item under Decree 399/2026/ND-CP from 2027-01-01. A slip whose region is
+# cleared still refuses.
 PAYROLL_REGION = 2
 
 
@@ -95,9 +95,9 @@ RULES = (
 		"from": date(2027, 1, 1),
 		# TODO-verify: no base salary change from 2027-01-01 is known; Decree 161/2026 stays in force until replaced.
 		"base_salary": 2_530_000,
-		# TODO-verify: Decree 399/2026/ND-CP reportedly replaces Decree 293/2025 from 2027-01-01 with region I at this
-		# figure (one secondary source); regions II-IV are not known and stay unset.
-		"regional_minimum": {1: 5_700_000},
+		# Decree 399/2026/ND-CP, Article 3.1 (primary), dated 2026-11-02, from 2027-01-01 (replaces Decree 293/2025,
+		# Article 5). Nha Trang, Khanh Hoa, stays region II under its annex item 24.
+		"regional_minimum": {1: 5_700_000, 2: 5_080_000, 3: 4_450_000, 4: 4_040_000},
 		"employee": _EMPLOYEE_RATES,
 		"employer": _EMPLOYER_RATES,
 	},

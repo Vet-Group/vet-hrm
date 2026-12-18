@@ -50,8 +50,8 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
   policies. `formulas`, `caps`, `contribution` and `evaluate` require a reviewed period and explicit region.
 - Region: `vn_payroll.PAYROLL_REGION` is the one setting: provisional region II, accounting to confirm (owner
   decision 2026-12-18; the only workplace is in Nha Trang, region II under Decree 293/2025 Annex item 24, and the
-  owner wants the lowest lawful contribution). No 2027 region II minimum wage is known yet, so January 2027 stays
-  refused until one is verified. It is the default of the slip field `custom_vn_payroll_region`, so queued Payroll Entry
+  owner wants the lowest lawful contribution; unchanged from 2027-01-01 under Decree 399/2026/ND-CP, whose Article 3.1
+  minimum wages are in `RULES`). It is the default of the slip field `custom_vn_payroll_region`, so queued Payroll Entry
   slips get it, and of `make_structures`. The field default is written by the one-time patch: changing the region
   later needs a patch that updates the field and new structures for the new region.
 - `vet_hrm/payroll/fields.py` defines `SLIP_FIELDS`, including `custom_vn_payroll_region`, and SSA amount fields at
@@ -66,6 +66,9 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 - Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
   Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
   region must also reach every draft before validation**. The field default `PAYROLL_REGION` supplies it.
+- `vn_payroll.insured(...)`: official staff only, uninsured when 14 or more standard days are unpaid. The days of a
+  salary row that starts in the month count only with `joiner=True` (a new joiner); a later row, such as a raise, never
+  shortens the month. HR's flag wins either way.
 - Employer contributions, TNTT and PIT (TNCN, TNCN10) are memo lines, excluded from both totals and accounts. PIT is
   for reference only (owner decision 2026-12-18): accounting withholds and files it in MISA AMIS, and the slip's net
   pay never deducts it. The validation still recomputes and checks its amount.
@@ -79,7 +82,7 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 
 ### Outstanding payroll requirements (release blockers, not dropped scope)
 
-- Verify secondary-source insurance rates/caps and the 2027 regional minimum wage; map the actual work location to a
+- Verify secondary-source insurance rates/caps and the 2027 base salary; map the actual work location to a
   region. The supplied reference labels the base-salary figure from Decree 161/2026 Article 3(2) original-source;
   this PR does not independently verify that text or treat an unknown later change as a verified rule.
 - Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and

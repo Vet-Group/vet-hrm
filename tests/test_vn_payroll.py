@@ -71,7 +71,7 @@ def test_every_reviewed_policy_is_built_from_the_labelled_rules():
 
 def test_a_policy_cannot_name_a_region_without_a_minimum_wage():
 	with pytest.raises(KeyError):
-		P.policy(date(2027, 1, 1), JAN, (1, 2))
+		P.policy(date(2027, 1, 1), JAN, (1, 5))
 
 
 def test_a_policy_missing_a_fund_refuses_instead_of_crashing(monkeypatch):
@@ -85,10 +85,15 @@ def test_a_policy_missing_a_fund_refuses_instead_of_crashing(monkeypatch):
 			P.formulas(JAN, region=1)
 
 
-def test_a_region_without_a_known_minimum_wage_refuses():
-	assert P.caps(DEC, region=2)["BHTN"] == 94_600_000
-	with pytest.raises(ValueError):
-		P.caps(JAN, region=2)
+def test_region_ii_caps_follow_its_own_minimum_wage():
+	assert P.caps(DEC, region=2)["BHTN"] == 94_600_000  # 20 x 4,730,000 (Decree 293/2025)
+	assert P.caps(JAN, region=2)["BHTN"] == 101_600_000  # 20 x 5,080,000 (Decree 399/2026 Article 3.1)
+
+
+def test_2027_minimum_wages_of_decree_399_and_the_policy_built_from_them():
+	assert P.rules_on(JAN)["regional_minimum"] == {1: 5_700_000, 2: 5_080_000, 3: 4_450_000, 4: 4_040_000}
+	built = P.policy(date(2027, 1, 1), JAN, (2,))
+	assert built["caps"] == {2: {"BHXH": 50_600_000, "BHYT": 50_600_000, "BHTN": 101_600_000}}
 
 
 def test_rule_periods_and_structure_names():
@@ -231,9 +236,11 @@ def test_stages_are_the_select_options():
 	assert set(options) == set(P.STAGES)
 
 
-def test_the_region_default_is_one_value_and_refuses_january_without_a_figure():
+def test_the_region_default_is_one_value_and_refuses_without_a_reviewed_policy(monkeypatch):
 	(region,) = [df for df in fields.SLIP_FIELDS if df["fieldname"] == "custom_vn_payroll_region"]
 	assert region["default"] == str(P.PAYROLL_REGION) == "2"
+	assert P.formulas(JAN, region=P.PAYROLL_REGION)
+	monkeypatch.setattr(P, "VERIFIED_POLICIES", ())
 	with pytest.raises(P.UnverifiedPayrollPolicy):
 		P.formulas(JAN, region=P.PAYROLL_REGION)
 
