@@ -129,6 +129,13 @@ class TestDryRun(LarkImportCase):
 		self.assertIn("employee_read_unrestricted: 1 user(s)", report["apply_problems"])
 		self.assertIn("employees", report["steps"])
 
+	def test_a_dry_run_reports_a_guest_read_rule_on_employee(self):
+		add_permission("Employee", "Guest", 0)
+		update_permission_property("Employee", "Guest", 0, "read", 1)
+		self.run_import()
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertIn("employee_read_public: the Guest role reads Employee", report["apply_problems"])
+
 	def test_a_dry_run_without_a_company_reports_it(self):
 		summary = self.run_import(config={})
 		report = json.loads(self.report.read_text(encoding="utf-8"))

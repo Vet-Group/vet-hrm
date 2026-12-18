@@ -82,13 +82,16 @@ def _guarded(ctx: frappe._dict, step: str, key: str, work) -> str | None:
 SEES_ALL_EMPLOYEES = {"HR Manager", "HR User", "System Manager", "Administrator"}
 
 
+def _employee_read_roles() -> set[str]:
+	table = "Custom DocPerm" if frappe.db.exists("Custom DocPerm", {"parent": "Employee"}) else "DocPerm"
+	return set(frappe.get_all(table, {"parent": "Employee", "permlevel": 0, "read": 1}, pluck="role"))
+
+
 def _unrestricted_employee_readers() -> int:
 	"""Enabled users who read Employee at permlevel 0 through a role other than HR's, without a User Permission that
 	limits them to Employee records. ERPNext lets the role Employee read every profile; once profiles are imported such a
 	user would read all of them. (Limiting it in a has_permission hook needs an erp contract exception: phase 3.)"""
-	table = "Custom DocPerm" if frappe.db.exists("Custom DocPerm", {"parent": "Employee"}) else "DocPerm"
-	roles = set(frappe.get_all(table, {"parent": "Employee", "permlevel": 0, "read": 1}, pluck="role"))
-	roles -= SEES_ALL_EMPLOYEES
+	roles = _employee_read_roles() - SEES_ALL_EMPLOYEES
 	if not roles:
 		return 0
 	users = set(
@@ -131,6 +134,9 @@ def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 	missing = sorted({c for c in conf["companies"].values() if not frappe.db.exists("Company", c)})
 	if missing:
 		problems.append(f"Companies not on this site: {', '.join(missing)}")
+	if "Guest" in _employee_read_roles():
+		# A User Permission cannot limit an anonymous visitor.
+		problems.append("employee_read_public: the Guest role reads Employee")
 	if unrestricted := _unrestricted_employee_readers():
 		problems.append(f"employee_read_unrestricted: {unrestricted} user(s)")
 	if frappe.db.get_single_value("HR Settings", "emp_created_by") != "Employee Number":
