@@ -334,6 +334,16 @@ class TestApply(LarkImportCase):
 			frappe.db.count("Leave Adjustment", {"leave_allocation": moved.name, "docstatus": 1}), 1
 		)
 
+	def test_fractional_days_are_stable_across_runs(self):
+		tables = json.loads(json.dumps(fake.TABLES))
+		leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")
+		leave_a["fields"].update(
+			{"2M_Nghỉ phép (Cộng thêm)": 0.3333, "2M_Ngày phép đã dùng thêm 2 (manual)": 0.3333}
+		)
+		fake.write_dump(self.dump, tables)
+		self.assertEqual(self.apply()["steps"]["leave"], {"created": 2})
+		self.assertEqual(self.apply()["steps"]["leave"], {"unchanged": 2})
+
 	def test_an_adjustment_of_hr_is_never_touched(self):
 		self.apply()
 		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})

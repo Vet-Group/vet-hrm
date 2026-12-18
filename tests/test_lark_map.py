@@ -328,3 +328,14 @@ def test_leave_days_beyond_a_year_skip_the_row(tmp_path, cell):
 	assert {"record": f"{F.LEAVE}:recLeaveTA", "reasons": ["leave_days_out_of_range"]} in planned["report"][
 		"skipped"
 	]["leave"]
+
+
+def test_leave_days_are_rounded_to_the_float_precision(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")
+	leave_a["fields"].update(
+		{"2M_Nghỉ phép (Cộng thêm)": 0.3333, "2M_Ngày phép đã dùng thêm 2 (manual)": "0,3333"}
+	)
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), M.config(CONFIG, date(2026, 12, 18)))
+	a = by_key(planned["leave"])[f"{F.LEAVE}:recLeaveTA"]
+	assert (a["new_leaves_allocated"], a["used"]) == (13.333, 0.333)

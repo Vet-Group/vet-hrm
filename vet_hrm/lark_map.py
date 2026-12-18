@@ -152,6 +152,7 @@ def text(value) -> str:
 	return ""
 
 
+DAY_PRECISION = 3  # Frappe's default float precision (System Settings)
 # A first group starting 1-9: "0.500" and "0,500" are half a day, never five hundred.
 THOUSANDS = re.compile(r"-?[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*")
 
@@ -430,15 +431,16 @@ def leave(
 		"custom_lark_legacy_key": legacy_key(F.LEAVE, record["record_id"]),
 		"from_date": max(date(year, 1, 1), joined or date(year, 1, 1)).isoformat(),
 		"to_date": date(year, 12, 31).isoformat(),
-		"new_leaves_allocated": accrued + (extra or 0),
-		"used": used or 0,
+		# Frappe saves a Float at the system precision (3 by default): round first, so a re-run compares equal.
+		"new_leaves_allocated": round(accrued + (extra or 0), DAY_PRECISION),
+		"used": round(used or 0, DAY_PRECISION),
 		"shortfall": 0,
 		"differs_from_lark": lark is not None and lark + (senior or 0) != accrued,
 	}
 	# hrms refuses a Reduce adjustment beyond the balance (allow_negative aside): the allocation stays, the adjustment
 	# stops at the days allocated and the report counts the days short.
 	if values["used"] > values["new_leaves_allocated"] > 0:
-		values["shortfall"] = values["used"] - values["new_leaves_allocated"]
+		values["shortfall"] = round(values["used"] - values["new_leaves_allocated"], DAY_PRECISION)
 		values["used"] = values["new_leaves_allocated"]
 	return ids[0], values, ([] if values["new_leaves_allocated"] > 0 else ["no_days"])
 
