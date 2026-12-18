@@ -45,6 +45,7 @@ FLAG = "vet_hrm_import_allowed"
 # The import and vet_hrm.identity both write Employees: one of them at a time on a site.
 LOCK = "vet_hrm_lark_import"
 CONFIRMED = "custom_vn_user_confirmed_on"
+CONFIRMED_USER = "custom_vn_confirmed_user"
 PII = DEPENDANT_PERMLEVEL  # personal data: HR Manager and HR User only
 
 
@@ -96,6 +97,15 @@ FIELDS = {
 			"read_only": 1,
 			"no_copy": 1,
 			"insert_after": "custom_lark_user_id",
+		},
+		{
+			"fieldname": CONFIRMED_USER,
+			"label": "Confirmed identity user",
+			"fieldtype": "Link",
+			"options": "User",
+			"read_only": 1,
+			"no_copy": 1,
+			"insert_after": CONFIRMED,
 		},
 		_pii(
 			"custom_vn_identity_section", "Giấy tờ và bảo hiểm", "Section Break", insert_after=DEPENDANT_TABLE

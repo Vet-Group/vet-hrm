@@ -579,7 +579,8 @@ class TestApply(LarkImportCase):
 
 	def test_a_remapping_dump_never_changes_a_bound_user(self):
 		self.apply()
-		identity.provision(dump_dir=str(self.dump), apply=1, confirm=frappe.local.site)
+		with patch.object(identity, "_commit"):
+			identity.provision(dump_dir=str(self.dump), apply=1, confirm=frappe.local.site)
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "user_id"), fake.WORK_EMAIL_A)
 		tables = json.loads(json.dumps(fake.TABLES))
 		tables[F.USERS][0]["fields"]["2M_User Lark"] = [

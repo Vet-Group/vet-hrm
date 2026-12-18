@@ -9,6 +9,7 @@ The plan's report holds counts and record ids only: never a person's name, e-mai
 
 import collections
 import json
+import math
 import os
 import re
 from datetime import UTC, date, datetime, timedelta, timezone
@@ -93,12 +94,21 @@ def load_dump(path) -> dict:
 		if not file.is_file():
 			raise ValueError(f"the dump has no {table_id}.json")
 		records = []
-		for record in json.loads(file.read_text(encoding="utf-8")):
-			fields = record.get("fields") or {}
+		rows = json.loads(file.read_text(encoding="utf-8"))
+		if not isinstance(rows, list):
+			raise ValueError(f"{table_id}.json must be a list")
+		for record in rows:
+			if not isinstance(record, dict):
+				raise ValueError(f"{table_id}.json has a record that is not an object")
+			record_id, fields = record.get("record_id"), record.get("fields", {})
+			if not isinstance(record_id, str) or not record_id:
+				raise ValueError(f"{table_id}.json has a record without record_id")
+			if not isinstance(fields, dict):
+				raise ValueError(f"{table_id}.json has fields that are not an object")
 			dropped += sum(1 for name in fields if name not in allowed)
 			records.append(
 				{
-					"record_id": str(record["record_id"]),
+					"record_id": record_id,
 					"fields": {name: value for name, value in fields.items() if name in allowed},
 				}
 			)
@@ -300,7 +310,8 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 	"""Employee values of a table 20 record, its current position from the latest table 21 row, and its problems:
 	`plan` skips the record on any of them but `NOT_BLOCKING`."""
 	f = record["fields"]
-	last = rows[-1] if rows else {}
+	effective = [row for row in rows if not as_of or (row.get("date") and row["date"] <= as_of)]
+	last = effective[-1] if effective else {}
 	stt = number(f.get("1M_STT"))
 	status_text = text(f.get("4M_Tình trạng LV hiện tại"))
 	status = conf["transfer_status"] if status_text == TRANSFER else WORK_STATUS.get(status_text)
@@ -308,7 +319,7 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 	joined = day(f.get("4M_Ngày gia nhập VET (manual)")) or (min(signed) if signed else None)
 	relieved = day(f.get("4M_NV-Ngày nghỉ việc"))
 	official = min(
-		(row["date"] for row in rows if row.get("stage") == OFFICIAL and row.get("date")), default=None
+		(row["date"] for row in effective if row.get("stage") == OFFICIAL and row.get("date")), default=None
 	)
 	handover = link_ids(f.get("NV-ID Người nhận bàn giao"))
 	values = {
@@ -362,6 +373,10 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 		"custom_vn_si_deregister_reason": text(f.get("2M_BHXH-Lý do báo giảm")) or None,
 	}
 	reasons = [field for field in REQUIRED if not values[field]]
+	dates = [row["date"] for row in rows if row.get("date")]
+	if len(dates) != len(set(dates)):
+		values["internal_work_history"] = []
+		reasons.append("history_same_day_conflict")
 	if not status:
 		reasons.append("status")
 	elif status == "Left" and not relieved:
@@ -475,10 +490,10 @@ def holidays(dump: dict, year: int) -> list[dict]:
 	for record in dump["tables"][F.HOLIDAYS]:
 		f = record["fields"]
 		start = day(f.get("Ngày Dương lịch bắt đầu"))
-		end = day(f.get("Ngày Dương lịch kết thúc")) or start
 		label = text(f.get("Year"))
 		if not start or (label and label != str(year)):
 			continue
+		end = day(f.get("Ngày Dương lịch kết thúc")) or start
 		name, lunar = text(f.get("Tên ngày lễ")), text(f.get("Ngày Âm lịch"))
 		description = f"{name} ({lunar})" if lunar else name
 		for ordinal in range(start.toordinal(), end.toordinal() + 1):
@@ -513,8 +528,9 @@ def lark_users(dump: dict) -> tuple[dict[str, dict], dict[str, list[str]]]:
 		if not ids or not cells:
 			problems["no_user" if ids else "no_employee"].append(legacy_key(F.USERS, record["record_id"]))
 			continue
-		for cell in cells:
-			found.setdefault(ids[0], {})[cell["id"]] = cell
+		for employee_id in set(ids):
+			for cell in cells:
+				found.setdefault(employee_id, {})[cell["id"]] = cell
 	employees_per_user = collections.Counter(user_id for cells in found.values() for user_id in cells)
 	out = {}
 	for record_id, cells in found.items():
@@ -530,8 +546,24 @@ def lark_users(dump: dict) -> tuple[dict[str, dict], dict[str, list[str]]]:
 def stage(record: dict) -> tuple[dict, list[str]]:
 	"""The Employment Type values of a table 1.5 record and its skip reasons."""
 	f = record["fields"]
-	official = number(f.get("Chính thức =1")) == 1
-	coefficient = number(f.get("Tính điểm giai đoạn"))
+	problems = []
+	parsed = {}
+	for field, column in (
+		("custom_vn_is_official", "Chính thức =1"),
+		("custom_vn_tax_method", "Tính điểm giai đoạn"),
+		("custom_vn_standard_day_reduction", "21. NGT-Ngày giảm trừ Công chuẩn"),
+	):
+		raw = f.get(column)
+		value = number(raw)
+		if text(raw) and (value is None or not math.isfinite(value)):
+			problems.append(field)
+			value = None
+		parsed[field] = value
+	flag = parsed["custom_vn_is_official"]
+	if flag not in (None, 0, 1):
+		problems.append("custom_vn_is_official")
+	official = flag == 1
+	coefficient = parsed["custom_vn_tax_method"]
 	if official:
 		tax = TAX_PROGRESSIVE
 	elif not coefficient:
@@ -543,9 +575,14 @@ def stage(record: dict) -> tuple[dict, list[str]]:
 		"custom_vn_stage_code": text(f.get("21. Mã giai đoạn")) or None,
 		"custom_vn_is_official": int(official),
 		"custom_vn_tax_method": tax,
-		"custom_vn_standard_day_reduction": number(f.get("21. NGT-Ngày giảm trừ Công chuẩn")) or 0,
+		"custom_vn_standard_day_reduction": parsed["custom_vn_standard_day_reduction"] or 0,
 	}
-	return values, [field for field in ("employee_type_name", "custom_vn_tax_method") if not values[field]]
+	return values, sorted(
+		set(
+			problems
+			+ [field for field in ("employee_type_name", "custom_vn_tax_method") if not values[field]]
+		)
+	)
 
 
 def approvers(dump: dict) -> dict[tuple[str, str], list[str]]:
@@ -698,16 +735,20 @@ def plan(dump: dict, conf: dict) -> dict:
 		employee_id, row, reasons = dependant(record)
 		if reasons:
 			skip("dependants", F.DEPENDANTS, record["record_id"], reasons)
-		else:
+		elif employee_id is not None:
 			dependants.setdefault(legacy_key(F.EMPLOYEES, employee_id), []).append(row)
+		else:
+			skip("dependants", F.DEPENDANTS, record["record_id"], ["employee"])
 
 	contracts = []
 	for record in tables[F.CONTRACTS]:
 		employee_id, values, reasons = contract(record, employee_of, as_of)
 		if reasons:
 			skip("contracts", F.CONTRACTS, record["record_id"], reasons)
-		else:
+		elif employee_id is not None:
 			contracts.append({**values, "employee_key": legacy_key(F.EMPLOYEES, employee_id)})
+		else:
+			skip("contracts", F.CONTRACTS, record["record_id"], ["employee"])
 
 	allocations, other_years, differs, capped = [], 0, 0, []
 	for record in tables[F.LEAVE]:
@@ -716,6 +757,8 @@ def plan(dump: dict, conf: dict) -> dict:
 			skip("leave", F.LEAVE, record["record_id"], reasons)
 		elif values is None:
 			other_years += 1
+		elif employee_id is None:
+			skip("leave", F.LEAVE, record["record_id"], ["employee"])
 		else:
 			differs += values.pop("differs_from_lark")
 			if shortfall := values.pop("shortfall"):

@@ -28,7 +28,7 @@ from frappe.utils import cint, now_datetime
 from frappe.utils.synchronization import filelock
 
 from vet_hrm import lark_map
-from vet_hrm.lark_import import CONFIRMED, FLAG, KEY, LOCK
+from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER, FLAG, KEY, LOCK
 
 ROW = "vet_hrm_identity_row"
 
@@ -37,7 +37,9 @@ def employee_of(user: str | None) -> str | None:
 	"""The Employee whose confirmed `user_id` is `user`, or None (Guest, an unbound or unconfirmed user)."""
 	if not user or user == "Guest":
 		return None
-	names = frappe.get_all("Employee", {"user_id": user, CONFIRMED: ["is", "set"]}, pluck="name", limit=2)
+	names = frappe.get_all(
+		"Employee", {"user_id": user, CONFIRMED_USER: user, CONFIRMED: ["is", "set"]}, pluck="name", limit=2
+	)
 	return names[0] if len(names) == 1 else None
 
 
@@ -78,6 +80,8 @@ def provision(
 def provision_employee(employee: str) -> dict:
 	"""HR binds one active Employee (a joiner) to its ERP User by its company e-mail."""
 	frappe.only_for("HR Manager")
+	if not isinstance(employee, str) or not employee.strip():
+		raise frappe.ValidationError("employee must be a nonempty Employee identifier")
 	return _provision({}, True, employee)
 
 
@@ -92,7 +96,16 @@ def _provision(lark_emails: dict[str, str], apply: bool, only: str | None) -> di
 				_guarded(report, name, lambda n=name, a=address, c=create: _bind(n, a, c))
 			for name, fix in to_fix.items():
 				_guarded(report, name, lambda n=name, f=fix: _fix(n, **f))
+			try:
+				_commit()
+			except Exception:
+				frappe.db.rollback()
+				raise
 	return report
+
+
+def _commit() -> None:
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- finish the standalone operation before releasing its lock
 
 
 def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
@@ -109,7 +122,7 @@ def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
 	active = frappe.get_all(
 		"Employee",
 		{"status": "Active"},
-		["name", "company_email", "user_id", KEY, CONFIRMED],
+		["name", "company_email", "user_id", KEY, CONFIRMED, CONFIRMED_USER],
 		order_by="name",
 	)
 	bound_to = {  # Employees of any status
@@ -126,7 +139,8 @@ def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
 			identity[row.name] = "email_mismatch"
 		else:
 			identity[row.name] = lark or company or "no_email"
-	per_address = collections.Counter(identity.values())
+	# A refused mismatch still claims both addresses; neither may be assigned to another employee.
+	per_address = collections.Counter(address for claims in known.values() for address in claims)
 	if only and only not in identity:
 		report["refused"]["not_active"].append(only)
 	for row in active:
@@ -140,7 +154,8 @@ def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
 			# A user_id HR set by hand: confirmed once an identity e-mail agrees with it.
 			fix = {
 				"permit": not _permitted(row.name, row.user_id),
-				"confirm": bool(known[row.name]) and not row[CONFIRMED],
+				"confirm": bool(known[row.name])
+				and (not row[CONFIRMED] or row[CONFIRMED_USER] != row.user_id),
 			}
 			if any(fix.values()):
 				report["to_fix"][row.name] = fix
@@ -169,8 +184,13 @@ def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
 
 
 def _permitted(employee: str, user: str) -> bool:
-	return bool(
-		frappe.db.exists("User Permission", {"allow": "Employee", "for_value": employee, "user": user})
+	return any(
+		row.apply_to_all_doctypes or row.applicable_for == "Employee"
+		for row in frappe.get_all(
+			"User Permission",
+			{"allow": "Employee", "for_value": employee, "user": user},
+			["apply_to_all_doctypes", "applicable_for"],
+		)
 	)
 
 
@@ -183,7 +203,12 @@ def _fix(employee: str, permit: bool, confirm: bool) -> None:
 			ignore_permissions=True,
 		)
 	if confirm:
-		frappe.db.set_value("Employee", employee, CONFIRMED, now_datetime(), update_modified=False)
+		frappe.db.set_value(
+			"Employee",
+			employee,
+			{CONFIRMED: now_datetime(), CONFIRMED_USER: frappe.db.get_value("Employee", employee, "user_id")},
+			update_modified=False,
+		)
 
 
 def _bind(employee: str, address: str, create: bool) -> None:
@@ -201,7 +226,8 @@ def _bind(employee: str, address: str, create: bool) -> None:
 	doc.user_id = address
 	doc.create_user_permission = 1
 	doc.set(CONFIRMED, now_datetime())
-	doc.save(ignore_permissions=True)
+	doc.set(CONFIRMED_USER, address)
+	doc.save(ignore_permissions=True, ignore_version=True)
 	# ERPNext adds it only for an editor allowed to write User Permissions.
 	if not _permitted(employee, address):
 		_fix(employee, permit=True, confirm=False)

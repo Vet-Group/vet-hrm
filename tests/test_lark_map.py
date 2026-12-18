@@ -575,3 +575,71 @@ def test_an_invalid_email_is_left_empty_and_counted_not_skipped(tmp_path):
 	# A link around a non-address, or a bracket left over, is not an address either.
 	assert M.email("[[a@b.test](mailto:a@b.test)]") is None and M.email("[a@b.test]") is None
 	assert all(not row["record"].endswith(":recEmpTA") for row in planned["report"]["skipped"]["employees"])
+
+
+def test_one_user_row_linked_to_two_employees_is_ambiguous():
+	tables = copy.deepcopy(fake.TABLES)
+	tables[F.USERS] = [tables[F.USERS][0]]
+	tables[F.USERS][0]["fields"]["NV-ID"] = [{"id": "recEmpTA"}, {"id": "recEmpTB"}]
+	users, problems = M.lark_users({"tables": tables})
+	assert users == {}
+	assert set(problems["lark_user_on_two_employees"]) == {
+		f"{F.EMPLOYEES}:recEmpTA",
+		f"{F.EMPLOYEES}:recEmpTB",
+	}
+
+
+@pytest.mark.parametrize(
+	"column,field,value",
+	[
+		("Tính điểm giai đoạn", "custom_vn_tax_method", "not numeric"),
+		("21. NGT-Ngày giảm trừ Công chuẩn", "custom_vn_standard_day_reduction", float("nan")),
+		("21. NGT-Ngày giảm trừ Công chuẩn", "custom_vn_standard_day_reduction", float("inf")),
+		("Chính thức =1", "custom_vn_is_official", 2),
+	],
+)
+def test_invalid_stage_numbers_are_rejected(column, field, value):
+	record = copy.deepcopy(fake.TABLES[F.STAGES][0])
+	record["fields"][column] = value
+	assert field in M.stage(record)[1]
+
+
+def test_future_history_does_not_set_current_position_or_confirmation():
+	record = copy.deepcopy(fake.TABLES[F.EMPLOYEES][0])
+	rows = [
+		{"date": date(2026, 1, 1), "signed": None, "stage": "Thử việc", "position": "Current"},
+		{"date": date(2027, 1, 1), "signed": None, "stage": M.OFFICIAL, "position": "Future"},
+	]
+	values, reasons = M.employee(record, rows, M.config(CONFIG, date(2026, 12, 18)), date(2026, 12, 18))
+	assert not reasons
+	assert values["custom_vn_position"] == "Current"
+	assert values["final_confirmation_date"] is None
+	assert len(values["internal_work_history"]) == 2
+
+
+def test_same_day_history_conflict_does_not_emit_reversed_intervals():
+	record = copy.deepcopy(fake.TABLES[F.EMPLOYEES][0])
+	rows = [{"date": date(2026, 1, 1), "signed": None}, {"date": date(2026, 1, 1), "signed": None}]
+	values, reasons = M.employee(record, rows, M.config(CONFIG, date(2026, 12, 18)), date(2026, 12, 18))
+	assert "history_same_day_conflict" in reasons
+	assert values["internal_work_history"] == []
+
+
+@pytest.mark.parametrize("record", [{}, {"record_id": None}, {"record_id": ""}, {"record_id": 7}])
+def test_dump_records_need_record_ids(tmp_path, record):
+	tables = copy.deepcopy(fake.TABLES)
+	tables[F.EMPLOYEES] = [record]
+	with pytest.raises(ValueError, match="without record_id"):
+		M.load_dump(fake.write_dump(tmp_path, tables))
+
+
+def test_dump_record_fields_must_be_objects(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	tables[F.EMPLOYEES] = [{"record_id": "recBad", "fields": []}]
+	with pytest.raises(ValueError, match="fields that are not an object"):
+		M.load_dump(fake.write_dump(tmp_path, tables))
+
+
+def test_holiday_without_start_date_is_ignored():
+	dump = {"tables": {F.HOLIDAYS: [{"record_id": "recNoDate", "fields": {"Tên ngày lễ": "Fake"}}]}}
+	assert M.holidays(dump, 2026) == []

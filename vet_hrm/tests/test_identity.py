@@ -5,8 +5,10 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import frappe
+from frappe.permissions import add_user_permission
 from frappe.tests import IntegrationTestCase
 from frappe.utils.file_lock import LockTimeoutError
 from frappe.utils.synchronization import filelock
@@ -52,6 +54,9 @@ class TestIdentity(IntegrationTestCase):
 
 	def setUp(self):
 		super().setUp()
+		commit = patch.object(identity, "_commit")
+		self.commit = commit.start()
+		self.addCleanup(commit.stop)
 		frappe.db.savepoint("identity_test")
 		self.addCleanup(frappe.db.rollback, save_point="identity_test")
 		self.addCleanup(frappe.set_user, "Administrator")
@@ -144,6 +149,68 @@ class TestIdentity(IntegrationTestCase):
 			)
 		)
 		self.assertEqual(identity.employee_of("id-t21@example.test"), name)
+
+	def test_mismatched_employee_claims_still_block_duplicate_binding(self):
+		first = make_employee("ID-T51", "id-t51@example.test", custom_lark_legacy_key=KEY_A)
+		second = make_employee("ID-T52", "id-shared@example.test")
+		report = identity._provision({KEY_A: "id-shared@example.test"}, True, None)
+		self.assertIn(first, report["refused"]["email_mismatch"])
+		self.assertIn(second, report["refused"]["email_on_two_employees"])
+		self.assertIsNone(frappe.db.get_value("Employee", second, "user_id"))
+
+	def test_empty_joiner_selector_never_provisions_everyone(self):
+		name = make_employee("ID-T53", "id-t53@example.test")
+		for selector in ("", " "):
+			with self.assertRaisesRegex(frappe.ValidationError, "nonempty Employee"):
+				identity.provision_employee(selector)
+		self.assertIsNone(frappe.db.get_value("Employee", name, "user_id"))
+
+	def test_rebinding_does_not_reuse_the_old_confirmation(self):
+		name = make_employee("ID-T54", "id-t54@example.test")
+		self.apply(employee=name)
+		make_user("id-rebound@example.test")
+		frappe.db.set_value("Employee", name, "user_id", "id-rebound@example.test")
+		self.assertIsNone(identity.employee_of("id-rebound@example.test"))
+		self.assertIsNone(identity.employee_of("id-t54@example.test"))
+		self.assertIn(name, self.apply(employee=name)["drift"])
+		self.assertEqual(
+			frappe.db.get_value("Employee", name, lark_import.CONFIRMED_USER), "id-t54@example.test"
+		)
+
+	def test_scoped_permission_does_not_satisfy_employee_read_restriction(self):
+		user = make_user("id-t55@example.test")
+		name = make_employee("ID-T55", user, user_id=user, create_user_permission=0)
+		add_user_permission(
+			"Employee", name, user, applicable_for="Leave Application", ignore_permissions=True
+		)
+		self.assertFalse(identity._permitted(name, user))
+		self.assertEqual(self.apply(employee=name)["errors"], [])
+		self.assertTrue(identity._permitted(name, user))
+		self.assertEqual(identity.employee_of(user), name)
+
+	def test_identity_commit_keeps_the_shared_lock(self):
+		name = make_employee("ID-T56", "id-t56@example.test")
+
+		def check_lock():
+			with self.assertRaises(LockTimeoutError):
+				with filelock(lark_import.LOCK, timeout=0):
+					pass
+
+		self.commit.side_effect = check_lock
+		self.assertEqual(self.apply(employee=name)["errors"], [])
+		self.commit.assert_called_once()
+
+	def test_failed_binding_rolls_back_its_user_and_confirmation(self):
+		name = make_employee("ID-T57", "id-t57@example.test")
+		with (
+			patch.object(identity, "_permitted", return_value=False),
+			patch.object(identity, "_fix", side_effect=frappe.ValidationError("fake permission failure")),
+		):
+			report = self.apply(employee=name)
+		self.assertEqual(report["errors"], [{"employee": name, "error": "ValidationError"}])
+		self.assertFalse(frappe.db.exists("User", "id-t57@example.test"))
+		self.assertIsNone(frappe.db.get_value("Employee", name, "user_id"))
+		self.assertFalse(frappe.db.get_value("Employee", name, lark_import.CONFIRMED_USER))
 
 	def test_employee_of_needs_a_confirmed_user(self):
 		self.assertIsNone(identity.employee_of(None))
