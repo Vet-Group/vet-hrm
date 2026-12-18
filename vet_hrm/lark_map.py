@@ -1,0 +1,553 @@
+"""Pure part of the Lark profile import: read the dump, map its records to ERP values, list what is skipped and why.
+
+No frappe here, so the mapping is tested without a site; `lark_import` writes what `plan` returns. A dump is what
+`scripts/dump_lark_hrm.py` writes: `_meta.json` and one `<table_id>.json` (a list of `{"record_id", "fields"}`) per
+table of `lark_fields.ALLOW`. Any field outside the allow-list is dropped on load. Dates are days in Asia/Bangkok.
+
+The plan's report holds counts and record ids only: never a person's name, e-mail, phone or number.
+"""
+
+import json
+import os
+import re
+from datetime import UTC, date, datetime, timedelta, timezone
+from pathlib import Path
+
+from vet_hrm import lark_fields as F
+
+# Asia/Bangkok has had no daylight saving since 1920: a fixed offset needs no tz database (Windows has none).
+TZ = timezone(timedelta(hours=7), "Asia/Bangkok")
+
+# Form of address (table 1.3) or the gender lookup → ERPNext Gender. "Bác" is used for both, so it falls back on the
+# gender lookup.
+GENDER = {
+	"Cô": "Female",
+	"Chị": "Female",
+	"Dì": "Female",
+	"Bà": "Female",
+	"Nữ": "Female",
+	"Anh": "Male",
+	"Chú": "Male",
+	"Ông": "Male",
+	"Cậu": "Male",
+	"Thầy": "Male",
+	"Nam": "Male",
+}
+MARITAL = {"Độc thân": "Single", "Đã kết hôn": "Married"}
+TRANSFER = "Điều chuyển"
+# Table 2.5; a transfer takes config `transfer_status`. An empty status is an employee at work.
+WORK_STATUS = {"": "Active", "Đang làm việc": "Active", "Nghỉ thai sản": "Active", "Đã nghỉ việc": "Left"}
+EMPLOYEE_STATUSES = ("Active", "Inactive", "Suspended", "Left")
+OFFICIAL = "Chính thức"
+# Options of table 23 `4M_HĐ-Loại HĐ`, the Select of VET Employment Contract.contract_type.
+CONTRACT_TYPES = (
+	"Có thời hạn",
+	"Không thời hạn",
+	"Thử việc",
+	"Dịch vụ",
+	"Điện tử",
+	"Lời nói",
+	"Thay đổi chức vụ",
+	"Thay đổi mức đóng BHXH",
+)
+# The companies of the Base: all map to config `company` unless config `companies` says otherwise.
+LARK_COMPANIES = ("VET GROUP", "VET Books", "VETaz")
+CONTRACT_ACTIVE, CONTRACT_EXPIRED = "Còn hiệu lực", "Hết hạn"
+# Fields ERPNext requires on an Employee: a row missing one is skipped.
+REQUIRED = ("employee_number", "first_name", "gender", "date_of_birth", "date_of_joining", "company")
+# A holiday on a Saturday counts half a day from this date (Base rule of table 2.2).
+HALF_SATURDAY_FROM = date(2026, 11, 1)
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
+# ---------------------------------------------------------------- dump and config
+
+
+def load_dump(path) -> dict:
+	"""The records of every allow-listed table by table id, `dumped_at`, the number of dropped fields and the
+	allow-listed fields Lark did not know when the dump was made (`ignored_fields`, by table id)."""
+	root = Path(path)
+	meta_file = root / "_meta.json"
+	if not meta_file.is_file():
+		raise ValueError("the dump has no _meta.json")
+	meta = json.loads(meta_file.read_text(encoding="utf-8"))
+	if meta.get("allow_list_version") != F.VERSION:
+		raise ValueError(
+			f"the dump was made with allow-list version {meta.get('allow_list_version')}, not {F.VERSION}"
+		)
+	dumped_at = moment(meta.get("dumped_at"))
+	if not dumped_at:
+		raise ValueError("_meta.json has no dumped_at")
+	tables, dropped = {}, 0
+	for table_id, allowed in F.ALLOW.items():
+		file = root / f"{table_id}.json"
+		if not file.is_file():
+			raise ValueError(f"the dump has no {table_id}.json")
+		records = []
+		for record in json.loads(file.read_text(encoding="utf-8")):
+			fields = record.get("fields") or {}
+			dropped += sum(1 for name in fields if name not in allowed)
+			records.append(
+				{
+					"record_id": str(record["record_id"]),
+					"fields": {name: value for name, value in fields.items() if name in allowed},
+				}
+			)
+		tables[table_id] = records
+	ignored = {
+		table_id: sorted(names) for table_id, names in (meta.get("ignored_fields") or {}).items() if names
+	}
+	return {"dumped_at": dumped_at, "tables": tables, "dropped_fields": dropped, "ignored_fields": ignored}
+
+
+def write_private(path, text: str) -> None:
+	"""Write `text` to a file only its owner can read (0600): dumps and reports hold personal data or record ids."""
+	fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+	with os.fdopen(fd, "w", encoding="utf-8") as file:
+		file.write(text)
+	os.chmod(path, 0o600)  # a file that existed keeps its old mode through os.open
+
+
+def config(data: dict, as_of: date) -> dict:
+	"""The import's config with its defaults; `as_of` (the dump's day) gives the default year."""
+	company = data.get("company") or None
+	# Owner decision 2026-12-18: every Lark company is the one ERP Company; the Lark name stays on custom_lark_company.
+	companies = data.get("companies") or dict.fromkeys(LARK_COMPANIES, company)
+	if not isinstance(companies, dict):
+		raise ValueError("config.companies must map a Lark company name to an ERP Company")
+	transfer = data.get("transfer_status") or "Active"
+	if transfer not in EMPLOYEE_STATUSES:
+		raise ValueError(f"config.transfer_status must be one of {', '.join(EMPLOYEE_STATUSES)}")
+	year = int(data.get("year") or as_of.year)
+	return {
+		"company": company,
+		"companies": {name: erp for name, erp in companies.items() if erp},
+		"transfer_status": transfer,
+		"leave_type": data.get("leave_type") or "Phép năm",
+		"year": year,
+		"holiday_list_name": data.get("holiday_list_name") or f"VET {year}",
+	}
+
+
+# ---------------------------------------------------------------- cells
+
+
+def text(value) -> str:
+	"""The text a cell shows: text segments joined, a select or link by its text, a number as text."""
+	if value is None or isinstance(value, bool):
+		return ""
+	if isinstance(value, int | float):
+		return str(int(value)) if float(value).is_integer() else str(value)
+	if isinstance(value, str):
+		return value.strip()
+	if isinstance(value, dict):
+		for key in ("text", "name", "value"):
+			if value.get(key) not in (None, ""):
+				return text(value[key])
+		return ""
+	if isinstance(value, list):
+		if value and all(isinstance(item, dict) and "type" in item for item in value):
+			return "".join(str(item.get("text") or "") for item in value).strip()  # rich-text segments
+		return ", ".join(part for part in (text(item) for item in value) if part)
+	return ""
+
+
+DAY_PRECISION = 3  # Frappe's default float precision (System Settings)
+# A first group starting 1-9: "0.500" and "0,500" are half a day, never five hundred.
+THOUSANDS = re.compile(r"-?[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*")
+
+
+def number(value) -> float | None:
+	"""A Lark number cell (a number, or text from a formula). In text, a separator followed by groups of exactly three
+	digits, after a first group starting 1-9, is a thousands separator ("1,234", "1.234.567"); with both "," and "."
+	the last one is the decimal mark; otherwise a comma is a decimal comma ("0,5", "0,500")."""
+	if isinstance(value, int | float) and not isinstance(value, bool):
+		return float(value)
+	raw = text(value).replace(" ", "")
+	if not raw:
+		return None
+	if "," in raw and "." in raw:
+		decimal = max(",", ".", key=raw.rindex)
+		raw = raw.replace("." if decimal == "," else ",", "").replace(",", ".")
+	elif THOUSANDS.fullmatch(raw):
+		raw = raw.replace(",", "").replace(".", "")
+	else:
+		raw = raw.replace(",", ".")
+	try:
+		return float(raw)
+	except ValueError:
+		return None
+
+
+def link_ids(value) -> list[str]:
+	"""The Lark record ids a link cell points at, whatever its shape (ids, `{"id"}` objects, `link_record_ids`)."""
+	if isinstance(value, str):
+		return [value] if value.startswith("rec") else []
+	if isinstance(value, list):
+		return [rid for item in value for rid in link_ids(item)]
+	if isinstance(value, dict):
+		for key in ("link_record_ids", "record_ids"):
+			if key in value:
+				return link_ids(value[key])
+		return link_ids(value.get("record_id") or value.get("id"))
+	return []
+
+
+def moment(value) -> datetime | None:
+	"""A Lark time as an aware datetime: epoch milliseconds, or ISO text (Asia/Bangkok when it has no offset)."""
+	if isinstance(value, int | float) and not isinstance(value, bool):
+		return datetime.fromtimestamp(value / 1000, UTC)
+	raw = text(value).replace("/", "-")
+	if not raw:
+		return None
+	if raw.isdigit():
+		return datetime.fromtimestamp(int(raw) / 1000, UTC)
+	try:
+		parsed = datetime.fromisoformat(raw)
+	except ValueError:
+		return None
+	return parsed if parsed.tzinfo else parsed.replace(tzinfo=TZ)
+
+
+def day(value) -> date | None:
+	"""The Asia/Bangkok day of a Lark date or time."""
+	parsed = moment(value)
+	return parsed.astimezone(TZ).date() if parsed else None
+
+
+def iso(value: date | None) -> str | None:
+	return value.isoformat() if value else None
+
+
+def email(value) -> str | None:
+	address = text(value).lower()
+	return address if EMAIL.fullmatch(address) else None
+
+
+def legacy_key(table_id: str, record_id: str) -> str:
+	return f"{table_id}:{record_id}"
+
+
+# ---------------------------------------------------------------- rows
+
+
+def history(dump: dict) -> tuple[dict[str, list[dict]], dict[str, str]]:
+	"""Table 21 rows by employee record id (oldest first), and the employee record id of each table 21 record."""
+	by_employee: dict[str, list[dict]] = {}
+	employee_of: dict[str, str] = {}
+	for record in dump["tables"][F.HISTORY]:
+		f = record["fields"]
+		ids = link_ids(f.get("NV-ID"))
+		if not ids:
+			continue
+		employee_of[record["record_id"]] = ids[0]
+		by_employee.setdefault(ids[0], []).append(
+			{
+				"date": day(f.get("4M_Ngày áp dụng")),
+				"department": text(f.get("4M_LS-Phòng ban")),
+				"designation": text(f.get("4M_LS-Chức danh")),
+				"company": text(f.get("4M_LS-Công ty")),
+				"branch": text(f.get("4M_LS Chi nhánh")),
+				"stage": text(f.get("4M_LS-Giai đoạn")),
+				"marital": text(f.get("4M_Tình trạng hôn nhân 1 (mới)")),
+				"dependants": number(f.get("2M_NPT-Số người 2 (manual))")),
+				"signed": day(f.get("2M_HĐLĐ Ngày ký (manual)")),
+			}
+		)
+	for rows in by_employee.values():
+		rows.sort(key=lambda row: row["date"] or date.min)
+	return by_employee, employee_of
+
+
+def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = None) -> tuple[dict, list[str]]:
+	"""Employee values of a table 20 record, its current position from the latest table 21 row, and the reasons it
+	cannot be imported (empty when it can)."""
+	f = record["fields"]
+	last = rows[-1] if rows else {}
+	stt = number(f.get("1M_STT"))
+	status_text = text(f.get("4M_Tình trạng LV hiện tại"))
+	status = conf["transfer_status"] if status_text == TRANSFER else WORK_STATUS.get(status_text)
+	signed = [row["signed"] for row in rows if row["signed"]]
+	joined = day(f.get("4M_Ngày gia nhập VET (manual)")) or (min(signed) if signed else None)
+	relieved = day(f.get("4M_NV-Ngày nghỉ việc"))
+	values = {
+		"custom_lark_legacy_key": legacy_key(F.EMPLOYEES, record["record_id"]),
+		"employee_number": text(f.get("2M_NV-ID (manual)")) or (f"VET{int(stt)}" if stt else ""),
+		"first_name": text(f.get("2M_CN-Họ và tên 2 (manual)")),
+		"gender": GENDER.get(text(f.get("4M_Danh xưng"))) or GENDER.get(text(f.get("4L_CN-Giới tính"))),
+		"date_of_birth": iso(day(f.get("4M_Ngày sinh"))),
+		"date_of_joining": iso(joined),
+		# No company in Lark (no history row, or an empty cell): config `company`; an unknown one: skipped.
+		"company": conf["companies"].get(last["company"]) if last.get("company") else conf["company"],
+		"custom_lark_company": last.get("company") or None,
+		"status": status,
+		"relieving_date": iso(relieved),
+		"department_name": last.get("department") or text(f.get("4M_Phòng ban (NS nhập)")),
+		"designation": last.get("designation") or None,
+		"branch": last.get("branch") or None,
+		"employment_type": last.get("stage") or None,
+		"marital_status": MARITAL.get(
+			text(f.get("4M_CN-Tình trạng hôn nhân 2 (manual)")) or last.get("marital", "")
+		),
+		"personal_email": email(f.get("4M_CN-Email cá nhân")),
+		"company_email": email(f.get("4M_CN-Email công ty")),
+		"cell_number": text(f.get("4M_Số điện thoại 2 (manual)")) or None,
+		"custom_vn_dependants": int(last.get("dependants") or 0),
+	}
+	reasons = [field for field in REQUIRED if not values[field]]
+	if not status:
+		reasons.append("status")
+	elif status == "Left" and not relieved:
+		reasons.append("relieving_date")
+	# ERPNext's own Employee checks, named here instead of a bare error type at insert.
+	born = day(f.get("4M_Ngày sinh"))
+	if born and as_of and born > as_of:
+		reasons.append("date_of_birth_in_future")
+	if born and joined and born > joined:
+		reasons.append("date_of_birth_after_joining")
+	if relieved and joined and relieved < joined:
+		reasons.append("relieving_before_joining")
+	for field, cell in (("personal_email", "4M_CN-Email cá nhân"), ("company_email", "4M_CN-Email công ty")):
+		if text(f.get(cell)) and not values[field]:
+			reasons.append(f"{field}_invalid")
+	return values, reasons
+
+
+def dependant(record: dict) -> tuple[str | None, dict, list[str]]:
+	"""The employee record id, the `VET Employee Dependant` row and the skip reasons of a table 22 record."""
+	f = record["fields"]
+	ids = link_ids(f.get("NV-ID"))
+	row = {
+		"lark_legacy_key": legacy_key(F.DEPENDANTS, record["record_id"]),
+		"full_name": text(f.get("4M_Tên NPT")),
+		"relation": text(f.get("4M_Vai trò của NPT với NS")) or None,
+		"birth_date": iso(day(f.get("4M_BHXH-Năm sinh"))),
+		"tax_id": text(f.get("4M_Mã số thuế TNCN")) or None,
+		"registered_from": iso(day(f.get("4M_NPT-Ngày báo tăng"))),
+	}
+	reasons = ([] if ids else ["employee"]) + ([] if row["full_name"] else ["full_name"])
+	return (ids[0] if ids else None), row, reasons
+
+
+def contract(record: dict, employee_of: dict[str, str], as_of: date) -> tuple[str | None, dict, list[str]]:
+	"""The employee record id (through the linked table 21 row), the `VET Employment Contract` values and the skip
+	reasons of a table 23 record. The status is as of the dump's day."""
+	f = record["fields"]
+	history_ids = link_ids(f.get("LS-ID"))
+	employee_id = employee_of.get(history_ids[0]) if history_ids else None
+	stt = number(f.get("1M_STT"))
+	kind = text(f.get("4M_HĐ-Loại HĐ"))
+	end = day(f.get("4M_VB Ngày kết thúc"))
+	values = {
+		"lark_legacy_key": legacy_key(F.CONTRACTS, record["record_id"]),
+		"contract_type": kind or None,
+		"contract_number": f"VB{int(stt)}" if stt else None,
+		"sign_date": iso(day(f.get("2M_ Ngày ban hành"))),
+		"start_date": iso(day(f.get("4M_VB Ngày bắt đầu"))),
+		"end_date": iso(end),
+		"status": CONTRACT_EXPIRED if end and end < as_of else CONTRACT_ACTIVE,
+	}
+	reasons = []
+	if not employee_id:
+		reasons.append("employee")
+	if not values["start_date"]:
+		reasons.append("start_date")
+	if kind and kind not in CONTRACT_TYPES:
+		reasons.append("contract_type")
+	return employee_id, values, reasons
+
+
+def holidays(dump: dict, year: int) -> list[dict]:
+	"""One Holiday row per day of each table 2.2 range in `year`, by date."""
+	out: dict[date, dict] = {}
+	for record in dump["tables"][F.HOLIDAYS]:
+		f = record["fields"]
+		start = day(f.get("Ngày Dương lịch bắt đầu"))
+		end = day(f.get("Ngày Dương lịch kết thúc")) or start
+		label = text(f.get("Year"))
+		if not start or (label and label != str(year)):
+			continue
+		name, lunar = text(f.get("Tên ngày lễ")), text(f.get("Ngày Âm lịch"))
+		description = f"{name} ({lunar})" if lunar else name
+		for ordinal in range(start.toordinal(), end.toordinal() + 1):
+			current = date.fromordinal(ordinal)
+			if current.year == year:
+				out[current] = {
+					"holiday_date": current.isoformat(),
+					"description": description,
+					"is_half_day": int(current.weekday() == 5 and current >= HALF_SATURDAY_FROM),
+				}
+	return [out[key] for key in sorted(out)]
+
+
+def accrued_days(year: int, official: date | None, joined: date | None, as_of: date) -> int:
+	"""Leave days earned this year by `as_of`: one a month from the month of the official contract (or January), plus
+	one when the employee joined more than five years before. The Base's "14 workdays" test needs attendance (phase 3)."""
+	months = 0
+	if official and official.year <= year:
+		start = max(official, date(year, 1, 1))
+		end = min(as_of, date(year, 12, 31))
+		months = max(0, (end.year - start.year) * 12 + end.month - start.month + 1)
+	senior = bool(joined) and (as_of.year - 5, as_of.month, as_of.day) > (
+		joined.year,
+		joined.month,
+		joined.day,
+	)
+	return months + int(senior)
+
+
+def leave(
+	record: dict,
+	rows_of: dict[str, list[dict]],
+	joined_of: dict[str, date | None],
+	conf: dict,
+	as_of: date,
+	relieved_of: dict[str, date | None] | None = None,
+) -> tuple[str | None, dict | None, list[str]]:
+	"""The employee record id, the allocation values and the skip reasons of a table 26 record of `conf["year"]`;
+	(None, None, []) for a row of another year. Extra days ("Cộng thêm": last year's leftover and manual extras) go
+	into the allocation, because hrms allows one Leave Adjustment per allocation: that one reduces by the days used.
+	Nothing accrues after the relieving date."""
+	f = record["fields"]
+	created = day(f.get("1F_Thời gian tạo"))
+	year = conf["year"]
+	if not created or created.year != year:
+		return None, None, []
+	ids = link_ids(f.get("NV-ID"))
+	if not ids:
+		return None, None, ["employee"]
+	rows = rows_of.get(ids[0], [])
+	official = min((row["date"] for row in rows if row["stage"] == OFFICIAL and row["date"]), default=None)
+	joined = joined_of.get(ids[0])
+	relieved = (relieved_of or {}).get(ids[0])
+	accrued = accrued_days(year, official, joined, min(as_of, relieved) if relieved else as_of)
+	lark = number(f.get("1F_Số phép từ đầu năm 3 (final)"))
+	extra, used = (
+		number(f.get("2M_Nghỉ phép (Cộng thêm)")),
+		number(f.get("2M_Ngày phép đã dùng thêm 2 (manual)")),
+	)
+	senior = number(f.get("1F_2. Thâm niên trên 5 năm"))
+	if any(abs(v) > 366 for v in (lark, extra, used, senior) if v is not None):
+		return ids[0], None, ["leave_days_out_of_range"]  # a misread number, not a year of leave
+	values = {
+		"custom_lark_legacy_key": legacy_key(F.LEAVE, record["record_id"]),
+		"from_date": max(date(year, 1, 1), joined or date(year, 1, 1)).isoformat(),
+		"to_date": date(year, 12, 31).isoformat(),
+		# Frappe saves a Float at the system precision (3 by default): round first, so a re-run compares equal.
+		"new_leaves_allocated": round(accrued + (extra or 0), DAY_PRECISION),
+		"used": round(used or 0, DAY_PRECISION),
+		"shortfall": 0,
+		"differs_from_lark": lark is not None and lark + (senior or 0) != accrued,
+	}
+	# hrms refuses a Reduce adjustment beyond the balance (allow_negative aside): the allocation stays, the adjustment
+	# stops at the days allocated and the report counts the days short.
+	if values["used"] > values["new_leaves_allocated"] > 0:
+		values["shortfall"] = round(values["used"] - values["new_leaves_allocated"], DAY_PRECISION)
+		values["used"] = values["new_leaves_allocated"]
+	return ids[0], values, ([] if values["new_leaves_allocated"] > 0 else ["no_days"])
+
+
+# ---------------------------------------------------------------- plan
+
+
+def plan(dump: dict, conf: dict) -> dict:
+	"""Everything the import writes, as plain values, with the skipped records and their reasons."""
+	as_of = dump["dumped_at"].astimezone(TZ).date()
+	tables = dump["tables"]
+	skipped: dict[str, list[dict]] = {}
+	unmapped: set[str] = set()
+
+	def skip(step: str, table_id: str, record_id: str, reasons: list[str]) -> None:
+		skipped.setdefault(step, []).append({"record": legacy_key(table_id, record_id), "reasons": reasons})
+
+	departments, dropped_departments = set(), []
+	for record in tables[F.DEPARTMENTS]:
+		name, lark_company = text(record["fields"].get("Phòng ban")), text(record["fields"].get("Công ty"))
+		company = conf["companies"].get(lark_company) if lark_company else conf["company"]
+		if name and company:
+			departments.add((name, company))
+		else:
+			dropped_departments.append(legacy_key(F.DEPARTMENTS, record["record_id"]))
+			if lark_company and not company:
+				unmapped.add(lark_company)
+
+	rows_of, employee_of = history(dump)
+	employees, joined_of, relieved_of = [], {}, {}
+	for record in tables[F.EMPLOYEES]:
+		rows = rows_of.get(record["record_id"], [])
+		values, reasons = employee(record, rows, conf, as_of)
+		if rows and rows[-1]["company"] and not values["company"]:
+			unmapped.add(rows[-1]["company"])
+		joined_of[record["record_id"]] = (
+			date.fromisoformat(values["date_of_joining"]) if values["date_of_joining"] else None
+		)
+		relieved_of[record["record_id"]] = (
+			date.fromisoformat(values["relieving_date"]) if values["relieving_date"] else None
+		)
+		if reasons:
+			skip("employees", F.EMPLOYEES, record["record_id"], reasons)
+		else:
+			employees.append(values)
+
+	dependants: dict[str, list[dict]] = {}
+	for record in tables[F.DEPENDANTS]:
+		employee_id, row, reasons = dependant(record)
+		if reasons:
+			skip("dependants", F.DEPENDANTS, record["record_id"], reasons)
+		else:
+			dependants.setdefault(legacy_key(F.EMPLOYEES, employee_id), []).append(row)
+
+	contracts = []
+	for record in tables[F.CONTRACTS]:
+		employee_id, values, reasons = contract(record, employee_of, as_of)
+		if reasons:
+			skip("contracts", F.CONTRACTS, record["record_id"], reasons)
+		else:
+			contracts.append({**values, "employee_key": legacy_key(F.EMPLOYEES, employee_id)})
+
+	allocations, other_years, differs, capped = [], 0, 0, []
+	for record in tables[F.LEAVE]:
+		employee_id, values, reasons = leave(record, rows_of, joined_of, conf, as_of, relieved_of)
+		if reasons:
+			skip("leave", F.LEAVE, record["record_id"], reasons)
+		elif values is None:
+			other_years += 1
+		else:
+			differs += values.pop("differs_from_lark")
+			if shortfall := values.pop("shortfall"):
+				capped.append(
+					{
+						"record": values["custom_lark_legacy_key"],
+						"reasons": ["used_exceeds_allocation"],
+						"shortfall": shortfall,
+					}
+				)
+			allocations.append({**values, "employee_key": legacy_key(F.EMPLOYEES, employee_id)})
+
+	return {
+		"as_of": as_of,
+		"departments": sorted(departments),
+		"designations": sorted(
+			{row["designation"] for rows in rows_of.values() for row in rows if row["designation"]}
+		),
+		"branches": sorted({v["branch"] for v in employees if v["branch"]}),
+		"employment_types": sorted({v["employment_type"] for v in employees if v["employment_type"]}),
+		"employees": employees,
+		"dependants": dependants,
+		"contracts": contracts,
+		"holidays": holidays(dump, conf["year"]),
+		"leave": allocations,
+		"report": {
+			"dumped_at": dump["dumped_at"].isoformat(),
+			"year": conf["year"],
+			"dropped_fields": dump["dropped_fields"],
+			"ignored_fields": dump["ignored_fields"],  # field names of the allow-list, no values
+			"read": {table_id: len(records) for table_id, records in tables.items()},
+			"unmapped_companies": sorted(unmapped),  # Lark company names: organisations, not people
+			"dropped_departments": dropped_departments,  # no name, or a company not mapped
+			"leave_other_years": other_years,
+			"leave_accrual_differs_from_lark": differs,
+			"leave_used_exceeds_allocation": capped,  # record ids and day counts only
+			"skipped": skipped,
+		},
+	}

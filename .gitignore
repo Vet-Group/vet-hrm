@@ -2,3 +2,6 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .ruff_cache/
+# Lark HRM dumps and import reports hold personal data: never in a repository.
+lark-hrm-dump*/
+lark-hrm-report*.json

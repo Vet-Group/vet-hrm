@@ -1,7 +1,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from vet_hrm.setup import install
+from vet_hrm.setup import DEPENDANT_PERMLEVEL, REMINDERS, install
 
 
 class TestInstall(IntegrationTestCase):
@@ -26,3 +26,44 @@ class TestInstall(IntegrationTestCase):
 		)
 		self.assertEqual(tuple(memo), (1, 1))
 		self.assertIn("TNTT <= 10000000", frappe.db.get_value("Salary Component", "Thue TNCN", "formula"))
+
+	def test_lark_import_fields_and_hr_only_permlevel(self):
+		install()
+		for doctype in ("Employee", "Department", "Designation", "Holiday List", "Leave Allocation"):
+			field = frappe.get_meta(doctype).get_field("custom_lark_legacy_key")
+			self.assertEqual((field.unique, field.read_only, field.permlevel), (1, 1, 0), doctype)
+		table = frappe.get_meta("Employee").get_field("custom_vn_dependant_details")
+		self.assertEqual((table.options, table.permlevel), ("VET Employee Dependant", DEPENDANT_PERMLEVEL))
+		levels = {df.permlevel for df in frappe.get_meta("VET Employee Dependant").fields}
+		self.assertEqual(levels, {DEPENDANT_PERMLEVEL})
+		self.assertEqual(frappe.get_meta("Employee").get_field("custom_lark_company").read_only, 1)
+		rules = frappe.get_all(
+			"Custom DocPerm",
+			filters={"parent": "Employee", "permlevel": DEPENDANT_PERMLEVEL},
+			fields=["role", "read", "write"],
+		)
+		self.assertEqual(
+			sorted((r.role, r.read, r.write) for r in rules), [("HR Manager", 1, 1), ("HR User", 1, 1)]
+		)
+		contract = {p.role for p in frappe.get_meta("VET Employment Contract").permissions}
+		self.assertEqual(contract, {"HR Manager", "HR User"})
+
+	def test_no_rule_at_level_1_and_an_hr_change_is_kept(self):
+		install()
+		self.assertFalse(frappe.db.exists("Custom DocPerm", {"parent": "Employee", "permlevel": 1}))
+		rule = frappe.db.get_value(
+			"Custom DocPerm", {"parent": "Employee", "role": "HR User", "permlevel": DEPENDANT_PERMLEVEL}
+		)
+		frappe.db.set_value("Custom DocPerm", rule, "write", 0)
+		install()  # a later migrate
+		self.assertEqual(frappe.db.get_value("Custom DocPerm", rule, "write"), 0)
+
+	def test_hr_reminders_are_turned_off_once(self):
+		from vet_hrm.patches import turn_off_hr_reminders
+
+		for field in REMINDERS:
+			frappe.db.set_single_value("HR Settings", field, 1)
+		install()  # a later migrate leaves HR's choice
+		self.assertEqual({frappe.db.get_single_value("HR Settings", f) for f in REMINDERS}, {1})
+		turn_off_hr_reminders.execute()
+		self.assertEqual({frappe.db.get_single_value("HR Settings", f) for f in REMINDERS}, {0})

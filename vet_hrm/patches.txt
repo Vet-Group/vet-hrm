@@ -8,3 +8,9 @@
 # --- payroll setup (begin) ---
 vet_hrm.patches.payroll_setup
 # --- payroll setup (end) ---
+# --- lark profile import (begin) ---
+vet_hrm.patches.lark_import_setup
+# --- lark profile import (end) ---
+# --- hr reminders off (begin) ---
+vet_hrm.patches.turn_off_hr_reminders
+# --- hr reminders off (end) ---

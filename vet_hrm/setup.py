@@ -1,4 +1,5 @@
-"""Install-time payroll setup: the Employee fields and the salary components the Vietnamese payroll needs.
+"""Install-time setup: the Employee fields and the salary components the Vietnamese payroll needs, and the fields the
+Lark profile import (`lark_import`) matches and fills.
 
 Safe to run again: it creates what is missing and leaves what exists. Accounts and salary structures stay per company
 and are set up by HR, not here.
@@ -6,6 +7,7 @@ and are set up by HR, not here.
 
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+from frappe.permissions import add_permission, update_permission_property
 
 from vet_hrm import vn_pit
 
@@ -27,6 +29,47 @@ EMPLOYEE_FIELDS = {
 		},
 	]
 }
+
+# The Lark record a row was imported from (`<table_id>:<record_id>`, or `<table_id>:<value>` for a master made from a
+# value): what a later import matches on.
+LEGACY_KEY = {
+	"fieldname": "custom_lark_legacy_key",
+	"label": "Mã Lark",
+	"fieldtype": "Data",
+	"unique": 1,
+	"read_only": 1,
+	"no_copy": 1,
+}
+DEPENDANT_TABLE = "custom_vn_dependant_details"
+# The Employee table field and every field of VET Employee Dependant: a level no other app uses, so a rule another app
+# or HR adds at level 1 never opens dependants.
+DEPENDANT_PERMLEVEL = 7
+LARK_FIELDS = {
+	"Employee": [
+		{**LEGACY_KEY, "insert_after": "employee_number"},
+		{
+			"fieldname": "custom_lark_company",
+			"label": "Công ty (Lark)",
+			"fieldtype": "Data",
+			"read_only": 1,
+			"no_copy": 1,
+			"insert_after": "company",
+		},
+		# Personal data of third persons: a level of its own that only HR Manager and HR User read (PERMLEVEL_ROLES).
+		{
+			"fieldname": DEPENDANT_TABLE,
+			"label": "Người phụ thuộc",
+			"fieldtype": "Table",
+			"options": "VET Employee Dependant",
+			"permlevel": DEPENDANT_PERMLEVEL,
+			"insert_after": "custom_vn_pit_commitment",
+		},
+	],
+	**{
+		doctype: [LEGACY_KEY] for doctype in ("Department", "Designation", "Holiday List", "Leave Allocation")
+	},
+}
+PERMLEVEL_ROLES = ("HR Manager", "HR User")
 
 _LATEST = vn_pit.latest()
 
@@ -88,9 +131,32 @@ SALARY_COMPONENTS = (
 )
 
 
+# hrms e-mails every employee about a colleague's birthday or work anniversary (personal data) and holidays: off until
+# HR turns them back on in HR Settings.
+REMINDERS = ("send_birthday_reminders", "send_work_anniversary_reminders", "send_holiday_reminders")
+
+
+def turn_off_reminders():
+	"""Once per site: at the app's install and by its patch, never on a later migrate."""
+	meta = frappe.get_meta("HR Settings")
+	for field in REMINDERS:
+		if meta.has_field(field):
+			frappe.db.set_single_value("HR Settings", field, 0)
+
+
 def install():
 	# update=True puts the labels back if HR edited them.
 	create_custom_fields(EMPLOYEE_FIELDS, update=True)
+	create_custom_fields(LARK_FIELDS, update=True)
+	if frappe.flags.in_install == "vet_hrm":  # the app's own install, not a patch that runs install again
+		turn_off_reminders()
+	for role in PERMLEVEL_ROLES:
+		# Only when missing: a rule HR changed since (write removed, say) is left as it is.
+		if not frappe.db.exists(
+			"Custom DocPerm", {"parent": "Employee", "role": role, "permlevel": DEPENDANT_PERMLEVEL}
+		):
+			add_permission("Employee", role, permlevel=DEPENDANT_PERMLEVEL)
+			update_permission_property("Employee", role, DEPENDANT_PERMLEVEL, "write", 1)
 	for name, abbr, kind, extra in SALARY_COMPONENTS:
 		if frappe.db.exists("Salary Component", name):
 			continue
