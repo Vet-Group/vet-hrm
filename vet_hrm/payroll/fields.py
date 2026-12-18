@@ -5,6 +5,8 @@ Pure data, no Frappe: the payroll patch creates the fields, the formulas of `vn_
 check their levels. Amounts sit at the pay level and never in a list, a filter or the global search.
 """
 
+from vet_hrm.vn_payroll import PAYROLL_REGION
+
 PAY = 8  # the field level of pay amounts (HR roles and the pay viewer read it)
 
 # Set on each Salary Slip before `insert()`; hrms merges the slip into the formula context, so the components read
@@ -16,6 +18,8 @@ SLIP_FIELDS = [
 		"fieldtype": "Int",
 		"read_only": 1,
 		"no_copy": 1,
+		# hrms makes queued Payroll Entry slips without the slip fields: the default gives them the region.
+		"default": str(PAYROLL_REGION),
 		"insert_after": "payment_days",
 	},
 	{

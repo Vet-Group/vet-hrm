@@ -40,14 +40,18 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 
 **Not production-ready.** Candidate statutory figures are not authorization to calculate pay. No reviewed payroll
 policy ships yet: `vn_payroll.VERIFIED_POLICIES` is empty. Structure creation and VET Salary Slip validation fail
-closed for an unverified period or a missing/unverified region, including slips using previously stored formulas.
+closed for an unverified period or a cleared/unverified region, including slips using previously stored formulas.
 The server-owned `vet_hrm_payroll_companies` site-config list defines covered companies; every slip in that scope
 is checked even if all structure/component labels change. Structure creation requires enrollment. Unrelated-company
-slips without VET components are unaffected. There is no production region default, test-mode bypass, or user-settable approval flag. The tests explicitly inject
-bounded synthetic policies; green arithmetic tests do not verify law.
+slips without VET components are unaffected. There is no test-mode bypass or user-settable approval flag. The tests
+explicitly inject bounded synthetic policies; green arithmetic tests do not verify law.
 
 - `vet_hrm/vn_payroll.py` separates reference candidates (with source/TODO comments) from reviewed, date-bounded
   policies. `formulas`, `caps`, `contribution` and `evaluate` require a reviewed period and explicit region.
+- Region: `vn_payroll.PAYROLL_REGION` is the one setting, region I for now (owner decision 2026-12-18, provisional
+  until accounting confirms). It is the default of the slip field `custom_vn_payroll_region`, so queued Payroll Entry
+  slips get it, and of `make_structures`. The field default is written by the one-time patch: changing the region
+  later needs a patch that updates the field and new structures for the new region.
 - `vet_hrm/payroll/fields.py` defines `SLIP_FIELDS`, including `custom_vn_payroll_region`, and SSA amount fields at
   level 8 without list/search exposure. `custom_vn_stage_code` supports attendance and insurance, not proof of the
   legal tax regime: contract duration and residency must determine that regime before production use.
@@ -59,9 +63,10 @@ bounded synthetic policies; green arithmetic tests do not verify law.
   incompatible component flags cause refusal rather than silently changing HR configuration. It currently refuses because no policy is approved. Component accounts remain accounting's.
 - Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
   Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
-  region must also reach every draft before validation**. Native queued creation does not supply this custom field;
-  production integration must address that, not use the synthetic field default from the tests.
-- Employer contributions and TNTT are memo lines, excluded from both totals and accounts.
+  region must also reach every draft before validation**. The field default `PAYROLL_REGION` supplies it.
+- Employer contributions, TNTT and PIT (TNCN, TNCN10) are memo lines, excluded from both totals and accounts. PIT is
+  for reference only (owner decision 2026-12-18): accounting withholds and files it in MISA AMIS, and the slip's net
+  pay never deducts it. The validation still recomputes and checks its amount.
 - One validation boundary runs on every covered slip save and submit (`refuse_unverified_payroll`): reviewed policy
   for the period and region; structure company, exact earning and deduction order, component identity, empty
   conditions, period formulas and flags; live Salary Component metadata; then the saved lines. Statutory deductions
@@ -77,13 +82,13 @@ bounded synthetic policies; green arithmetic tests do not verify law.
   this PR does not independently verify that text or treat an unknown later change as a verified rule.
 - Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
   insufficient; non-resident withholding must not silently use resident rules.
-- The member union fee and SSA exemption flag are still missing. Current waived rows do not justify removing this
-  requirement. Employer union levy memo lines are separate and remain subject to legal verification.
 - Qualified cash-uniform exemption with the annual cap/pro-rata allowance is still missing. PCK must not be presumed
   all uniform, but taxing the whole allowance is not an accepted replacement either; explicit qualifying inputs and
   tracking are needed.
-- PIT memo/withheld/employer-borne treatment remains an accounting decision. Current fixture deductions do not settle
-  it. The access baseline integration and production queued-run orchestration are also pending.
+- The access baseline integration and production queued-run orchestration are pending.
+
+Closed by owner decision (2026-12-18, accounting to reconfirm): no employee union fee is collected, so the app has no
+union-fee deduction. The employer union levy memo line (`KPCD_DN`) is separate and its rate stays TODO-verify.
 
 Historical parallel-run overrides, automatic mid-month splitting, filing and payment orchestration are outside this
 structure patch under the cutover plan; the requirements above are not.

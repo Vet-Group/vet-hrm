@@ -101,11 +101,6 @@ class TestPayrollStructure(IntegrationTestCase):
 		cls.policy_patch = patch.object(vn_payroll, "VERIFIED_POLICIES", fake.policies())
 		cls.policy_patch.start()
 		cls.addClassCleanup(cls.policy_patch.stop)
-		# Explicit synthetic region for native queued slip creation, not a production field default.
-		old_default = frappe.db.get_value("Custom Field", "Salary Slip-custom_vn_payroll_region", "default")
-		cls.addClassCleanup(cls._restore_region, old_default)
-		frappe.db.set_value("Custom Field", "Salary Slip-custom_vn_payroll_region", "default", "1")
-		frappe.clear_cache(doctype="Salary Slip")
 		frappe.db.set_single_value("Payroll Settings", "email_salary_slip_to_employee", 0)
 		cls.company = frappe.get_doc("Company", COMPANY)
 		cls.structures = dict(
@@ -127,12 +122,6 @@ class TestPayrollStructure(IntegrationTestCase):
 				{"company": COMPANY, "account": cls.expense if kind == "Earning" else cls.withheld},
 			)
 			component.save(ignore_permissions=True)
-
-	@staticmethod
-	def _restore_region(value):
-		frappe.db.set_value("Custom Field", "Salary Slip-custom_vn_payroll_region", "default", value)
-		frappe.clear_cache(doctype="Salary Slip")
-		assert frappe.get_meta("Salary Slip").get_field("custom_vn_payroll_region").default == value
 
 	@classmethod
 	def _account(cls, name: str) -> str:
@@ -156,6 +145,8 @@ class TestPayrollStructure(IntegrationTestCase):
 				self.assertEqual(field.fieldtype, df["fieldtype"], (doctype, df["fieldname"]))
 				if df["fieldtype"] == "Currency":
 					self.assertEqual((field.permlevel, field.in_list_view), (PAY, 0), df["fieldname"])
+		region = frappe.get_meta("Salary Slip").get_field("custom_vn_payroll_region")
+		self.assertEqual(region.default, str(vn_payroll.PAYROLL_REGION))
 		formulas = vn_payroll.common_formulas(vn_payroll.latest())
 		for name, abbr, _kind, extra in SALARY_COMPONENTS:
 			component = frappe.get_doc("Salary Component", name)
@@ -343,7 +334,7 @@ class TestPayrollStructure(IntegrationTestCase):
 			self.assertEqual([r.abbr for r in doc.deductions], list(vn_payroll.STRUCTURES[regime][1]))
 			for r in doc.earnings + doc.deductions:
 				self.assertEqual((r.formula, r.depends_on_payment_days), (formulas[r.abbr], 0), r.abbr)
-				memo = r.abbr in ("TNTT", *vn_payroll.EMPLOYER_MEMO)
+				memo = r.abbr in ("TNTT", "TNCN", "TNCN10", *vn_payroll.EMPLOYER_MEMO)
 				self.assertEqual(
 					(r.do_not_include_in_total, r.do_not_include_in_accounts), (memo, memo), r.abbr
 				)
@@ -389,6 +380,7 @@ class TestPayrollStructure(IntegrationTestCase):
 		)
 
 		# The payroll run then sets the slip fields on a draft and saves it: the lines equal the pure rules.
+		pit_shown = 0
 		for person in people[:DRAFTED]:
 			slip = frappe.get_doc("Salary Slip", made[person.employee])
 			slip.update({**person.days, "custom_vn_insured": person.insured})
@@ -408,6 +400,12 @@ class TestPayrollStructure(IntegrationTestCase):
 			)
 			lines = {d.abbr: d.amount for d in slip.earnings + slip.deductions}
 			self.assertEqual(lines, {k: v for k, v in expected.items() if v}, person.employee)
+			# PIT is shown for reference only: accounting withholds it outside the payroll.
+			withheld = sum(d.amount for d in slip.deductions if not d.do_not_include_in_total)
+			self.assertEqual(slip.total_deduction, withheld, person.employee)
+			self.assertEqual(slip.net_pay, slip.gross_pay - withheld, person.employee)
+			pit_shown += lines.get("TNCN", 0) + lines.get("TNCN10", 0)
+		self.assertGreater(pit_shown, 0)  # some drafted slip shows PIT, so the net-pay checks above cover it
 
 		with patch("frappe.enqueue", run_now):
 			entry.submit_salary_slips()

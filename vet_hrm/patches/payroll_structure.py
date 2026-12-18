@@ -64,7 +64,7 @@ def sync_components() -> None:
 		).insert(ignore_permissions=True)
 
 
-def make_structures(company: str, day=None, region: int | None = None) -> list[str]:
+def make_structures(company: str, day=None, region: int = vn_payroll.PAYROLL_REGION) -> list[str]:
 	"""The structures of both regimes for the rule period of `day` (default: the latest), submitted; an existing one
 	is left as it is. Returns their names."""
 	if company not in covered_companies():
@@ -172,8 +172,8 @@ def check_structure(structure, day, region, company=None):
 	definitions = {abbr: (name, kind, extra) for name, abbr, kind, extra in SALARY_COMPONENTS}
 	for row in earnings + deductions:
 		abbr = row.get("abbr")
-		name, _kind, _extra = definitions[abbr]
-		memo = abbr in ("TNTT", *vn_payroll.EMPLOYER_MEMO)
+		name, _kind, extra = definitions[abbr]
+		memo = bool(extra.get("do_not_include_in_total"))
 		if (
 			row.get("salary_component") != name
 			or row.get("condition")

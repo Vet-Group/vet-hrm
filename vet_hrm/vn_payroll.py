@@ -45,9 +45,12 @@ SI_CAP_MULTIPLE = 20
 HI_CAP_MULTIPLE = 20  # TODO-verify: 20 x base salary, health insurance law not read
 UI_CAP_MULTIPLE = 20  # TODO-verify: 20 x regional minimum wage, employment law not read
 
-# No office region is assumed. The payroll run must supply the reviewed region for every slip.
+# The payroll region of every slip and structure unless one is set explicitly. Provisional owner decision
+# (2026-12-18): region I until accounting confirms it; this is the one value to change. A slip whose region is
+# cleared still refuses.
+PAYROLL_REGION = 1
 # No policy is approved yet. Add a bounded, source-reviewed policy only after every required statutory input and
-# the resident/contract, uniform and union requirements are resolved; never promote a candidate just to unblock pay.
+# the resident/contract and uniform requirements are resolved; never promote a candidate just to unblock pay.
 VERIFIED_POLICIES = ()
 
 
