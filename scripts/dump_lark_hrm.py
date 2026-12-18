@@ -1,16 +1,17 @@
-"""Dump the phase 1 tables of the Lark Base HRM for `vet_hrm.lark_import`, keeping only allow-listed fields.
+"""Dump the HR tables of the Lark Base HRM for `vet_hrm.lark_import`, keeping only allow-listed fields.
 
-Runs on an admin machine with lark-cli signed in to an account that can read the Base, never on the ERP host:
+Runs where lark-cli can read the Base: an admin machine signed in as a user, or the nightly job of the ERP host with the
+HRM Lark app's tenant token (`--as bot`):
 
-    LARK_HRM_BASE_TOKEN=<Base id> python scripts/dump_lark_hrm.py --out <dir> [--profile <lark-cli profile>]
+    LARK_HRM_BASE_TOKEN=<Base id> python scripts/dump_lark_hrm.py --out <dir> [--profile <lark-cli profile>] [--as bot]
 
 Writes `<dir>/<table_id>.json` (a list of `{"record_id", "fields"}`) for each table of `vet_hrm.lark_fields.ALLOW` and
 `<dir>/_meta.json` (`dumped_at`, the table ids, the allow-list version, and the allow-listed fields Lark did not
 know). lark-cli is asked for the allow-listed fields only (`--field-id`), and any other field in its answer is dropped
 too. Read-only: it only lists records. The dump holds personal data: the folder is 0700 and every file 0600, lark-cli's
 raw pages live in a temporary folder removed on any exit, and an --out inside a git work tree is refused. Copy it to the
-ERP host only for an import the PO ordered, and delete it afterwards. The Base id comes from LARK_HRM_BASE_TOKEN (or
---base-token) and is never echoed.
+ERP host only for an import the PO ordered (the nightly job dumps to a tmpfs there), and delete it afterwards. The Base
+id comes from LARK_HRM_BASE_TOKEN (or --base-token) and is never echoed.
 """
 
 import argparse
@@ -175,6 +176,7 @@ def main() -> None:
 	parser.add_argument("--base-token", default=os.environ.get(TOKEN_ENV))
 	parser.add_argument("--profile")
 	parser.add_argument("--lark-cli", dest="cli")
+	parser.add_argument("--as", dest="identity", choices=("user", "bot"), default="user")
 	parser.add_argument(
 		"--allow-missing-fields",
 		action="store_true",
@@ -186,7 +188,7 @@ def main() -> None:
 	base_args = [args.cli or lark_cli()]
 	if args.profile:
 		base_args += ["--profile", args.profile]
-	base_args += ["base", "+record-list", "--base-token", args.base_token, "--as", "user"]
+	base_args += ["base", "+record-list", "--base-token", args.base_token, "--as", args.identity]
 	meta = dump(args.out, base_args, allow_missing_fields=args.allow_missing_fields)
 	if meta["ignored_fields"]:
 		print(f"allow-listed fields Lark did not know: {meta['ignored_fields']}", file=sys.stderr)

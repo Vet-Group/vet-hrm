@@ -14,3 +14,6 @@ vet_hrm.patches.lark_import_setup
 # --- hr reminders off (begin) ---
 vet_hrm.patches.turn_off_hr_reminders
 # --- hr reminders off (end) ---
+# --- lark import and identity (begin) ---
+vet_hrm.patches.lark_profile_v2
+# --- lark import and identity (end) ---

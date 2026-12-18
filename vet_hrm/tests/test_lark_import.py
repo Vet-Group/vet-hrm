@@ -11,9 +11,11 @@ from unittest.mock import patch
 import frappe
 from frappe.permissions import add_permission, update_permission_property
 from frappe.tests import IntegrationTestCase
+from frappe.utils.file_lock import LockTimeoutError
+from frappe.utils.synchronization import filelock
 from hrms.utils.holiday_list import get_holiday_list_for_employee
 
-from vet_hrm import lark_import
+from vet_hrm import identity, lark_import
 from vet_hrm import lark_map as M
 from vet_hrm.tests import fake_lark_dump as fake
 
@@ -213,21 +215,51 @@ class TestApply(LarkImportCase):
 		b = frappe.get_doc("Employee", "NV-T002")
 		self.assertEqual((b.status, str(b.relieving_date)), ("Left", "2026-06-30"))
 		self.assertFalse(frappe.db.exists("Employee", "NV-T003"))  # no birth date
+		# Allow-list v2: personal data, education, work history, the Lark user, the handover colleague.
+		self.assertEqual(
+			(a.custom_vn_citizen_id, a.custom_vn_social_insurance_no, a.custom_vn_si_registered),
+			("CCCDFAKE0001", "BHXHFAKE0001", 1),
+		)
+		self.assertEqual((a.custom_vn_work_status, a.custom_vn_position), ("Đang làm việc", "Nhân viên"))
+		self.assertEqual((a.custom_lark_user_id, a.user_id), (fake.LARK_USER_A, None))
+		self.assertEqual(str(a.final_confirmation_date), "2025-03-01")
+		self.assertEqual([e.qualification for e in a.education], ["Đại học", "Bằng cấp - chứng chỉ khác"])
+		self.assertEqual(
+			[
+				(str(h.from_date), str(h.to_date or ""), h.department, h.branch)
+				for h in a.internal_work_history
+			],
+			[("2025-01-01", "2025-02-28", a.department, None), ("2025-03-01", "", a.department, fake.BRANCH)],
+		)
+		self.assertEqual(b.custom_handover_to, "NV-T001")
+		self.assertEqual(
+			frappe.db.get_value(
+				"Employment Type", "Thử việc", ["custom_vn_stage_code", "custom_vn_tax_method"]
+			),
+			("TV", "10%"),
+		)
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(report["missing_from_dump"], {"employees": [], "contracts": [], "departments": []})
+		self.assertEqual(report["changed"], {})
 
 		contracts = frappe.get_all(
-			"VET Employment Contract", filters={"employee": "NV-T001"}, fields=["contract_number", "status"]
+			"VET Employment Contract",
+			filters={"employee": "NV-T001"},
+			fields=["contract_number", "status", "document_kind"],
 		)
 		self.assertEqual(
-			sorted((c.contract_number, c.status) for c in contracts),
-			[("VB11", M.CONTRACT_EXPIRED), ("VB12", M.CONTRACT_ACTIVE)],
+			sorted((c.contract_number, c.status, c.document_kind) for c in contracts),
+			[("VB11", M.CONTRACT_EXPIRED, "Hợp đồng lao động"), ("VB12", M.CONTRACT_ACTIVE, None)],
 		)
 
 		holidays = frappe.get_doc("Holiday List", "VET 2026").holidays
-		self.assertEqual(len(holidays), 3)
+		self.assertEqual(len(holidays), 3 + 52)  # and every Sunday as the weekly day off
 		self.assertEqual([h.is_half_day for h in holidays if str(h.holiday_date) == "2026-12-26"], [1])
-		self.assertEqual(summary["steps"]["holiday_assignment"], {"created": 1})
-		# hrms resolves the employee's holidays through the company assignment.
+		self.assertEqual(sum(h.weekly_off for h in holidays), 52)
+		self.assertEqual(summary["steps"]["holiday_assignment"], {"created": 2})
+		# hrms resolves the employee's holidays through the company assignment, next year's list from 1 January.
 		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2026-07-01"), "VET 2026")
+		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2027-01-02"), "VET 2027")
 
 		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
 		self.assertEqual((allocation.docstatus, allocation.new_leaves_allocated), (1, 15))
@@ -274,8 +306,10 @@ class TestApply(LarkImportCase):
 		).submit()
 		before = frappe.db.count("Holiday List Assignment")
 		summary = self.apply()
-		self.assertEqual(summary["steps"]["holiday_assignment"], {"holiday_assignment_conflict": 1})
-		self.assertEqual(frappe.db.count("Holiday List Assignment"), before)
+		self.assertEqual(
+			summary["steps"]["holiday_assignment"], {"holiday_assignment_conflict": 1, "created": 1}
+		)
+		self.assertEqual(frappe.db.count("Holiday List Assignment"), before + 1)  # next year's only
 		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2026-07-01"), other.name)
 
 	def test_a_changed_lark_value_updates_the_record(self):
@@ -289,6 +323,13 @@ class TestApply(LarkImportCase):
 			summary = self.apply()
 		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0000000009")
+		# The report names the field that changed, never its value.
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(
+			report["changed"],
+			{"employees": [{"record": f"{F.EMPLOYEES}:recEmpTA", "fields": ["cell_number"]}]},
+		)
+		self.assert_report_has_no_personal_value()
 		# No timeline entry shows imported values.
 		imported = frappe.get_all(
 			"Employee", filters={lark_import.KEY: ["is", "set"]}, pluck="name"
@@ -500,6 +541,51 @@ class TestApply(LarkImportCase):
 			self.apply()
 		self.assertEqual(counts(), before)
 
+	def test_a_dump_without_an_employee_lists_it_and_changes_nothing(self):
+		self.apply()
+		tables = json.loads(json.dumps(fake.TABLES))
+		tables[F.EMPLOYEES] = [r for r in tables[F.EMPLOYEES] if r["record_id"] != "recEmpTA"]
+		fake.write_dump(self.dump, tables)
+		before = counts()
+		summary = self.apply()
+		self.assertEqual(counts(), before)
+		self.assertEqual(summary["errors"], 0)
+		for step, result in summary["steps"].items():
+			self.assertEqual(set(result) - {"unchanged"}, set(), step)
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(report["missing_from_dump"]["employees"], [f"{F.EMPLOYEES}:recEmpTA"])
+		self.assertTrue(frappe.db.exists("Employee", "NV-T001"))
+
+	def test_a_second_apply_fails_on_the_lock_before_any_write(self):
+		before = counts()
+		with filelock(lark_import.LOCK, timeout=0):
+			with self.assertRaises(LockTimeoutError):
+				self.apply()
+		self.assertEqual(counts(), before)
+		self.assertFalse(self.report.exists())
+
+	def test_a_remapping_dump_never_changes_a_bound_user(self):
+		self.apply()
+		identity.provision(dump_dir=str(self.dump), apply=1, confirm=frappe.local.site)
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "user_id"), fake.WORK_EMAIL_A)
+		tables = json.loads(json.dumps(fake.TABLES))
+		tables[F.USERS][0]["fields"]["2M_User Lark"] = [
+			{"id": "ou_fake_user_other", "enterprise_email": "test.other@example.test"}
+		]
+		fake.write_dump(self.dump, tables)
+		self.assertEqual(self.apply()["errors"], 0)
+		self.assertEqual(
+			frappe.db.get_value("Employee", "NV-T001", ["user_id", "custom_lark_user_id"]),
+			(fake.WORK_EMAIL_A, "ou_fake_user_other"),
+		)
+		self.assertIn("NV-T001", identity.provision(dump_dir=str(self.dump))["drift"])
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "user_id"), fake.WORK_EMAIL_A)
+
+	def test_apply_is_refused_while_a_field_of_the_patch_is_missing(self):
+		with patch.object(lark_import, "_missing_fields", return_value=["Employee.custom_vn_citizen_id"]):
+			with self.assertRaisesRegex(frappe.ValidationError, "fields missing, run bench migrate"):
+				self.apply()
+
 	def test_apply_is_refused_without_its_guards(self):
 		before = counts()
 		with self.assertRaisesRegex(frappe.ValidationError, "confirm must be the site name"):
@@ -579,6 +665,10 @@ class TestAccess(LarkImportCase):
 		text = json.dumps(record.get("custom_vn_dependant_details") or [], default=str)
 		self.assertNotIn("Test Dependant A1", text)
 		self.assertNotIn("TAXFAKE0001", text)
+		# Personal data of allow-list v2 sits at the HR-only level.
+		text = json.dumps(record, default=str)
+		self.assertNotIn("CCCDFAKE0001", text)
+		self.assertNotIn("BHXHFAKE0001", text)
 		try:
 			contracts = frappe.get_list("VET Employment Contract", fields=["name", "contract_number"])
 		except frappe.PermissionError:
@@ -595,4 +685,5 @@ class TestAccess(LarkImportCase):
 		self.assertEqual(
 			[(r["full_name"], r["tax_id"]) for r in rows], [("Test Dependant A1", "TAXFAKE0001")]
 		)
+		self.assertEqual(self.employee_as_read()["custom_vn_citizen_id"], "CCCDFAKE0001")
 		self.assertEqual(len(frappe.get_list("VET Employment Contract", filters={"employee": "NV-T001"})), 2)

@@ -40,6 +40,12 @@ TRANSFER = "Điều chuyển"
 WORK_STATUS = {"": "Active", "Đang làm việc": "Active", "Nghỉ thai sản": "Active", "Đã nghỉ việc": "Left"}
 EMPLOYEE_STATUSES = ("Active", "Inactive", "Suspended", "Left")
 OFFICIAL = "Chính thức"
+# Options of table 23 `4M_Loại tài liệu`, the Select of VET Employment Contract.document_kind.
+DOCUMENT_KINDS = ("Quyết định", "Hợp đồng lao động", "Phụ lục hợp đồng")
+# Options of table 2.5, the Select of Employee.custom_vn_work_status ("Nghỉ thai sản" keeps the Employee Active).
+WORK_STATUSES = ("Đang làm việc", "Điều chuyển", "Đã nghỉ việc", "Nghỉ thai sản")
+# Table 1.5: the tax method of a stage that is not official comes from its coefficient (0.1 = 10 % withheld, empty = none).
+TAX_PROGRESSIVE, TAX_TEN_PERCENT, TAX_NONE = "Progressive", "10%", "None"
 # Options of table 23 `4M_HĐ-Loại HĐ`, the Select of VET Employment Contract.contract_type.
 CONTRACT_TYPES = (
 	"Có thời hạn",
@@ -59,6 +65,8 @@ REQUIRED = ("employee_number", "first_name", "gender", "date_of_birth", "date_of
 # A holiday on a Saturday counts half a day from this date (Base rule of table 2.2).
 HALF_SATURDAY_FROM = date(2026, 11, 1)
 EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")  # only shapes ERPNext accepts
+PHONE = re.compile(r"[0-9 +_\-,.*#()]{1,20}")  # what Frappe accepts in a Phone field
+SUNDAY = "Chủ nhật"
 
 
 # ---------------------------------------------------------------- dump and config
@@ -231,6 +239,27 @@ def email(value) -> str | None:
 	return address if EMAIL.fullmatch(address) else None
 
 
+def phone(value) -> str | None:
+	cell = text(value)
+	return cell if PHONE.fullmatch(cell) else None
+
+
+def checked(value) -> int:
+	"""A Lark checkbox cell as 0 or 1."""
+	return int(value is True or text(value).lower() in ("true", "1"))
+
+
+def users(value) -> list[dict]:
+	"""The Lark users of a user cell (`[{"id", "name"}]` from lark-cli); an e-mail rides along only when the dump
+	added one (`enterprise_email`, the address the Lark login of ERP links by, or `email`)."""
+	cells = value if isinstance(value, list) else [value]
+	return [
+		{"id": str(cell["id"]), "email": email(cell.get("enterprise_email") or cell.get("email"))}
+		for cell in cells
+		if isinstance(cell, dict) and cell.get("id")
+	]
+
+
 def legacy_key(table_id: str, record_id: str) -> str:
 	return f"{table_id}:{record_id}"
 
@@ -253,6 +282,7 @@ def history(dump: dict) -> tuple[dict[str, list[dict]], dict[str, str]]:
 				"date": day(f.get("4M_Ngày áp dụng")),
 				"department": text(f.get("4M_LS-Phòng ban")),
 				"designation": text(f.get("4M_LS-Chức danh")),
+				"position": text(f.get("4M_LS-Chức vụ")),
 				"company": text(f.get("4M_LS-Công ty")),
 				"branch": text(f.get("4M_LS Chi nhánh")),
 				"stage": text(f.get("4M_LS-Giai đoạn")),
@@ -277,6 +307,10 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 	signed = [row["signed"] for row in rows if row["signed"]]
 	joined = day(f.get("4M_Ngày gia nhập VET (manual)")) or (min(signed) if signed else None)
 	relieved = day(f.get("4M_NV-Ngày nghỉ việc"))
+	official = min(
+		(row["date"] for row in rows if row.get("stage") == OFFICIAL and row.get("date")), default=None
+	)
+	handover = link_ids(f.get("NV-ID Người nhận bàn giao"))
 	values = {
 		"custom_lark_legacy_key": legacy_key(F.EMPLOYEES, record["record_id"]),
 		"employee_number": text(f.get("2M_NV-ID (manual)")) or (f"VET{int(stt)}" if stt else ""),
@@ -300,6 +334,32 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 		"company_email": email(f.get("4M_CN-Email công ty")),
 		"cell_number": text(f.get("4M_Số điện thoại 2 (manual)")) or None,
 		"custom_vn_dependants": int(last.get("dependants") or 0),
+		"custom_vn_work_status": status_text or None,
+		"custom_vn_position": last.get("position") or None,
+		# Formula fields of the Base are recomputed from their inputs, never copied.
+		"final_confirmation_date": iso(official),
+		"custom_probation_start": iso(day(f.get("2M_TV-Bắt đầu thử việc (manual)"))),
+		"scheduled_confirmation_date": iso(day(f.get("2M_TV-Kết thúc thử việc (manual)"))),
+		"resignation_letter_date": iso(day(f.get("4M_NV-Ngày nộp đơn xin nghỉ"))),
+		"reason_for_leaving": text(f.get("4M_NV-Lý do nghỉ việc")) or None,
+		"bio": text(f.get("Công việc đã làm và vị trí đảm nhận trước khi vào VET")) or None,
+		"education": education(f),
+		"internal_work_history": work_history(rows, conf),
+		"handover_key": legacy_key(F.EMPLOYEES, handover[0]) if handover else None,
+		# Personal data (permlevel 7: HR only).
+		"emergency_phone_number": phone(f.get("4M_Số điện thoại liên hệ khẩn cấp")),
+		"permanent_address": text(f.get("4M_CN-Địa chỉ thường trú")) or None,
+		"current_address": text(f.get("4M_CN-Địa chỉ tạm trú")) or None,
+		"custom_vn_citizen_id": text(f.get("4M_CN-Số CCCD/Mã định danh")) or None,
+		"custom_vn_citizen_id_date": iso(day(f.get("4M_CN-Ngày cấp"))),
+		"custom_vn_citizen_id_place": text(f.get("4M_CN-Nơi cấp")) or None,
+		"custom_vn_hometown_province": text(f.get("4M_CN-Tỉnh Thành Nơi sinh/ Quê quán")) or None,
+		"custom_vn_hometown_ward": text(f.get("4M_CN-Phường Xã Quê quán")) or None,
+		"custom_vn_social_insurance_no": text(f.get("4M_BHXH-Số sổ BHXH")) or None,
+		"custom_vn_health_insurance_place": text(f.get("4M_BHXH-Nơi đăng ký khám chữa bệnh")) or None,
+		"custom_vn_si_registered": checked(f.get("2M_BHXH-Đã báo tăng")),
+		"custom_vn_si_deregistered_on": iso(day(f.get("2M_BHXH-Ngày báo giảm"))),
+		"custom_vn_si_deregister_reason": text(f.get("2M_BHXH-Lý do báo giảm")) or None,
 	}
 	reasons = [field for field in REQUIRED if not values[field]]
 	if not status:
@@ -314,10 +374,50 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 		reasons.append("date_of_birth_after_joining")
 	if relieved and joined and relieved < joined:
 		reasons.append("relieving_before_joining")
-	for field, cell in (("personal_email", "4M_CN-Email cá nhân"), ("company_email", "4M_CN-Email công ty")):
+	for field, cell in (
+		("personal_email", "4M_CN-Email cá nhân"),
+		("company_email", "4M_CN-Email công ty"),
+		("emergency_phone_number", "4M_Số điện thoại liên hệ khẩn cấp"),
+	):
 		if text(f.get(cell)) and not values[field]:
 			reasons.append(f"{field}_invalid")
 	return values, reasons
+
+
+def education(f: dict) -> list[dict]:
+	"""`Employee.education` rows of a table 20 record: the degree, then the other certificates, if any."""
+	school, level, major = (
+		text(f.get("4M_CN-Trường Đại học")),
+		text(f.get("4M_CN-Trình độ")),
+		text(f.get("4M_CN-Chuyên ngành")),
+	)
+	rows = []
+	if school or level or major:
+		rows.append(
+			{"school_univ": school or None, "qualification": level or None, "maj_opt_subj": major or None}
+		)
+	if other := text(f.get("4M_CN-Bằng cấp - chứng chỉ khác (nếu có)")):
+		rows.append(
+			{"school_univ": None, "qualification": "Bằng cấp - chứng chỉ khác", "maj_opt_subj": other}
+		)
+	return rows
+
+
+def work_history(rows: list[dict], conf: dict) -> list[dict]:
+	"""`Employee.internal_work_history`: one row per dated table 21 row, each ending the day before the next starts.
+	The department is a name and a company here; the import turns it into the Department."""
+	dated = [row for row in rows if row.get("date")]
+	return [
+		{
+			"from_date": iso(row["date"]),
+			"to_date": iso(dated[i + 1]["date"] - timedelta(days=1)) if i + 1 < len(dated) else None,
+			"department_name": row.get("department") or None,
+			"company": conf["companies"].get(row["company"]) if row.get("company") else conf["company"],
+			"designation": row.get("designation") or None,
+			"branch": row.get("branch") or None,
+		}
+		for i, row in enumerate(dated)
+	]
 
 
 def dependant(record: dict) -> tuple[str | None, dict, list[str]]:
@@ -344,10 +444,12 @@ def contract(record: dict, employee_of: dict[str, str], as_of: date) -> tuple[st
 	employee_id = employee_of.get(history_ids[0]) if history_ids else None
 	stt = number(f.get("1M_STT"))
 	kind = text(f.get("4M_HĐ-Loại HĐ"))
+	document = text(f.get("4M_Loại tài liệu"))
 	end = day(f.get("4M_VB Ngày kết thúc"))
 	values = {
 		"lark_legacy_key": legacy_key(F.CONTRACTS, record["record_id"]),
 		"contract_type": kind or None,
+		"document_kind": document or None,
 		"contract_number": f"VB{int(stt)}" if stt else None,
 		"sign_date": iso(day(f.get("2M_ Ngày ban hành"))),
 		"start_date": iso(day(f.get("4M_VB Ngày bắt đầu"))),
@@ -361,11 +463,14 @@ def contract(record: dict, employee_of: dict[str, str], as_of: date) -> tuple[st
 		reasons.append("start_date")
 	if kind and kind not in CONTRACT_TYPES:
 		reasons.append("contract_type")
+	if document and document not in DOCUMENT_KINDS:
+		reasons.append("document_kind")
 	return employee_id, values, reasons
 
 
 def holidays(dump: dict, year: int) -> list[dict]:
-	"""One Holiday row per day of each table 2.2 range in `year`, by date."""
+	"""One Holiday row per day of each table 2.2 range in `year`, and every other Sunday of the year as the weekly day
+	off (hrms counts a leave day only outside the list), by date; [] when Lark has no holiday in `year`."""
 	out: dict[date, dict] = {}
 	for record in dump["tables"][F.HOLIDAYS]:
 		f = record["fields"]
@@ -383,8 +488,74 @@ def holidays(dump: dict, year: int) -> list[dict]:
 					"holiday_date": current.isoformat(),
 					"description": description,
 					"is_half_day": int(current.weekday() == 5 and current >= HALF_SATURDAY_FROM),
+					"weekly_off": 0,
 				}
+	if not out:
+		return []
+	sunday = date(year, 1, 1) + timedelta(days=(6 - date(year, 1, 1).weekday()) % 7)
+	while sunday.year == year:
+		out.setdefault(
+			sunday,
+			{"holiday_date": sunday.isoformat(), "description": SUNDAY, "is_half_day": 0, "weekly_off": 1},
+		)
+		sunday += timedelta(days=7)
 	return [out[key] for key in sorted(out)]
+
+
+def lark_users(dump: dict) -> tuple[dict[str, dict], dict[str, list[str]]]:
+	"""The one Lark user (`{"id", "email"}`) of each employee record id from table 19, and what is left out by reason:
+	an employee with two Lark users or a Lark user on two employees gets none (one Lark user per employee)."""
+	found: dict[str, dict[str, dict]] = {}
+	problems = collections.defaultdict(list)
+	for record in dump["tables"][F.USERS]:
+		f = record["fields"]
+		ids, cells = link_ids(f.get("NV-ID")), users(f.get("2M_User Lark"))
+		if not ids or not cells:
+			problems["no_user" if ids else "no_employee"].append(legacy_key(F.USERS, record["record_id"]))
+			continue
+		for cell in cells:
+			found.setdefault(ids[0], {})[cell["id"]] = cell
+	employees_per_user = collections.Counter(user_id for cells in found.values() for user_id in cells)
+	out = {}
+	for record_id, cells in found.items():
+		if len(cells) > 1:
+			problems["employee_with_two_lark_users"].append(legacy_key(F.EMPLOYEES, record_id))
+		elif employees_per_user[next(iter(cells))] > 1:
+			problems["lark_user_on_two_employees"].append(legacy_key(F.EMPLOYEES, record_id))
+		else:
+			out[record_id] = next(iter(cells.values()))
+	return out, dict(problems)
+
+
+def stage(record: dict) -> tuple[dict, list[str]]:
+	"""The Employment Type values of a table 1.5 record and its skip reasons."""
+	f = record["fields"]
+	official = number(f.get("Chính thức =1")) == 1
+	coefficient = number(f.get("Tính điểm giai đoạn"))
+	if official:
+		tax = TAX_PROGRESSIVE
+	elif not coefficient:
+		tax = TAX_NONE
+	else:
+		tax = TAX_TEN_PERCENT if abs(coefficient - 0.1) < 1e-9 else None
+	values = {
+		"employee_type_name": text(f.get("21. Giai đoạn")),
+		"custom_vn_stage_code": text(f.get("21. Mã giai đoạn")) or None,
+		"custom_vn_is_official": int(official),
+		"custom_vn_tax_method": tax,
+		"custom_vn_standard_day_reduction": number(f.get("21. NGT-Ngày giảm trừ Công chuẩn")) or 0,
+	}
+	return values, [field for field in ("employee_type_name", "custom_vn_tax_method") if not values[field]]
+
+
+def approvers(dump: dict) -> dict[tuple[str, str], list[str]]:
+	"""Table 53: the Lark user ids approving the requests of a (department, title), for ERP's leave approvers."""
+	out: dict[tuple[str, str], list[str]] = {}
+	for record in dump["tables"][F.DEPARTMENTS]:
+		f = record["fields"]
+		ids = out.setdefault((text(f.get("Phòng ban")), text(f.get("Chức danh"))), [])
+		ids += [cell["id"] for cell in users(f.get("Người duyệt")) if cell["id"] not in ids]
+	return {pair: ids for pair, ids in out.items() if ids}
 
 
 def accrued_days(year: int, official: date | None, joined: date | None, as_of: date) -> int:
@@ -457,7 +628,7 @@ def leave(
 # ---------------------------------------------------------------- plan
 
 
-NOT_BLOCKING = {"personal_email_invalid", "company_email_invalid"}
+NOT_BLOCKING = {"personal_email_invalid", "company_email_invalid", "emergency_phone_number_invalid"}
 
 
 def plan(dump: dict, conf: dict) -> dict:
@@ -481,11 +652,25 @@ def plan(dump: dict, conf: dict) -> dict:
 			if lark_company and not company:
 				unmapped.add(lark_company)
 
+	stages = []
+	for record in tables[F.STAGES]:
+		values, reasons = stage(record)
+		if reasons:
+			skip("stages", F.STAGES, record["record_id"], reasons)
+		else:
+			stages.append(values)
+
 	rows_of, employee_of = history(dump)
+	users_of, user_problems = lark_users(dump)
 	employees, joined_of, relieved_of, emptied = [], {}, {}, collections.defaultdict(list)
+	lark_emails = {}
 	for record in tables[F.EMPLOYEES]:
 		rows = rows_of.get(record["record_id"], [])
 		values, reasons = employee(record, rows, conf, as_of)
+		user = users_of.get(record["record_id"])
+		values["custom_lark_user_id"] = user["id"] if user else None
+		if user and user["email"]:
+			lark_emails[values["custom_lark_legacy_key"]] = user["email"]
 		if rows and rows[-1]["company"] and not values["company"]:
 			unmapped.add(rows[-1]["company"])
 		joined_of[record["record_id"]] = (
@@ -546,13 +731,24 @@ def plan(dump: dict, conf: dict) -> dict:
 		"designations": sorted(
 			{row["designation"] for rows in rows_of.values() for row in rows if row["designation"]}
 		),
-		"branches": sorted({v["branch"] for v in employees if v["branch"]}),
+		"branches": sorted({row["branch"] for rows in rows_of.values() for row in rows if row["branch"]}),
 		"employment_types": sorted({v["employment_type"] for v in employees if v["employment_type"]}),
+		"stages": stages,
 		"employees": employees,
 		"dependants": dependants,
 		"contracts": contracts,
-		"holidays": holidays(dump, conf["year"]),
+		# This year's list and next year's, once Lark has its holidays.
+		"holidays": {
+			year: rows for year in (conf["year"], conf["year"] + 1) if (rows := holidays(dump, year))
+		},
 		"leave": allocations,
+		# The identity e-mail of table 19 (when the dump carries one), by employee key: read by vet_hrm.identity.
+		"lark_emails": lark_emails,
+		# Every record id of the dump, to list what ERP holds and the dump no longer does.
+		"keys": {
+			"employees": {legacy_key(F.EMPLOYEES, r["record_id"]) for r in tables[F.EMPLOYEES]},
+			"contracts": {legacy_key(F.CONTRACTS, r["record_id"]) for r in tables[F.CONTRACTS]},
+		},
 		"report": {
 			"dumped_at": dump["dumped_at"].isoformat(),
 			"year": conf["year"],
@@ -565,6 +761,7 @@ def plan(dump: dict, conf: dict) -> dict:
 			"leave_other_years": other_years,
 			"leave_accrual_differs_from_lark": differs,
 			"leave_used_exceeds_allocation": capped,  # record ids and day counts only
+			"lark_users": {"matched": len(users_of), **user_problems},  # record ids only
 			"skipped": skipped,
 		},
 	}

@@ -117,6 +117,34 @@ Defaults decided for phase 1:
 Open for HR: the status of a transfer (`transfer_status`), whether contract files show salary (they stay out until
 then), and Lark companies beyond the three.
 
+## Lark import v2 and employee identity
+
+Allow-list version 2 (`vet_hrm/lark_fields.py`) adds the Lark user of each employee (table 19), the stage rules
+(table 1.5: official flag, tax method, standard-day reduction on the Employment Type), identity papers, addresses,
+hometown and social insurance (permlevel 7 like the dependants: HR Manager and HR User only), education, the work
+history (`internal_work_history`, one row per table 21 row), probation and confirmation dates, the resignation and the
+colleague who took over (`custom_handover_to`), the document kind of a contract, and every Sunday as the weekly day off
+in the holiday lists of the year and the next. The patch `lark_profile_v2` makes the fields; an import refuses to run
+without them. ERPNext's own fields stay ERPNext's: the import never writes `user_id`.
+
+- A run reports the fields it changed per record (`changed`, never a value) and what ERP holds but the dump no longer
+  has (`missing_from_dump`: listed, never deleted).
+- One run at a time per site: the import and `provision` share a lock, and a run that finds it taken fails at once.
+- The nightly job on the ERP host dumps with the HRM Lark app: `--as bot` (lark-cli's tenant token).
+
+Identity: `vet_hrm.identity.employee_of(user)` is the Employee whose confirmed `user_id` is `user`, or None. Bind the
+active Employees once, after an import:
+
+    bench --site <site> execute vet_hrm.identity.provision --kwargs '{"dump_dir": "<dir>", "report_path": "<report.json>"}'
+
+then the same with `"apply": 1, "confirm": "<site>"` (site config `vet_hrm_import_allowed` as for the import). The
+identity e-mail is the Lark user's e-mail when the dump carries one, else `company_email`; staff log in with the Lark
+button, which links by that e-mail. A new User has no role and gets no welcome mail; `user_id` comes with a User
+Permission on the Employee. Refused and listed by employee id: two e-mails that disagree (`email_mismatch`), no e-mail,
+an e-mail on two Employees, a disabled User, a User bound to another Employee. A bound `user_id` is never changed:
+a differing e-mail is listed as `drift` for HR. HR binds a joiner with the POST method
+`vet_hrm.identity.provision_employee` (HR Manager).
+
 ## Not covered yet
 
 - Cash lunch allowance before 2026-07-01: the old cap is not set in `vn_pit` (accounting to confirm), so the whole cash

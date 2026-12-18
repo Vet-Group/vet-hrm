@@ -7,13 +7,17 @@ hrms/ERPNext with a JSON report.
 - A dry-run is the default: the whole run in one transaction, then rolled back.
 - `apply=1` needs `confirm` equal to the site name, config `company` (an existing Company), HR Settings "Employee
   Naming By" = "Employee Number" (the Employee id is the Lark staff code), site config `vet_hrm_import_allowed` on
-  every site but a test run, and no user outside HR who reads every Employee (a User Permission on Employee limits
-  one). Each step commits.
-- Steps: masters (departments, designations, branches, genders, employment types, the leave type), employees with their
-  dependants, contracts, the holiday list of the year with its Holiday List Assignment to config `company`, leave
-  allocations with one Leave Adjustment for the days used.
+  every site but a test run, no user outside HR who reads every Employee (a User Permission on Employee limits one),
+  and the custom fields of `FIELDS` (made by a patch, never inside the import's transaction). Each step commits.
+- One run at a time per site: a run that finds the lock of another fails at once, before it reads or writes anything.
+- Steps: masters (departments, designations, branches, genders, employment types with the stage rules of table 1.5, the
+  leave type), employees with their dependants, education, work history, Lark user id and handover colleague,
+  contracts, the holiday lists of the year and the next (once Lark has its holidays) with their Holiday List Assignment
+  to config `company`, leave allocations with one Leave Adjustment for the days used.
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
-  known record whose Lark values changed is updated; a second run on the same dump changes nothing. Nothing is deleted.
+  known record whose Lark values changed is updated, and the report names the fields that changed (never a value); a
+  second run on the same dump changes nothing. Nothing is deleted: what ERP holds and the dump no longer does is listed
+  in `missing_from_dump`. `Employee.user_id` is never written here (`vet_hrm.identity` binds it).
 - A record that fails is rolled back alone and reported by record id and error type.
 - No Version row of imported values: every save passes `ignore_version` and submitted records are inserted submitted.
   A cancel (the import's own adjustment, or an allocation whose period moved) does write a Version row, which holds
@@ -27,15 +31,150 @@ from datetime import date
 from pathlib import Path
 
 import frappe
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.utils import cint, flt
+from frappe.utils.synchronization import filelock
 
 from vet_hrm import lark_map
-from vet_hrm.setup import DEPENDANT_TABLE
+from vet_hrm.setup import DEPENDANT_PERMLEVEL, DEPENDANT_TABLE
 
 CONTRACT = "VET Employment Contract"
 KEY = "custom_lark_legacy_key"
 ROW = "lark_hrm_row"
 FLAG = "vet_hrm_import_allowed"
+# The import and vet_hrm.identity both write Employees: one of them at a time on a site.
+LOCK = "vet_hrm_lark_import"
+CONFIRMED = "custom_vn_user_confirmed_on"
+PII = DEPENDANT_PERMLEVEL  # personal data: HR Manager and HR User only
+
+
+def _pii(fieldname: str, label: str, fieldtype: str = "Data", **extra) -> dict:
+	return {"fieldname": fieldname, "label": label, "fieldtype": fieldtype, "permlevel": PII, **extra}
+
+
+# Fields of allow-list v2 and of the identity binding, created by the patch `lark_profile_v2` and at install.
+FIELDS = {
+	"Employee": [
+		{
+			"fieldname": "custom_vn_work_status",
+			"label": "Tình trạng làm việc",
+			"fieldtype": "Select",
+			"options": "\n" + "\n".join(lark_map.WORK_STATUSES),
+			"insert_after": "status",
+		},
+		{
+			"fieldname": "custom_vn_position",
+			"label": "Chức vụ",
+			"fieldtype": "Data",
+			"insert_after": "designation",
+		},
+		{
+			"fieldname": "custom_probation_start",
+			"label": "Bắt đầu thử việc",
+			"fieldtype": "Date",
+			"insert_after": "date_of_joining",
+		},
+		{
+			"fieldname": "custom_handover_to",
+			"label": "Người nhận bàn giao",
+			"fieldtype": "Link",
+			"options": "Employee",
+			"insert_after": "reason_for_leaving",
+		},
+		{
+			"fieldname": "custom_lark_user_id",
+			"label": "Lark user ID",
+			"fieldtype": "Data",
+			"read_only": 1,
+			"no_copy": 1,
+			"insert_after": "user_id",
+		},
+		{
+			"fieldname": CONFIRMED,
+			"label": "Tài khoản xác nhận lúc",
+			"fieldtype": "Datetime",
+			"read_only": 1,
+			"no_copy": 1,
+			"insert_after": "custom_lark_user_id",
+		},
+		_pii(
+			"custom_vn_identity_section", "Giấy tờ và bảo hiểm", "Section Break", insert_after=DEPENDANT_TABLE
+		),
+		_pii("custom_vn_citizen_id", "Số CCCD/Mã định danh", insert_after="custom_vn_identity_section"),
+		_pii("custom_vn_citizen_id_date", "Ngày cấp CCCD", "Date", insert_after="custom_vn_citizen_id"),
+		_pii("custom_vn_citizen_id_place", "Nơi cấp CCCD", insert_after="custom_vn_citizen_id_date"),
+		_pii(
+			"custom_vn_hometown_province", "Quê quán: tỉnh/thành", insert_after="custom_vn_citizen_id_place"
+		),
+		_pii("custom_vn_hometown_ward", "Quê quán: phường/xã", insert_after="custom_vn_hometown_province"),
+		_pii("custom_vn_insurance_column", "", "Column Break", insert_after="custom_vn_hometown_ward"),
+		_pii("custom_vn_social_insurance_no", "Số sổ BHXH", insert_after="custom_vn_insurance_column"),
+		_pii(
+			"custom_vn_health_insurance_place",
+			"Nơi đăng ký khám chữa bệnh",
+			insert_after="custom_vn_social_insurance_no",
+		),
+		_pii(
+			"custom_vn_si_registered",
+			"Đã báo tăng BHXH",
+			"Check",
+			insert_after="custom_vn_health_insurance_place",
+		),
+		_pii(
+			"custom_vn_si_deregistered_on",
+			"Ngày báo giảm BHXH",
+			"Date",
+			insert_after="custom_vn_si_registered",
+		),
+		_pii(
+			"custom_vn_si_deregister_reason",
+			"Lý do báo giảm BHXH",
+			insert_after="custom_vn_si_deregistered_on",
+		),
+	],
+	# Table 1.5: read by payroll (regime, insurance) and the workday rules.
+	"Employment Type": [
+		{"fieldname": "custom_vn_stage_code", "label": "Mã giai đoạn", "fieldtype": "Data"},
+		{
+			"fieldname": "custom_vn_is_official",
+			"label": "Chính thức",
+			"fieldtype": "Check",
+			"insert_after": "custom_vn_stage_code",
+		},
+		{
+			"fieldname": "custom_vn_tax_method",
+			"label": "Cách tính thuế TNCN",
+			"fieldtype": "Select",
+			"options": "\n".join(("", lark_map.TAX_PROGRESSIVE, lark_map.TAX_TEN_PERCENT, lark_map.TAX_NONE)),
+			"insert_after": "custom_vn_is_official",
+		},
+		{
+			"fieldname": "custom_vn_standard_day_reduction",
+			"label": "Ngày giảm trừ công chuẩn",
+			"fieldtype": "Float",
+			"insert_after": "custom_vn_tax_method",
+		},
+	],
+}
+# Fields of owned DocTypes the import writes (their JSON makes them).
+OWN_FIELDS = {CONTRACT: ("document_kind",)}
+
+
+def install() -> None:
+	create_custom_fields(FIELDS, update=True)
+
+
+def _missing_fields() -> list[str]:
+	wanted = {
+		doctype: [f["fieldname"] for f in fields if f["fieldtype"] not in ("Section Break", "Column Break")]
+		for doctype, fields in FIELDS.items()
+	} | OWN_FIELDS
+	return [
+		f"{doctype}.{field}"
+		for doctype, fields in wanted.items()
+		for field in fields
+		if not frappe.get_meta(doctype).has_field(field)
+	]
 
 
 def _commit() -> None:
@@ -50,14 +189,31 @@ def _norm(value):
 	return None if value in ("", None) else value
 
 
-def _set(doc, values: dict) -> bool:
-	"""Put `values` on `doc` where they differ; True when something changed."""
-	changed = False
+def _set(doc, values: dict) -> list[str]:
+	"""Put `values` on `doc` where they differ; the names of the fields that changed."""
+	changed = []
 	for field, value in values.items():
 		if _norm(doc.get(field)) != _norm(value):
 			doc.set(field, value)
-			changed = True
+			changed.append(field)
 	return changed
+
+
+def _rows(doc, field: str, rows: list[dict]) -> list[str]:
+	"""Replace the child rows of `field` with `rows` when their values differ; `[field]` when they did."""
+	keys = sorted({key for row in rows for key in row})
+	have = [tuple(_norm(row.get(key)) for key in keys) for row in doc.get(field)]
+	if have == [tuple(_norm(row.get(key)) for key in keys) for row in rows]:
+		return []
+	doc.set(field, [])
+	for row in rows:
+		doc.append(field, row)
+	return [field]
+
+
+def _changed(ctx: frappe._dict, step: str, key: str, fields: list[str]) -> None:
+	"""Name the fields of a record the run changed: what Lark changed since the last run, no value."""
+	ctx.report["changed"].setdefault(step, []).append({"record": key, "fields": sorted(set(fields))})
 
 
 def _count(ctx: frappe._dict, step: str, result: str) -> None:
@@ -143,6 +299,9 @@ def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 		problems.append(f"employee_read_unrestricted: {unrestricted} user(s)")
 	if frappe.db.get_single_value("HR Settings", "emp_created_by") != "Employee Number":
 		problems.append('HR Settings "Employee Naming By" must be "Employee Number"')
+	if missing := _missing_fields():
+		# The patch makes them; DDL inside the import would commit its transaction (MariaDB).
+		problems.append(f"fields missing, run bench migrate: {', '.join(missing)}")
 	# Fails closed: every site needs the flag, the test runner aside. Not `vet_env`: a restore-drill site holds a copy of
 	# production with vet_env "test".
 	if not frappe.conf.get(FLAG) and not frappe.in_test:
@@ -166,6 +325,22 @@ def _master(ctx: frappe._dict, step: str, doctype: str, values: dict, key: str |
 	_guarded(ctx, step, str(key or next(iter(values.values()))), write)
 
 
+def _department_key(name: str, company: str) -> str:
+	return f"{lark_map.F.DEPARTMENTS}:{company}/{name}"
+
+
+def _stage(values: dict) -> str:
+	name = values["employee_type_name"]
+	if not frappe.db.exists("Employment Type", name):
+		frappe.get_doc({"doctype": "Employment Type", **values}).insert(ignore_permissions=True)
+		return "created"
+	doc = frappe.get_doc("Employment Type", name)
+	if not _set(doc, values):
+		return "unchanged"
+	doc.save(ignore_permissions=True, ignore_version=True)
+	return "updated"
+
+
 def masters(ctx: frappe._dict) -> None:
 	plan = ctx.plan
 	for name, company in plan["departments"]:
@@ -174,7 +349,7 @@ def masters(ctx: frappe._dict) -> None:
 			"departments",
 			"Department",
 			{"department_name": name, "company": company},
-			f"{lark_map.F.DEPARTMENTS}:{company}/{name}",
+			_department_key(name, company),
 		)
 	for name in plan["designations"]:
 		_master(
@@ -185,6 +360,13 @@ def masters(ctx: frappe._dict) -> None:
 	# A site set up without Frappe's setup wizard has no Gender records, and every Employee links one.
 	for name in sorted(set(lark_map.GENDER.values())):
 		_master(ctx, "genders", "Gender", {"gender": name})
+	for values in plan["stages"]:
+		_guarded(
+			ctx,
+			"stages",
+			f"{lark_map.F.STAGES}:{values['employee_type_name']}",
+			lambda values=values: _stage(values),
+		)
 	for name in plan["employment_types"]:
 		_master(ctx, "employment_types", "Employment Type", {"employee_type_name": name})
 	if not frappe.db.exists("Leave Type", ctx.conf["leave_type"]):
@@ -208,16 +390,38 @@ LOOKUPS = {"designation": "Designation", "branch": "Branch", "employment_type": 
 
 def employees(ctx: frappe._dict) -> None:
 	known = _known("Employee")
+	departments: dict[tuple, str | None] = {}
+
+	def department(name: str | None, company: str | None) -> str | None:
+		if name and (name, company) not in departments:
+			departments[name, company] = frappe.db.get_value(
+				"Department", {"department_name": name, "company": company}
+			)
+		return departments.get((name, company))
+
+	def master(doctype: str, name: str | None) -> str | None:
+		return name if name and frappe.db.exists(doctype, name) else None
+
+	handovers = {}
 	for row in ctx.plan["employees"]:
 		values = dict(row)
 		name = known.get(values[KEY])
-		department = values.pop("department_name")
-		values["department"] = (
-			frappe.db.get_value("Department", {"department_name": department, "company": values["company"]})
-			if department
-			else None
-		)
-		missing = [] if values["department"] or not department else ["department"]
+		handovers[values[KEY]] = values.pop("handover_key")
+		education = values.pop("education")
+		# A master Lark names but ERP lacks leaves that column of a past position empty.
+		history = [
+			{
+				"from_date": r["from_date"],
+				"to_date": r["to_date"],
+				"department": department(r["department_name"], r["company"]),
+				"designation": master("Designation", r["designation"]),
+				"branch": master("Branch", r["branch"]),
+			}
+			for r in values.pop("internal_work_history")
+		]
+		department_name = values.pop("department_name")
+		values["department"] = department(department_name, values["company"])
+		missing = [] if values["department"] or not department_name else ["department"]
 		missing += [f for f in LOOKUPS if values[f] and not frappe.db.exists(LOOKUPS[f], values[f])]
 		for field in missing:
 			# A master that failed: empty on a new Employee, kept as it is on a known one, never cleared.
@@ -233,9 +437,16 @@ def employees(ctx: frappe._dict) -> None:
 			)
 			continue
 
-		def write(name=name, values=values, rows=rows) -> str:
+		def write(name=name, values=values, rows=rows, education=education, history=history) -> str:
 			if not name:
-				doc = frappe.get_doc({"doctype": "Employee", **values})
+				doc = frappe.get_doc(
+					{
+						"doctype": "Employee",
+						**values,
+						"education": education,
+						"internal_work_history": history,
+					}
+				)
 				for dependant in rows:
 					doc.append(DEPENDANT_TABLE, dependant)
 				doc.insert(ignore_permissions=True)
@@ -243,21 +454,39 @@ def employees(ctx: frappe._dict) -> None:
 				return "created"
 			doc = frappe.get_doc("Employee", name)
 			values.pop("employee_number")  # the Employee id: never renamed by an import
-			changed = _set(doc, values)
+			changed = _set(doc, values) + _rows(doc, "education", education)
+			changed += _rows(doc, "internal_work_history", history)
 			have = {r.lark_legacy_key: r for r in doc.get(DEPENDANT_TABLE) if r.lark_legacy_key}
 			for dependant in rows:
 				if existing := have.get(dependant["lark_legacy_key"]):
-					changed |= _set(existing, dependant)
+					changed += [DEPENDANT_TABLE] if _set(existing, dependant) else []
 				else:
 					doc.append(DEPENDANT_TABLE, dependant)
-					changed = True
+					changed.append(DEPENDANT_TABLE)
 			if not changed:
 				return "unchanged"
 			doc.save(ignore_permissions=True, ignore_version=True)
+			_changed(ctx, "employees", values[KEY], changed)
 			return "updated"
 
 		_guarded(ctx, "employees", values[KEY], write)
 	ctx.employees = known
+	# The colleague who took over a leaver's work: a link to an Employee, set once every Employee exists.
+	for key, target_key in handovers.items():
+		if not (name := known.get(key)):
+			continue
+		target = known.get(target_key) if target_key else None
+		if target_key and not target:
+			_count(ctx, "handovers", "employee_not_imported")
+			continue
+
+		def link(name=name, target=target) -> str:
+			if frappe.db.get_value("Employee", name, "custom_handover_to") == target:
+				return "unchanged"
+			frappe.db.set_value("Employee", name, "custom_handover_to", target, update_modified=False)
+			return "updated"
+
+		_guarded(ctx, "handovers", key, link)
 	for employee_key, rows in ctx.plan["dependants"].items():
 		if employee_key not in known:
 			ctx.report["skipped"].setdefault("dependants", []).extend(
@@ -285,9 +514,10 @@ def contracts(ctx: frappe._dict) -> None:
 		def write(values=values) -> str:
 			if name := known.get(values["lark_legacy_key"]):
 				doc = frappe.get_doc(CONTRACT, name)
-				if not _set(doc, values):
+				if not (changed := _set(doc, values)):
 					return "unchanged"
 				doc.save(ignore_permissions=True, ignore_version=True)
+				_changed(ctx, "contracts", values["lark_legacy_key"], changed)
 				return "updated"
 			frappe.get_doc({"doctype": CONTRACT, **values}).insert(ignore_permissions=True)
 			return "created"
@@ -296,48 +526,50 @@ def contracts(ctx: frappe._dict) -> None:
 
 
 def holidays(ctx: frappe._dict) -> None:
-	rows, name, year = ctx.plan["holidays"], ctx.conf["holiday_list_name"], ctx.conf["year"]
-	if not rows:
-		return
-
-	def write() -> str:
-		if not frappe.db.exists("Holiday List", name):
-			doc = frappe.get_doc(
-				{
-					"doctype": "Holiday List",
-					"holiday_list_name": name,
-					"from_date": f"{year}-01-01",
-					"to_date": f"{year}-12-31",
-					KEY: f"{lark_map.F.HOLIDAYS}:{year}",
-					"holidays": rows,
-				}
+	for year, rows in ctx.plan["holidays"].items():
+		name = ctx.conf["holiday_list_name"] if year == ctx.conf["year"] else f"VET {year}"
+		key = f"{lark_map.F.HOLIDAYS}:{year}"
+		if _guarded(ctx, "holidays", key, lambda n=name, y=year, r=rows: _holiday_list(n, y, r)) != "error":
+			_guarded(
+				ctx,
+				"holiday_assignment",
+				key,
+				lambda n=name, y=year: _assign_holidays(ctx.conf["company"], n, y),
 			)
-			doc.insert(ignore_permissions=True)
-			return "created"
-		doc = frappe.get_doc("Holiday List", name)
-		have = {_norm(h.holiday_date): h for h in doc.holidays}
-		changed = False
-		for row in rows:
-			if existing := have.get(row["holiday_date"]):
-				changed |= _set(
-					existing, {"description": row["description"], "is_half_day": row["is_half_day"]}
-				)
-			else:
-				doc.append("holidays", row)
-				changed = True
-		if not changed:
-			return "unchanged"
-		doc.save(ignore_permissions=True, ignore_version=True)
-		return "updated"
-
-	if _guarded(ctx, "holidays", f"{lark_map.F.HOLIDAYS}:{year}", write) != "error":
-		_guarded(ctx, "holiday_assignment", f"{lark_map.F.HOLIDAYS}:{year}", lambda: _assign_holidays(ctx))
 
 
-def _assign_holidays(ctx: frappe._dict) -> str:
+def _holiday_list(name: str, year: int, rows: list[dict]) -> str:
+	if not frappe.db.exists("Holiday List", name):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": name,
+				"from_date": f"{year}-01-01",
+				"to_date": f"{year}-12-31",
+				KEY: f"{lark_map.F.HOLIDAYS}:{year}",
+				"holidays": rows,
+			}
+		)
+		doc.insert(ignore_permissions=True)
+		return "created"
+	doc = frappe.get_doc("Holiday List", name)
+	have = {_norm(h.holiday_date): h for h in doc.holidays}
+	changed = False
+	for row in rows:
+		if existing := have.get(row["holiday_date"]):
+			changed |= bool(_set(existing, {k: v for k, v in row.items() if k != "holiday_date"}))
+		else:
+			doc.append("holidays", row)
+			changed = True
+	if not changed:
+		return "unchanged"
+	doc.save(ignore_permissions=True, ignore_version=True)
+	return "updated"
+
+
+def _assign_holidays(company: str, name: str, year: int) -> str:
 	"""hrms finds an employee's holidays through a Holiday List Assignment (employee, else company): assign the year's
 	list to config `company` from 1 January. An assignment HR made that already covers the year is left alone."""
-	name, company, year = ctx.conf["holiday_list_name"], ctx.conf["company"], ctx.conf["year"]
 	start = date(year, 1, 1)
 	mine = {"applicable_for": "Company", "assigned_to": company, "docstatus": 1}
 	if frappe.db.exists("Holiday List Assignment", {**mine, "holiday_list": name}):
@@ -461,6 +693,17 @@ def leave(ctx: frappe._dict) -> None:
 STEPS = (masters, employees, contracts, holidays, leave)
 
 
+def _missing_from_dump(plan: dict) -> dict[str, list[str]]:
+	"""Records ERP holds from Lark that the dump no longer has (a leaver deleted in the Base, a renamed department):
+	listed for HR, never deleted."""
+	departments = {_department_key(name, company) for name, company in plan["departments"]}
+	return {
+		"employees": sorted(set(_known("Employee")) - plan["keys"]["employees"]),
+		"contracts": sorted(set(_known(CONTRACT, "lark_legacy_key")) - plan["keys"]["contracts"]),
+		"departments": sorted(set(_known("Department")) - departments),
+	}
+
+
 def run(
 	dump_dir: str,
 	config: str | dict,
@@ -469,7 +712,13 @@ def run(
 	confirm: str | None = None,
 ) -> dict:
 	"""Import the dump at `dump_dir` with `config` (a JSON file or a dict) and write the JSON report to `report_path`;
-	returns the step counts. A dry-run unless `apply`."""
+	returns the step counts. A dry-run unless `apply`. Raises `LockTimeoutError` at once while another run holds the
+	lock."""
+	with filelock(LOCK, timeout=0):
+		return _run(dump_dir, config, report_path, apply, confirm)
+
+
+def _run(dump_dir: str, config: str | dict, report_path: str, apply: int, confirm: str | None) -> dict:
 	started = time.monotonic()
 	apply = bool(cint(apply))
 	if not Path(report_path).parent.is_dir():
@@ -487,7 +736,9 @@ def run(
 		"mode": "apply" if apply else "dry-run",
 		**plan["report"],
 		"apply_problems": problems,
+		"missing_from_dump": _missing_from_dump(plan),
 		"steps": {},
+		"changed": {},
 		"errors": [],
 	}
 	ctx = frappe._dict(conf=conf, plan=plan, report=report, employees={})
@@ -505,6 +756,7 @@ def run(
 		for key, counted in list(report["steps"].items()):
 			if done.get(key) != counted:
 				report["steps"][key] = {"rolled_back": counted}
+				report["changed"].pop(key, None)
 		report["failed_step"] = f"{step.__name__ if step else '-'}: {type(e).__name__}"
 		raise
 	finally:

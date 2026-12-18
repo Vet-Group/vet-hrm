@@ -181,11 +181,210 @@ def test_dependants_and_contracts(planned):
 
 
 def test_holidays(planned):
-	assert planned["holidays"] == [
-		{"holiday_date": "2026-01-01", "description": "Tết Dương lịch", "is_half_day": 0},
-		{"holiday_date": "2026-12-25", "description": "Ngày thử (7/11)", "is_half_day": 0},
-		{"holiday_date": "2026-12-26", "description": "Ngày thử (7/11)", "is_half_day": 1},  # a Saturday
+	assert set(planned["holidays"]) == {2026, 2027}
+	this_year = [row for row in planned["holidays"][2026] if not row["weekly_off"]]
+	assert this_year == [
+		{"holiday_date": "2026-01-01", "description": "Tết Dương lịch", "is_half_day": 0, "weekly_off": 0},
+		{"holiday_date": "2026-12-25", "description": "Ngày thử (7/11)", "is_half_day": 0, "weekly_off": 0},
+		# A Saturday
+		{"holiday_date": "2026-12-26", "description": "Ngày thử (7/11)", "is_half_day": 1, "weekly_off": 0},
 	]
+	sundays = [row for row in planned["holidays"][2026] if row["weekly_off"]]
+	assert (len(sundays), sundays[0]["holiday_date"], sundays[-1]["holiday_date"]) == (
+		52,
+		"2026-01-04",
+		"2026-12-27",
+	)
+	assert {row["description"] for row in sundays} == {M.SUNDAY}
+	next_year = planned["holidays"][2027]
+	assert next_year[0] == {
+		"holiday_date": "2027-01-01",
+		"description": "Tết Dương lịch",
+		"is_half_day": 0,
+		"weekly_off": 0,
+	}
+	assert sum(row["weekly_off"] for row in next_year) == 52
+	assert [row["holiday_date"] for row in next_year] == sorted(row["holiday_date"] for row in next_year)
+
+
+def test_a_year_without_lark_holidays_gets_no_list(tmp_path):
+	dump = M.load_dump(fake.write_dump(tmp_path))
+	assert M.holidays(dump, 2028) == []
+
+
+def test_a_public_holiday_on_a_sunday_is_not_a_weekly_off():
+	dump = {
+		"tables": {
+			F.HOLIDAYS: [
+				{
+					"record_id": "recH",
+					"fields": {"Ngày Dương lịch bắt đầu": "2027-01-03", "Tên ngày lễ": "Lễ thử"},
+				}
+			]
+		}
+	}
+	rows = {row["holiday_date"]: row for row in M.holidays(dump, 2027)}
+	assert (rows["2027-01-03"]["description"], rows["2027-01-03"]["weekly_off"]) == ("Lễ thử", 0)
+
+
+def test_profile_fields_of_allow_list_v2(planned):
+	employees = by_key(planned["employees"])
+	a = employees[f"{F.EMPLOYEES}:recEmpTA"]
+	assert a["company_email"] == fake.WORK_EMAIL_A
+	assert (a["custom_vn_work_status"], a["custom_vn_position"], a["custom_lark_user_id"]) == (
+		"Đang làm việc",
+		"Nhân viên",
+		fake.LARK_USER_A,
+	)
+	assert (a["final_confirmation_date"], a["custom_probation_start"], a["scheduled_confirmation_date"]) == (
+		"2025-03-01",
+		"2025-01-01",
+		"2025-02-28",
+	)
+	assert (a["custom_vn_citizen_id"], a["custom_vn_citizen_id_date"], a["custom_vn_citizen_id_place"]) == (
+		"CCCDFAKE0001",
+		"2021-04-05",
+		"Bộ Công An",
+	)
+	assert (a["emergency_phone_number"], a["permanent_address"], a["current_address"]) == (
+		"0000000003",
+		"Fake Street 1",
+		"Fake Street 2",
+	)
+	assert (a["custom_vn_hometown_province"], a["custom_vn_hometown_ward"], a["bio"]) == (
+		"Fake Town",
+		"Fake Ward",
+		"Fake prior job",
+	)
+	assert (a["custom_vn_social_insurance_no"], a["custom_vn_health_insurance_place"]) == (
+		"BHXHFAKE0001",
+		"Fake Clinic",
+	)
+	assert (a["custom_vn_si_registered"], a["handover_key"]) == (1, None)
+	assert a["education"] == [
+		{"school_univ": "Fake University", "qualification": "Đại học", "maj_opt_subj": "Fake Major"},
+		{
+			"school_univ": None,
+			"qualification": "Bằng cấp - chứng chỉ khác",
+			"maj_opt_subj": "Fake Certificate",
+		},
+	]
+	assert a["internal_work_history"] == [
+		{
+			"from_date": "2025-01-01",
+			"to_date": "2025-02-28",
+			"department_name": fake.DEPARTMENT,
+			"company": "ERP Test Co",
+			"designation": fake.DESIGNATION,
+			"branch": None,
+		},
+		{
+			"from_date": "2025-03-01",
+			"to_date": None,
+			"department_name": fake.DEPARTMENT,
+			"company": "ERP Test Co",
+			"designation": fake.DESIGNATION,
+			"branch": fake.BRANCH,
+		},
+	]
+	b = employees[f"{F.EMPLOYEES}:recEmpTB"]
+	assert b["handover_key"] == f"{F.EMPLOYEES}:recEmpTA"
+	assert (b["resignation_letter_date"], b["reason_for_leaving"], b["custom_vn_work_status"]) == (
+		"2026-05-30",
+		"Xin nghỉ việc",
+		"Đã nghỉ việc",
+	)
+	assert (b["custom_vn_si_registered"], b["custom_vn_si_deregistered_on"], b["custom_lark_user_id"]) == (
+		0,
+		"2026-07-01",
+		fake.LARK_USER_B,
+	)
+	assert (b["education"], b["emergency_phone_number"], b["custom_vn_position"]) == ([], None, None)
+	# Only the dump's e-mail of a Lark user is an identity e-mail.
+	assert planned["lark_emails"] == {f"{F.EMPLOYEES}:recEmpTA": fake.WORK_EMAIL_A}
+	assert planned["keys"]["employees"] == {
+		f"{F.EMPLOYEES}:{r}" for r in ("recEmpTA", "recEmpTB", "recEmpTC")
+	}
+	assert len(planned["keys"]["contracts"]) == 3
+
+
+def test_an_emergency_phone_erp_refuses_is_left_out_not_skipped(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	tables[F.EMPLOYEES][0]["fields"]["4M_Số điện thoại liên hệ khẩn cấp"] = "0000000003 (mẹ)"
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), M.config(CONFIG, date(2026, 12, 18)))
+	a = by_key(planned["employees"])[f"{F.EMPLOYEES}:recEmpTA"]
+	assert "emergency_phone_number" not in a
+	assert planned["report"]["employee_values_not_imported"] == {
+		"emergency_phone_number_invalid": [f"{F.EMPLOYEES}:recEmpTA"]
+	}
+
+
+def test_lark_users(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	tables[F.USERS] += [
+		# B gets a second Lark user; C shares A's.
+		{
+			"record_id": "recUserTB2",
+			"fields": {"NV-ID": ["recEmpTB"], "2M_User Lark": [{"id": "ou_fake_b2"}]},
+		},
+		{
+			"record_id": "recUserTC",
+			"fields": {"NV-ID": ["recEmpTC"], "2M_User Lark": {"id": fake.LARK_USER_A}},
+		},
+		{"record_id": "recUserTD", "fields": {"NV-ID": ["recEmpTD"]}},
+	]
+	users, problems = M.lark_users(M.load_dump(fake.write_dump(tmp_path, tables)))
+	assert users == {}
+	assert problems == {
+		"no_employee": [f"{F.USERS}:recUserTX"],
+		"no_user": [f"{F.USERS}:recUserTD"],
+		"employee_with_two_lark_users": [f"{F.EMPLOYEES}:recEmpTB"],
+		"lark_user_on_two_employees": [f"{F.EMPLOYEES}:recEmpTA", f"{F.EMPLOYEES}:recEmpTC"],
+	}
+	assert M.users([{"id": "ou_x", "name": "n", "email": "[X@Y.test](mailto://X@Y.test)"}]) == [
+		{"id": "ou_x", "email": "x@y.test"}
+	]
+
+
+def test_stages(planned):
+	stages = {row["employee_type_name"]: row for row in planned["stages"]}
+	assert stages["Chính thức"] == {
+		"employee_type_name": "Chính thức",
+		"custom_vn_stage_code": "CT",
+		"custom_vn_is_official": 1,
+		"custom_vn_tax_method": M.TAX_PROGRESSIVE,
+		"custom_vn_standard_day_reduction": 0,
+	}
+	assert (stages["Thử việc"]["custom_vn_tax_method"], stages["Học việc"]["custom_vn_tax_method"]) == (
+		M.TAX_TEN_PERCENT,
+		M.TAX_NONE,
+	)
+	assert (
+		stages["Part-time"]["custom_vn_tax_method"],
+		stages["Part-time"]["custom_vn_standard_day_reduction"],
+	) == (
+		M.TAX_TEN_PERCENT,
+		4,
+	)
+	assert planned["report"]["skipped"]["stages"] == [
+		{"record": f"{F.STAGES}:recStageXX", "reasons": ["custom_vn_tax_method"]}
+	]
+
+
+def test_approvers(tmp_path):
+	dump = M.load_dump(fake.write_dump(tmp_path))
+	assert M.approvers(dump) == {(fake.DEPARTMENT, fake.DESIGNATION): ["ou_fake_approver"]}
+
+
+def test_a_document_kind_outside_table_23_is_a_skip_reason(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	tables[F.CONTRACTS][1]["fields"]["4M_Loại tài liệu"] = "Không rõ"
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), M.config(CONFIG, date(2026, 12, 18)))
+	assert {"record": f"{F.CONTRACTS}:recConTA2", "reasons": ["document_kind"]} in planned["report"][
+		"skipped"
+	]["contracts"]
+	first = by_key(planned["contracts"], "lark_legacy_key")[f"{F.CONTRACTS}:recConTA1"]
+	assert first["document_kind"] == "Hợp đồng lao động"
 
 
 def test_leave(planned):
