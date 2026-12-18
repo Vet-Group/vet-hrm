@@ -154,6 +154,8 @@ jobs:
           tar -C app --exclude=./.git --exclude='__pycache__' -cf - . |
             docker exec -i vet-ci-bench bash -c 'mkdir -p apps/vet_hrm && tar -xf - -C apps/vet_hrm'
           docker exec vet-ci-bench bash -c "set -euo pipefail
+            # bench get-app rewrites apps.txt without a final newline; without one vet_hrm would join the last line.
+            sed -i -e '$a\\' sites/apps.txt
             grep -qx vet_hrm sites/apps.txt || echo vet_hrm >> sites/apps.txt
             uv pip install --quiet -e apps/vet_hrm --python env/bin/python
             bench --site test_site install-app vet_hrm"

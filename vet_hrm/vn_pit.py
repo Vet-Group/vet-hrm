@@ -1,14 +1,16 @@
 """Vietnamese personal income tax on salary, monthly withholding (Law 109/2025/QH15, Decree 253/2026/ND-CP).
 
 Pure rules, no Frappe: the salary components of the HRM app use the formula strings built here, and the tests check
-them against the same table. Rule changes come in with an effective date; add a new entry, never edit an old one,
-because a payroll of an earlier month must still compute with the rules of its own period.
+them against the same table. Rule changes come in with an effective date; add a new entry, never edit an old one.
+A Salary Component formula is only the default an hrms structure copies when a component is picked, so a new entry
+also needs a patch that updates the components and a new salary structure from that date (one per rule period).
 """
 
 from datetime import date
 
-# Tax periods from 2026 (Law 109 Article 9 and Article 10, Article 29 clause 2): monthly brackets in VND, upper bound
-# inclusive, and the family deductions.
+# Tax periods from 2026 (Law 109 Articles 9 and 10, Article 29 clause 2): monthly brackets in VND, upper bound
+# inclusive, and the family deductions. Cash lunch allowance is exempt up to a cap from 2026-07-01 (Decree 253
+# Article 8 clause 2 point g); `None` means the cap of that period is not set here yet.
 RULES = (
 	{
 		"from": date(2026, 1, 1),
@@ -21,12 +23,30 @@ RULES = (
 		),
 		"self_deduction": 15_500_000,
 		"dependant_deduction": 6_200_000,
+		"lunch_exempt": None,
+	},
+	{
+		"from": date(2026, 7, 1),
+		"brackets": (
+			(10_000_000, 0.05),
+			(30_000_000, 0.10),
+			(60_000_000, 0.20),
+			(100_000_000, 0.30),
+			(None, 0.35),
+		),
+		"self_deduction": 15_500_000,
+		"dependant_deduction": 6_200_000,
+		"lunch_exempt": 1_200_000,
 	},
 )
 
 # Decree 253 Article 50 clause 2: no contract or a contract under 3 months, from 5 million VND per payment.
 WITHHOLDING_RATE = 0.10
 WITHHOLDING_FROM = 5_000_000
+
+# Abbreviations of the components of setup.py the formulas read. A component missing from a structure reads as 0.
+EXEMPT_EARNINGS = ("TC",)  # overtime and night work within the legal limit (Law 109 Article 4 clause 8)
+LUNCH = "PCAN"
 
 
 def rules_on(day: date) -> dict:
@@ -37,21 +57,56 @@ def rules_on(day: date) -> dict:
 	return max(found, key=lambda r: r["from"])
 
 
-def monthly_pit(taxable: float, day: date) -> int:
-	"""Tax on one month's taxable income (after insurance and family deductions), rounded to the dong."""
-	tax, low = 0.0, 0
+def latest() -> date:
+	return max(r["from"] for r in RULES)
+
+
+def _quick_table(day: date):
+	"""(upper bound, rate, quick deduction) per bracket: tax = taxable * rate - quick deduction."""
+	rows, low, quick, prev_rate = [], 0, 0, 0.0
 	for high, rate in rules_on(day)["brackets"]:
-		if taxable > low:
-			tax += (taxable - low if high is None else min(taxable, high) - low) * rate
-		if high is None:
-			break
-		low = high
-	return round(tax)
+		quick += low * (rate - prev_rate)
+		rows.append((high, rate, round(quick)))
+		prev_rate, low = rate, high or low
+	return rows
+
+
+def monthly_pit(taxable: float, day: date) -> int:
+	"""Tax on one month's taxable income (after insurance and family deductions), rounded to the dong.
+
+	Same arithmetic as `pit_formula`, so the slip and this function agree to the dong."""
+	for high, rate, quick in _quick_table(day):
+		if high is None or taxable <= high:
+			return round(max(0, taxable * rate - quick))
+	raise AssertionError("the last bracket has no upper bound")
+
+
+def pit_formula(day: date, taxable: str = "TNTT") -> str:
+	"""The bracket rule as a Salary Component formula (quick-deduction form, one expression)."""
+	parts = []
+	for high, rate, quick in _quick_table(day):
+		term = f"{taxable} * {rate:g}" + (f" - {quick}" if quick else "")
+		parts.append(term if high is None else f"{term} if {taxable} <= {high}")
+	return f"round(max(0, {' else '.join(parts)}))"
 
 
 def family_deduction(dependants: int, day: date) -> int:
 	r = rules_on(day)
 	return r["self_deduction"] + r["dependant_deduction"] * dependants
+
+
+def taxable_formula(day: date) -> str:
+	"""Monthly taxable income for staff on a contract of 3 months or more, as a Salary Component formula: gross pay
+	without exempt overtime and the exempt part of the lunch allowance, less employee insurance and family
+	deductions (Law 109 Article 8 clause 2). Other exempt allowances (uniform, phone) depend on company policy and
+	are not handled here."""
+	r = rules_on(day)
+	exempt = " - ".join(EXEMPT_EARNINGS)
+	lunch = f" - min({LUNCH}, {r['lunch_exempt']})" if r["lunch_exempt"] else ""
+	return (
+		f"max(0, gross_pay - {exempt}{lunch} - BHXH - BHYT - BHTN"
+		f" - {r['self_deduction']} - {r['dependant_deduction']} * custom_vn_dependants)"
+	)
 
 
 def withholding_10(payment: float, commitment: bool) -> int:
@@ -61,13 +116,10 @@ def withholding_10(payment: float, commitment: bool) -> int:
 	return round(payment * WITHHOLDING_RATE)
 
 
-def pit_formula(day: date, taxable: str = "TNTT") -> str:
-	"""The bracket rule as a Salary Component formula (quick-deduction form, one expression)."""
-	parts, low, quick, prev_rate = [], 0, 0, 0.0
-	for high, rate in rules_on(day)["brackets"]:
-		quick += low * (rate - prev_rate)
-		term = f"{taxable} * {rate:g}" + (f" - {round(quick)}" if quick else "")
-		parts.append(term if high is None else f"{term} if {taxable} <= {high}")
-		prev_rate = rate
-		low = high or low
-	return f"round(max(0, {' else '.join(parts)}))"
+def withholding_formula() -> str:
+	"""`withholding_10` as a Salary Component formula, on the month's pay without exempt overtime."""
+	base = f"(gross_pay - {' - '.join(EXEMPT_EARNINGS)})"
+	return (
+		f"0 if custom_vn_pit_commitment else "
+		f"(round({base} * {WITHHOLDING_RATE:g}) if {base} >= {WITHHOLDING_FROM} else 0)"
+	)
