@@ -359,6 +359,9 @@ def _assign_holidays(ctx: frappe._dict) -> str:
 	return "created"
 
 
+USED_REASON = "Ngày phép đã dùng, ghi nhận trên Lark"  # marks the import's own Leave Adjustment
+
+
 def leave(ctx: frappe._dict) -> None:
 	known = _known("Leave Allocation")
 	leave_type = ctx.conf["leave_type"]
@@ -370,13 +373,25 @@ def leave(ctx: frappe._dict) -> None:
 		def write(row=row, employee=employee) -> str:
 			name = known.get(row[KEY])
 			allocation = frappe.get_doc("Leave Allocation", name) if name else None
-			# hrms allows one submitted Leave Adjustment per allocation: it reduces by the days used in Lark.
-			current = allocation and frappe.db.get_value(
-				"Leave Adjustment",
-				{"leave_allocation": allocation.name, "docstatus": 1},
-				["name", "leaves_to_adjust"],
-				as_dict=True,
+			# hrms allows one submitted Leave Adjustment per allocation: the import's reduces by the days used in Lark.
+			adjustments = (
+				frappe.get_all(
+					"Leave Adjustment",
+					{"leave_allocation": allocation.name, "docstatus": 1},
+					["name", "leaves_to_adjust", "adjustment_type", "reason_for_adjustment"],
+				)
+				if allocation
+				else []
 			)
+			if any(
+				(a.adjustment_type, a.reason_for_adjustment) != ("Reduce", USED_REASON) for a in adjustments
+			):
+				# HR adjusted this allocation by hand: the import leaves it, and its adjustment, alone.
+				ctx.report["skipped"].setdefault("leave", []).append(
+					{"record": row[KEY], "reasons": ["leave_adjustment_of_hr"]}
+				)
+				return "skipped"
+			current = adjustments[0] if adjustments else None
 			period = (row["from_date"], row["to_date"])
 			same_period = allocation and (_norm(allocation.from_date), _norm(allocation.to_date)) == period
 			same_days = same_period and flt(allocation.new_leaves_allocated) == flt(
@@ -428,7 +443,7 @@ def leave(ctx: frappe._dict) -> None:
 						"posting_date": allocation.from_date,
 						"adjustment_type": "Reduce",
 						"leaves_to_adjust": row["used"],
-						"reason_for_adjustment": "Ngày phép đã dùng, ghi nhận trên Lark",
+						"reason_for_adjustment": USED_REASON,
 						"docstatus": 1,
 					}
 				).insert(ignore_permissions=True)

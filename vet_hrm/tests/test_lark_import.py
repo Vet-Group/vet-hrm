@@ -334,6 +334,41 @@ class TestApply(LarkImportCase):
 			frappe.db.count("Leave Adjustment", {"leave_allocation": moved.name, "docstatus": 1}), 1
 		)
 
+	def test_an_adjustment_of_hr_is_never_touched(self):
+		self.apply()
+		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
+		mine = frappe.get_all(
+			"Leave Adjustment", {"leave_allocation": allocation.name, "docstatus": 1}, pluck="name"
+		)
+		frappe.get_doc("Leave Adjustment", mine[0]).cancel()
+		hr = frappe.get_doc(
+			{
+				"doctype": "Leave Adjustment",
+				"employee": allocation.employee,
+				"leave_type": allocation.leave_type,
+				"leave_allocation": allocation.name,
+				"posting_date": allocation.from_date,
+				"adjustment_type": "Allocate",
+				"leaves_to_adjust": 2,
+				"reason_for_adjustment": "HR",
+			}
+		).submit()
+		tables = json.loads(json.dumps(fake.TABLES))
+		leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")
+		leave_a["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 3
+		fake.write_dump(self.dump, tables)
+		summary = self.apply()
+		self.assertEqual(summary["steps"]["leave"], {"skipped": 1, "unchanged": 1})
+		self.assertEqual(frappe.db.get_value("Leave Adjustment", hr.name, "docstatus"), 1)
+		self.assertEqual(
+			frappe.db.count("Leave Adjustment", {"leave_allocation": allocation.name, "docstatus": 1}), 1
+		)
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertIn(
+			{"record": f"{F.LEAVE}:recLeaveTA", "reasons": ["leave_adjustment_of_hr"]},
+			report["skipped"]["leave"],
+		)
+
 	def test_what_lark_does_not_give_is_never_cleared(self):
 		self.apply()
 		a = frappe.get_doc("Employee", "NV-T001")
