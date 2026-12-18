@@ -64,7 +64,8 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    `bench --site <site> execute vet_hrm.lark_import.run --kwargs '{"dump_dir": "<dir>", "config": "<config.json>", "report_path": "<report.json>"}'`
 3. Apply: add `"apply": 1, "confirm": "<site>"`. Refused unless config `company` names a Company of the site, HR
    Settings "Employee Naming By" is "Employee Number" (the Employee id is the Lark staff code, `NV-ID`) and site config
-   `vet_hrm_import_allowed` is set (every site; only the test runner goes without it). A dump of the real Base goes
+   `vet_hrm_import_allowed` is set (every site, `vet_env` "test" too: a restore drill holds production data;
+   only the test runner goes without it). A dump of the real Base goes
    to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same
    dump changes nothing; a later dump updates what changed in Lark and never deletes.
 

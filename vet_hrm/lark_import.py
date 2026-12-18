@@ -142,8 +142,9 @@ def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 		problems.append(f"employee_read_unrestricted: {unrestricted} user(s)")
 	if frappe.db.get_single_value("HR Settings", "emp_created_by") != "Employee Number":
 		problems.append('HR Settings "Employee Naming By" must be "Employee Number"')
-	# Fails closed: every site needs the flag, the test runner aside.
-	if not frappe.conf.get(FLAG) and not (frappe.flags.in_test or frappe.conf.get("vet_env") == "test"):
+	# Fails closed: every site needs the flag, the test runner aside. Not `vet_env`: a restore-drill site holds a copy of
+	# production with vet_env "test".
+	if not frappe.conf.get(FLAG) and not frappe.in_test:
 		problems.append(f"site config {FLAG} is not set")
 	return problems
 

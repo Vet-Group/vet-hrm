@@ -249,7 +249,7 @@ class TestApply(LarkImportCase):
 		tables[F.LEAVE][0]["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 2
 		fake.write_dump(self.dump, tables)
 		# Outside tests Frappe writes a Version row on save unless told not to; the runner turns that off.
-		with patch.object(frappe, "in_test", False):
+		with patch.object(frappe, "in_test", False), patch.dict(frappe.local.conf, {lark_import.FLAG: 1}):
 			summary = self.apply()
 		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0000000009")
@@ -455,11 +455,8 @@ class TestApply(LarkImportCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "config.company is not set"):
 			self.apply(config={})
 		# Outside the test runner every site needs the flag, production or not.
-		for env in ("production", "staging", None):
-			with (
-				patch.dict(frappe.flags, {"in_test": False}),
-				patch.dict(frappe.local.conf, {"vet_env": env}),
-			):
+		for env in ("production", "staging", "test", None):  # "test": a restore drill holds production data
+			with patch.object(frappe, "in_test", False), patch.dict(frappe.local.conf, {"vet_env": env}):
 				with self.assertRaisesRegex(frappe.ValidationError, "vet_hrm_import_allowed"):
 					self.apply()
 		frappe.db.set_single_value("HR Settings", "emp_created_by", "Naming Series")
