@@ -1,0 +1,21 @@
+import frappe
+from frappe import _
+from frappe.model.document import Document
+from frappe.utils import get_datetime
+
+from vet_hrm.requests import approval, rules
+
+
+class VETHRRequest(Document):
+	def validate(self):
+		approval.check_save(self)
+		kind = frappe.get_cached_doc("VET Request Type", self.request_type)
+		carried = bool(self.lark_legacy_key)
+		if not carried and (kind.target_doctype != rules.HR_REQUEST or (kind.disabled and self.is_new())):
+			frappe.throw(_("{0} is not filed as a VET HR Request.").format(self.request_type))
+		if self.uses_annual_leave and not kind.may_use_annual_leave:
+			frappe.throw(_("{0} cannot use annual leave.").format(self.request_type))
+		if kind.is_health and self.reason:
+			frappe.throw(_("A health request carries no reason: leave the reason empty."))
+		if get_datetime(self.end_at) < get_datetime(self.start_at):
+			frappe.throw(_("The end is before the start."))

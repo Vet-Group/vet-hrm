@@ -117,6 +117,28 @@ Defaults decided for phase 1:
 Open for HR: the status of a transfer (`transfer_status`), whether contract files show salary (they stay out until
 then), and Lark companies beyond the three.
 
+## Requests and approvals
+
+Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 2026-12-31).
+
+- Leave on hrms **Leave Application**: Leave Types `Phép năm` and `Việc riêng có lương` (may go negative, like the
+  Base) and the leave without pay of the company (`Ốm đau`, `Con ốm`, `Thai sản`, `Không lương`, `Tạm hoãn HĐ`).
+  Custom fields `custom_request_type` and `custom_session` (morning or afternoon of a half day).
+- Every other request on **VET HR Request**: late, early, explanation, overtime (start/end), go-out, work from home,
+  business trip, training, health check, ordered work, resignation. The type rules live in **VET Request Type**,
+  seeded from the Base catalogue (table 37.2): group, approval chain, counts as workday, may use annual leave, công of
+  a session, voids punches, health type. HR edits a type in Desk; a later install keeps the edit.
+- **VET Salary Advance**: the amount sits at level 8; only the requester, HR and `VET HR Viewer` read it. No Version
+  rows, never in a list or a notification.
+- Who reads (`requests/approval.py`): a requester their own, an approver a request only while it waits on them, HR all;
+  an advance its requester, HR and `VET HR Viewer`. User Permissions on Employee do not decide this (the `employee`
+  link ignores them). Status and decision fields change only through the approval actions; a requester's text is
+  frozen once the request is sent; the công overrides are HR only (level 1); a health type carries no reason (HR may
+  keep a note at level 7).
+- `vet_hrm/identity.py` is a stand-in for the identity module of the Lark identity work (`employee_of`).
+
+Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).
+
 ## Not covered yet
 
 - Cash lunch allowance before 2026-07-01: the old cap is not set in `vn_pit` (accounting to confirm), so the whole cash

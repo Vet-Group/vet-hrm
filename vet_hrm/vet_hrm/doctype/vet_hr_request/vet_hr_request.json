@@ -1,0 +1,313 @@
+{
+ "actions": [],
+ "autoname": "format:VHR-{#####}",
+ "creation": "2026-12-18 20:00:00.000000",
+ "description": "Đơn từ không phải nghỉ phép: đi trễ, về sớm, giải trình công, tăng ca, ra ngoài, làm từ xa, công tác, đào tạo, khám sức khỏe, phân công. Không có số tiền.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "department",
+  "request_type",
+  "request_group",
+  "is_health",
+  "column_break_time",
+  "session",
+  "start_at",
+  "end_at",
+  "uses_annual_leave",
+  "section_reason",
+  "reason",
+  "health_note",
+  "section_approval",
+  "status",
+  "waiting_on",
+  "current_approver",
+  "column_break_decision",
+  "decided_by",
+  "decided_on",
+  "decision_note",
+  "section_hr",
+  "override_cong",
+  "sunday_cong",
+  "column_break_lark",
+  "lark_request_no",
+  "lark_legacy_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "ignore_user_permissions": 1,
+   "in_standard_filter": 1,
+   "label": "Nhân viên",
+   "options": "Employee",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tên nhân viên",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.department",
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "label": "Phòng ban",
+   "options": "Department",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Loại đơn từ",
+   "options": "VET Request Type",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "request_type.request_group",
+   "fieldname": "request_group",
+   "fieldtype": "Data",
+   "label": "Nhóm đơn từ",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fetch_from": "request_type.is_health",
+   "fieldname": "is_health",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Loại sức khỏe",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_time",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "session",
+   "fieldtype": "Select",
+   "label": "Ca làm việc",
+   "options": "\nSáng\nChiều\nCả ngày"
+  },
+  {
+   "fieldname": "start_at",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Bắt đầu",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "end_at",
+   "fieldtype": "Datetime",
+   "label": "Kết thúc",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "uses_annual_leave",
+   "fieldtype": "Check",
+   "label": "Sử dụng phép năm"
+  },
+  {
+   "fieldname": "section_reason",
+   "fieldtype": "Section Break"
+  },
+  {
+   "depends_on": "eval:!doc.is_health",
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Lý do"
+  },
+  {
+   "depends_on": "eval:doc.is_health",
+   "description": "Chỉ HR đọc và ghi",
+   "fieldname": "health_note",
+   "fieldtype": "Small Text",
+   "label": "Ghi chú sức khỏe",
+   "permlevel": 7
+  },
+  {
+   "fieldname": "section_approval",
+   "fieldtype": "Section Break",
+   "label": "Phê duyệt"
+  },
+  {
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Trạng thái",
+   "options": "Draft\nPending\nApproved\nRejected\nCancelled",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "waiting_on",
+   "fieldtype": "Select",
+   "label": "Chờ bước",
+   "options": "\nQuản lý trực tiếp\nHCNS\nCEO",
+   "read_only": 1
+  },
+  {
+   "description": "Người duyệt bước Quản lý trực tiếp; HR đổi được",
+   "fieldname": "current_approver",
+   "fieldtype": "Link",
+   "label": "Người duyệt hiện tại",
+   "options": "User",
+   "permlevel": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_decision",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "decided_by",
+   "fieldtype": "Link",
+   "label": "Người quyết định",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decided_on",
+   "fieldtype": "Datetime",
+   "label": "Thời điểm quyết định",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decision_note",
+   "fieldtype": "Small Text",
+   "label": "Ghi chú duyệt",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_hr",
+   "fieldtype": "Section Break",
+   "label": "HR điều chỉnh"
+  },
+  {
+   "description": "Tổng công của cả đơn, thay cho công tự tính",
+   "fieldname": "override_cong",
+   "fieldtype": "Float",
+   "label": "Công được tính (HR)",
+   "non_negative": 1,
+   "permlevel": 1
+  },
+  {
+   "description": "Tổng công các ngày Chủ nhật đi công tác",
+   "fieldname": "sunday_cong",
+   "fieldtype": "Float",
+   "label": "Công công tác Chủ nhật (HR)",
+   "non_negative": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "column_break_lark",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "lark_request_no",
+   "fieldtype": "Data",
+   "label": "Số đơn Lark",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "lark_legacy_key",
+   "fieldtype": "Data",
+   "label": "Mã Lark",
+   "no_copy": 1,
+   "read_only": 1,
+   "unique": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-18 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET HR Request",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 7,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "HR User",
+   "write": 1
+  },
+  {
+   "permlevel": 7,
+   "read": 1,
+   "role": "HR User",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "Employee",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "Employee"
+  },
+  {
+   "read": 1,
+   "role": "VET HR Viewer"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "VET HR Viewer"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "employee_name",
+ "track_changes": 1
+}

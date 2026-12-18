@@ -21,3 +21,15 @@ required_apps = ["erpnext", "hrms", "vet_erp"]
 # A fresh install marks every patch done without running it, so the install runs the same setup as the patch.
 after_install = "vet_hrm.setup.install"
 # --- payroll setup (end) ---
+
+# --- requests: who reads requests and salary advances (begin) ---
+# Own records, the approver of the step a request waits on, HR; an advance only its requester, HR and the board.
+has_permission = {
+	"VET HR Request": "vet_hrm.requests.approval.request_permission",
+	"VET Salary Advance": "vet_hrm.requests.approval.advance_permission",
+}
+permission_query_conditions = {
+	"VET HR Request": "vet_hrm.requests.approval.request_query",
+	"VET Salary Advance": "vet_hrm.requests.approval.advance_query",
+}
+# --- requests (end) ---
