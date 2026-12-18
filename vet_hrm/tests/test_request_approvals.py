@@ -690,6 +690,17 @@ class TestCarriedLeave(ApprovalCase):
 
 	def test_insufficient_balance_is_skipped_whole_and_listed(self):
 		frappe.db.set_value("Leave Type", rules.ANNUAL_LEAVE, "allow_negative", 0)
+		# Half a day allocated, a whole day asked (without any allocation hrms refuses the period instead).
+		frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"from_date": "2027-01-01",
+				"to_date": "2027-12-31",
+				"new_leaves_allocated": 0.5,
+			}
+		).submit()
 		report = self.carry([self.annual("recLeaveT06", "2027-01-25T07:30", "2027-01-25T16:30")])
 		self.assertEqual(
 			(report["created"], report["skipped"]), (0, {"insufficient_balance": ["recLeaveT06"]})
