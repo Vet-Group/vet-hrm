@@ -339,3 +339,11 @@ def test_leave_days_are_rounded_to_the_float_precision(tmp_path):
 	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), M.config(CONFIG, date(2026, 12, 18)))
 	a = by_key(planned["leave"])[f"{F.LEAVE}:recLeaveTA"]
 	assert (a["new_leaves_allocated"], a["used"]) == (13.333, 0.333)
+
+
+def test_a_birth_date_after_the_dump_is_a_named_skip_reason():
+	conf = M.config(CONFIG, date(2026, 12, 18))
+	record = copy.deepcopy(fake.TABLES[F.EMPLOYEES][0])
+	record["fields"].update({"4M_Ngày sinh": "2026-12-19", "4M_Ngày gia nhập VET (manual)": "2026-12-20"})
+	rows = [{"company": fake.LARK_COMPANY, "signed": None}]
+	assert M.employee(record, rows, conf, date(2026, 12, 18))[1] == ["date_of_birth_in_future"]

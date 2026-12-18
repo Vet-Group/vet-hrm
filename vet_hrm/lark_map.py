@@ -259,7 +259,7 @@ def history(dump: dict) -> tuple[dict[str, list[dict]], dict[str, str]]:
 	return by_employee, employee_of
 
 
-def employee(record: dict, rows: list[dict], conf: dict) -> tuple[dict, list[str]]:
+def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = None) -> tuple[dict, list[str]]:
 	"""Employee values of a table 20 record, its current position from the latest table 21 row, and the reasons it
 	cannot be imported (empty when it can)."""
 	f = record["fields"]
@@ -301,6 +301,8 @@ def employee(record: dict, rows: list[dict], conf: dict) -> tuple[dict, list[str
 		reasons.append("relieving_date")
 	# ERPNext's own Employee checks, named here instead of a bare error type at insert.
 	born = day(f.get("4M_Ngày sinh"))
+	if born and as_of and born > as_of:
+		reasons.append("date_of_birth_in_future")
 	if born and joined and born > joined:
 		reasons.append("date_of_birth_after_joining")
 	if relieved and joined and relieved < joined:
@@ -473,7 +475,7 @@ def plan(dump: dict, conf: dict) -> dict:
 	employees, joined_of, relieved_of = [], {}, {}
 	for record in tables[F.EMPLOYEES]:
 		rows = rows_of.get(record["record_id"], [])
-		values, reasons = employee(record, rows, conf)
+		values, reasons = employee(record, rows, conf, as_of)
 		if rows and rows[-1]["company"] and not values["company"]:
 			unmapped.add(rows[-1]["company"])
 		joined_of[record["record_id"]] = (
