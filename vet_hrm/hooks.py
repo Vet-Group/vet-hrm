@@ -21,3 +21,13 @@ required_apps = ["erpnext", "hrms", "vet_erp"]
 # A fresh install marks every patch done without running it, so the install runs the same setup as the patch.
 after_install = "vet_hrm.setup.install"
 # --- payroll setup (end) ---
+
+# --- workday engine: nightly recompute of the open months, own-record access to the monthly workdays (begin) ---
+scheduler_events = {
+	"daily": [
+		"vet_hrm.attendance.workday.nightly",  # workday engine
+	],
+}
+has_permission = {"VET Monthly Workday": "vet_hrm.attendance.workday.has_permission"}
+permission_query_conditions = {"VET Monthly Workday": "vet_hrm.attendance.workday.query_conditions"}
+# --- workday engine (end) ---

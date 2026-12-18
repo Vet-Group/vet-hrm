@@ -1,0 +1,97 @@
+{
+ "actions": [],
+ "creation": "2026-12-18 20:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "effective_from",
+  "session",
+  "check_type",
+  "on_time_hour",
+  "grace_hour",
+  "out_max_hour",
+  "saturday_out_max_hour",
+  "session_cong",
+  "saturday_factor"
+ ],
+ "fields": [
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Hiệu lực từ",
+   "reqd": 1
+  },
+  {
+   "fieldname": "session",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Buổi",
+   "options": "Sáng\nChiều\nCả ngày",
+   "reqd": 1
+  },
+  {
+   "fieldname": "check_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Check",
+   "options": "\nIN\nOUT"
+  },
+  {
+   "description": "Giờ thập phân: 7.5167 là 07:31",
+   "fieldname": "on_time_hour",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Giờ check (đúng giờ)",
+   "precision": "4"
+  },
+  {
+   "fieldname": "grace_hour",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Giờ check du di",
+   "precision": "4"
+  },
+  {
+   "fieldname": "out_max_hour",
+   "fieldtype": "Float",
+   "label": "Giờ OUT max",
+   "precision": "4"
+  },
+  {
+   "fieldname": "saturday_out_max_hour",
+   "fieldtype": "Float",
+   "label": "Giờ OUT max thứ 7",
+   "precision": "4"
+  },
+  {
+   "default": "0.5",
+   "fieldname": "session_cong",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Công của buổi",
+   "precision": "3"
+  },
+  {
+   "default": "1",
+   "fieldname": "saturday_factor",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Hệ số công thứ 7",
+   "precision": "3"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-18 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Schedule Rule",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

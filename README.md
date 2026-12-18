@@ -117,6 +117,49 @@ Defaults decided for phase 1:
 Open for HR: the status of a transfer (`transfer_status`), whether contract files show salary (they stay out until
 then), and Lark companies beyond the three.
 
+## Workday (công)
+
+From the cutover on 2027-01-01 staff check in on the ERP (hrms Employee Checkin) and the app computes each person's
+monthly workdays itself: hrms Attendance holds whole and half days only, the Lark rules give fractions such as 0.25 or
+0.4 of a session.
+
+- `vet_hrm/attendance/engine.py`, pure: the scoring of the Lark Base (schedule 1.8, score matrix 1.9, punches 35, day
+  and month totals 39.1 and 39.3). A punch is classified by its time only (the PWA's IN/OUT is ignored); only the first
+  valid punch of a morning or afternoon carries the session's score; approved requests excuse lateness, void punches
+  and add their own công; a day is capped at 1 (0.5 on a Saturday from 2026-11-01); the month is the days plus
+  holiday credit plus HR's extra, or HR's override.
+- `vet_hrm/attendance/calendar.py`: `standard_days("YYYY-MM")`, Monday to Friday plus half of each Saturday
+  (every Saturday whole before 2026-11), public holidays inside.
+- `VET HR Settings` (HR edits): the dated schedule (`VET Schedule Rule`) and score matrix (`VET Score Rule`), seeded
+  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap and
+  its start date, the check-in radius (200 m), and `missed_time_rule`.
+- `VET Monthly Workday` (one per employee and month, child `VET Workday Day`): `month_total` and `locked` are what
+  payroll and leave read. HR Manager and HR User read and edit every record (extra công, override); an employee
+  reads only their own (`has_permission` and `permission_query_conditions` of the app). A change of the total clears
+  the employee's confirmation.
+- Jobs: every night the current month is recomputed, and the previous one while it has records and is not locked
+  (queue `default`, one job per month). HR queues a recompute with the POST method
+  `vet_hrm.attendance.workday.recompute_month`; HR Manager locks a month with `vet_hrm.attendance.workday.lock`, after
+  which recompute and edits are refused. A recompute keeps HR's extra and override and saves nothing that did not
+  change.
+- Requests come from `vet_hrm.requests.api.month_requests(employee, month)`: approved request days with `date`,
+  `session` (Sáng, Chiều, Cả ngày), `type`, `counts_as_workday`, `voids_punch`, `uses_annual_leave` and `cong`. The
+  types "Đi trễ" and "Về sớm" excuse lateness and early leave.
+
+Where the app differs from the Base on purpose:
+
+- `missed_time_rule` = Proportional (default): a matrix row flagged `deducts_beyond_missed_time` (late or early without
+  excuse, a forgotten punch on a worked day, an arrival in the 08:01-09:30 or 13:31-15:00 window) takes more công than
+  the time missed, which the Labour Code (Article 127) does not allow in place of discipline. Such a session is paid
+  for the time between arrival and leave inside it; a missing punch counts as on time; with an annual-leave excuse the
+  missed time is paid as leave. "Base matrix" restores the Base scores and is set only once HR and the owner sign the
+  matrix.
+- A punch on a public holiday earns nothing (the Base needed HR to tick it). Holiday credit counts each holiday date in
+  its own month, never a Sunday (a Sunday holiday gets a compensatory day in the Holiday List), and only dates the
+  person was employed; a Saturday holiday counts 0.5 from 2026-11-01.
+- Request công comes per day, so a request over several days no longer adds its whole công to each day.
+- Punches off site score nothing, as in the Base, but hrms refuses them at check-in once geolocation is on.
+
 ## Not covered yet
 
 - Cash lunch allowance before 2026-07-01: the old cap is not set in `vn_pit` (accounting to confirm), so the whole cash

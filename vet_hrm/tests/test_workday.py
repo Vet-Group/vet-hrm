@@ -1,0 +1,191 @@
+"""Monthly workday records on the test site: seeding, recompute, lock and who reads them. Made-up employees and punches;
+the requests module's `month_requests` and the holiday lookup are stubbed."""
+
+from datetime import date, datetime
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from vet_hrm.attendance import base_rules, engine, workday
+from vet_hrm.tests.test_lark_import import COMPANY, ensure_company, make_user
+
+MONTH = "2027-01"
+NEW_YEAR = date(2027, 1, 1)
+
+
+def make_employee(first_name: str, user: str | None = None) -> str:
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Employee",
+				"first_name": first_name,
+				"gender": "Male",
+				"date_of_birth": "1990-01-01",
+				"date_of_joining": "2026-06-01",
+				"company": COMPANY,
+				"status": "Active",
+				"user_id": user,
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
+def punch(employee: str, moment: str) -> None:
+	frappe.get_doc({"doctype": "Employee Checkin", "employee": employee, "time": moment}).insert(
+		ignore_permissions=True
+	)
+
+
+class TestWorkday(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		ensure_company()
+		workday.install()
+		cls.own_user = make_user("workday-own@example.test", "Employee")
+		cls.own = make_employee("Workday Own", cls.own_user)
+		cls.other = make_employee("Workday Other")
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.savepoint("workday_test")
+		self.addCleanup(frappe.db.rollback, save_point="workday_test")
+		self.requests = {}
+		stubs = (
+			patch.object(workday, "_month_requests", lambda employee, month: self.requests.get(employee, [])),
+			patch.object(workday, "_holidays", lambda employee, start, end: [NEW_YEAR]),
+		)
+		for stub in stubs:
+			stub.start()
+			self.addCleanup(stub.stop)
+
+	def record(self, employee: str):
+		return frappe.get_doc(workday.DOCTYPE, {"employee": employee, "month": MONTH})
+
+	def test_the_base_rules_are_seeded_once_with_the_lawful_default(self):
+		workday.install()
+		rules = workday.settings()
+		self.assertEqual(rules.schedule, base_rules.SCHEDULE)
+		self.assertEqual(rules.scores, base_rules.SCORES)
+		self.assertEqual(rules.missed_time_rule, engine.PROPORTIONAL)
+		self.assertEqual((rules.forgot_out_tolerance, rules.saturday_day_cap), (2, 0.5))
+		self.assertEqual(frappe.db.get_single_value(workday.SETTINGS, "checkin_radius_m"), 200)
+
+	def test_recompute_builds_the_month_and_a_second_run_changes_nothing(self):
+		for moment in (
+			"2027-01-04 07:20:00",
+			"2027-01-04 11:35:00",
+			"2027-01-04 13:00:00",
+			"2027-01-04 16:35:00",
+		):
+			punch(self.own, moment)
+		punch(self.own, "2027-01-05 07:20:00")  # forgot the check-out
+		self.requests[self.own] = [
+			frappe._dict(
+				date="2027-01-06",
+				session="Cả ngày",
+				type="Phép năm",
+				counts_as_workday=1,
+				voids_punch=1,
+				uses_annual_leave=1,
+				cong=1,
+			)
+		]
+		workday.recompute(MONTH)
+		doc = self.record(self.own)
+		self.assertEqual(
+			[(str(d.date), d.day_final) for d in doc.days],
+			[("2027-01-01", 0), ("2027-01-04", 1.0), ("2027-01-05", 0.5), ("2027-01-06", 1.0)],
+		)
+		self.assertEqual((doc.day_total, doc.holiday_credit, doc.month_total), (2.5, 1.0, 3.5))
+		modified = doc.modified
+
+		counts = workday.recompute(MONTH)
+		self.assertEqual((counts["created"], counts["updated"]), (0, 0))
+		self.assertEqual(self.record(self.own).modified, modified)
+
+	def test_hr_extra_and_override_survive_a_recompute(self):
+		workday.recompute(MONTH)
+		doc = self.record(self.own)
+		doc.manual_extra = 0.5
+		doc.save()
+		self.assertEqual(doc.month_total, 1.5)
+		punch(self.own, "2027-01-04 07:20:00")
+		punch(self.own, "2027-01-04 11:35:00")
+		workday.recompute(MONTH)
+		doc = self.record(self.own)
+		self.assertEqual((doc.manual_extra, doc.month_total), (0.5, 2.0))
+		doc.override, doc.override_total = 1, 20
+		doc.save()
+		self.assertEqual(doc.month_total, 20)
+
+	def test_a_changed_total_clears_the_employee_confirmation(self):
+		workday.recompute(MONTH)
+		frappe.db.set_value(
+			workday.DOCTYPE, self.record(self.own).name, "employee_confirmed_on", "2027-01-15 10:00:00"
+		)
+		punch(self.own, "2027-01-04 07:20:00")
+		workday.recompute(MONTH)
+		self.assertIsNone(self.record(self.own).employee_confirmed_on)
+
+	def test_a_locked_month_refuses_recompute_and_edits(self):
+		workday.recompute(MONTH)
+		self.assertGreaterEqual(workday.lock(MONTH), 2)
+		self.assertTrue(workday.is_locked(MONTH))
+		with self.assertRaises(frappe.ValidationError):
+			workday.recompute(MONTH)
+		with self.assertRaises(frappe.ValidationError):
+			workday.recompute_month(MONTH)
+		doc = self.record(self.own)
+		doc.manual_extra = 1
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+
+	def test_an_employee_reads_only_their_own_record(self):
+		workday.recompute(MONTH)
+		own, other = self.record(self.own), self.record(self.other)
+		self.assertTrue(frappe.has_permission(workday.DOCTYPE, "read", own, user=self.own_user))
+		self.assertFalse(frappe.has_permission(workday.DOCTYPE, "read", other, user=self.own_user))
+		self.assertFalse(frappe.has_permission(workday.DOCTYPE, "write", own, user=self.own_user))
+		frappe.set_user(self.own_user)
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertEqual(frappe.get_list(workday.DOCTYPE, pluck="name"), [own.name])
+		with self.assertRaises(frappe.PermissionError):
+			workday.recompute_month(MONTH)
+		with self.assertRaises(frappe.PermissionError):
+			workday.lock(MONTH)
+
+	def test_a_bad_month_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			workday.recompute_month("2027-13")
+
+	def test_nightly_queues_the_open_months(self):
+		queued = []
+		with (
+			patch.object(workday, "enqueue_recompute", queued.append),
+			patch.object(workday, "nowdate", lambda: "2027-02-01"),
+		):
+			workday.nightly()
+			self.assertEqual(queued, ["2027-02"])  # January has no record yet
+			workday.recompute(MONTH)
+			queued.clear()
+			workday.nightly()
+			self.assertEqual(queued, ["2027-01", "2027-02"])
+			workday.lock(MONTH)
+			queued.clear()
+			workday.nightly()
+			self.assertEqual(queued, ["2027-02"])
+
+	def test_punch_times_reach_the_engine_by_time_and_creation(self):
+		punch(self.own, "2027-01-04 11:35:00")
+		punch(self.own, "2027-01-04 07:20:00")
+		employee = frappe._dict(name=self.own, date_of_joining="2026-06-01", relieving_date=None)
+		result = workday.compute_for(employee, MONTH, workday.settings())
+		self.assertEqual(
+			[p.punch.time for p in result.punches],
+			[datetime(2027, 1, 4, 7, 20), datetime(2027, 1, 4, 11, 35)],
+		)
+		self.assertEqual(result.days[1].morning, 0.5)

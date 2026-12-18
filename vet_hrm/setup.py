@@ -10,6 +10,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.permissions import add_permission, update_permission_property
 
 from vet_hrm import vn_pit
+from vet_hrm.attendance import workday
 
 EMPLOYEE_FIELDS = {
 	"Employee": [
@@ -174,3 +175,5 @@ def install():
 				**extra,
 			}
 		).insert(ignore_permissions=True)
+	# The working schedule and score matrix of the workday engine; a fresh install marks their patch done unrun.
+	workday.install()

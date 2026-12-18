@@ -1,0 +1,359 @@
+"""Công (workday credit) of one employee-month from punches, approved requests and holidays. Pure: no Frappe, so every
+rule is tested without a site.
+
+It reproduces the scoring of the Lark Base HRM (schedule 1.8, score matrix 1.9, punches 35, day and month totals 39.1
+and 39.3), with these changes decided for the move to the ERP:
+
+- Rows of the score matrix flagged `deducts_beyond_missed_time` (late or early without excuse, a forgotten punch, an
+  arrival in the "no credit" window) take more công than the time missed, which the Labour Code (Article 127) does not
+  allow in place of discipline. Under `PROPORTIONAL` (the default) such a session is paid for the time between arrival
+  and leave inside the session, a missing punch counting as on time; `BASE_MATRIX` keeps the Base scores and is chosen
+  only once HR and the owner sign the matrix.
+- Request công comes per day from the requests module, so a request spanning several days no longer adds its whole
+  công to each day.
+- A punch on a public holiday earns nothing (HR ticked those by hand in the Base); holiday credit is counted per date
+  in its own month, never for a Sunday, and only for dates the person was employed.
+"""
+
+from dataclasses import dataclass
+from datetime import date, datetime
+
+from vet_hrm.attendance.calendar import SATURDAY, SATURDAY_HALF_FROM, SUNDAY
+
+MORNING, AFTERNOON, FULL_DAY = "Sáng", "Chiều", "Cả ngày"
+IN, OUT, KTC = "IN", "OUT", "KTC"
+# Request types that excuse a late arrival or an early leave: they change the score of the session, add no công.
+LATE_EARLY_TYPES = frozenset({"Đi trễ", "Về sớm"})
+PROPORTIONAL, BASE_MATRIX = "Proportional", "Base matrix"
+DAY_CAP = 1.0
+PLACES = 3
+
+
+@dataclass(frozen=True)
+class ScheduleRule:
+	"""One row of the working schedule: times in decimal hours of the day (7.5167 is 07:31)."""
+
+	effective_from: date
+	session: str
+	check: str = ""
+	on_time: float | None = None
+	grace: float | None = None
+	out_max: float | None = None
+	saturday_out_max: float | None = None
+	session_cong: float = 0.5
+	saturday_factor: float = 1.0
+
+
+@dataclass(frozen=True)
+class ScoreRule:
+	"""One row of the score matrix: the công of a session for its key."""
+
+	effective_from: date
+	in_factor: float
+	out_factor: float
+	late_early_request: bool
+	forgot_out: (
+		int | None
+	)  # ordinal of the forgotten check-out in the month; None past the tolerance or when none
+	annual_leave: bool
+	no_credit: bool
+	cong: float
+	deducts_beyond_missed_time: bool = False
+
+
+@dataclass(frozen=True)
+class Settings:
+	schedule: tuple[ScheduleRule, ...]
+	scores: tuple[ScoreRule, ...]
+	forgot_out_tolerance: int = 2
+	saturday_day_cap: float = 0.5
+	saturday_cap_from: date = SATURDAY_HALF_FROM
+	missed_time_rule: str = PROPORTIONAL
+
+
+@dataclass(frozen=True)
+class Punch:
+	time: datetime
+	# Orders punches of the same second: the one recorded first ranks first (the Base kept the smaller Check-ID).
+	seq: int | str | datetime = 0
+	location_ok: bool = True
+	no_credit: bool = False
+
+
+@dataclass(frozen=True)
+class RequestDay:
+	"""One day of an approved request or leave, as the requests module gives it."""
+
+	date: date
+	session: str | None
+	type: str
+	counts_as_workday: bool = False
+	voids_punch: bool = False
+	uses_annual_leave: bool = False
+	cong: float = 0.0
+
+
+@dataclass(frozen=True)
+class ScoredPunch:
+	punch: Punch
+	date: date
+	session: str
+	kind: str
+	klass: int  # 0 wrong location, 1 inside the allowed hours, 2 late arrival or early leave
+	rank: int | None
+	no_credit: bool
+	forgot_out: int | None
+	score: float
+
+
+@dataclass(frozen=True)
+class Day:
+	date: date
+	morning: float
+	afternoon: float
+	punch_total: float
+	request_cong: float
+	cap: float
+	final: float
+	late: bool
+	early: bool
+	forgot_out: bool
+	wrong_location: bool
+	no_credit: bool
+	holiday: bool
+
+
+@dataclass(frozen=True)
+class Month:
+	punches: tuple[ScoredPunch, ...]
+	days: tuple[Day, ...]
+	punch_total: float
+	day_total: float
+	holiday_credit: float
+
+
+def _round(value: float) -> float:
+	return round(value + 0.0, PLACES)
+
+
+def _hour(moment: datetime) -> float:
+	return moment.hour + moment.minute / 60 + (moment.second + moment.microsecond / 1e6) / 3600
+
+
+def _in_force(rows, day: date) -> list:
+	versions = [row.effective_from for row in rows if row.effective_from <= day]
+	if not versions:
+		raise ValueError(f"no rule in force on {day}")
+	version = max(versions)
+	return [row for row in rows if row.effective_from == version]
+
+
+def schedule_on(day: date, settings: Settings) -> dict[tuple[str, str], ScheduleRule]:
+	"""The schedule version in force on `day`: the latest one that starts on or before it."""
+	return {(row.session, row.check): row for row in _in_force(settings.schedule, day)}
+
+
+def _covers(request: RequestDay, session: str) -> bool:
+	return request.session in (session, FULL_DAY, "", None)
+
+
+def _classify(punch: Punch, settings: Settings) -> tuple[date, float, str, str, int]:
+	day, hour = punch.time.date(), _hour(punch.time)
+	rows = schedule_on(day, settings)
+	morning_out = rows[(MORNING, OUT)]
+	out_max = morning_out.out_max
+	if day.weekday() == SATURDAY and morning_out.saturday_out_max is not None:
+		out_max = morning_out.saturday_out_max
+	session = MORNING if hour < out_max else AFTERNOON
+	rule_in, rule_out = rows[(session, IN)], rows[(session, OUT)]
+	if rule_in.grace < hour < rule_out.grace:
+		kind = KTC
+	elif hour - rule_in.grace <= 0.5:
+		kind = IN
+	else:
+		kind = OUT
+	if kind == KTC and settings.missed_time_rule == PROPORTIONAL:
+		kind = IN  # a late arrival, paid for the time worked instead of losing the session
+	if not punch.location_ok:
+		klass = 0
+	elif hour < rule_in.on_time or hour > rule_out.on_time:
+		klass = 1
+	else:
+		klass = 2
+	return day, hour, session, kind, klass
+
+
+def _matrix(day: date, settings: Settings, key: tuple) -> ScoreRule | None:
+	rows = [
+		row
+		for row in _in_force(settings.scores, day)
+		if (
+			row.in_factor,
+			row.out_factor,
+			row.late_early_request,
+			row.forgot_out,
+			row.annual_leave,
+			row.no_credit,
+		)
+		== key
+	]
+	return max(rows, key=lambda row: row.cong, default=None)
+
+
+def _proportional(
+	rule_in: ScheduleRule, rule_out: ScheduleRule, arrive: float, leave: float, annual: bool
+) -> float:
+	"""The session's công for the time worked inside it; with annual leave the missed time is paid as leave."""
+	if annual:
+		return rule_in.session_cong
+	start, end = rule_in.on_time, rule_out.on_time
+	worked = max(0.0, min(leave, end) - max(arrive, start))
+	return rule_in.session_cong * worked / (end - start)
+
+
+def compute(
+	punches: list[Punch],
+	requests: list[RequestDay],
+	holidays: list[date],
+	settings: Settings,
+	employed_from: date | None = None,
+	employed_to: date | None = None,
+) -> Month:
+	"""Score the punches of one employee-month and total each day and the month.
+
+	`requests` are the approved request days of the month, `holidays` the public holiday dates of the month (weekly
+	offs excluded). Only the first valid punch of a session carries the session's score.
+	"""
+	holiday_set = set(holidays)
+	by_day: dict[date, list[RequestDay]] = {}
+	for request in requests:
+		by_day.setdefault(request.date, []).append(request)
+
+	rows = []
+	for punch in punches:
+		day, hour, session, kind, klass = _classify(punch, settings)
+		voided = any(r.voids_punch and _covers(r, session) for r in by_day.get(day, ()))
+		rows.append(
+			{
+				"punch": punch,
+				"date": day,
+				"hour": hour,
+				"session": session,
+				"kind": kind,
+				"klass": klass,
+				"rank": None,
+				"no_credit": punch.no_credit or voided or day in holiday_set,
+				"forgot_out": None,
+				"score": 0.0,
+			}
+		)
+
+	sessions: dict[tuple[date, str], list[dict]] = {}
+	for row in rows:
+		sessions.setdefault((row["date"], row["session"]), []).append(row)
+	facts = {}
+	for key, group in sessions.items():
+		valid = sorted((r for r in group if r["klass"]), key=lambda r: (r["punch"].time, r["punch"].seq))
+		for rank, row in enumerate(valid, 1):
+			row["rank"] = rank
+		day, session = key
+		excuses = [r for r in by_day.get(day, ()) if r.type in LATE_EARLY_TYPES and _covers(r, session)]
+		ins = [r for r in valid if r["kind"] == IN]
+		outs = [r for r in valid if r["kind"] == OUT]
+		first = valid[0] if valid else None
+		late = bool(first and first["kind"] == IN and first["klass"] == 2 and not excuses)
+		early = bool(outs and outs[-1]["klass"] == 2 and not excuses)
+		facts[key] = {
+			"first": first,
+			"ins": ins,
+			"outs": outs,
+			"late": late,
+			"early": early,
+			"excused": bool(excuses),
+			"annual": any(r.uses_annual_leave for r in excuses),
+		}
+
+	# The month's forgotten check-outs, in order: a session whose first valid punch is an arrival and that has no valid
+	# check-out. Only the first ones up to the tolerance carry an ordinal.
+	forgotten = sorted(
+		(f["first"] for f in facts.values() if f["first"] and f["first"]["kind"] == IN and not f["outs"]),
+		key=lambda r: (r["punch"].time, r["punch"].seq),
+	)
+	for ordinal, row in enumerate((r for r in forgotten if not r["no_credit"]), 1):
+		if ordinal <= settings.forgot_out_tolerance:
+			row["forgot_out"] = ordinal
+
+	for (day, session), f in facts.items():
+		first = f["first"]
+		if first is None or first["no_credit"] or first["kind"] == KTC:
+			continue
+		in_factor = 0.0 if not f["ins"] else 0.5 if f["late"] else 1.0
+		out_factor = 0.0 if not f["outs"] else 0.5 if f["early"] else 1.0
+		key = (in_factor, out_factor, f["excused"], first["forgot_out"], f["annual"], False)
+		rule = _matrix(day, settings, key)
+		if rule is None:
+			continue
+		score = rule.cong
+		if rule.deducts_beyond_missed_time and settings.missed_time_rule == PROPORTIONAL:
+			rows_on = schedule_on(day, settings)
+			rule_in, rule_out = rows_on[(session, IN)], rows_on[(session, OUT)]
+			arrive = f["ins"][0]["hour"] if in_factor else rule_in.on_time
+			leave = f["outs"][-1]["hour"] if out_factor else rule_out.on_time
+			score = _proportional(rule_in, rule_out, arrive, leave, f["annual"])
+		if day.weekday() == SATURDAY:
+			score *= schedule_on(day, settings)[(session, IN)].saturday_factor
+		first["score"] = _round(score)
+
+	def employed(day: date) -> bool:
+		return (employed_from is None or day >= employed_from) and (employed_to is None or day <= employed_to)
+
+	days = []
+	for day in sorted({r["date"] for r in rows} | set(by_day) | {h for h in holiday_set if employed(h)}):
+		on_day = [r for r in rows if r["date"] == day]
+		morning = _round(sum(r["score"] for r in on_day if r["session"] == MORNING))
+		afternoon = _round(sum(r["score"] for r in on_day if r["session"] == AFTERNOON))
+		request_cong = 0.0
+		if day.weekday() != SUNDAY:
+			request_cong = _round(sum(r.cong for r in by_day.get(day, ()) if r.counts_as_workday))
+		saturday_cap = day.weekday() == SATURDAY and day >= settings.saturday_cap_from
+		cap = settings.saturday_day_cap if saturday_cap else DAY_CAP
+		day_facts = [f for (d, _s), f in facts.items() if d == day]
+		days.append(
+			Day(
+				date=day,
+				morning=morning,
+				afternoon=afternoon,
+				punch_total=_round(morning + afternoon),
+				request_cong=request_cong,
+				cap=cap,
+				final=_round(min(morning + afternoon + request_cong, cap)),
+				late=any(f["late"] for f in day_facts),
+				early=any(f["early"] for f in day_facts),
+				forgot_out=any(f["first"] and f["first"]["forgot_out"] for f in day_facts),
+				wrong_location=any(r["klass"] == 0 for r in on_day),
+				no_credit=any(r["no_credit"] or r["kind"] == KTC for r in on_day),
+				holiday=day in holiday_set,
+			)
+		)
+
+	holiday_credit = sum(
+		0.5 if day.weekday() == SATURDAY and day >= settings.saturday_cap_from else 1.0
+		for day in holiday_set
+		if day.weekday() != SUNDAY and employed(day)
+	)
+	return Month(
+		punches=tuple(ScoredPunch(**{k: v for k, v in r.items() if k != "hour"}) for r in rows),
+		days=tuple(days),
+		punch_total=_round(sum(d.punch_total for d in days)),
+		day_total=_round(sum(d.final for d in days)),
+		holiday_credit=_round(holiday_credit),
+	)
+
+
+def month_total(
+	day_total: float, holiday_credit: float, manual_extra: float = 0.0, override: float | None = None
+) -> float:
+	"""The month's công: HR's override when set, else the days plus holiday credit plus HR's extra."""
+	if override is not None:
+		return _round(override)
+	return _round(day_total + holiday_credit + (manual_extra or 0.0))
