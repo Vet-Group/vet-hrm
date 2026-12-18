@@ -1,16 +1,17 @@
-"""Dump the phase 1 tables of the Lark Base HRM for `vet_hrm.lark_import`, keeping only allow-listed fields.
+"""Dump the HR tables of the Lark Base HRM for `vet_hrm.lark_import`, keeping only allow-listed fields.
 
-Runs on an admin machine with lark-cli signed in to an account that can read the Base, never on the ERP host:
+Runs where lark-cli can read the Base: an admin machine signed in as a user, or the nightly job of the ERP host with the
+HRM Lark app's tenant token (`--as bot`):
 
-    LARK_HRM_BASE_TOKEN=<Base id> python scripts/dump_lark_hrm.py --out <dir> [--profile <lark-cli profile>]
+    LARK_HRM_BASE_TOKEN=<Base id> python scripts/dump_lark_hrm.py --out <dir> [--profile <lark-cli profile>] [--as bot]
 
 Writes `<dir>/<table_id>.json` (a list of `{"record_id", "fields"}`) for each table of `vet_hrm.lark_fields.ALLOW` and
 `<dir>/_meta.json` (`dumped_at`, the table ids, the allow-list version, and the allow-listed fields Lark did not
 know). lark-cli is asked for the allow-listed fields only (`--field-id`), and any other field in its answer is dropped
 too. Read-only: it only lists records. The dump holds personal data: the folder is 0700 and every file 0600, lark-cli's
 raw pages live in a temporary folder removed on any exit, and an --out inside a git work tree is refused. Copy it to the
-ERP host only for an import the PO ordered, and delete it afterwards. The Base id comes from LARK_HRM_BASE_TOKEN (or
---base-token) and is never echoed.
+ERP host only for an import the PO ordered (the nightly job dumps to a tmpfs there), and delete it afterwards. The Base
+id comes from LARK_HRM_BASE_TOKEN (or --base-token) and is never echoed.
 """
 
 import argparse
@@ -67,11 +68,23 @@ def fields_of(record: dict) -> dict:
 
 
 def _ignored(source: dict) -> set[str]:
-	data = source.get("data") if isinstance(source.get("data"), dict) else source
-	return {
-		item if isinstance(item, str) else str(item.get("field") or item.get("name"))
-		for item in data.get("ignored_fields") or ()
-	}
+	if not isinstance(source, dict):
+		raise ValueError("invalid Lark metadata object")
+	data = source.get("data")
+	if not isinstance(data, dict):
+		data = source
+	items = data.get("ignored_fields")
+	if items is None:
+		return set()
+	if not isinstance(items, list):
+		raise ValueError("invalid Lark ignored_fields list")
+	ignored = set()
+	for item in items:
+		name = item.get("field") or item.get("name") if isinstance(item, dict) else item
+		if not isinstance(name, str) or not name:
+			raise ValueError("invalid Lark ignored field name")
+		ignored.add(name)
+	return ignored
 
 
 def dump_table(table_id: str, base_args: list[str], work: Path, run) -> tuple[list[dict], list[str]]:
@@ -168,13 +181,16 @@ def dump(out: Path, base_args: list[str], run=run_cli, allow_missing_fields: boo
 
 
 def main() -> None:
-	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+	parser = argparse.ArgumentParser(
+		description=(__doc__ or "Dump allow-listed Lark HR records.").split("\n\n")[0]
+	)
 	parser.add_argument("--out", required=True, type=Path)
 	# The Base id stays out of this public repository: LARK_HRM_BASE_TOKEN (the part after /base/ in its URL) at run
 	# time, or this override.
 	parser.add_argument("--base-token", default=os.environ.get(TOKEN_ENV))
 	parser.add_argument("--profile")
 	parser.add_argument("--lark-cli", dest="cli")
+	parser.add_argument("--as", dest="identity", choices=("user", "bot"), default="user")
 	parser.add_argument(
 		"--allow-missing-fields",
 		action="store_true",
@@ -186,7 +202,7 @@ def main() -> None:
 	base_args = [args.cli or lark_cli()]
 	if args.profile:
 		base_args += ["--profile", args.profile]
-	base_args += ["base", "+record-list", "--base-token", args.base_token, "--as", "user"]
+	base_args += ["base", "+record-list", "--base-token", args.base_token, "--as", args.identity]
 	meta = dump(args.out, base_args, allow_missing_fields=args.allow_missing_fields)
 	if meta["ignored_fields"]:
 		print(f"allow-listed fields Lark did not know: {meta['ignored_fields']}", file=sys.stderr)

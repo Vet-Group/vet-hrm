@@ -5,15 +5,19 @@ import json
 import re
 import shutil
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 import frappe
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.permissions import add_permission, update_permission_property
 from frappe.tests import IntegrationTestCase
+from frappe.utils.file_lock import LockTimeoutError
+from frappe.utils.synchronization import filelock
 from hrms.utils.holiday_list import get_holiday_list_for_employee
 
-from vet_hrm import lark_import
+from vet_hrm import identity, lark_import
 from vet_hrm import lark_map as M
 from vet_hrm.tests import fake_lark_dump as fake
 
@@ -57,6 +61,19 @@ def counts() -> dict:
 	return {doctype: frappe.db.count(doctype) for doctype in DOCTYPES}
 
 
+def level_personal_fields() -> None:
+	"""What the access baseline does on a real site: the personal Employee fields at the HR-only level. Inside the
+	test's savepoint; the caller clears the Employee meta after its rollback."""
+	for field in lark_import.PERSONAL_FIELDS:
+		df = frappe.get_meta("Employee").get_field(field)
+		if df and df.permlevel < lark_import.PII:
+			# Only the permission level changes; full DocType validation needs built Vue assets in this bench.
+			make_property_setter(
+				"Employee", field, "permlevel", lark_import.PII, "Int", validate_fields_for_doctype=False
+			)
+	frappe.clear_cache(doctype="Employee")
+
+
 def make_user(email: str, *roles: str) -> str:
 	frappe.get_doc(
 		{
@@ -82,6 +99,10 @@ class LarkImportCase(IntegrationTestCase):
 		self.addCleanup(shutil.rmtree, folder, True)
 		self.dump = fake.write_dump(folder / "dump")
 		self.report = folder / "report.json"
+		# The fake dump is from a fixed day: an hour after it, so it is fresh and before the cutover.
+		fresh = patch.object(lark_import, "_now", return_value=M.moment(fake.DUMPED_AT) + timedelta(hours=1))
+		fresh.start()
+		self.addCleanup(fresh.stop)
 
 	def run_import(self, config: dict | None = None, **kwargs) -> dict:
 		conf = {"company": COMPANY} if config is None else config
@@ -187,9 +208,11 @@ class TestApply(LarkImportCase):
 		commit.start()
 		self.addCleanup(commit.stop)
 		# The tests of a class share one transaction: each starts from the same state.
+		self.addCleanup(frappe.clear_cache, doctype="Employee")  # runs after the rollback below
 		frappe.db.savepoint("lark_import_test")
 		self.addCleanup(frappe.db.rollback, save_point="lark_import_test")
 		frappe.db.set_single_value("HR Settings", "emp_created_by", "Employee Number")
+		level_personal_fields()
 
 	def apply(self, **kwargs) -> dict:
 		return self.run_import(apply=1, confirm=frappe.local.site, **kwargs)
@@ -213,21 +236,48 @@ class TestApply(LarkImportCase):
 		b = frappe.get_doc("Employee", "NV-T002")
 		self.assertEqual((b.status, str(b.relieving_date)), ("Left", "2026-06-30"))
 		self.assertFalse(frappe.db.exists("Employee", "NV-T003"))  # no birth date
+		# Allow-list v2: personal data, education, work history, the Lark user, the handover colleague.
+		self.assertEqual(
+			(a.custom_vn_citizen_id, a.custom_vn_social_insurance_no, a.custom_vn_si_registered),
+			("CCCDFAKE0001", "BHXHFAKE0001", 1),
+		)
+		self.assertEqual((a.custom_vn_work_status, a.custom_vn_position), ("Đang làm việc", "Nhân viên"))
+		self.assertEqual((a.custom_lark_user_id, a.user_id), (fake.LARK_USER_A, None))
+		self.assertEqual(str(a.final_confirmation_date), "2025-03-01")
+		self.assertEqual([e.qualification for e in a.education], ["Đại học", "Bằng cấp - chứng chỉ khác"])
+		self.assertEqual(
+			[
+				(str(h.from_date), str(h.to_date or ""), h.department, h.branch)
+				for h in a.internal_work_history
+			],
+			[("2025-01-01", "2025-02-28", a.department, None), ("2025-03-01", "", a.department, fake.BRANCH)],
+		)
+		self.assertEqual(b.custom_handover_to, "NV-T001")
+		self.assertEqual(frappe.db.get_value("Employment Type", "Thử việc", "custom_vn_tax_method"), "10%")
+		if frappe.get_meta("Employment Type").has_field("custom_vn_stage_code"):
+			self.assertEqual(frappe.db.get_value("Employment Type", "Thử việc", "custom_vn_stage_code"), "TV")
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(report["missing_from_dump"], {"employees": [], "contracts": [], "departments": []})
+		self.assertEqual(report["changed"], {})
 
 		contracts = frappe.get_all(
-			"VET Employment Contract", filters={"employee": "NV-T001"}, fields=["contract_number", "status"]
+			"VET Employment Contract",
+			filters={"employee": "NV-T001"},
+			fields=["contract_number", "status", "document_kind"],
 		)
 		self.assertEqual(
-			sorted((c.contract_number, c.status) for c in contracts),
-			[("VB11", M.CONTRACT_EXPIRED), ("VB12", M.CONTRACT_ACTIVE)],
+			sorted((c.contract_number, c.status, c.document_kind) for c in contracts),
+			[("VB11", M.CONTRACT_EXPIRED, "Hợp đồng lao động"), ("VB12", M.CONTRACT_ACTIVE, "")],
 		)
 
 		holidays = frappe.get_doc("Holiday List", "VET 2026").holidays
-		self.assertEqual(len(holidays), 3)
+		self.assertEqual(len(holidays), 3 + 52)  # and every Sunday as the weekly day off
 		self.assertEqual([h.is_half_day for h in holidays if str(h.holiday_date) == "2026-12-26"], [1])
-		self.assertEqual(summary["steps"]["holiday_assignment"], {"created": 1})
-		# hrms resolves the employee's holidays through the company assignment.
+		self.assertEqual(sum(h.weekly_off for h in holidays), 52)
+		self.assertEqual(summary["steps"]["holiday_assignment"], {"created": 2})
+		# hrms resolves the employee's holidays through the company assignment, next year's list from 1 January.
 		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2026-07-01"), "VET 2026")
+		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2027-01-02"), "VET 2027")
 
 		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
 		self.assertEqual((allocation.docstatus, allocation.new_leaves_allocated), (1, 15))
@@ -274,8 +324,10 @@ class TestApply(LarkImportCase):
 		).submit()
 		before = frappe.db.count("Holiday List Assignment")
 		summary = self.apply()
-		self.assertEqual(summary["steps"]["holiday_assignment"], {"holiday_assignment_conflict": 1})
-		self.assertEqual(frappe.db.count("Holiday List Assignment"), before)
+		self.assertEqual(
+			summary["steps"]["holiday_assignment"], {"holiday_assignment_conflict": 1, "created": 1}
+		)
+		self.assertEqual(frappe.db.count("Holiday List Assignment"), before + 1)  # next year's only
 		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2026-07-01"), other.name)
 
 	def test_a_changed_lark_value_updates_the_record(self):
@@ -289,14 +341,21 @@ class TestApply(LarkImportCase):
 			summary = self.apply()
 		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0000000009")
-		# No timeline entry shows imported values.
-		imported = frappe.get_all(
-			"Employee", filters={lark_import.KEY: ["is", "set"]}, pluck="name"
-		) + frappe.get_all(
+		# The report names the field that changed, never its value.
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(
+			report["changed"],
+			{"employees": [{"record": f"{F.EMPLOYEES}:recEmpTA", "fields": ["cell_number"]}]},
+		)
+		self.assert_report_has_no_personal_value()
+		# The Employee update is traced; the other imported records show no imported values on their timeline.
+		versions = frappe.get_all("Version", {"ref_doctype": "Employee", "docname": "NV-T001"}, pluck="name")
+		self.assertEqual(len(versions), 1)
+		contracts = frappe.get_all(
 			"VET Employment Contract", filters={"lark_legacy_key": ["is", "set"]}, pluck="name"
 		)
-		self.assertTrue(imported)
-		self.assertEqual(frappe.db.count("Version", {"docname": ["in", imported]}), 0)
+		self.assertTrue(contracts)
+		self.assertEqual(frappe.db.count("Version", {"docname": ["in", contracts]}), 0)
 		allocation = frappe.db.get_value("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
 		self.assertEqual(
 			frappe.db.get_value(
@@ -431,6 +490,20 @@ class TestApply(LarkImportCase):
 		self.assertEqual(a.department, department)
 		self.assertEqual(str(a.custom_vn_dependant_details[0].registered_to), "2026-10-01")
 
+	def test_an_empty_lark_education_never_clears_the_rows_of_erp(self):
+		self.apply()
+		tables = json.loads(json.dumps(fake.TABLES))
+		for column in (
+			"4M_CN-Trình độ",
+			"4M_CN-Trường Đại học",
+			"4M_CN-Chuyên ngành",
+			"4M_CN-Bằng cấp - chứng chỉ khác (nếu có)",
+		):
+			del tables[F.EMPLOYEES][0]["fields"][column]
+		fake.write_dump(self.dump, tables)
+		self.assertEqual(self.apply()["errors"], 0)
+		self.assertEqual(len(frappe.get_doc("Employee", "NV-T001").education), 2)
+
 	def test_an_email_erp_refuses_keeps_the_known_one(self):
 		self.apply()
 		before = frappe.db.get_value("Employee", "NV-T001", "personal_email")
@@ -500,6 +573,100 @@ class TestApply(LarkImportCase):
 			self.apply()
 		self.assertEqual(counts(), before)
 
+	def test_apply_is_refused_on_a_stale_dump_and_after_the_cutover(self):
+		before = counts()
+		dumped = M.moment(fake.DUMPED_AT)
+		with patch.object(lark_import, "_now", return_value=dumped + timedelta(hours=49)):
+			with self.assertRaisesRegex(frappe.ValidationError, "older than 48 hours"):
+				self.apply()
+		with patch.object(lark_import, "_now", return_value=M.moment("2027-01-01T08:00:00+07:00")):
+			with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
+				self.apply()
+			with patch.dict(frappe.local.conf, {M.CUTOVER_FLAG: 1}):
+				with self.assertRaises(frappe.ValidationError) as refused:
+					self.apply()
+			self.assertNotIn("cutover", str(refused.exception))
+		self.assertEqual(counts(), before)
+
+	def test_a_dump_without_an_employee_lists_it_and_changes_nothing(self):
+		self.apply()
+		tables = json.loads(json.dumps(fake.TABLES))
+		tables[F.EMPLOYEES] = [r for r in tables[F.EMPLOYEES] if r["record_id"] != "recEmpTA"]
+		fake.write_dump(self.dump, tables)
+		before = counts()
+		summary = self.apply()
+		self.assertEqual(counts(), before)
+		self.assertEqual(summary["errors"], 0)
+		for step, result in summary["steps"].items():
+			self.assertEqual(set(result) - {"unchanged"}, set(), step)
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(report["missing_from_dump"]["employees"], [f"{F.EMPLOYEES}:recEmpTA"])
+		self.assertTrue(frappe.db.exists("Employee", "NV-T001"))
+
+	def test_a_second_apply_fails_on_the_lock_before_any_write(self):
+		before = counts()
+		with filelock(lark_import.LOCK, timeout=0):
+			with self.assertRaises(LockTimeoutError):
+				self.apply()
+		self.assertEqual(counts(), before)
+		self.assertFalse(self.report.exists())
+
+	def test_a_remapping_dump_never_changes_a_bound_user(self):
+		self.apply()
+		with patch.object(identity, "_commit"):
+			identity.provision(dump_dir=str(self.dump), apply=1, confirm=frappe.local.site)
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "user_id"), fake.WORK_EMAIL_A)
+		tables = json.loads(json.dumps(fake.TABLES))
+		tables[F.USERS][0]["fields"]["2M_User Lark"] = [
+			{"id": "ou_fake_user_other", "enterprise_email": "test.other@example.test"}
+		]
+		fake.write_dump(self.dump, tables)
+		self.assertEqual(self.apply()["errors"], 0)
+		self.assertEqual(
+			frappe.db.get_value("Employee", "NV-T001", ["user_id", "custom_lark_user_id"]),
+			(fake.WORK_EMAIL_A, "ou_fake_user_other"),
+		)
+		self.assertIn("NV-T001", identity.provision(dump_dir=str(self.dump))["drift"])
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "user_id"), fake.WORK_EMAIL_A)
+
+	def test_stage_import_skips_the_payroll_field_when_absent(self):
+		meta = frappe._dict(has_field=lambda field: False)
+		values = {"employee_type_name": "Lark Test Stage", "custom_vn_stage_code": "TV"}
+		with (
+			patch.object(frappe, "get_meta", return_value=meta),
+			patch.object(frappe.db, "exists", return_value=False),
+			patch.object(frappe, "get_doc") as get_doc,
+		):
+			self.assertEqual(lark_import._stage(values), "created")
+		self.assertNotIn("custom_vn_stage_code", get_doc.call_args.args[0])
+		self.assertEqual(values["custom_vn_stage_code"], "TV")
+
+	def test_stage_import_writes_the_payroll_field_when_present(self):
+		meta = frappe._dict(has_field=lambda field: True)
+		values = {"employee_type_name": "Lark Test Stage", "custom_vn_stage_code": "TV"}
+		with (
+			patch.object(frappe, "get_meta", return_value=meta),
+			patch.object(frappe.db, "exists", return_value=False),
+			patch.object(frappe, "get_doc") as get_doc,
+		):
+			self.assertEqual(lark_import._stage(values), "created")
+		self.assertEqual(get_doc.call_args.args[0]["custom_vn_stage_code"], "TV")
+
+	def test_apply_is_refused_while_a_personal_field_is_below_the_hr_level(self):
+		make_property_setter("Employee", "bio", "permlevel", 0, "Int", validate_fields_for_doctype=False)
+		frappe.clear_cache(doctype="Employee")
+		before = counts()
+		with self.assertRaisesRegex(
+			frappe.ValidationError, r"personal_fields_open \(permlevel < 7\): Employee\.bio"
+		):
+			self.apply()
+		self.assertEqual(counts(), before)
+
+	def test_apply_is_refused_while_a_field_of_the_patch_is_missing(self):
+		with patch.object(lark_import, "_missing_fields", return_value=["Employee.custom_vn_citizen_id"]):
+			with self.assertRaisesRegex(frappe.ValidationError, "fields missing, run bench migrate"):
+				self.apply()
+
 	def test_apply_is_refused_without_its_guards(self):
 		before = counts()
 		with self.assertRaisesRegex(frappe.ValidationError, "confirm must be the site name"):
@@ -529,10 +696,12 @@ class TestAccess(LarkImportCase):
 		commit = patch.object(lark_import, "_commit")
 		commit.start()
 		self.addCleanup(commit.stop)
+		self.addCleanup(frappe.clear_cache, doctype="Employee")  # runs after the rollback below
 		frappe.db.savepoint("lark_access_test")
 		self.addCleanup(frappe.db.rollback, save_point="lark_access_test")
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.db.set_single_value("HR Settings", "emp_created_by", "Employee Number")
+		level_personal_fields()
 		self.run_import(apply=1, confirm=frappe.local.site)
 		for user, role in ((self.EMPLOYEE_USER, "Employee"), (self.HR_USER, "HR User")):
 			if not frappe.db.exists("User", user):
@@ -579,6 +748,10 @@ class TestAccess(LarkImportCase):
 		text = json.dumps(record.get("custom_vn_dependant_details") or [], default=str)
 		self.assertNotIn("Test Dependant A1", text)
 		self.assertNotIn("TAXFAKE0001", text)
+		# Personal data of allow-list v2 sits at the HR-only level.
+		text = json.dumps(record, default=str)
+		self.assertNotIn("CCCDFAKE0001", text)
+		self.assertNotIn("BHXHFAKE0001", text)
 		try:
 			contracts = frappe.get_list("VET Employment Contract", fields=["name", "contract_number"])
 		except frappe.PermissionError:
@@ -595,4 +768,5 @@ class TestAccess(LarkImportCase):
 		self.assertEqual(
 			[(r["full_name"], r["tax_id"]) for r in rows], [("Test Dependant A1", "TAXFAKE0001")]
 		)
+		self.assertEqual(self.employee_as_read()["custom_vn_citizen_id"], "CCCDFAKE0001")
 		self.assertEqual(len(frappe.get_list("VET Employment Contract", filters={"employee": "NV-T001"})), 2)

@@ -148,6 +148,9 @@ def install():
 	# update=True puts the labels back if HR edited them.
 	create_custom_fields(EMPLOYEE_FIELDS, update=True)
 	create_custom_fields(LARK_FIELDS, update=True)
+	from vet_hrm import lark_import  # lark import and identity: its fields (it imports this module)
+
+	lark_import.install()
 	if frappe.flags.in_install == "vet_hrm":  # the app's own install, not a patch that runs install again
 		turn_off_reminders()
 	for role in PERMLEVEL_ROLES:

@@ -129,7 +129,10 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    `vet_hrm_import_allowed` is set (every site, `vet_env` "test" too: a restore drill holds production data;
    only the test runner goes without it). A dump of the real Base goes
    to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same
-   dump changes nothing; a later dump updates what changed in Lark and never deletes.
+   dump changes nothing; a later dump updates what changed in Lark and never deletes. An apply also refuses a dump
+   older than 48 hours, and any dump from 2027-01-01 (the cutover: ERP becomes the master) unless site config
+   `vet_hrm_import_after_cutover` is set. An Employee update writes a Version row; an empty education cell in Lark
+   never clears the education rows of ERP.
 
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
@@ -178,6 +181,41 @@ Defaults decided for phase 1:
 
 Open for HR: the status of a transfer (`transfer_status`), whether contract files show salary (they stay out until
 then), and Lark companies beyond the three.
+
+## Lark import v2 and employee identity
+
+Allow-list version 2 (`vet_hrm/lark_fields.py`) adds the Lark user of each employee (table 19), the stage rules
+(table 1.5: official flag, tax method, standard-day reduction on the Employment Type), identity papers, addresses,
+hometown and social insurance (permlevel 7 like the dependants: HR Manager and HR User only), education, the work
+history (`internal_work_history`, one row per table 21 row), probation and confirmation dates, the resignation and the
+colleague who took over (`custom_handover_to`), the document kind of a contract, and every Sunday as the weekly day off
+in the holiday lists of the year and the next. The patch `lark_profile_v2` makes the fields; an import refuses to run
+without them. ERPNext's own fields stay ERPNext's: the import never writes `user_id`.
+
+- A run reports the fields it changed per record (`changed`, never a value) and what ERP holds but the dump no longer
+  has (`missing_from_dump`: listed, never deleted).
+- One run at a time per site: the import and `provision` share a lock, and a run that finds it taken fails at once.
+- An apply is refused (`personal_fields_open`) while a personal Employee field it writes (`PERSONAL_FIELDS` of
+  `lark_import`) is at a permlevel below 7: the standard ones get level 7 from the access baseline.
+- The nightly job on the ERP host dumps with the HRM Lark app: `--as bot` (lark-cli's tenant token).
+
+Identity: `vet_hrm.identity.employee_of(user)` is the Employee whose confirmed `user_id` is `user`, or None. Bind the
+active Employees once, after an import:
+
+    bench --site <site> execute vet_hrm.identity.provision --kwargs '{"dump_dir": "<dir>", "report_path": "<report.json>"}'
+
+then the same with `"apply": 1, "confirm": "<site>"` (site config `vet_hrm_import_allowed` as for the import). The
+dry-run lists in `planned` the employee ids it would bind, give a new User, permit and confirm: read it before the
+apply. The identity e-mail is the Lark user's e-mail when the dump carries one, else `company_email` (no domain list:
+staff use personal mailboxes); staff log in with the Lark button, which links by that e-mail. A new User gets no
+welcome mail and ERPNext may add the Employee role on bind; `user_id` comes with a User Permission on the Employee.
+Refused and listed by employee id: two e-mails that disagree (`email_mismatch`), no e-mail, an e-mail on two
+Employees, a disabled User, a User bound to another Employee, a User holding Administrator, System Manager, HR Manager
+or HR User (`user_privileged`). A bound `user_id` is never changed: a differing e-mail is listed as `drift` for HR. A
+`user_id` set by hand is listed in `needs_confirm` and confirmed only when its employee id is in `"confirm_manual":
+[...]`. The confirmation fields are at permlevel 8, which no role has a rule on. HR binds a joiner with the POST method
+`vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the
+same site flag as the import.
 
 ## Not covered yet
 
