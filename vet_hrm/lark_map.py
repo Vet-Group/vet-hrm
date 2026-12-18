@@ -152,13 +152,14 @@ def text(value) -> str:
 	return ""
 
 
-THOUSANDS = re.compile(r"-?\d{1,3}([.,])\d{3}(\1\d{3})*")
+# A first group starting 1-9: "0.500" and "0,500" are half a day, never five hundred.
+THOUSANDS = re.compile(r"-?[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*")
 
 
 def number(value) -> float | None:
 	"""A Lark number cell (a number, or text from a formula). In text, a separator followed by groups of exactly three
-	digits is a thousands separator ("1,234", "1.234.567"); with both "," and "." the last one is the decimal mark;
-	otherwise a comma is a decimal comma ("0,5")."""
+	digits, after a first group starting 1-9, is a thousands separator ("1,234", "1.234.567"); with both "," and "."
+	the last one is the decimal mark; otherwise a comma is a decimal comma ("0,5", "0,500")."""
 	if isinstance(value, int | float) and not isinstance(value, bool):
 		return float(value)
 	raw = text(value).replace(" ", "")
@@ -418,15 +419,21 @@ def leave(
 	relieved = (relieved_of or {}).get(ids[0])
 	accrued = accrued_days(year, official, joined, min(as_of, relieved) if relieved else as_of)
 	lark = number(f.get("1F_Số phép từ đầu năm 3 (final)"))
+	extra, used = (
+		number(f.get("2M_Nghỉ phép (Cộng thêm)")),
+		number(f.get("2M_Ngày phép đã dùng thêm 2 (manual)")),
+	)
+	senior = number(f.get("1F_2. Thâm niên trên 5 năm"))
+	if any(abs(v) > 366 for v in (lark, extra, used, senior) if v is not None):
+		return ids[0], None, ["leave_days_out_of_range"]  # a misread number, not a year of leave
 	values = {
 		"custom_lark_legacy_key": legacy_key(F.LEAVE, record["record_id"]),
 		"from_date": max(date(year, 1, 1), joined or date(year, 1, 1)).isoformat(),
 		"to_date": date(year, 12, 31).isoformat(),
-		"new_leaves_allocated": accrued + (number(f.get("2M_Nghỉ phép (Cộng thêm)")) or 0),
-		"used": number(f.get("2M_Ngày phép đã dùng thêm 2 (manual)")) or 0,
+		"new_leaves_allocated": accrued + (extra or 0),
+		"used": used or 0,
 		"shortfall": 0,
-		"differs_from_lark": lark is not None
-		and lark + (number(f.get("1F_2. Thâm niên trên 5 năm")) or 0) != accrued,
+		"differs_from_lark": lark is not None and lark + (senior or 0) != accrued,
 	}
 	# hrms refuses a Reduce adjustment beyond the balance (allow_negative aside): the allocation stays, the adjustment
 	# stops at the days allocated and the report counts the days short.

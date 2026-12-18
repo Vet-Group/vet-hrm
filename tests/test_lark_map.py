@@ -242,6 +242,10 @@ def test_without_a_company_every_employee_is_skipped(tmp_path):
 		("-2,5", -2.5),
 		("1,23", 1.23),
 		("1,2345", 1.2345),
+		("0.500", 0.5),
+		("0,500", 0.5),
+		("-0,250", -0.25),
+		("2.000", 2000.0),
 	],
 )
 def test_number_reads_decimal_commas_and_thousands_separators(raw, expected):
@@ -309,3 +313,18 @@ def test_an_empty_lark_company_falls_back_to_the_config_company(tmp_path):
 	assert (a["company"], a["custom_lark_company"]) == ("ERP Test Co", None)
 	# A company Lark names but the config does not map is still skipped.
 	assert f"{F.EMPLOYEES}:recEmpTC" in {r["record"] for r in planned["report"]["skipped"]["employees"]}
+
+
+@pytest.mark.parametrize(
+	"cell",
+	["1F_Số phép từ đầu năm 3 (final)", "2M_Nghỉ phép (Cộng thêm)", "2M_Ngày phép đã dùng thêm 2 (manual)"],
+)
+def test_leave_days_beyond_a_year_skip_the_row(tmp_path, cell):
+	tables = copy.deepcopy(fake.TABLES)
+	leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")
+	leave_a["fields"][cell] = "1.500"  # a misread 1,5: 1500 days
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), M.config(CONFIG, date(2026, 12, 18)))
+	assert f"{F.LEAVE}:recLeaveTA" not in by_key(planned["leave"])
+	assert {"record": f"{F.LEAVE}:recLeaveTA", "reasons": ["leave_days_out_of_range"]} in planned["report"][
+		"skipped"
+	]["leave"]
