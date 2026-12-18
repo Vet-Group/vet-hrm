@@ -7,7 +7,8 @@ HRM and payroll of VET Group, a Frappe app on top of [frappe/hrms](https://githu
   monthly withholding on the 5-bracket schedule, family deductions and the 10% withholding for short contracts. Rules
   carry an effective date, so a later change is a new entry, not an edit.
 - `vet_hrm/setup.py`: at install, the Employee fields for dependants and the withholding commitment, and the salary
-  components for insurance, taxable income (a memo line kept out of totals and the ledger), PIT and overtime.
+  components for insurance, taxable income (a memo line kept out of totals and the ledger), PIT and overtime; and the
+  fields the Lark profile import matches and fills (below).
 
 hrms' own Income Tax Slab projects annual income and spreads the tax over the year; Vietnam withholds on each month's
 income, so this app computes PIT with a salary component formula instead. The approach, its checks on hrms v16.61.0 and
@@ -28,6 +29,59 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - One structure per rule period: a component formula is only the default a structure copies when a component is
   picked. When `vn_pit.RULES` gets a new entry, ship a patch that updates the components and make a new structure and
   assignment from that date.
+
+## Lark profile import
+
+HR profiles come from the Lark Base HRM until the cutover: departments, designations, employees with their current
+position, employment contracts (`VET Employment Contract`), dependants (`VET Employee Dependant` rows on the Employee,
+permlevel 1: HR Manager and HR User only), the holiday list of the year and annual leave. The field mapping and its
+reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the erp repository.
+
+1. Dump, on an admin machine with lark-cli signed in (read-only; never on the ERP host):
+   `python scripts/dump_lark_hrm.py --base-token <Base id from its URL> --out <dir> [--profile <lark-cli profile>]`. It asks Lark only for the fields of
+   the allow-list in `vet_hrm/lark_fields.py` and drops any other field: no salary, allowance or bank field is ever in
+   a dump. `_meta.json` lists allow-listed fields Lark no longer has. The dump holds personal data: copy it to the ERP
+   host only for an import the PO ordered, and delete it afterwards.
+2. Dry-run (the default; everything rolled back), then read the report:
+   `bench --site <site> execute vet_hrm.lark_import.run --kwargs '{"dump_dir": "<dir>", "config": "<config.json>", "report_path": "<report.json>"}'`
+3. Apply: add `"apply": 1, "confirm": "<site>"`. Refused unless config `company` names a Company of the site, HR
+   Settings "Employee Naming By" is "Employee Number" (the Employee id is the Lark staff code, `NV-ID`) and, on
+   production, site config `vet_hrm_import_allowed` is set. A second run on the same dump changes nothing; a later
+   dump updates what changed in Lark and never deletes.
+
+The report holds counts, Lark record ids and Lark company names, never a person's name, e-mail, phone or number.
+Every imported record carries `custom_lark_legacy_key` (`lark_legacy_key` on contracts and dependants), the
+`<table_id>:<record_id>` the next import matches on.
+
+Config (a JSON file or a dict):
+
+| key | default | meaning |
+|---|---|---|
+| `company` | none, required to apply | the ERP Company of every employee (owner decision 2026-12-18) |
+| `companies` | VET GROUP, VET Books and VETaz → `company` | Lark company name → ERP Company; an employee of another Lark company is skipped |
+| `transfer_status` | `Active` | Employee status for the Lark status "transfer" |
+| `leave_type` | `Phép năm` | Leave Type of the allocations (created when missing) |
+| `year` | the dump's year | year of the leave allocations and the holiday list |
+| `holiday_list_name` | `VET <year>` | Holiday List the holidays go to |
+
+Defaults decided for phase 1:
+
+- One ERP Company; the Lark company name stays on the Employee in `custom_lark_company` (read-only).
+- Grades (table 2.3) are not imported.
+- An employee missing a field ERPNext requires (name, birth date, gender, joining date, company) or a staff code is
+  skipped and reported by record id; HR fills the Base and the next run imports it.
+- Position, department, company, branch, stage, marital status and the dependant count come from the employee's latest
+  row of the history table (21); `custom_vn_dependants` is that count. Dependant rows come from table 22 when HR fills it.
+- Contracts: type, number, dates and a status as of the dump's day; no contract files.
+- Leave: only this year's row of table 26. One allocation per employee: days earned since the official contract (one a
+  month, plus one after five years) plus the extra days of Lark (last year's leftover and manual extras), and one Leave
+  Adjustment that reduces by the days used in Lark (hrms allows one adjustment per allocation). Never `carry_forward`.
+  The report counts where the earned days differ from Lark's own figure. Leave taken through Lark approvals comes with
+  attendance (phase 3), so the balance is not final before that.
+- Household-head fields are dropped.
+
+Open for HR: the status of a transfer (`transfer_status`), whether contract files show salary (they stay out until
+then), and Lark companies beyond the three.
 
 ## Not covered yet
 
