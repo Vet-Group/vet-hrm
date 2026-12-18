@@ -101,6 +101,9 @@ Defaults decided for phase 1:
 - Grades (table 2.3) are not imported.
 - An employee missing a field ERPNext requires (name, birth date, gender, joining date, company) or a staff code is
   skipped and reported by record id; HR fills the Base and the next run imports it.
+- An e-mail address ERP refuses (lark-cli gives email cells as markdown links; the link text is read) does not
+  keep the employee out: the address is left out, so a new Employee has none and a known one keeps the one it has,
+  and its record id is listed under `employee_values_not_imported` for HR to fix in the Base.
 - Position, department, company, branch, stage, marital status and the dependant count come from the employee's latest
   row of the history table (21); `custom_vn_dependants` is that count. Dependant rows come from table 22 when HR fills it.
 - Contracts: type, number, dates and a status as of the dump's day; no contract files.

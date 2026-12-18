@@ -417,6 +417,22 @@ class TestApply(LarkImportCase):
 		self.assertEqual(a.department, department)
 		self.assertEqual(str(a.custom_vn_dependant_details[0].registered_to), "2026-10-01")
 
+	def test_an_email_erp_refuses_keeps_the_known_one(self):
+		self.apply()
+		before = frappe.db.get_value("Employee", "NV-T001", "personal_email")
+		self.assertTrue(before)
+		tables = json.loads(json.dumps(fake.TABLES))
+		a = next(r for r in tables[F.EMPLOYEES] if r["record_id"] == "recEmpTA")
+		a["fields"]["4M_CN-Email cá nhân"] = "[a@example](mailto://a@example)"  # no top-level domain
+		fake.write_dump(self.dump, tables)
+		summary = self.apply()
+		self.assertEqual(summary["errors"], 0, self.report.read_text(encoding="utf-8"))
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "personal_email"), before)
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(
+			report["employee_values_not_imported"], {"personal_email_invalid": [f"{F.EMPLOYEES}:recEmpTA"]}
+		)
+
 	def test_used_days_beyond_the_allocation_keep_the_allocation(self):
 		tables = json.loads(json.dumps(fake.TABLES))
 		leave_b = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTB")

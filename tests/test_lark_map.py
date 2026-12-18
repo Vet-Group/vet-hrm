@@ -74,6 +74,9 @@ def test_cells():
 	assert M.link_ids({"link_record_ids": ["recD"]}) == ["recD"]
 	assert M.link_ids("NV-T001") == []
 	assert M.email(" A@B.test ") == "a@b.test" and M.email("no mail") is None
+	# lark-cli's shape for an email cell
+	assert M.email("[A@B.test](mailto://A@B.test)") == "a@b.test"
+	assert M.email("[no mail](mailto://x)") is None
 
 
 def test_config_defaults_and_checks():
@@ -347,3 +350,19 @@ def test_a_birth_date_after_the_dump_is_a_named_skip_reason():
 	record["fields"].update({"4M_Ngày sinh": "2026-12-19", "4M_Ngày gia nhập VET (manual)": "2026-12-20"})
 	rows = [{"company": fake.LARK_COMPANY, "signed": None}]
 	assert M.employee(record, rows, conf, date(2026, 12, 18))[1] == ["date_of_birth_in_future"]
+
+
+def test_an_invalid_email_is_left_empty_and_counted_not_skipped(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	record = next(r for r in tables[F.EMPLOYEES] if r["record_id"] == "recEmpTA")
+	record["fields"]["4M_CN-Email cá nhân"] = "[a@example](mailto://a@example)"  # no top-level domain
+	conf = M.config(CONFIG, date(2026, 12, 18))
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), conf)
+	a = by_key(planned["employees"])[f"{F.EMPLOYEES}:recEmpTA"]
+	assert "personal_email" not in a and "company_email" in a
+	assert planned["report"]["employee_values_not_imported"] == {
+		"personal_email_invalid": [f"{F.EMPLOYEES}:recEmpTA"]
+	}
+	# A link around a non-address, or a bracket left over, is not an address either.
+	assert M.email("[[a@b.test](mailto:a@b.test)]") is None and M.email("[a@b.test]") is None
+	assert all(not row["record"].endswith(":recEmpTA") for row in planned["report"]["skipped"]["employees"])

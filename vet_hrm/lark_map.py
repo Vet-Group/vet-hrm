@@ -7,6 +7,7 @@ table of `lark_fields.ALLOW`. Any field outside the allow-list is dropped on loa
 The plan's report holds counts and record ids only: never a person's name, e-mail, phone or number.
 """
 
+import collections
 import json
 import os
 import re
@@ -57,7 +58,7 @@ CONTRACT_ACTIVE, CONTRACT_EXPIRED = "Còn hiệu lực", "Hết hạn"
 REQUIRED = ("employee_number", "first_name", "gender", "date_of_birth", "date_of_joining", "company")
 # A holiday on a Saturday counts half a day from this date (Base rule of table 2.2).
 HALF_SATURDAY_FROM = date(2026, 11, 1)
-EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")  # only shapes ERPNext accepts
 
 
 # ---------------------------------------------------------------- dump and config
@@ -219,8 +220,14 @@ def iso(value: date | None) -> str | None:
 	return value.isoformat() if value else None
 
 
+MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
 def email(value) -> str | None:
-	address = text(value).lower()
+	# lark-cli renders an email cell as a markdown link, "[a@b.c](mailto://a@b.c)": keep the link text.
+	cell = text(value)
+	link = MARKDOWN_LINK.fullmatch(cell)
+	address = (link.group(1) if link else cell).lower()
 	return address if EMAIL.fullmatch(address) else None
 
 
@@ -260,8 +267,8 @@ def history(dump: dict) -> tuple[dict[str, list[dict]], dict[str, str]]:
 
 
 def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = None) -> tuple[dict, list[str]]:
-	"""Employee values of a table 20 record, its current position from the latest table 21 row, and the reasons it
-	cannot be imported (empty when it can)."""
+	"""Employee values of a table 20 record, its current position from the latest table 21 row, and its problems:
+	`plan` skips the record on any of them but `NOT_BLOCKING`."""
 	f = record["fields"]
 	last = rows[-1] if rows else {}
 	stt = number(f.get("1M_STT"))
@@ -450,6 +457,9 @@ def leave(
 # ---------------------------------------------------------------- plan
 
 
+NOT_BLOCKING = {"personal_email_invalid", "company_email_invalid"}
+
+
 def plan(dump: dict, conf: dict) -> dict:
 	"""Everything the import writes, as plain values, with the skipped records and their reasons."""
 	as_of = dump["dumped_at"].astimezone(TZ).date()
@@ -472,7 +482,7 @@ def plan(dump: dict, conf: dict) -> dict:
 				unmapped.add(lark_company)
 
 	rows_of, employee_of = history(dump)
-	employees, joined_of, relieved_of = [], {}, {}
+	employees, joined_of, relieved_of, emptied = [], {}, {}, collections.defaultdict(list)
 	for record in tables[F.EMPLOYEES]:
 		rows = rows_of.get(record["record_id"], [])
 		values, reasons = employee(record, rows, conf, as_of)
@@ -484,8 +494,14 @@ def plan(dump: dict, conf: dict) -> dict:
 		relieved_of[record["record_id"]] = (
 			date.fromisoformat(values["relieving_date"]) if values["relieving_date"] else None
 		)
-		if reasons:
-			skip("employees", F.EMPLOYEES, record["record_id"], reasons)
+		# A bad e-mail address is left empty (and counted), it does not keep the employee out.
+		for reason in reasons:
+			if reason in NOT_BLOCKING:
+				# Left out, not emptied: a new Employee gets no value, a known one keeps the value it has.
+				values.pop(reason.removesuffix("_invalid"))
+				emptied[reason].append(legacy_key(F.EMPLOYEES, record["record_id"]))
+		if blocking := [r for r in reasons if r not in NOT_BLOCKING]:
+			skip("employees", F.EMPLOYEES, record["record_id"], blocking)
 		else:
 			employees.append(values)
 
@@ -545,6 +561,7 @@ def plan(dump: dict, conf: dict) -> dict:
 			"read": {table_id: len(records) for table_id, records in tables.items()},
 			"unmapped_companies": sorted(unmapped),  # Lark company names: organisations, not people
 			"dropped_departments": dropped_departments,  # no name, or a company not mapped
+			"employee_values_not_imported": dict(emptied),  # a value ERP refuses; the employee is imported
 			"leave_other_years": other_years,
 			"leave_accrual_differs_from_lark": differs,
 			"leave_used_exceeds_allocation": capped,  # record ids and day counts only
