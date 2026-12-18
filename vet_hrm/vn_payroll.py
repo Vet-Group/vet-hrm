@@ -250,3 +250,14 @@ def _names(f: dict) -> set:
 		for node in ast.walk(ast.parse(formula, mode="eval"))
 		if isinstance(node, ast.Name) and node.id not in _GLOBALS
 	}
+
+
+def statutory_amounts(regime: str, day: date, values: dict, region: int) -> dict:
+	"""Recompute statutory deductions from final earnings, preserving ordinary Additional Salary adjustments."""
+	f = formulas(day, region)
+	data = {name: 0 for name in _names(f)} | dict(values)
+	out = {}
+	# Same restricted eval as `evaluate`: only this module's formula strings run; values are data.
+	for abbr in STRUCTURES[regime][1]:
+		data[abbr] = out[abbr] = eval(f[abbr], _GLOBALS, data)
+	return out

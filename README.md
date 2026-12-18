@@ -62,6 +62,13 @@ bounded synthetic policies; green arithmetic tests do not verify law.
   region must also reach every draft before validation**. Native queued creation does not supply this custom field;
   production integration must address that, not use the synthetic field default from the tests.
 - Employer contributions and TNTT are memo lines, excluded from both totals and accounts.
+- One validation boundary runs on every covered slip save and submit (`refuse_unverified_payroll`): reviewed policy
+  for the period and region; structure company, exact earning and deduction order, component identity, empty
+  conditions, period formulas and flags; live Salary Component metadata; then the saved lines. Statutory deductions
+  (insurance, TNTT, TNCN, TNCN10, employer memo) are recomputed from the final earnings with the same context hrms
+  uses, so an Additional Salary that replaces one is refused. Approved earning, advance and clawback Additional
+  Salary stays allowed. A covered slip takes only VET components, one row each: hrms evaluates formulas against only
+  the last row of a repeated component.
 
 ### Outstanding payroll requirements (release blockers, not dropped scope)
 

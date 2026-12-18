@@ -201,6 +201,52 @@ class TestPayrollStructure(IntegrationTestCase):
 			payroll_structure.make_structures(COMPANY, region=1)
 		self.assertEqual(frappe.db.get_value("Salary Component", name, "depends_on_payment_days"), 1)
 
+	def test_structure_semantics_cannot_be_changed_without_review(self):
+		from copy import deepcopy
+
+		baseline = frappe.get_doc("Salary Structure", self.structures["progressive"]).as_dict()
+		for mutation in ("condition", "identity", "company", "order", "table"):
+			with self.subTest(mutation=mutation):
+				changed = deepcopy(baseline)
+				if mutation == "condition":
+					changed.earnings[0].condition = "0"
+				elif mutation == "identity":
+					changed.earnings[0].salary_component = "Other component"
+				elif mutation == "company":
+					changed.company = "Other company"
+				elif mutation == "order":
+					changed.deductions.reverse()
+				else:
+					changed.deductions.insert(0, changed.earnings.pop(0))
+				with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+					payroll_structure.check_structure(changed, END, 1, COMPANY)
+
+	def test_statutory_additional_salary_override_is_refused(self):
+		person = self._person(40, random.Random(40))
+		self._additional(person, "BHXH NLD", fake.amount(random.Random(41)))
+		slip = frappe.get_doc(
+			{
+				"doctype": "Salary Slip",
+				"employee": person.employee,
+				"company": COMPANY,
+				"salary_structure": self.structures[person.regime],
+				"currency": "VND",
+				"exchange_rate": 1,
+				"payroll_frequency": "Monthly",
+				"start_date": START,
+				"end_date": END,
+				"posting_date": END,
+				"custom_vn_payroll_region": 1,
+				"custom_vn_insured": 0,
+				"custom_vn_month_days": 24,
+				"custom_vn_standard_days": 24,
+				"custom_vn_paid_days": 24,
+			}
+		)
+		# An uninsured slip must have zero SI, even if Additional Salary replaced it after formula evaluation.
+		with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			slip.insert()
+
 	def test_regions_have_distinct_structures_and_stale_formulas_are_refused(self):
 		day = date(2026, 12, 31)
 		first = payroll_structure.make_structures(COMPANY, day, region=1)

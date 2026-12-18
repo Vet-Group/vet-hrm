@@ -6,7 +6,8 @@ new reviewed rules need a new structure and assignment, not an automatic rewrite
 
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-from frappe.utils import getdate
+from frappe.utils import flt, getdate
+from hrms.payroll.utils import get_component_eval_context
 from vet_erp.contract.guards import save_guard
 
 from vet_hrm import vn_payroll
@@ -94,7 +95,7 @@ def make_structures(company: str, day=None, region: int | None = None) -> list[s
 		name = vn_payroll.structure_name(regime, day, abbr, region)
 		names.append(name)
 		if frappe.db.exists("Salary Structure", name):
-			check_structure(frappe.get_doc("Salary Structure", name), day, region)
+			check_structure(frappe.get_doc("Salary Structure", name), day, region, company)
 			continue
 		doc = frappe.get_doc(
 			{
@@ -144,34 +145,140 @@ def refuse_unverified_payroll(doc, method=None):
 	if end < start or end > policy["through"]:
 		raise vn_payroll.UnverifiedPayrollPolicy("Payroll period crosses a policy boundary.")
 	vn_payroll.require_policy(end, region)
-	check_structure(frappe.get_doc("Salary Structure", structure), end, region)
+	stored = frappe.get_doc("Salary Structure", structure)
+	regime = check_structure(stored, end, region, doc.company)
+	check_slip(doc, regime, end, region)
 
 
-def check_structure(structure, day, region):
-	"""Check actual stored formulas, not labels or an editable approval flag."""
+def check_structure(structure, day, region, company=None):
+	"""Validate the entire ordered calculation recipe, not names or editable approval flags."""
+	if company is not None and structure.get("company") != company:
+		raise vn_payroll.UnverifiedPayrollPolicy("Salary structure company does not match payroll scope.")
+	earnings = structure.get("earnings") or []
+	deductions = structure.get("deductions") or []
+	if tuple(row.get("abbr") for row in earnings) != vn_payroll.EARNINGS:
+		raise vn_payroll.UnverifiedPayrollPolicy("Salary structure earnings require policy review.")
+	regime = next(
+		(
+			key
+			for key, (_label, codes) in vn_payroll.STRUCTURES.items()
+			if tuple(row.get("abbr") for row in deductions) == codes
+		),
+		None,
+	)
+	if regime is None or structure.get("employer_contributions") or structure.get("employee_benefits"):
+		raise vn_payroll.UnverifiedPayrollPolicy("Salary structure deductions require policy review.")
 	expected = vn_payroll.formulas(day, region)
-	rows = (structure.get("earnings") or []) + (structure.get("deductions") or [])
-	seen = set()
-	for row in rows:
+	definitions = {abbr: (name, kind, extra) for name, abbr, kind, extra in SALARY_COMPONENTS}
+	for row in earnings + deductions:
 		abbr = row.get("abbr")
-		if abbr not in expected or abbr in seen:
-			raise vn_payroll.UnverifiedPayrollPolicy("Salary structure requires policy review.")
-		seen.add(abbr)
+		name, _kind, _extra = definitions[abbr]
 		memo = abbr in ("TNTT", *vn_payroll.EMPLOYER_MEMO)
 		if (
-			row.get("formula") != expected[abbr]
+			row.get("salary_component") != name
+			or row.get("condition")
+			or row.get("formula") != expected[abbr]
 			or not row.get("amount_based_on_formula")
-			or row.get("depends_on_payment_days")
-			or row.get("variable_based_on_taxable_salary")
-			or row.get("statistical_component")
+			or any(row.get(flag) for flag in BLOCKED_FLAGS)
 			or bool(row.get("do_not_include_in_total")) != memo
 			or bool(row.get("do_not_include_in_accounts")) != memo
 		):
 			raise vn_payroll.UnverifiedPayrollPolicy(
 				"Stored salary formula does not match the reviewed policy."
 			)
-	if not any(
-		seen == set(vn_payroll.EARNINGS) | set(deductions)
-		for _label, deductions in vn_payroll.STRUCTURES.values()
-	):
-		raise vn_payroll.UnverifiedPayrollPolicy("Salary structure components require policy review.")
+	check_components(earnings + deductions)
+	return regime
+
+
+BLOCKED_FLAGS = (
+	"depends_on_payment_days",
+	"variable_based_on_taxable_salary",
+	"statistical_component",
+	"accrual_component",
+	"is_flexible_benefit",
+	"is_tax_applicable",
+)
+
+
+def check_components(rows):
+	"""One read of live metadata: HRMS can overlay component flags onto stored rows."""
+	definitions = {name: (abbr, kind, extra) for name, abbr, kind, extra in SALARY_COMPONENTS}
+	names = {row.get("salary_component") for row in rows}
+	if not names <= definitions.keys():
+		raise vn_payroll.UnverifiedPayrollPolicy("Payroll component identity requires review.")
+	metadata = frappe.get_all(
+		"Salary Component",
+		filters={"name": ["in", list(names)]},
+		fields=[
+			"name",
+			"salary_component_abbr",
+			"type",
+			"condition",
+			*BLOCKED_FLAGS,
+			"do_not_include_in_total",
+			"do_not_include_in_accounts",
+		],
+	)
+	if len(metadata) != len(names):
+		raise vn_payroll.UnverifiedPayrollPolicy("Payroll component metadata is missing.")
+	for component in metadata:
+		abbr, kind, extra = definitions[component.name]
+		if (
+			component.salary_component_abbr != abbr
+			or component.type != kind
+			or component.condition
+			or any(component.get(flag) for flag in BLOCKED_FLAGS)
+			or bool(component.do_not_include_in_total) != bool(extra.get("do_not_include_in_total"))
+			or bool(component.do_not_include_in_accounts) != bool(extra.get("do_not_include_in_accounts"))
+		):
+			raise vn_payroll.UnverifiedPayrollPolicy("Existing component metadata requires payroll review.")
+
+
+def check_slip(doc, regime, day, region):
+	"""Validate post-evaluation statutory lines, including Additional Salary overwrites.
+
+	Approved earning/advance/clawback components remain allowed. A statutory adjustment needs a reviewed policy;
+	it cannot silently replace insurance or tax after the structure was checked. One row per component: hrms
+	evaluates formulas against only the last row of a repeated component, which would under-tax the rest.
+	"""
+	rows = (doc.get("earnings") or []) + (doc.get("deductions") or [])
+	check_components(rows)
+	definitions = {name: (abbr, kind, extra) for name, abbr, kind, extra in SALARY_COMPONENTS}
+	seen = set()
+	for table, kind in (("earnings", "Earning"), ("deductions", "Deduction")):
+		for row in doc.get(table) or []:
+			abbr, expected_kind, extra = definitions[row.salary_component]
+			if (
+				row.abbr != abbr
+				or abbr in seen
+				or expected_kind != kind
+				or any(row.get(flag) for flag in BLOCKED_FLAGS)
+				or bool(row.do_not_include_in_total) != bool(extra.get("do_not_include_in_total"))
+				or bool(row.do_not_include_in_accounts) != bool(extra.get("do_not_include_in_accounts"))
+			):
+				raise vn_payroll.UnverifiedPayrollPolicy("Saved payroll line requires policy review.")
+			seen.add(abbr)
+	ssa = frappe.db.get_value(
+		"Salary Structure Assignment",
+		{
+			"employee": doc.employee,
+			"salary_structure": doc.salary_structure,
+			"from_date": ("<=", doc.actual_start_date or doc.start_date),
+			"docstatus": 1,
+		},
+		"*",
+		order_by="from_date desc",
+		as_dict=True,
+	)
+	if not ssa or ssa.company != doc.company:
+		raise vn_payroll.UnverifiedPayrollPolicy("Salary assignment does not match payroll scope.")
+	# Same context hrms builds for the deductions pass: assignment, employee, slip, then final line amounts.
+	values = get_component_eval_context(doc.employee, ssa)
+	values.update(doc.as_dict())
+	amounts = {row.abbr: row.amount for row in rows}
+	values.update(amounts)
+	expected = vn_payroll.statutory_amounts(regime, day, values, region)
+	if any(flt(amounts.get(abbr), 2) != flt(amount, 2) for abbr, amount in expected.items()):
+		raise vn_payroll.UnverifiedPayrollPolicy(
+			"Statutory payroll amounts do not match the reviewed policy."
+		)
