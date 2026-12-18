@@ -14,6 +14,7 @@ from vet_hrm import lark_map as M
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "dump_lark_hrm.py"
 spec = importlib.util.spec_from_file_location("dump_lark_hrm", SCRIPT)
+assert spec is not None and spec.loader is not None
 dump_lark_hrm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dump_lark_hrm)
 
@@ -146,6 +147,28 @@ def test_dump_refuses_a_folder_that_is_not_empty(tmp_path):
 	(tmp_path / "dump" / "_meta.json").write_text("{}", encoding="utf-8")
 	with pytest.raises(SystemExit, match="not empty"):
 		dump_lark_hrm.dump(tmp_path / "dump", BASE, run=FakeLarkCli(ignore=()))
+
+
+@pytest.mark.parametrize(
+	"value", [None, {"ignored_fields": [None]}, {"ignored_fields": [{}]}, {"ignored_fields": "field"}]
+)
+def test_malformed_ignored_field_metadata_is_refused(value):
+	with pytest.raises(ValueError, match="invalid Lark"):
+		dump_lark_hrm._ignored(value)
+
+
+def test_missing_ignored_fields_are_empty():
+	assert dump_lark_hrm._ignored({"data": None}) == set()
+	assert dump_lark_hrm._ignored({"data": {"ignored_fields": None}}) == set()
+
+
+def test_cli_help_without_a_docstring(monkeypatch, capsys):
+	monkeypatch.setattr(dump_lark_hrm, "__doc__", None)
+	monkeypatch.setattr("sys.argv", [str(SCRIPT), "--help"])
+	with pytest.raises(SystemExit) as exit_info:
+		dump_lark_hrm.main()
+	assert exit_info.value.code == 0
+	assert "Dump allow-listed Lark HR records." in capsys.readouterr().out
 
 
 def test_an_empty_page_ends_the_table_even_with_has_more(tmp_path):

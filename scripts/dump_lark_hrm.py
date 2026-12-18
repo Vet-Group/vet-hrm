@@ -68,11 +68,23 @@ def fields_of(record: dict) -> dict:
 
 
 def _ignored(source: dict) -> set[str]:
-	data = source.get("data") if isinstance(source.get("data"), dict) else source
-	return {
-		item if isinstance(item, str) else str(item.get("field") or item.get("name"))
-		for item in data.get("ignored_fields") or ()
-	}
+	if not isinstance(source, dict):
+		raise ValueError("invalid Lark metadata object")
+	data = source.get("data")
+	if not isinstance(data, dict):
+		data = source
+	items = data.get("ignored_fields")
+	if items is None:
+		return set()
+	if not isinstance(items, list):
+		raise ValueError("invalid Lark ignored_fields list")
+	ignored = set()
+	for item in items:
+		name = item.get("field") or item.get("name") if isinstance(item, dict) else item
+		if not isinstance(name, str) or not name:
+			raise ValueError("invalid Lark ignored field name")
+		ignored.add(name)
+	return ignored
 
 
 def dump_table(table_id: str, base_args: list[str], work: Path, run) -> tuple[list[dict], list[str]]:
@@ -169,7 +181,9 @@ def dump(out: Path, base_args: list[str], run=run_cli, allow_missing_fields: boo
 
 
 def main() -> None:
-	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+	parser = argparse.ArgumentParser(
+		description=(__doc__ or "Dump allow-listed Lark HR records.").split("\n\n")[0]
+	)
 	parser.add_argument("--out", required=True, type=Path)
 	# The Base id stays out of this public repository: LARK_HRM_BASE_TOKEN (the part after /base/ in its URL) at run
 	# time, or this override.

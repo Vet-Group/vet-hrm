@@ -134,12 +134,11 @@ FIELDS = {
 	],
 	# Table 1.5: read by payroll (regime, insurance) and the workday rules.
 	"Employment Type": [
-		{"fieldname": "custom_vn_stage_code", "label": "Mã giai đoạn", "fieldtype": "Data"},
 		{
 			"fieldname": "custom_vn_is_official",
 			"label": "Chính thức",
 			"fieldtype": "Check",
-			"insert_after": "custom_vn_stage_code",
+			"insert_after": "employee_type_name",
 		},
 		{
 			"fieldname": "custom_vn_tax_method",
@@ -363,6 +362,12 @@ def _department_key(name: str, company: str) -> str:
 
 
 def _stage(values: dict) -> str:
+	# --- lark stage mapping (begin) ---
+	# Payroll owns the Select field; table 1.5 supplies its stage code.
+	values = dict(values)
+	if not frappe.get_meta("Employment Type").has_field("custom_vn_stage_code"):
+		values.pop("custom_vn_stage_code", None)
+	# --- lark stage mapping (end) ---
 	name = values["employee_type_name"]
 	if not frappe.db.exists("Employment Type", name):
 		frappe.get_doc({"doctype": "Employment Type", **values}).insert(ignore_permissions=True)
@@ -664,9 +669,13 @@ def leave(ctx: frappe._dict) -> None:
 				return "skipped"
 			current = adjustments[0] if adjustments else None
 			period = (row["from_date"], row["to_date"])
-			same_period = allocation and (_norm(allocation.from_date), _norm(allocation.to_date)) == period
-			same_days = same_period and flt(allocation.new_leaves_allocated) == flt(
-				row["new_leaves_allocated"]
+			same_period = (
+				allocation is not None and (_norm(allocation.from_date), _norm(allocation.to_date)) == period
+			)
+			same_days = (
+				allocation is not None
+				and same_period
+				and flt(allocation.new_leaves_allocated) == flt(row["new_leaves_allocated"])
 			)
 			same_used = flt(current.leaves_to_adjust) == flt(row["used"]) if current else not row["used"]
 			if same_days and same_used:

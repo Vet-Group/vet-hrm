@@ -66,7 +66,10 @@ def level_personal_fields() -> None:
 	for field in lark_import.PERSONAL_FIELDS:
 		df = frappe.get_meta("Employee").get_field(field)
 		if df and df.permlevel < lark_import.PII:
-			make_property_setter("Employee", field, "permlevel", lark_import.PII, "Int")
+			# Only the permission level changes; full DocType validation needs built Vue assets in this bench.
+			make_property_setter(
+				"Employee", field, "permlevel", lark_import.PII, "Int", validate_fields_for_doctype=False
+			)
 	frappe.clear_cache(doctype="Employee")
 
 
@@ -245,12 +248,9 @@ class TestApply(LarkImportCase):
 			[("2025-01-01", "2025-02-28", a.department, None), ("2025-03-01", "", a.department, fake.BRANCH)],
 		)
 		self.assertEqual(b.custom_handover_to, "NV-T001")
-		self.assertEqual(
-			frappe.db.get_value(
-				"Employment Type", "Thử việc", ["custom_vn_stage_code", "custom_vn_tax_method"]
-			),
-			("TV", "10%"),
-		)
+		self.assertEqual(frappe.db.get_value("Employment Type", "Thử việc", "custom_vn_tax_method"), "10%")
+		if frappe.get_meta("Employment Type").has_field("custom_vn_stage_code"):
+			self.assertEqual(frappe.db.get_value("Employment Type", "Thử việc", "custom_vn_stage_code"), "TV")
 		report = json.loads(self.report.read_text(encoding="utf-8"))
 		self.assertEqual(report["missing_from_dump"], {"employees": [], "contracts": [], "departments": []})
 		self.assertEqual(report["changed"], {})
@@ -594,8 +594,31 @@ class TestApply(LarkImportCase):
 		self.assertIn("NV-T001", identity.provision(dump_dir=str(self.dump))["drift"])
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "user_id"), fake.WORK_EMAIL_A)
 
+	def test_stage_import_skips_the_payroll_field_when_absent(self):
+		meta = frappe._dict(has_field=lambda field: False)
+		values = {"employee_type_name": "Lark Test Stage", "custom_vn_stage_code": "TV"}
+		with (
+			patch.object(frappe, "get_meta", return_value=meta),
+			patch.object(frappe.db, "exists", return_value=False),
+			patch.object(frappe, "get_doc") as get_doc,
+		):
+			self.assertEqual(lark_import._stage(values), "created")
+		self.assertNotIn("custom_vn_stage_code", get_doc.call_args.args[0])
+		self.assertEqual(values["custom_vn_stage_code"], "TV")
+
+	def test_stage_import_writes_the_payroll_field_when_present(self):
+		meta = frappe._dict(has_field=lambda field: True)
+		values = {"employee_type_name": "Lark Test Stage", "custom_vn_stage_code": "TV"}
+		with (
+			patch.object(frappe, "get_meta", return_value=meta),
+			patch.object(frappe.db, "exists", return_value=False),
+			patch.object(frappe, "get_doc") as get_doc,
+		):
+			self.assertEqual(lark_import._stage(values), "created")
+		self.assertEqual(get_doc.call_args.args[0]["custom_vn_stage_code"], "TV")
+
 	def test_apply_is_refused_while_a_personal_field_is_below_the_hr_level(self):
-		make_property_setter("Employee", "bio", "permlevel", 0, "Int")
+		make_property_setter("Employee", "bio", "permlevel", 0, "Int", validate_fields_for_doctype=False)
 		frappe.clear_cache(doctype="Employee")
 		before = counts()
 		with self.assertRaisesRegex(
