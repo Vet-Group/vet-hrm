@@ -23,4 +23,10 @@ SAVE_GUARDS = {
 		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
 	},
 	"Salary Slip": {"validate": ("vet_hrm.patches.payroll_structure.refuse_unverified_payroll",)},
+	"Employee Checkin": {
+		"before_insert": ("vet_hrm.checkin.refuse_punch_for_others",),
+		"validate": ("vet_hrm.checkin.refuse_punch_change",),
+		"before_save": ("vet_hrm.checkin.refuse_coordinates",),
+		"on_trash": ("vet_hrm.checkin.refuse_punch_delete",),
+	},  # check-in
 }

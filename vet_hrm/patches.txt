@@ -20,6 +20,9 @@ vet_hrm.patches.payroll_structure
 # --- requests (begin) ---
 vet_hrm.patches.requests_setup
 # --- requests (end) ---
+# --- check-in (begin) ---
+vet_hrm.patches.checkin_setup
+# --- check-in (end) ---
 # --- lark import and identity (begin) ---
 vet_hrm.patches.lark_profile_v2
 # --- lark import and identity (end) ---

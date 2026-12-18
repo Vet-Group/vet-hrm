@@ -360,6 +360,24 @@ early leave using annual leave are carried as requests; the monthly leave close 
 ones included. `overlaps_native_leave` lists carried records that overlap another Leave
 Application. An apply that fails with an unexpected error part way writes nothing.
 
+## Check-in and location data
+
+Staff check in on the hrms PWA. Notes for the data-protection impact assessment (Decree 13/2023):
+
+- Location data is read from the employee's phone only for a check-in and is sent to the VET ERP to check the geofence.
+  The PWA's map is shown by Google (Google Maps), so **Google is a recipient of the position** while the map loads.
+- Before the first location read the employee sees the notice `vet_hrm.checkin.consent_notice` (Vietnamese, version
+  `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement is stored once per employee and
+  notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
+- The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
+  button, or says the notice was already accepted and links to `/hrms`). The PWA itself is not patched.
+- No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
+  message gives the page's address, and only real check-ins by the employee earn công. `go_live` refuses while any
+  Active employee with a user has not agreed to the current notice version, so geolocation is enabled only after
+  everyone has.
+- HR onboarding checklist: a new joiner agrees on that page before they get the PWA login.
+- Coordinates are never stored.
+
 ## Not covered yet
 
 - HR workspaces are not hidden from other users (Module Profile), there is no report of who viewed a payslip, and
