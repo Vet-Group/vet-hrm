@@ -148,9 +148,27 @@ def text(value) -> str:
 	return ""
 
 
+THOUSANDS = re.compile(r"-?\d{1,3}([.,])\d{3}(\1\d{3})*")
+
+
 def number(value) -> float | None:
+	"""A Lark number cell (a number, or text from a formula). In text, a separator followed by groups of exactly three
+	digits is a thousands separator ("1,234", "1.234.567"); with both "," and "." the last one is the decimal mark;
+	otherwise a comma is a decimal comma ("0,5")."""
+	if isinstance(value, int | float) and not isinstance(value, bool):
+		return float(value)
+	raw = text(value).replace(" ", "")
+	if not raw:
+		return None
+	if "," in raw and "." in raw:
+		decimal = max(",", ".", key=raw.rindex)
+		raw = raw.replace("." if decimal == "," else ",", "").replace(",", ".")
+	elif THOUSANDS.fullmatch(raw):
+		raw = raw.replace(",", "").replace(".", "")
+	else:
+		raw = raw.replace(",", ".")
 	try:
-		return float(text(value).replace(",", "")) if text(value) else None
+		return float(raw)
 	except ValueError:
 		return None
 

@@ -69,7 +69,7 @@ def test_cells():
 	assert M.text(["A", "B"]) == "A, B"
 	assert M.text({"text": "x"}) == "x"
 	assert M.text(3.0) == "3"
-	assert M.number("1,5") == 15.0 and M.number("") is None and M.number("x") is None
+	assert M.number("") is None and M.number("x") is None and M.number(2) == 2.0
 	assert M.link_ids([{"id": "recA"}, "recB", {"record_id": "recC"}]) == ["recA", "recB", "recC"]
 	assert M.link_ids({"link_record_ids": ["recD"]}) == ["recD"]
 	assert M.link_ids("NV-T001") == []
@@ -225,3 +225,25 @@ def test_without_a_company_every_employee_is_skipped(tmp_path):
 	planned = M.plan(dump, M.config({}, date(2026, 12, 18)))
 	assert planned["employees"] == []
 	assert all("company" in row["reasons"] for row in planned["report"]["skipped"]["employees"])
+
+
+@pytest.mark.parametrize(
+	("raw", "expected"),
+	[
+		("0,5", 0.5),
+		("1,5", 1.5),
+		("12,25", 12.25),
+		("0.5", 0.5),
+		("1,234", 1234.0),
+		("1.234", 1234.0),
+		("1.234.567", 1234567.0),
+		("1,234,567", 1234567.0),
+		("1.234,5", 1234.5),
+		("1,234.5", 1234.5),
+		("-2,5", -2.5),
+		("1,23", 1.23),
+		("1,2345", 1.2345),
+	],
+)
+def test_number_reads_decimal_commas_and_thousands_separators(raw, expected):
+	assert M.number(raw) == expected
