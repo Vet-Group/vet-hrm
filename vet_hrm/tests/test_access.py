@@ -317,28 +317,6 @@ class TestAccess(IntegrationTestCase):
 			self.assertNotIn(self.words, body, print_format)
 			self.assert_no_bank(body, str(print_format))
 
-	def test_a_reader_of_employee_gets_no_personal_value_from_its_history(self):
-		self.assertEqual(frappe.get_meta("Employee").track_changes, 0)
-		old_phone, old_address = fake_phone(), fake_words()
-		# A Version row written before the baseline turned the history off.
-		frappe.get_doc(
-			{
-				"doctype": "Version",
-				"ref_doctype": "Employee",
-				"docname": self.mine,
-				"data": json.dumps({"changed": [["cell_number", old_phone, fake_phone()]]}),
-			}
-		).insert(ignore_permissions=True)
-		employee = frappe.get_doc("Employee", self.mine)
-		employee.update({"cell_number": fake_phone(), "current_address": old_address})
-		employee.save()
-		employee.update({"cell_number": fake_phone(), "current_address": fake_words()})
-		employee.save()
-		frappe.set_user(LIMITED)  # reads their own Employee at level 0 only
-		response = getdoc_response("Employee", self.mine)
-		self.assertNotIn(old_phone, response)
-		self.assertNotIn(old_address, response)
-
 	def test_global_search_finds_no_phone(self):
 		phone = fake_phone()
 		frappe.db.set_value("Employee", self.other, "cell_number", phone)
@@ -367,7 +345,7 @@ class TestAccess(IntegrationTestCase):
 		self.assertEqual(frappe.get_meta("Salary Slip").get_field("net_pay").permlevel, A.PAY)
 		self.assertTrue(frappe.db.exists("Custom Role", {"report": "Salary Register"}))
 		self.assertEqual(access.properties_that_differ(), [])
-		self.assertEqual(frappe.get_meta("Employee").track_changes, 0)
+		self.assertEqual(frappe.get_meta("Employee").track_changes, 1)
 
 	def test_a_print_format_of_employee_prints_no_personal_field_for_an_employee(self):
 		phone = fake_phone()

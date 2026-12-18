@@ -150,20 +150,6 @@ def _add_level_rules() -> None:
 				update_permission_property(doctype, role, level, "write", 1)
 
 
-def _holders() -> list[str]:
-	"""The DocTypes that hold a listed field, themselves or in a child table, or have full rules."""
-	return sorted({*A.FULL_RULES, *(doctype for doctype, _ in level_rules_elsewhere())})
-
-
-def _history_open(doctype: str) -> bool:
-	"""A role reads `doctype` at level 0 but not every listed level of it. Its form history would show that role the
-	values of those levels: `desk/form/load.get_versions` returns raw Version data, with no field levels."""
-	rules = current_rules(doctype, _table(doctype))
-	readers = {role for role, level, rights in rules if not level and "read" in rights}
-	levels = {(role, level) for role, level, rights in rules if "read" in rights}
-	return any((role, level) not in levels for role in readers for level in _levels(doctype))
-
-
 def wanted_properties() -> list[tuple[str, str | None, str, int]]:
 	"""(DocType, field or None for the DocType itself, property, value): every Property Setter of this baseline."""
 	wanted = []
@@ -177,8 +163,6 @@ def wanted_properties() -> list[tuple[str, str | None, str, int]]:
 				if level == A.PII:
 					wanted.append((doctype, field, "in_global_search", 0))
 	wanted += [(doctype, None, "track_views", 1) for doctype in A.TRACK_VIEWS]
-	# The history of a record is not shown at all once track_changes is off, the Version rows already written included.
-	wanted += [(doctype, None, "track_changes", 0) for doctype in _holders() if _history_open(doctype)]
 	return wanted
 
 

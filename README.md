@@ -35,9 +35,9 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
 - Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
   (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Amount fields leave list views and
   standard filters; Employee phone and personal e-mail leave global search (rebuilt for Employee when that changes).
-- Form history (`track_changes`) is off on every DocType where a role reads level 0 but not every listed level
-  (Employee): the form loads its Version rows raw, field levels not applied. Rows written before stay in the database
-  but are no longer shown on the form.
+- Release blocker: form history remains enabled. Frappe returns raw Version data without field-level filtering.
+  Synchronous restricted-history protection requires an ERP contract extension before this baseline may ship;
+  an asynchronous scrub job is not a secrecy boundary and is not implemented.
 - Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
   viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every
   level (Employee: HR Manager), so a share-key link or any other user gets the standard layout, which hides the levels
