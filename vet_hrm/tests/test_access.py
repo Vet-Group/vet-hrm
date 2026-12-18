@@ -36,6 +36,72 @@ WITH_AMOUNTS = {
 	"Retention Bonus",
 }
 
+# Standard Employee fields that are neither pay nor personal: a field a newer hrms or ERPNext adds must be sorted
+# into a level (`A.FIELDS`) or into this set.
+PUBLIC_EMPLOYEE_FIELDS = {
+	"employee",
+	"naming_series",
+	"salutation",
+	"first_name",
+	"middle_name",
+	"last_name",
+	"employee_name",
+	"image",
+	"company",
+	"status",
+	"employee_number",
+	"gender",
+	"date_of_joining",
+	"user_id",
+	"create_user_permission",
+	"create_user_automatically",
+	"scheduled_confirmation_date",
+	"final_confirmation_date",
+	"contract_end_date",
+	"notice_number_of_days",
+	"date_of_retirement",
+	"department",
+	"designation",
+	"reports_to",
+	"branch",
+	"holiday_list",
+	"prefered_contact_email",
+	"company_email",
+	"unsubscribed",
+	"external_work_history",
+	"internal_work_history",
+	"resignation_letter_date",
+	"relieving_date",
+	"leave_encashed",
+	"encashment_date",
+	"held_on",
+	"lft",
+	"rgt",
+	"old_parent",
+	"attendance_device_id",
+	"salary_currency",
+}
+# Currency fields of a DocType with an Employee link that are not an employee's pay: company costs and expenses, assets,
+# recruitment ranges. The cost rates (Activity Cost, Timesheet) reveal pay and wait for the owner's decision.
+NOT_PAY_MONEY = {
+	"Activity Cost",
+	"Asset",
+	"Asset Finance Book",
+	"Delivery Stop",
+	"Expense Claim",
+	"Expense Claim Advance",
+	"Expense Claim Detail",
+	"Expense Taxes and Charges",
+	"Job Applicant",
+	"Job Requisition",
+	"Timesheet",
+	"Timesheet Detail",
+	"Travel Request Costing",
+	"Vehicle",
+	"Vehicle Log",
+	"Vehicle Service",
+}
+
 LIMITED = "access-employee-limited@example.test"  # Employee, with a User Permission on their own Employee
 OPEN = "access-employee-open@example.test"  # Employee, without one
 SELF_SERVICE = "access-self-service@example.test"
@@ -229,8 +295,14 @@ class TestAccess(IntegrationTestCase):
 						)
 					if level == A.PII:
 						self.assertEqual(df.in_global_search, 0, f"{doctype}.{field}")
-		# Where a listed field sits outside the DocTypes of full rules (Salary Structure, Employee), HR reads its level.
+		# Where a listed field sits outside the DocTypes of full rules (Salary Structure, Employee), HR reads its level,
+		# if it reads the DocType at all (Travel Request: System Manager and the self-service type only).
 		for doctype, level in access.level_rules_elsewhere():
+			level_0 = access.current_rules(doctype, access._table(doctype))
+			if not any(
+				role == "HR Manager" and not lvl and "read" in rights for role, lvl, rights in level_0
+			):
+				continue
 			roles = set(
 				frappe.get_all("Custom DocPerm", {"parent": doctype, "permlevel": level}, pluck="role")
 			)
@@ -695,3 +767,109 @@ class TestAccess(IntegrationTestCase):
 		filters = {"company": COMPANY, "from_date": nowdate(), "to_date": nowdate(), "docstatus": "Submitted"}
 		result = run("Salary Register", filters=filters)
 		self.assertIn(str(self.amount), plain(json.dumps(result["result"], default=str)))
+
+	def test_every_standard_employee_field_is_listed_or_declared_public(self):
+		listed = {field for fields in A.FIELDS["Employee"].values() for field in fields}
+		layout = {"Section Break", "Column Break", "Tab Break", "HTML", "Button", "Heading", "Fold"}
+		standard = {
+			df.fieldname for df in frappe.get_doc("DocType", "Employee").fields if df.fieldtype not in layout
+		}
+		self.assertEqual(sorted(standard - listed - PUBLIC_EMPLOYEE_FIELDS), [])
+		self.assertEqual(sorted(listed - standard), [])
+
+	def test_a_field_copied_from_a_listed_employee_field_has_its_level(self):
+		levels = {field: level for level, fields in A.FIELDS["Employee"].items() for field in fields}
+		copies = [
+			(row.parent, row.fieldname, row.fetch_from)
+			for row in frappe.get_all(
+				"DocField", {"fetch_from": ["like", "employee.%"]}, ["parent", "fieldname", "fetch_from"]
+			)
+		] + [
+			(row.dt, row.fieldname, row.fetch_from)
+			for row in frappe.get_all(
+				"Custom Field", {"fetch_from": ["like", "employee.%"]}, ["dt", "fieldname", "fetch_from"]
+			)
+		]
+		checked = [
+			(doctype, fieldname, levels[fetch_from.split(".", 1)[1]])
+			for doctype, fieldname, fetch_from in copies
+			if fetch_from.split(".", 1)[1] in levels
+		]
+		self.assertGreater(len(checked), 4)  # Travel Request, Appointment Letter, Employee Promotion
+		for doctype, fieldname, level in checked:
+			df = frappe.get_meta(doctype).get_field(fieldname)
+			self.assertGreaterEqual(df.permlevel, level, f"{doctype}.{fieldname}")
+
+	def test_every_money_field_of_a_doctype_with_an_employee_link_is_listed_or_not_pay(self):
+		holders = set(
+			frappe.get_all("DocField", {"fieldtype": "Link", "options": "Employee"}, pluck="parent")
+		)
+		holders |= set(
+			frappe.get_all("Custom Field", {"fieldtype": "Link", "options": "Employee"}, pluck="dt")
+		)
+		money = set()
+		for holder in holders:
+			if not frappe.db.exists("DocType", holder):
+				continue
+			for doctype in (holder, *access._child_tables(holder)):
+				money |= {
+					(doctype, df.fieldname)
+					for df in frappe.get_meta(doctype).fields
+					if df.fieldtype == "Currency" or "in_words" in df.fieldname
+				}
+		listed = {
+			(doctype, field) for doctype, levels in A.FIELDS.items() for fs in levels.values() for field in fs
+		}
+		unlisted = {(doctype, field) for doctype, field in money - listed if doctype not in NOT_PAY_MONEY}
+		self.assertEqual(sorted(unlisted), [])
+
+	def test_the_side_doors_of_pay_and_personal_values_are_closed(self):
+		for doctype in ("Job Offer", "Full and Final Statement", "Gratuity"):
+			self.assertIn(doctype, A.FULL_RULES)
+		for doctype in ("Employee Tax Exemption Declaration", "Employee Tax Exemption Proof Submission"):
+			self.assertIn(doctype, A.FULL_RULES)
+			self.assertFalse(frappe.has_permission(doctype, "read", user=LIMITED), doctype)
+		checks = {
+			"Job Offer": "ctc",
+			"Gratuity": "amount",
+			"Full and Final Statement": "total_payable_amount",
+			"Employee External Work History": "salary",
+		}
+		for doctype, field in checks.items():
+			self.assertGreaterEqual(frappe.get_meta(doctype).get_field(field).permlevel, A.PAY, doctype)
+		for field in ("marital_status", "passport_number", "date_of_issue", "family_background", "feedback"):
+			self.assertEqual(frappe.get_meta("Employee").get_field(field).permlevel, A.PII, field)
+
+	def test_get_contact_details_relies_on_the_employee_user_permission(self):
+		from erpnext.setup.doctype.employee.employee import get_contact_details
+
+		frappe.set_user(LIMITED)
+		self.assertTrue(get_contact_details(self.mine))
+		with self.assertRaises(frappe.PermissionError):
+			get_contact_details(self.other)
+
+	def test_a_journal_that_fails_its_signature_blocks_revert_but_not_apply(self):
+		restore = access.access_restore
+		signed = frappe.db.get_values_from_single(["journal", "mac"], None, restore.JOURNAL, as_dict=True)[0]
+		frappe.db.set_single_value(restore.JOURNAL, "mac", "0" * 64)
+		self.assertFalse(restore.signature_ok())
+		frappe.db.delete("Custom DocPerm", {"parent": "Salary Slip"})  # a wall for apply to write again
+		access.apply()
+		self.assertEqual(access.current_rules("Salary Slip"), access.rule_set("Salary Slip"))
+		self.assertEqual(
+			frappe.db.get_single_value(restore.JOURNAL, "journal"), signed["journal"]
+		)  # left as it was
+		with self.assertRaisesRegex(frappe.ValidationError, "signature"):
+			access.revert()
+		frappe.db.set_single_value(restore.JOURNAL, signed)
+		self.assertTrue(restore.signature_ok())
+
+	def test_the_journal_mac_has_its_own_domain_and_a_mac_without_it_still_passes_once(self):
+		restore = access.access_restore
+		entries = restore._load()
+		payload = frappe.db.get_single_value(restore.JOURNAL, "journal")
+		self.assertNotEqual(restore._mac(payload), restore._mac(payload, b""))
+		frappe.db.set_single_value(restore.JOURNAL, "mac", restore._mac(payload, b""))
+		self.assertEqual(restore._load(), entries)
+		restore._store(entries)  # signed again, under the prefix
+		self.assertEqual(frappe.db.get_single_value(restore.JOURNAL, "mac"), restore._mac(payload))

@@ -31,7 +31,10 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   Entry, Employee Advance, Leave Encashment, Employee Incentive, Retention Bonus, Arrear, Payroll Correction, Salary
   Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. The same HR-only
   rules cover the other DocTypes that hold pay or bank values: Employee Promotion, Employee Benefit Application, Claim
-  and Ledger, Employee Other Income and Bank Details Change Request. The role Employee and Employee Self Service read
+  and Ledger, Employee Other Income, Job Offer, Full and Final Statement, Gratuity, the tax exemption declaration and proof
+  submission, and Bank Details Change Request. Travel Request, Appointment Letter and the external work history keep
+  the personal and pay values they copy or hold at levels 7 and 8. A test fails closed when an Employee field or a money
+  field of a DocType with an Employee link is neither listed nor declared public. The role Employee and Employee Self Service read
   none of them (not even their own slip, benefit claim or bank change request until the self-service pages: employees
   can no longer raise those requests in the desk), and no rule has the e-mail, share or import right. A later migrate puts back what HR changed in Role Permissions Manager.
 - Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
@@ -40,8 +43,9 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   and standard filters; Employee phone and personal e-mail leave global search (rebuilt for Employee when that changes).
 - Release blockers outside this app (the contract allows no fix here): form history stays on and Frappe returns raw
   Version data without field levels (https://github.com/Vet-Group/erp/issues/1421; an asynchronous scrub is not a
-  secrecy boundary and is not implemented); Employee copies the date of birth to `User.birth_date` (level 0, User keeps
-  its history); the hrms birthday and profile responses and the heatmap do not apply field levels.
+  secrecy boundary and is not implemented); Employee copies the date of birth, phone and bio to `User.birth_date`,
+  `User.phone` and `User.bio` (level 0, User keeps its history), and ERPNext `get_contact_details` returns the phone and
+  e-mails of any Employee its caller may read at level 0, so the User Permission on Employee is part of the boundary; the hrms birthday and profile responses and the heatmap do not apply field levels.
 - Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
   viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
   reads Salary Slip although it is filed under Timesheet); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every

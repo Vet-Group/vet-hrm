@@ -37,6 +37,12 @@ EXTRA_PAY_DOCTYPES = (
 	"Employee Benefit Claim",
 	"Employee Benefit Ledger",
 	"Employee Other Income",
+	# Per-person pay figures that the role Employee or System Manager would still read after the rules above.
+	"Job Offer",
+	"Full and Final Statement",
+	"Gratuity",
+	"Employee Tax Exemption Declaration",
+	"Employee Tax Exemption Proof Submission",
 )
 BANK_REQUEST = "Bank Details Change Request"
 FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE)
@@ -65,7 +71,23 @@ FIELDS = {
 	"Employee Education": {
 		PII: ("school_univ", "qualification", "level", "year_of_passing", "class_per", "maj_opt_subj")
 	},
+	# Copied from the Employee by fetch_from, so the copy needs the level of the original.
+	"Travel Request": {PII: ("cell_number", "prefered_email", "date_of_birth", "passport_number")},
+	"Appointment Letter": {PII: ("address",)},
+	"Employee External Work History": {PII: ("address", "contact"), PAY: ("salary",)},
 	"Employee Promotion": {PAY: ("current_ctc", "revised_ctc")},
+	"Job Offer": {PAY: ("base", "variable", "ctc", "gross")},
+	"Job Offer Component": {PAY: ("per_cycle", "yearly")},
+	"Full and Final Statement": {
+		PAY: ("total_payable_amount", "total_receivable_amount", "total_asset_recovery_cost")
+	},
+	"Full and Final Outstanding Statement": {PAY: ("amount",)},
+	"Full and Final Asset": {PAY: ("cost", "actual_cost")},
+	"Gratuity": {PAY: ("amount", "paid_amount")},
+	"Employee Tax Exemption Declaration": {PAY: ("total_declared_amount", "total_exemption_amount")},
+	"Employee Tax Exemption Declaration Category": {PAY: ("max_amount", "amount")},
+	"Employee Tax Exemption Proof Submission": {PAY: ("total_actual_amount", "exemption_amount")},
+	"Employee Tax Exemption Proof Submission Detail": {PAY: ("max_amount", "amount")},
 	BANK_REQUEST: {BANK: ("bank_name", "bank_ac_no", "iban")},
 	"Employee Benefit Application": {PAY: ("max_benefits", "remaining_benefit", "total_amount")},
 	"Employee Benefit Application Detail": {PAY: ("max_benefit_amount", "amount")},
