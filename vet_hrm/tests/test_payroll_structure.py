@@ -21,7 +21,7 @@ COMPANY = "VET HRM Payroll Test Company"
 START, END = date(2027, 1, 1), date(2027, 1, 31)
 HOLIDAYS = "VET HRM Payroll Test 2027"
 PEOPLE = 32  # hrms queues the slips of a Payroll Entry over 30 people
-DRAFTED = 8  # slips the test inserts itself with the slip fields, as the payroll run does
+DRAFTED = 8  # slips that get the slip fields, as the payroll run sets them
 
 
 def ensure_company() -> None:
@@ -197,24 +197,30 @@ class TestPayrollStructure(IntegrationTestCase):
 		entry.insert()
 		self.assertEqual(len(entry.employees), PEOPLE)
 
-		# The payroll run drafts its slips with the slip fields; they equal the pure rules.
+		# hrms makes every slip without the slip fields, queued: each guarded line gives 0, none fails. (It refuses to
+		# submit an entry whose people already have a slip of the month, so slips cannot be drafted before.)
+		run_now.calls = []
+		with patch("frappe.enqueue", run_now):
+			entry.submit()
+		self.assertEqual(run_now.calls, [QUEUED[0]])
+		entry.reload()
+		self.assertEqual((entry.status, entry.error_message or ""), ("Submitted", ""))
+		made = {
+			s.employee: s.name
+			for s in frappe.get_all("Salary Slip", {"payroll_entry": entry.name}, ["employee", "name"])
+		}
+		self.assertEqual(set(made), {p.employee for p in people})
+		self.assertFalse(
+			frappe.get_all(
+				"Salary Detail", {"parent": ["in", list(made.values())], "abbr": "LTC", "amount": ["!=", 0]}
+			)
+		)
+
+		# The payroll run then sets the slip fields on a draft and saves it: the lines equal the pure rules.
 		for person in people[:DRAFTED]:
-			slip = frappe.get_doc(
-				{
-					"doctype": "Salary Slip",
-					"employee": person.employee,
-					"company": COMPANY,
-					"currency": "VND",
-					"exchange_rate": 1,
-					"payroll_frequency": "Monthly",
-					"start_date": START,
-					"end_date": END,
-					"posting_date": END,
-					"payroll_entry": entry.name,
-					**person.days,
-					"custom_vn_insured": person.insured,
-				}
-			).insert()
+			slip = frappe.get_doc("Salary Slip", made[person.employee])
+			slip.update({**person.days, "custom_vn_insured": person.insured})
+			slip.save()
 			expected = (
 				vn_payroll.evaluate(
 					person.regime,
@@ -230,21 +236,6 @@ class TestPayrollStructure(IntegrationTestCase):
 			lines = {d.abbr: d.amount for d in slip.earnings + slip.deductions}
 			self.assertEqual(lines, {k: v for k, v in expected.items() if v}, person.employee)
 
-		# hrms makes the other slips without the slip fields, queued: every guarded formula gives 0, none fails.
-		run_now.calls = []
-		with patch("frappe.enqueue", run_now):
-			entry.submit()
-		self.assertEqual(run_now.calls, [QUEUED[0]])
-		entry.reload()
-		self.assertEqual((entry.status, entry.error_message or ""), ("Submitted", ""))
-		slips = frappe.get_all(
-			"Salary Slip",
-			{"payroll_entry": entry.name},
-			["name", "gross_pay", "net_pay", "custom_vn_standard_days"],
-		)
-		self.assertEqual(len(slips), PEOPLE)
-		self.assertEqual(sum(1 for s in slips if not s.custom_vn_standard_days), PEOPLE - DRAFTED)
-
 		with patch("frappe.enqueue", run_now):
 			entry.submit_salary_slips()
 		self.assertEqual(run_now.calls, list(QUEUED))
@@ -256,11 +247,14 @@ class TestPayrollStructure(IntegrationTestCase):
 			"Journal Entry Account", {"parent": journals.pop()}, ["account", "debit", "credit", "cost_center"]
 		)
 		self.assertEqual({r.cost_center for r in rows if r.cost_center}, {self.company.cost_center})
+		slips = frappe.get_all(
+			"Salary Slip", {"payroll_entry": entry.name, "docstatus": 1}, ["gross_pay", "net_pay"]
+		)
+		self.assertEqual(len(slips), PEOPLE)
 		gross = sum(s.gross_pay for s in slips)
 		self.assertEqual(sum(r.debit for r in rows), gross)
-		self.assertEqual(
-			sum(r.credit for r in rows), gross
-		)  # no memo line posted: TNTT or the employer's share
+		# No memo line is posted: neither TNTT nor the employer's share.
+		self.assertEqual(sum(r.credit for r in rows), gross)
 		self.assertEqual(
 			sum(r.credit for r in rows if r.account == self.payable), sum(s.net_pay for s in slips)
 		)
