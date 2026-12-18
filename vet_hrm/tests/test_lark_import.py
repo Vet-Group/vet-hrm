@@ -257,6 +257,39 @@ class TestApply(LarkImportCase):
 		self.assertEqual((new.docstatus, new.new_leaves_allocated), (1, 15))
 		self.assertIsNone(frappe.db.get_value("Leave Allocation", old.name, lark_import.KEY))
 
+	def test_a_changed_allocation_issues_its_adjustment_again(self):
+		self.apply()
+		key = f"{F.LEAVE}:recLeaveTA"
+		first = frappe.get_doc("Leave Allocation", {lark_import.KEY: key})
+		tables = json.loads(json.dumps(fake.TABLES))
+		leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")
+		leave_a["fields"]["2M_Nghỉ phép (Cộng thêm)"] = 4  # two days more: 17
+		fake.write_dump(self.dump, tables)
+		self.assertEqual(self.apply()["steps"]["leave"], {"updated": 1, "unchanged": 1})
+		same = frappe.get_doc("Leave Allocation", {lark_import.KEY: key})
+		self.assertEqual((same.name, same.new_leaves_allocated), (first.name, 17))
+		adjustments = frappe.get_all(
+			"Leave Adjustment",
+			{"leave_allocation": same.name, "docstatus": 1},
+			["allocated_leaves", "leaves_to_adjust"],
+		)
+		self.assertEqual([(a.allocated_leaves, a.leaves_to_adjust) for a in adjustments], [(17, 1)])
+
+		# A later joining date moves the period: a new allocation replaces the old one.
+		employee_a = next(r for r in tables[F.EMPLOYEES] if r["record_id"] == "recEmpTA")
+		employee_a["fields"]["4M_Ngày gia nhập VET (manual)"] = "2026-03-02"
+		fake.write_dump(self.dump, tables)
+		self.assertEqual(self.apply()["steps"]["leave"], {"updated": 1, "unchanged": 1})
+		moved = frappe.get_doc("Leave Allocation", {lark_import.KEY: key})
+		self.assertNotEqual(moved.name, first.name)
+		self.assertEqual((moved.docstatus, str(moved.from_date)), (1, "2026-03-02"))
+		self.assertEqual(
+			frappe.db.get_value("Leave Allocation", first.name, ["docstatus", lark_import.KEY]), (2, None)
+		)
+		self.assertEqual(
+			frappe.db.count("Leave Adjustment", {"leave_allocation": moved.name, "docstatus": 1}), 1
+		)
+
 	def test_what_lark_does_not_give_is_never_cleared(self):
 		self.apply()
 		a = frappe.get_doc("Employee", "NV-T001")

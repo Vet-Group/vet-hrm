@@ -320,15 +320,31 @@ def leave(ctx: frappe._dict) -> None:
 			continue
 
 		def write(row=row, employee=employee) -> str:
-			result = "unchanged"
-			if name := known.get(row[KEY]):
-				allocation = frappe.get_doc("Leave Allocation", name)
-				if flt(allocation.new_leaves_allocated) != flt(row["new_leaves_allocated"]):
-					allocation.new_leaves_allocated = row["new_leaves_allocated"]
-					allocation.save(ignore_permissions=True, ignore_version=True)
-					result = "updated"
-			else:
-				# The key is unique: a cancelled allocation of HR gives it up to the new one.
+			name = known.get(row[KEY])
+			allocation = frappe.get_doc("Leave Allocation", name) if name else None
+			# hrms allows one submitted Leave Adjustment per allocation: it reduces by the days used in Lark.
+			current = allocation and frappe.db.get_value(
+				"Leave Adjustment",
+				{"leave_allocation": allocation.name, "docstatus": 1},
+				["name", "leaves_to_adjust"],
+				as_dict=True,
+			)
+			period = (row["from_date"], row["to_date"])
+			same_period = allocation and (_norm(allocation.from_date), _norm(allocation.to_date)) == period
+			same_days = same_period and flt(allocation.new_leaves_allocated) == flt(
+				row["new_leaves_allocated"]
+			)
+			same_used = flt(current.leaves_to_adjust) == flt(row["used"]) if current else not row["used"]
+			if same_days and same_used:
+				return "unchanged"
+			# Anything changed: the adjustment goes, then comes back against the allocation as it now is.
+			if current:
+				frappe.get_doc("Leave Adjustment", current.name).cancel()
+			if allocation and not same_period:
+				allocation.cancel()  # the period of a submitted allocation cannot change
+				allocation = None
+			if allocation is None:
+				# The key is unique: a cancelled allocation gives it up to the new one.
 				for cancelled in frappe.get_all(
 					"Leave Allocation", {KEY: row[KEY], "docstatus": 2}, pluck="name"
 				):
@@ -348,20 +364,9 @@ def leave(ctx: frappe._dict) -> None:
 				allocation.docstatus = 1  # submitted on insert: a separate submit would save a Version row
 				allocation.insert(ignore_permissions=True)
 				known[row[KEY]] = allocation.name
-				result = "created"
-			# hrms allows one submitted Leave Adjustment per allocation: it reduces by the days used in Lark.
-			current = frappe.db.get_value(
-				"Leave Adjustment",
-				{"leave_allocation": allocation.name, "docstatus": 1},
-				["name", "leaves_to_adjust"],
-				as_dict=True,
-			)
-			if current and flt(current.leaves_to_adjust) == flt(row["used"]):
-				return result
-			if not current and not row["used"]:
-				return result
-			if current:
-				frappe.get_doc("Leave Adjustment", current.name).cancel()
+			elif not same_days:
+				allocation.new_leaves_allocated = row["new_leaves_allocated"]
+				allocation.save(ignore_permissions=True, ignore_version=True)
 			if row["used"]:
 				frappe.get_doc(
 					{
@@ -379,7 +384,7 @@ def leave(ctx: frappe._dict) -> None:
 						"docstatus": 1,
 					}
 				).insert(ignore_permissions=True)
-			return "updated" if result == "unchanged" else result
+			return "updated" if name else "created"
 
 		_guarded(ctx, "leave", row[KEY], write)
 
