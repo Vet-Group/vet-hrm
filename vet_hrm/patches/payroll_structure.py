@@ -190,13 +190,13 @@ def check_structure(structure, day, region, company=None):
 	return regime
 
 
+# Not is_tax_applicable: hrms sets it on every earning and it feeds only slab tax, blocked by the variable flag.
 BLOCKED_FLAGS = (
 	"depends_on_payment_days",
 	"variable_based_on_taxable_salary",
 	"statistical_component",
 	"accrual_component",
 	"is_flexible_benefit",
-	"is_tax_applicable",
 )
 
 
@@ -278,7 +278,8 @@ def check_slip(doc, regime, day, region):
 	amounts = {row.abbr: row.amount for row in rows}
 	values.update(amounts)
 	expected = vn_payroll.statutory_amounts(regime, day, values, region)
-	if any(flt(amounts.get(abbr), 2) != flt(amount, 2) for abbr, amount in expected.items()):
+	digits = frappe.get_precision("Salary Detail", "amount")
+	if any(flt(amounts.get(abbr), digits) != flt(amount, digits) for abbr, amount in expected.items()):
 		raise vn_payroll.UnverifiedPayrollPolicy(
 			"Statutory payroll amounts do not match the reviewed policy."
 		)
