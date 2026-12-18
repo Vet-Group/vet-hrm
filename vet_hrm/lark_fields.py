@@ -120,7 +120,8 @@ EXCLUDED: dict[str, tuple[str, ...]] = {
 	CONTRACTS: ("4M_Tập tin đính kèm",),
 }
 
-# Words of a money, salary or bank field name: no allow-listed field of tables 20, 21 and 26 may hold one.
+# Words of a money, salary or bank field name: no allow-listed field of any table may hold one, the names of
+# MONEY_WORD_EXCEPTIONS aside.
 MONEY_WORDS = (
 	"lương",
 	"thưởng",

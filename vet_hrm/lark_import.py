@@ -15,8 +15,9 @@ hrms/ERPNext with a JSON report.
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
   known record whose Lark values changed is updated; a second run on the same dump changes nothing. Nothing is deleted.
 - A record that fails is rolled back alone and reported by record id and error type.
-- No Version row: every save passes `ignore_version` and submitted records are inserted submitted, so the timeline of
-  an imported record never shows the values it imported (a cancelled adjustment keeps its docstatus change only).
+- No Version row of imported values: every save passes `ignore_version` and submitted records are inserted submitted.
+  A cancel (the import's own adjustment, or an allocation whose period moved) does write a Version row, which holds
+  only the docstatus change.
 - The report holds counts, record ids and Lark company names; never a person's name, e-mail, phone or number.
 """
 
