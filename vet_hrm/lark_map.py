@@ -362,11 +362,17 @@ def accrued_days(year: int, official: date | None, joined: date | None, as_of: d
 
 
 def leave(
-	record: dict, rows_of: dict[str, list[dict]], joined_of: dict[str, date | None], conf: dict, as_of: date
+	record: dict,
+	rows_of: dict[str, list[dict]],
+	joined_of: dict[str, date | None],
+	conf: dict,
+	as_of: date,
+	relieved_of: dict[str, date | None] | None = None,
 ) -> tuple[str | None, dict | None, list[str]]:
 	"""The employee record id, the allocation values and the skip reasons of a table 26 record of `conf["year"]`;
 	(None, None, []) for a row of another year. Extra days ("Cộng thêm": last year's leftover and manual extras) go
-	into the allocation, because hrms allows one Leave Adjustment per allocation: that one reduces by the days used."""
+	into the allocation, because hrms allows one Leave Adjustment per allocation: that one reduces by the days used.
+	Nothing accrues after the relieving date."""
 	f = record["fields"]
 	created = day(f.get("1F_Thời gian tạo"))
 	year = conf["year"]
@@ -378,7 +384,8 @@ def leave(
 	rows = rows_of.get(ids[0], [])
 	official = min((row["date"] for row in rows if row["stage"] == OFFICIAL and row["date"]), default=None)
 	joined = joined_of.get(ids[0])
-	accrued = accrued_days(year, official, joined, as_of)
+	relieved = (relieved_of or {}).get(ids[0])
+	accrued = accrued_days(year, official, joined, min(as_of, relieved) if relieved else as_of)
 	lark = number(f.get("1F_Số phép từ đầu năm 3 (final)"))
 	values = {
 		"custom_lark_legacy_key": legacy_key(F.LEAVE, record["record_id"]),
@@ -414,7 +421,7 @@ def plan(dump: dict, conf: dict) -> dict:
 			unmapped.add(lark_company)
 
 	rows_of, employee_of = history(dump)
-	employees, joined_of = [], {}
+	employees, joined_of, relieved_of = [], {}, {}
 	for record in tables[F.EMPLOYEES]:
 		rows = rows_of.get(record["record_id"], [])
 		values, reasons = employee(record, rows, conf)
@@ -422,6 +429,9 @@ def plan(dump: dict, conf: dict) -> dict:
 			unmapped.add(rows[-1]["company"])
 		joined_of[record["record_id"]] = (
 			date.fromisoformat(values["date_of_joining"]) if values["date_of_joining"] else None
+		)
+		relieved_of[record["record_id"]] = (
+			date.fromisoformat(values["relieving_date"]) if values["relieving_date"] else None
 		)
 		if reasons:
 			skip("employees", F.EMPLOYEES, record["record_id"], reasons)
@@ -446,7 +456,7 @@ def plan(dump: dict, conf: dict) -> dict:
 
 	allocations, other_years, differs = [], 0, 0
 	for record in tables[F.LEAVE]:
-		employee_id, values, reasons = leave(record, rows_of, joined_of, conf, as_of)
+		employee_id, values, reasons = leave(record, rows_of, joined_of, conf, as_of, relieved_of)
 		if reasons:
 			skip("leave", F.LEAVE, record["record_id"], reasons)
 		elif values is None:

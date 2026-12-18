@@ -196,9 +196,10 @@ def test_leave(planned):
 		"2026-01-01",
 		"2026-12-31",
 	)
-	assert leave[f"{F.LEAVE}:recLeaveTB"]["new_leaves_allocated"] == 12
+	# B left on 2026-06-30: January to June only, as Lark counts.
+	assert leave[f"{F.LEAVE}:recLeaveTB"]["new_leaves_allocated"] == 6
 	assert planned["report"]["leave_other_years"] == 1
-	assert planned["report"]["leave_accrual_differs_from_lark"] == 1
+	assert planned["report"]["leave_accrual_differs_from_lark"] == 0
 
 
 def test_accrued_days():
