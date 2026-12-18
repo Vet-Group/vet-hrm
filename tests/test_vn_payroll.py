@@ -196,6 +196,13 @@ def test_stages_are_the_select_options():
 	assert set(options) == set(P.STAGES)
 
 
+def test_the_region_default_is_one_value_and_refuses_january_without_a_figure():
+	(region,) = [df for df in fields.SLIP_FIELDS if df["fieldname"] == "custom_vn_payroll_region"]
+	assert region["default"] == str(P.PAYROLL_REGION) == "2"
+	with pytest.raises(P.UnverifiedPayrollPolicy):
+		P.formulas(JAN, region=P.PAYROLL_REGION)
+
+
 def test_amount_fields_sit_at_the_pay_level_out_of_lists():
 	for doctype, defs in fields.CUSTOM_FIELDS.items():
 		for df in defs:

@@ -48,8 +48,10 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 
 - `vet_hrm/vn_payroll.py` separates reference candidates (with source/TODO comments) from reviewed, date-bounded
   policies. `formulas`, `caps`, `contribution` and `evaluate` require a reviewed period and explicit region.
-- Region: `vn_payroll.PAYROLL_REGION` is the one setting, region I for now (owner decision 2026-12-18, provisional
-  until accounting confirms). It is the default of the slip field `custom_vn_payroll_region`, so queued Payroll Entry
+- Region: `vn_payroll.PAYROLL_REGION` is the one setting: provisional region II, accounting to confirm (owner
+  decision 2026-12-18; the only workplace is in Nha Trang, region II under Decree 293/2025 Annex item 24, and the
+  owner wants the lowest lawful contribution). No 2027 region II minimum wage is known yet, so January 2027 stays
+  refused until one is verified. It is the default of the slip field `custom_vn_payroll_region`, so queued Payroll Entry
   slips get it, and of `make_structures`. The field default is written by the one-time patch: changing the region
   later needs a patch that updates the field and new structures for the new region.
 - `vet_hrm/payroll/fields.py` defines `SLIP_FIELDS`, including `custom_vn_payroll_region`, and SSA amount fields at

@@ -101,6 +101,13 @@ class TestPayrollStructure(IntegrationTestCase):
 		cls.policy_patch = patch.object(vn_payroll, "VERIFIED_POLICIES", fake.policies())
 		cls.policy_patch.start()
 		cls.addClassCleanup(cls.policy_patch.stop)
+		# The synthetic January policy has region I only; the real default region stays in the field after the tests.
+		cls.region_default = frappe.db.get_value(
+			"Custom Field", "Salary Slip-custom_vn_payroll_region", "default"
+		)
+		cls.addClassCleanup(cls._restore_region, cls.region_default)
+		frappe.db.set_value("Custom Field", "Salary Slip-custom_vn_payroll_region", "default", "1")
+		frappe.clear_cache(doctype="Salary Slip")
 		frappe.db.set_single_value("Payroll Settings", "email_salary_slip_to_employee", 0)
 		cls.company = frappe.get_doc("Company", COMPANY)
 		cls.structures = dict(
@@ -122,6 +129,12 @@ class TestPayrollStructure(IntegrationTestCase):
 				{"company": COMPANY, "account": cls.expense if kind == "Earning" else cls.withheld},
 			)
 			component.save(ignore_permissions=True)
+
+	@staticmethod
+	def _restore_region(value):
+		frappe.db.set_value("Custom Field", "Salary Slip-custom_vn_payroll_region", "default", value)
+		frappe.clear_cache(doctype="Salary Slip")
+		assert frappe.get_meta("Salary Slip").get_field("custom_vn_payroll_region").default == value
 
 	@classmethod
 	def _account(cls, name: str) -> str:
@@ -145,8 +158,7 @@ class TestPayrollStructure(IntegrationTestCase):
 				self.assertEqual(field.fieldtype, df["fieldtype"], (doctype, df["fieldname"]))
 				if df["fieldtype"] == "Currency":
 					self.assertEqual((field.permlevel, field.in_list_view), (PAY, 0), df["fieldname"])
-		region = frappe.get_meta("Salary Slip").get_field("custom_vn_payroll_region")
-		self.assertEqual(region.default, str(vn_payroll.PAYROLL_REGION))
+		self.assertEqual(self.region_default, str(vn_payroll.PAYROLL_REGION))
 		formulas = vn_payroll.common_formulas(vn_payroll.latest())
 		for name, abbr, _kind, extra in SALARY_COMPONENTS:
 			component = frappe.get_doc("Salary Component", name)
@@ -256,6 +268,7 @@ class TestPayrollStructure(IntegrationTestCase):
 			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
 				payroll_structure.make_structures(COMPANY, region=1)
 		self.assertEqual(frappe.db.count("Salary Structure"), before)
+		# The default region II has no January 2027 minimum wage, even among the synthetic fixtures.
 		with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
 			payroll_structure.make_structures(COMPANY)
 
