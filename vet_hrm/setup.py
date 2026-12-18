@@ -131,10 +131,25 @@ SALARY_COMPONENTS = (
 )
 
 
+# hrms e-mails every employee about a colleague's birthday or work anniversary (personal data) and holidays: off until
+# HR turns them back on in HR Settings.
+REMINDERS = ("send_birthday_reminders", "send_work_anniversary_reminders", "send_holiday_reminders")
+
+
+def turn_off_reminders():
+	"""Once per site: at the app's install and by its patch, never on a later migrate."""
+	meta = frappe.get_meta("HR Settings")
+	for field in REMINDERS:
+		if meta.has_field(field):
+			frappe.db.set_single_value("HR Settings", field, 0)
+
+
 def install():
 	# update=True puts the labels back if HR edited them.
 	create_custom_fields(EMPLOYEE_FIELDS, update=True)
 	create_custom_fields(LARK_FIELDS, update=True)
+	if frappe.flags.in_install == "vet_hrm":  # the app's own install, not a patch that runs install again
+		turn_off_reminders()
 	for role in PERMLEVEL_ROLES:
 		# Only when missing: a rule HR changed since (write removed, say) is left as it is.
 		if not frappe.db.exists(

@@ -14,6 +14,12 @@ hrms' own Income Tax Slab projects annual income and spreads the tax over the ye
 income, so this app computes PIT with a salary component formula instead. The approach, its checks on hrms v16.61.0 and
 the hrms settings it needs are recorded in `plans/261218-1140-hrms-vn-pit-spike/` of the erp repository.
 
+## HR reminders
+
+hrms can e-mail every employee about colleagues' birthdays and work anniversaries, and about holidays. The app turns
+these three reminders off once (at install, and by a patch on a site that had the app before), because a birthday is
+personal data. HR can turn them back on in HR Settings; a later migrate leaves them as HR set them.
+
 ## hrms settings the payroll needs
 
 Found on a throwaway site with hrms v16.61.0; set them on each site before the first payroll:

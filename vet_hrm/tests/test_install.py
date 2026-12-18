@@ -1,7 +1,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from vet_hrm.setup import DEPENDANT_PERMLEVEL, install
+from vet_hrm.setup import DEPENDANT_PERMLEVEL, REMINDERS, install
 
 
 class TestInstall(IntegrationTestCase):
@@ -57,3 +57,13 @@ class TestInstall(IntegrationTestCase):
 		frappe.db.set_value("Custom DocPerm", rule, "write", 0)
 		install()  # a later migrate
 		self.assertEqual(frappe.db.get_value("Custom DocPerm", rule, "write"), 0)
+
+	def test_hr_reminders_are_turned_off_once(self):
+		from vet_hrm.patches import turn_off_hr_reminders
+
+		for field in REMINDERS:
+			frappe.db.set_single_value("HR Settings", field, 1)
+		install()  # a later migrate leaves HR's choice
+		self.assertEqual({frappe.db.get_single_value("HR Settings", f) for f in REMINDERS}, {1})
+		turn_off_hr_reminders.execute()
+		self.assertEqual({frappe.db.get_single_value("HR Settings", f) for f in REMINDERS}, {0})
