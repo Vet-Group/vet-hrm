@@ -1,29 +1,7 @@
-"""Check-in from the hrms mobile app (`/hrms`): one office shift, one office location with a 200 m geofence, and the
-switch that opens check-in to staff.
+"""Office shift setup and check-in refusal guards for the existing hrms app.
 
-    bench --site <site> execute vet_hrm.checkin.assign_all                          # dry-run: what would change
-    bench --site <site> execute vet_hrm.checkin.assign_all --kwargs '{"apply": 1}'
-    bench --site <site> execute vet_hrm.checkin.go_live                             # dry-run: problems, if any
-    bench --site <site> execute vet_hrm.checkin.go_live --kwargs '{"apply": 1}'
-
-- `install()` (at install and by the patch) creates the Shift Type and the Shift Location when missing. The location's
-  latitude and longitude are typed by HR in the Shift Location form: `go_live` refuses until they are set.
-- `assign_all` gives every active employee a submitted Shift Assignment of the office shift at the office location
-  from `start` (or the joining date, if later) and sets it as the employee's default shift. An employee who already
-  holds an active assignment of another shift is listed and left alone. A second run changes nothing.
-- `go_live` turns on check-in from the mobile app and, unless `geolocation=0`, the geofence (hrms then refuses a
-  check-in without a position or more than the location's radius away). Run it only after the employee notice.
-- The position of a check-in is needed only for the geofence check. hrms validates it in `validate` and writes the row
-  with the position; this app may not change a record of hrms inside its save (child-app contract: only an enqueue or a
-  check-and-raise guard). So right after the commit a job keeps the distance to the shift location and whether it was
-  inside the radius (`custom_vet_distance_m`, `custom_vet_location_ok`) and empties latitude, longitude and
-  geolocation. The same job records who made the punch (`custom_vet_source`: self, hr or import). `settle()` with no
-  argument sweeps every check-in still holding a position or without a source.
-- Staff punch only for themselves and never change a punch: save guards refuse a check-in for another employee by
-  anyone without an HR role, and any change or delete of a saved check-in by them. Staff cannot set the time: `time` is
-  at level 1 of hrms' Employee Checkin, so Frappe puts the server time on the insert of anyone who cannot write that
-  level, whatever time the phone sent.
-- `place_check` is the distance rule on its own, for a check-in page of VET that would never store the position.
+Go-live remains blocked until a versioned contract permits synchronous coordinate
+sanitization and trusted provenance. No asynchronous cleanup certifies a punch.
 """
 
 from datetime import date
@@ -31,8 +9,7 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-from frappe.utils import flt, getdate
-from hrms.hr.utils import get_distance_between_coordinates
+from frappe.utils import get_datetime, getdate, now_datetime
 from vet_erp.contract.guards import save_guard
 
 SHIFT = "VET Hanh chinh"
@@ -51,9 +28,10 @@ SHIFT_TYPE = {
 }
 MOBILE = "allow_employee_checkin_from_mobile_app"
 GEOLOCATION = "allow_geolocation_tracking"
-SETTLE_JOB = "vet_hrm.checkin.settle"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
-POSITION = {"latitude": 0, "longitude": 0, "geolocation": None}
+INGRESS_BLOCKED = (
+	"Trusted synchronous check-in ingress is not installed; go-live and workday recompute are blocked."
+)
 # Level 1 of Employee Checkin: the Employee role reads it and only HR writes it, so a person cannot mark a punch valid.
 FIELDS = {
 	"Employee Checkin": [
@@ -154,7 +132,7 @@ def assign_all(apply: int = 0, start: str | None = None) -> dict:
 
 def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	"""Open mobile check-in (with the geofence unless `geolocation=0`); refuses while the location is not set up."""
-	problems = []
+	problems = [INGRESS_BLOCKED]
 	if not frappe.db.exists("Shift Type", SHIFT):
 		problems.append(f"Shift Type {SHIFT} is missing")
 	place = frappe.db.get_value(
@@ -185,9 +163,9 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	return report
 
 
-def settle_later(doc, method=None):
-	"""After the insert of an Employee Checkin (hrms has checked the geofence): drop its position in a job."""
-	frappe.enqueue(SETTLE_JOB, queue="short", checkin=doc.name, enqueue_after_commit=True)
+def assert_trusted_ingress() -> None:
+	"""Fail closed until synchronous sanitization, provenance guards and legacy-row audit exist."""
+	frappe.throw(INGRESS_BLOCKED)
 
 
 def _is_hr() -> bool:
@@ -197,8 +175,15 @@ def _is_hr() -> bool:
 @save_guard
 def refuse_punch_for_others(doc, method=None):
 	"""Before the insert: without an HR role, a person punches only for the Employee bound to their user."""
+	if any(
+		doc.get(field) not in (None, "", 0)
+		for field in ("custom_vet_source", "custom_vet_location_ok", "custom_vet_distance_m")
+	):
+		frappe.throw("Direct check-in writes cannot certify provenance or location.", frappe.PermissionError)
 	if _is_hr():
 		return
+	if doc.time and abs((get_datetime(doc.time) - now_datetime()).total_seconds()) > 120:
+		frappe.throw("A self check-in must use the current server time.", frappe.PermissionError)
 	# shortcut: the user_id lookup of identity.employee_of, inlined until that module is on main; call it then.
 	own = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, "name")
 	if not own or doc.employee != own:
@@ -213,76 +198,8 @@ def refuse_punch_change(doc, method=None):
 	frappe.throw(_("Không được sửa hay xoá lần chấm công đã lưu."), frappe.PermissionError)
 
 
-def place_check(employee: str, time, latitude, longitude) -> tuple[int | None, int]:
-	"""Metres from the location of the employee's shift on that day, and 1 when inside its radius; (None, 0) without a
-	position or without a located shift."""
-	if not (flt(latitude) or flt(longitude)):
-		return None, 0
-	day = getdate(time)
-	located = frappe.get_all(
-		"Shift Assignment",
-		filters={
-			"employee": employee,
-			"docstatus": 1,
-			"status": "Active",
-			"start_date": ["<=", day],
-			"shift_location": ["is", "set"],
-		},
-		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", day]],
-		pluck="shift_location",
-		limit=1,
-	)
-	if not located:
-		return None, 0
-	place = frappe.db.get_value(
-		"Shift Location", located[0], ["latitude", "longitude", "checkin_radius"], as_dict=True
-	)
-	metres = round(
-		get_distance_between_coordinates(place.latitude, place.longitude, flt(latitude), flt(longitude))
-	)
-	return metres, int(metres <= place.checkin_radius)
-
-
-def settle(checkin: str | None = None):
-	"""Keep the distance, the in-radius flag and the source of a check-in and drop its position; every check-in still
-	holding a position or without a source when `checkin` is not given."""
-	names = [checkin] if checkin else _unsettled()
-	for name in names:
-		row = frappe.db.get_value(
-			"Employee Checkin",
-			name,
-			["employee", "owner", "time", "latitude", "longitude"],
-			as_dict=True,
-		)
-		if not row:
-			continue
-		metres, inside = place_check(row.employee, row.time, row.latitude, row.longitude)
-		values = {**POSITION, "custom_vet_source": _source(row)}
-		if metres is not None:  # a second run finds no position and keeps the first result
-			values.update(custom_vet_distance_m=metres, custom_vet_location_ok=inside)
-		frappe.db.set_value("Employee Checkin", name, values, update_modified=False)
-
-
-def _source(row) -> str:
-	"""The guards let a person without an HR role punch only for themselves, so any other maker is HR."""
-	if row.owner == "Administrator":
-		return "import"
-	if frappe.db.get_value("Employee", row.employee, "user_id") == row.owner:
-		return "self"
-	return "hr"
-
-
-def _unsettled() -> list:
-	table = frappe.qb.DocType("Employee Checkin")
-	return (
-		frappe.qb.from_(table)
-		.select(table.name)
-		.where(
-			(table.latitude != 0)
-			| (table.longitude != 0)
-			| table.geolocation.isnotnull()
-			| table.custom_vet_source.isnull()
-			| (table.custom_vet_source == "")
-		)
-		.run(pluck=True)
-	)
+@save_guard
+def refuse_coordinates(doc, method=None):
+	"""Until synchronous sanitization is available, never persist a phone's position."""
+	if doc.latitude or doc.longitude or doc.geolocation:
+		frappe.throw("Coordinate-bearing check-ins are blocked until synchronous sanitization is installed.")

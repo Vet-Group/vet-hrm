@@ -1,5 +1,4 @@
-"""Check-in on made-up employees: the office shift and location, the Shift Assignments, the geofence of the hrms mobile
-check-in and the position dropped after it. Each test is rolled back to a savepoint."""
+"""Office setup and fail-closed check-in safety on fictional employees only."""
 
 from unittest.mock import patch
 
@@ -170,112 +169,57 @@ class TestCheckin(IntegrationTestCase):
 		self.assertIn(self.people[1], report["other_shift"])
 		self.assertEqual([r.shift_type for r in self.assignments(self.people[1])], [other.name])
 
-	def test_go_live_refuses_until_the_office_position_is_typed(self):
-		report = checkin.go_live()
-		self.assertEqual(len(report["problems"]), 1)
-		with self.assertRaises(frappe.ValidationError):
-			checkin.go_live(apply=1)
-		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.MOBILE), 0)
-
+	def test_go_live_and_readiness_remain_blocked_even_with_complete_configuration(self):
 		self.set_office()
-		self.assertGreaterEqual(checkin.go_live()["active_without_assignment"], len(self.people))
 		checkin.assign_all(apply=1)
-		report = checkin.go_live(apply=1)
-		self.assertEqual(report["problems"], [])
-		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.MOBILE), 1)
-		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.GEOLOCATION), 1)
-
-	def test_go_live_without_geolocation_needs_no_position(self):
-		checkin.go_live(apply=1, geolocation=0)
-		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.MOBILE), 1)
+		self.assertIn(checkin.INGRESS_BLOCKED, checkin.go_live()["problems"])
+		for geolocation in (0, 1):
+			with self.assertRaisesRegex(frappe.ValidationError, "Trusted synchronous"):
+				checkin.go_live(apply=1, geolocation=geolocation)
+		with self.assertRaisesRegex(frappe.ValidationError, "Trusted synchronous"):
+			checkin.assert_trusted_ingress()
+		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.MOBILE), 0)
 		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.GEOLOCATION), 0)
 
-	def test_a_check_in_inside_200_m_is_kept_and_one_outside_is_refused(self):
-		self.live()
-		with self.assertRaises(CheckinRadiusExceededError):
-			self.punch(self.people[0], FAR)
-		evening = self.punch(self.people[0], NEAR, time="2027-01-04 21:00:00")
-		self.assertEqual(evening.shift, checkin.SHIFT)  # the shift spans the day, so the geofence applies
-		with self.assertRaises(CheckinRadiusExceededError):
-			self.punch(self.people[1], FAR, time="2027-01-04 23:50:00")
-		kept = self.punch(self.people[0], NEAR)
-		self.assertEqual(kept.shift, checkin.SHIFT)
-
-	def live(self):
+	def test_stock_geofence_refuses_offsite_and_the_guard_refuses_onsite_storage(self):
 		self.set_office()
 		checkin.assign_all(apply=1)
-		checkin.go_live(apply=1)
-
-	def stored(self, name: str) -> dict:
-		return frappe.db.get_value(
-			"Employee Checkin",
-			name,
-			[
-				"latitude",
-				"longitude",
-				"geolocation",
-				"custom_vet_distance_m",
-				"custom_vet_location_ok",
-				"custom_vet_source",
-			],
-			as_dict=True,
-		)
-
-	def test_hrms_needs_the_position_in_validate_so_it_cannot_be_dropped_before(self):
-		# before_insert runs before validate (frappe Document.insert): a position emptied there is refused by hrms.
-		self.live()
+		frappe.db.set_single_value("HR Settings", checkin.GEOLOCATION, 1)
+		before = {dt: frappe.db.count(dt) for dt in ("Employee Checkin", "Version", "Error Log")}
+		with self.assertRaises(CheckinRadiusExceededError):
+			self.punch(self.people[0], FAR)
+		with self.assertRaisesRegex(frappe.ValidationError, "Coordinate-bearing"):
+			self.punch(self.people[0], NEAR)
 		with self.assertRaisesRegex(frappe.ValidationError, "Latitude and longitude"):
 			self.punch(self.people[0], (0, 0))
-
-	def test_the_insert_queues_the_job_that_keeps_only_the_distance(self):
-		self.live()
-		errors = frappe.db.count("Error Log")
-		with patch("frappe.enqueue") as enqueue:
-			kept = self.punch(self.people[0], NEAR)
-		enqueue.assert_any_call(
-			checkin.SETTLE_JOB, queue="short", checkin=kept.name, enqueue_after_commit=True
-		)
-		checkin.settle(kept.name)
-		row = self.stored(kept.name)
-		self.assertEqual((row.latitude, row.longitude, row.geolocation), (0, 0, None))
-		self.assertTrue(28 <= row.custom_vet_distance_m <= 38, row.custom_vet_distance_m)
-		self.assertEqual(row.custom_vet_location_ok, 1)
-		self.assertEqual(row.custom_vet_source, "import")  # made by Administrator
-		checkin.settle(kept.name)  # again: nothing left to drop, the distance stays
-		self.assertEqual(self.stored(kept.name), row)
-		versions = frappe.get_all(
-			"Version", filters={"ref_doctype": "Employee Checkin", "docname": kept.name}, pluck="data"
-		)
-		self.assertEqual([v for v in versions if "1.0003" in v or "100.0" in v], [])
-		self.assertEqual(frappe.db.count("Error Log"), errors)
-
-	def test_the_sweep_drops_every_position_left(self):
-		self.live()
-		first = self.punch(self.people[0], NEAR)
-		frappe.db.set_single_value(
-			"HR Settings", checkin.GEOLOCATION, 0
-		)  # a check-in kept without the geofence
-		far = self.punch(self.people[1], FAR)
-		checkin.settle()
-		self.assertEqual(self.stored(first.name).custom_vet_location_ok, 1)
-		row = self.stored(far.name)
-		self.assertEqual((row.latitude, row.longitude, row.geolocation), (0, 0, None))
-		self.assertEqual(row.custom_vet_location_ok, 0)
-		self.assertGreater(row.custom_vet_distance_m, 1000)
+		self.assertEqual(before, {dt: frappe.db.count(dt) for dt in before})
 
 	def test_distance_fields_are_read_only_for_staff(self):
 		meta = frappe.get_meta("Employee Checkin")
 		for field in ("custom_vet_distance_m", "custom_vet_location_ok", "custom_vet_source"):
 			self.assertEqual((meta.get_field(field).permlevel, meta.get_field(field).read_only), (1, 1))
-		self.assertEqual(checkin.place_check(self.people[0], "2027-01-04", 0, 0), (None, 0))
+
+	def test_direct_import_cannot_certify_location_or_source(self):
+		for field, value in (
+			("custom_vet_source", "self"),
+			("custom_vet_location_ok", 1),
+			("custom_vet_distance_m", 10),
+		):
+			with self.assertRaisesRegex(frappe.PermissionError, "cannot certify"):
+				frappe.get_doc(
+					{
+						"doctype": "Employee Checkin",
+						"employee": self.people[0],
+						"time": "2027-01-04 07:30:00",
+						field: value,
+					}
+				).insert(ignore_permissions=True)
 
 	def test_auto_attendance_makes_no_attendance(self):
-		self.live()
-		self.punch(self.people[0], NEAR)
+		checkin.assign_all(apply=1)
+		self.punch(self.people[0], (0, 0))
 		before = frappe.db.count("Attendance")
-		with patch.object(
-			frappe.db, "commit"
-		):  # hrms commits between shifts; keep the test's rows uncommitted
+		with patch.object(frappe.db, "commit"):
 			process_auto_attendance_for_all_shifts()
 		self.assertEqual(frappe.db.count("Attendance"), before)
 
@@ -299,6 +243,8 @@ class TestStaffPunch(IntegrationTestCase):
 		self.staff = make_user("checkin.staff@example.com", "Employee")
 		self.hr = make_user("checkin.hr@example.com", "HR User", "Employee")
 		frappe.db.set_value("Employee", self.me, "user_id", self.staff)
+		# ERPNext removes Employee on User creation until an Employee is linked.
+		frappe.get_doc("User", self.staff).add_roles("Employee")
 		self.assertTrue(
 			frappe.has_permission("Employee Checkin", "create", user=self.staff),
 			(
@@ -318,14 +264,14 @@ class TestStaffPunch(IntegrationTestCase):
 			values["time"] = time
 		return frappe.get_doc(values).insert()
 
-	def test_staff_punch_for_themselves_at_the_server_time_whatever_the_phone_sends(self):
+	def test_staff_cannot_backdate_and_a_current_punch_uses_server_time(self):
 		frappe.set_user(self.staff)
-		mine = self.punch(self.me, time="2026-01-05 07:25:00")
-		frappe.set_user("Administrator")
+		with self.assertRaisesRegex(frappe.PermissionError, "current server time"):
+			self.punch(self.me, time="2026-01-05 07:25:00")
+		mine = self.punch(self.me)
 		stored = get_datetime(frappe.db.get_value("Employee Checkin", mine.name, "time"))
 		self.assertLess(abs((stored - now_datetime()).total_seconds()), 120)
-		checkin.settle(mine.name)
-		self.assertEqual(frappe.db.get_value("Employee Checkin", mine.name, "custom_vet_source"), "self")
+		self.assertFalse(mine.custom_vet_source)  # no ingress has certified this row
 
 	def test_staff_cannot_punch_for_a_colleague(self):
 		frappe.set_user(self.staff)
@@ -357,6 +303,4 @@ class TestStaffPunch(IntegrationTestCase):
 		self.assertEqual(str(theirs.time), "2027-01-04 07:40:00")
 		theirs.log_type = "OUT"
 		theirs.save()
-		frappe.set_user("Administrator")
-		checkin.settle(theirs.name)
-		self.assertEqual(frappe.db.get_value("Employee Checkin", theirs.name, "custom_vet_source"), "hr")
+		self.assertFalse(theirs.custom_vet_source)  # HR edits do not certify provenance

@@ -22,15 +22,13 @@ required_apps = ["erpnext", "hrms", "vet_erp"]
 after_install = "vet_hrm.setup.install"
 # --- payroll setup (end) ---
 
-# --- check-in: staff punch only for themselves; positions dropped once hrms has checked the geofence (begin) ---
-# Inside the save of the hrms record only the guards of SAVE_GUARDS and an enqueue; after the commit the job keeps the
-# distance and the source and drops the position (vet_hrm.checkin).
+# --- check-in: refusal guards only; synchronous ingress is not yet installed (begin) ---
 doc_events = {
 	"Employee Checkin": {
 		"before_insert": "vet_hrm.checkin.refuse_punch_for_others",
 		"validate": "vet_hrm.checkin.refuse_punch_change",
+		"before_save": "vet_hrm.checkin.refuse_coordinates",
 		"on_trash": "vet_hrm.checkin.refuse_punch_change",
-		"after_insert": "vet_hrm.checkin.settle_later",
 	},  # check-in
 }
 # --- check-in (end) ---
