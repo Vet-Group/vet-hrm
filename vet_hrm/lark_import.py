@@ -146,20 +146,31 @@ def _known(doctype: str, field: str = KEY) -> dict[str, str]:
 	return dict(frappe.get_all(doctype, filters={field: ["is", "set"]}, fields=[field, "name"], as_list=True))
 
 
+# Employee links to masters the import creates in its first step.
+LOOKUPS = {"designation": "Designation", "branch": "Branch", "employment_type": "Employment Type"}
+
+
 def employees(ctx: frappe._dict) -> None:
 	known = _known("Employee")
 	for row in ctx.plan["employees"]:
 		values = dict(row)
+		name = known.get(values[KEY])
 		department = values.pop("department_name")
 		values["department"] = (
 			frappe.db.get_value("Department", {"department_name": department, "company": values["company"]})
 			if department
 			else None
 		)
-		if department and not values["department"]:
-			_count(ctx, "employees", "department_not_found")
+		missing = [] if values["department"] or not department else ["department"]
+		missing += [f for f in LOOKUPS if values[f] and not frappe.db.exists(LOOKUPS[f], values[f])]
+		for field in missing:
+			# A master that failed: empty on a new Employee, kept as it is on a known one, never cleared.
+			_count(ctx, "employees", f"{field}_not_found")
+			if name:
+				values.pop(field)
+			else:
+				values[field] = None
 		rows = ctx.plan["dependants"].get(values[KEY], [])
-		name = known.get(values[KEY])
 		if not name and frappe.db.exists("Employee", values["employee_number"]):
 			ctx.report["skipped"].setdefault("employees", []).append(
 				{"record": values[KEY], "reasons": ["employee_number_taken"]}

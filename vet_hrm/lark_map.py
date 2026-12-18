@@ -310,7 +310,6 @@ def dependant(record: dict) -> tuple[str | None, dict, list[str]]:
 		"birth_date": iso(day(f.get("4M_BHXH-Năm sinh"))),
 		"tax_id": text(f.get("4M_Mã số thuế TNCN")) or None,
 		"registered_from": iso(day(f.get("4M_NPT-Ngày báo tăng"))),
-		"registered_to": None,
 	}
 	reasons = ([] if ids else ["employee"]) + ([] if row["full_name"] else ["full_name"])
 	return (ids[0] if ids else None), row, reasons

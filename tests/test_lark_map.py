@@ -160,7 +160,6 @@ def test_dependants_and_contracts(planned):
 				"birth_date": "2015-05-05",
 				"tax_id": "TAXFAKE0001",
 				"registered_from": "2024-01-01",
-				"registered_to": None,
 			}
 		]
 	}

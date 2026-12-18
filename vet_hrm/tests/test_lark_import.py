@@ -241,6 +241,22 @@ class TestApply(LarkImportCase):
 		self.assertEqual(frappe.local.message_log, [])
 		self.assert_report_has_no_personal_value()
 
+	def test_what_lark_does_not_give_is_never_cleared(self):
+		self.apply()
+		a = frappe.get_doc("Employee", "NV-T001")
+		department = a.department
+		a.custom_vn_dependant_details[0].db_set("registered_to", "2026-10-01")  # HR's entry, not in Lark
+		tables = json.loads(json.dumps(fake.TABLES))
+		for row in tables[F.HISTORY]:
+			if M.link_ids(row["fields"].get("NV-ID")) == ["recEmpTA"]:
+				row["fields"]["4M_LS-Phòng ban"] = "Phòng không có trong bảng 53"
+		fake.write_dump(self.dump, tables)
+		summary = self.apply()
+		self.assertEqual(summary["steps"]["employees"].get("department_not_found"), 1)
+		a = frappe.get_doc("Employee", "NV-T001")
+		self.assertEqual(a.department, department)
+		self.assertEqual(str(a.custom_vn_dependant_details[0].registered_to), "2026-10-01")
+
 	def test_used_days_beyond_the_allocation_keep_the_allocation(self):
 		tables = json.loads(json.dumps(fake.TABLES))
 		leave_b = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTB")
