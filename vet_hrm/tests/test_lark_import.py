@@ -241,6 +241,22 @@ class TestApply(LarkImportCase):
 		self.assertEqual(frappe.local.message_log, [])
 		self.assert_report_has_no_personal_value()
 
+	def test_a_cancelled_allocation_is_imported_again(self):
+		self.apply()
+		old = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
+		for adjustment in frappe.get_all(
+			"Leave Adjustment", {"leave_allocation": old.name, "docstatus": 1}, pluck="name"
+		):
+			frappe.get_doc("Leave Adjustment", adjustment).cancel()
+		old.reload()
+		old.cancel()
+		summary = self.apply()
+		self.assertEqual(summary["steps"]["leave"], {"created": 1, "unchanged": 1})
+		new = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
+		self.assertNotEqual(new.name, old.name)
+		self.assertEqual((new.docstatus, new.new_leaves_allocated), (1, 15))
+		self.assertIsNone(frappe.db.get_value("Leave Allocation", old.name, lark_import.KEY))
+
 	def test_what_lark_does_not_give_is_never_cleared(self):
 		self.apply()
 		a = frappe.get_doc("Employee", "NV-T001")

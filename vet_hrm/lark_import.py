@@ -143,7 +143,9 @@ def masters(ctx: frappe._dict) -> None:
 
 
 def _known(doctype: str, field: str = KEY) -> dict[str, str]:
-	return dict(frappe.get_all(doctype, filters={field: ["is", "set"]}, fields=[field, "name"], as_list=True))
+	"""Legacy key -> name; a cancelled record is not known (a submittable one is imported again)."""
+	filters = {field: ["is", "set"], "docstatus": ["<", 2]}
+	return dict(frappe.get_all(doctype, filters=filters, fields=[field, "name"], as_list=True))
 
 
 # Employee links to masters the import creates in its first step.
@@ -326,6 +328,11 @@ def leave(ctx: frappe._dict) -> None:
 					allocation.save(ignore_permissions=True, ignore_version=True)
 					result = "updated"
 			else:
+				# The key is unique: a cancelled allocation of HR gives it up to the new one.
+				for cancelled in frappe.get_all(
+					"Leave Allocation", {KEY: row[KEY], "docstatus": 2}, pluck="name"
+				):
+					frappe.db.set_value("Leave Allocation", cancelled, KEY, None, update_modified=False)
 				allocation = frappe.get_doc(
 					{
 						"doctype": "Leave Allocation",
