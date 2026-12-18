@@ -13,6 +13,7 @@ from vet_hrm.requests import leave_types as masters
 from vet_hrm.tests import fake_requests as fake
 
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
+NOTE = "VET HR Request Health Note"
 REQUESTER = "req-requester@example.test"
 OTHER = "req-other@example.test"
 MANAGER = "req-manager@example.test"
@@ -145,24 +146,36 @@ class TestFiling(RequestsCase):
 		with self.assertRaises(frappe.ValidationError):
 			self.request(kind="Nghỉ khám sức khoẻ định kỳ", reason="made-up reason")
 		self.request(kind="Nghỉ khám sức khoẻ định kỳ")
-		self.assertEqual(frappe.get_meta(REQUEST).get_field("health_note").permlevel, 7)
 
-	def test_the_health_note_reaches_hr_only_and_no_version_row(self):
-		self.assertEqual(frappe.get_meta(REQUEST).track_changes, 0)
+	def test_the_health_note_stays_with_hr_while_the_request_keeps_its_history(self):
+		self.assertEqual(
+			(frappe.get_meta(REQUEST).track_changes, frappe.get_meta(NOTE).track_changes), (1, 0)
+		)
+		self.assertEqual({p.role for p in frappe.get_meta(NOTE).permissions}, set(rules.HR_ROLES))
 		note = "made-up health note"
 		doc = self.request(kind="Nghỉ khám sức khoẻ định kỳ")
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc({"doctype": NOTE, "request": self.request().name, "note": note}).insert()
 		frappe.set_user(HR)
-		hr_copy = frappe.get_doc(REQUEST, doc.name)
-		hr_copy.health_note = note
-		hr_copy.save()
-		self.assertIn(note, self.read_back(REQUEST, doc.name))
+		frappe.get_doc({"doctype": NOTE, "request": doc.name, "note": note}).insert()
+		self.assertIn(note, self.read_back(NOTE, doc.name))
 		frappe.set_user("Administrator")
 		self.decide(doc, status=rules.PENDING, waiting_on=rules.QLTT, current_approver=MANAGER)
+		frappe.set_user(HR)
+		hr_copy = frappe.get_doc(REQUEST, doc.name)
+		hr_copy.override_cong = 0.5
+		hr_copy.save()
+		versions = frappe.get_all("Version", {"ref_doctype": REQUEST, "docname": doc.name}, pluck="data")
+		self.assertTrue([v for v in versions if "override_cong" in v])
+		self.assertTrue([v for v in versions if "current_approver" in v])
+		self.assertNotIn(note, json.dumps(versions))
 		for reader in (REQUESTER, MANAGER):
 			frappe.set_user(reader)
 			text = self.read_back(REQUEST, doc.name)
 			self.assertIn(doc.name, text)
 			self.assertNotIn(note, text)
+			with self.assertRaises(frappe.PermissionError):
+				self.read_back(NOTE, doc.name)
 
 	def test_a_leave_type_is_filed_as_a_leave_application(self):
 		with self.assertRaises(frappe.ValidationError):

@@ -19,7 +19,6 @@
   "uses_annual_leave",
   "section_reason",
   "reason",
-  "health_note",
   "section_approval",
   "status",
   "waiting_on",
@@ -126,14 +125,6 @@
    "fieldname": "reason",
    "fieldtype": "Small Text",
    "label": "Lý do"
-  },
-  {
-   "depends_on": "eval:doc.is_health",
-   "description": "Chỉ HR đọc và ghi",
-   "fieldname": "health_note",
-   "fieldtype": "Small Text",
-   "label": "Ghi chú sức khỏe",
-   "permlevel": 7
   },
   {
    "fieldname": "section_approval",
@@ -258,12 +249,6 @@
    "write": 1
   },
   {
-   "permlevel": 7,
-   "read": 1,
-   "role": "HR Manager",
-   "write": 1
-  },
-  {
    "create": 1,
    "print": 1,
    "read": 1,
@@ -273,12 +258,6 @@
   },
   {
    "permlevel": 1,
-   "read": 1,
-   "role": "HR User",
-   "write": 1
-  },
-  {
-   "permlevel": 7,
    "read": 1,
    "role": "HR User",
    "write": 1
@@ -309,5 +288,5 @@
  "sort_order": "DESC",
  "states": [],
  "title_field": "employee_name",
- "track_changes": 0
+ "track_changes": 1
 }
