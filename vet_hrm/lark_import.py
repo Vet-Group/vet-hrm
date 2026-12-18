@@ -160,6 +160,36 @@ FIELDS = {
 OWN_FIELDS = {CONTRACT: ("document_kind",)}
 
 
+# Personal Employee fields the import writes: an apply is refused while any is readable below the HR-only level.
+# The standard ones get their level from the access baseline (`access_fields`); the custom ones carry it.
+PERSONAL_FIELDS = (
+	"date_of_birth",
+	"cell_number",
+	"personal_email",
+	"permanent_address",
+	"current_address",
+	"emergency_phone_number",
+	"bio",
+	"reason_for_leaving",
+	"education",
+	DEPENDANT_TABLE,
+	*(
+		f["fieldname"]
+		for f in FIELDS["Employee"]
+		if f.get("permlevel") == PII and "Break" not in f["fieldtype"]
+	),
+)
+
+
+def _open_personal_fields() -> list[str]:
+	meta = frappe.get_meta("Employee")
+	return [
+		f"Employee.{field}"
+		for field in PERSONAL_FIELDS
+		if (df := meta.get_field(field)) and cint(df.permlevel) < PII
+	]
+
+
 def install() -> None:
 	create_custom_fields(FIELDS, update=True)
 
@@ -302,6 +332,9 @@ def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 	if missing := _missing_fields():
 		# The patch makes them; DDL inside the import would commit its transaction (MariaDB).
 		problems.append(f"fields missing, run bench migrate: {', '.join(missing)}")
+	if open_fields := _open_personal_fields():
+		# Fails closed: an Employee who reads their own record would see these.
+		problems.append(f"personal_fields_open (permlevel < {PII}): {', '.join(open_fields)}")
 	# Fails closed: every site needs the flag, the test runner aside. Not `vet_env`: a restore-drill site holds a copy of
 	# production with vet_env "test".
 	if not frappe.conf.get(FLAG) and not frappe.in_test:

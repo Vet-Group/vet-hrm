@@ -130,6 +130,8 @@ without them. ERPNext's own fields stay ERPNext's: the import never writes `user
 - A run reports the fields it changed per record (`changed`, never a value) and what ERP holds but the dump no longer
   has (`missing_from_dump`: listed, never deleted).
 - One run at a time per site: the import and `provision` share a lock, and a run that finds it taken fails at once.
+- An apply is refused (`personal_fields_open`) while a personal Employee field it writes (`PERSONAL_FIELDS` of
+  `lark_import`) is at a permlevel below 7: the standard ones get level 7 from the access baseline.
 - The nightly job on the ERP host dumps with the HRM Lark app: `--as bot` (lark-cli's tenant token).
 
 Identity: `vet_hrm.identity.employee_of(user)` is the Employee whose confirmed `user_id` is `user`, or None. Bind the

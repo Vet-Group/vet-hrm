@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import frappe
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.permissions import add_permission, update_permission_property
 from frappe.tests import IntegrationTestCase
 from frappe.utils.file_lock import LockTimeoutError
@@ -57,6 +58,16 @@ def ensure_company() -> None:
 
 def counts() -> dict:
 	return {doctype: frappe.db.count(doctype) for doctype in DOCTYPES}
+
+
+def level_personal_fields() -> None:
+	"""What the access baseline does on a real site: the personal Employee fields at the HR-only level. Inside the
+	test's savepoint; the caller clears the Employee meta after its rollback."""
+	for field in lark_import.PERSONAL_FIELDS:
+		df = frappe.get_meta("Employee").get_field(field)
+		if df and df.permlevel < lark_import.PII:
+			make_property_setter("Employee", field, "permlevel", lark_import.PII, "Int")
+	frappe.clear_cache(doctype="Employee")
 
 
 def make_user(email: str, *roles: str) -> str:
@@ -189,9 +200,11 @@ class TestApply(LarkImportCase):
 		commit.start()
 		self.addCleanup(commit.stop)
 		# The tests of a class share one transaction: each starts from the same state.
+		self.addCleanup(frappe.clear_cache, doctype="Employee")  # runs after the rollback below
 		frappe.db.savepoint("lark_import_test")
 		self.addCleanup(frappe.db.rollback, save_point="lark_import_test")
 		frappe.db.set_single_value("HR Settings", "emp_created_by", "Employee Number")
+		level_personal_fields()
 
 	def apply(self, **kwargs) -> dict:
 		return self.run_import(apply=1, confirm=frappe.local.site, **kwargs)
@@ -581,6 +594,16 @@ class TestApply(LarkImportCase):
 		self.assertIn("NV-T001", identity.provision(dump_dir=str(self.dump))["drift"])
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "user_id"), fake.WORK_EMAIL_A)
 
+	def test_apply_is_refused_while_a_personal_field_is_below_the_hr_level(self):
+		make_property_setter("Employee", "bio", "permlevel", 0, "Int")
+		frappe.clear_cache(doctype="Employee")
+		before = counts()
+		with self.assertRaisesRegex(
+			frappe.ValidationError, r"personal_fields_open \(permlevel < 7\): Employee\.bio"
+		):
+			self.apply()
+		self.assertEqual(counts(), before)
+
 	def test_apply_is_refused_while_a_field_of_the_patch_is_missing(self):
 		with patch.object(lark_import, "_missing_fields", return_value=["Employee.custom_vn_citizen_id"]):
 			with self.assertRaisesRegex(frappe.ValidationError, "fields missing, run bench migrate"):
@@ -615,10 +638,12 @@ class TestAccess(LarkImportCase):
 		commit = patch.object(lark_import, "_commit")
 		commit.start()
 		self.addCleanup(commit.stop)
+		self.addCleanup(frappe.clear_cache, doctype="Employee")  # runs after the rollback below
 		frappe.db.savepoint("lark_access_test")
 		self.addCleanup(frappe.db.rollback, save_point="lark_access_test")
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.db.set_single_value("HR Settings", "emp_created_by", "Employee Number")
+		level_personal_fields()
 		self.run_import(apply=1, confirm=frappe.local.site)
 		for user, role in ((self.EMPLOYEE_USER, "Employee"), (self.HR_USER, "HR User")):
 			if not frappe.db.exists("User", user):
