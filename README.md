@@ -36,6 +36,25 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   picked. When `vn_pit.RULES` gets a new entry, ship a patch that updates the components and make a new structure and
   assignment from that date.
 
+## Payroll structure
+
+- `vet_hrm/vn_payroll.py`: compulsory insurance with dated rates and caps (each fund capped and rounded on its own),
+  the 14-day insurance rule, standard days less the stage deduction, paid days, the formulas of every structure line
+  and `evaluate`, the same formulas run in pure Python (the bench tests compare hrms slips with it). Figures read only
+  in a secondary source carry `TODO-verify`; check them in the signed text before they change real pay.
+- `vet_hrm/payroll/fields.py`: `SLIP_FIELDS`, the Salary Slip fields the payroll run sets **before** `insert()` (month
+  and position standard days, paid days, days on a new salary row, insured, confirmation); the pay values of a Salary
+  Structure Assignment (amounts at level 8, never in a list); `custom_vn_stage_code` on Employment Type.
+- Patch `payroll_structure` (also run by the install): the fields, the components of `setup.SALARY_COMPONENTS` with the
+  formulas of the latest rule period, Payroll Settings `payroll_based_on` = Leave and
+  `include_holidays_in_total_working_days` = 0, and for every company with an active employee two submitted structures
+  named `VET Chinh thuc <period> - <abbr>` (insurance, progressive PIT) and `VET Khong HD 10% <period> - <abbr>`
+  (insurance when flagged, 10% withholding); `vn_payroll.regime_of_stage` picks one from the stage code.
+- Every formula divides only when its divisor is set, so a slip hrms makes without the slip fields gets 0, not a
+  failed batch. Employer insurance and the union levy are memo lines like TNTT (out of the totals and the ledger).
+- A company without employees at deploy: `bench --site <site> execute
+  vet_hrm.patches.payroll_structure.make_structures --args '["<company>"]'`. Component accounts are set by accounting.
+
 ## Lark profile import
 
 HR profiles come from the Lark Base HRM until the cutover: departments, designations, employees with their current

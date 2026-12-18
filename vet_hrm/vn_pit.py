@@ -46,7 +46,8 @@ WITHHOLDING_FROM = 5_000_000
 
 # Abbreviations of the components of setup.py the formulas read. A component missing from a structure reads as 0.
 EXEMPT_EARNINGS = ("TC",)  # overtime and night work within the legal limit (Law 109 Article 4 clause 8)
-LUNCH = "PCAN"
+# Cash lunch: the structure's line and the old salary row's part of a month with a salary change (Additional Salary).
+LUNCH = ("PCAN", "PCAN_LSC")
 
 
 def rules_on(day: date) -> dict:
@@ -102,7 +103,7 @@ def taxable_formula(day: date) -> str:
 	are not handled here."""
 	r = rules_on(day)
 	exempt = " - ".join(EXEMPT_EARNINGS)
-	lunch = f" - min({LUNCH}, {r['lunch_exempt']})" if r["lunch_exempt"] else ""
+	lunch = f" - min({' + '.join(LUNCH)}, {r['lunch_exempt']})" if r["lunch_exempt"] else ""
 	return (
 		f"max(0, gross_pay - {exempt}{lunch} - BHXH - BHYT - BHTN"
 		f" - {r['self_deduction']} - {r['dependant_deduction']} * custom_vn_dependants)"
