@@ -359,6 +359,10 @@ def test_an_invalid_email_is_left_empty_and_counted_not_skipped(tmp_path):
 	conf = M.config(CONFIG, date(2026, 12, 18))
 	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), conf)
 	a = by_key(planned["employees"])[f"{F.EMPLOYEES}:recEmpTA"]
-	assert a["personal_email"] is None
-	assert planned["report"]["employee_values_emptied"] == {"personal_email_invalid": 1}
+	assert "personal_email" not in a and "company_email" in a
+	assert planned["report"]["employee_values_not_imported"] == {
+		"personal_email_invalid": [f"{F.EMPLOYEES}:recEmpTA"]
+	}
+	# A link around a non-address, or a bracket left over, is not an address either.
+	assert M.email("[[a@b.test](mailto:a@b.test)]") is None and M.email("[a@b.test]") is None
 	assert all(not row["record"].endswith(":recEmpTA") for row in planned["report"]["skipped"]["employees"])
