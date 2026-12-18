@@ -166,9 +166,19 @@ class TestApply(LarkImportCase):
 		tables[F.EMPLOYEES][0]["fields"]["4M_Số điện thoại 2 (manual)"] = "0900000009"
 		tables[F.LEAVE][0]["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 2
 		fake.write_dump(self.dump, tables)
-		summary = self.apply()
+		# Outside tests Frappe writes a Version row on save unless told not to; the runner turns that off.
+		with patch.object(frappe, "in_test", False):
+			summary = self.apply()
 		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0900000009")
+		# No timeline entry shows imported values.
+		imported = frappe.get_all(
+			"Employee", filters={lark_import.KEY: ["is", "set"]}, pluck="name"
+		) + frappe.get_all(
+			"VET Employment Contract", filters={"lark_legacy_key": ["is", "set"]}, pluck="name"
+		)
+		self.assertTrue(imported)
+		self.assertEqual(frappe.db.count("Version", {"docname": ["in", imported]}), 0)
 		allocation = frappe.db.get_value("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
 		self.assertEqual(
 			frappe.db.get_value(

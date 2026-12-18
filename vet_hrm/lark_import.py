@@ -13,6 +13,8 @@ hrms/ERPNext with a JSON report.
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
   known record whose Lark values changed is updated; a second run on the same dump changes nothing. Nothing is deleted.
 - A record that fails is rolled back alone and reported by record id and error type.
+- No Version row: every save passes `ignore_version` and submitted records are inserted submitted, so the timeline of
+  an imported record never shows the values it imported (a cancelled adjustment keeps its docstatus change only).
 - The report holds counts, record ids and Lark company names; never a person's name, e-mail, phone or number.
 """
 
@@ -180,7 +182,7 @@ def employees(ctx: frappe._dict) -> None:
 					changed = True
 			if not changed:
 				return "unchanged"
-			doc.save(ignore_permissions=True)
+			doc.save(ignore_permissions=True, ignore_version=True)
 			return "updated"
 
 		_guarded(ctx, "employees", values[KEY], write)
@@ -214,7 +216,7 @@ def contracts(ctx: frappe._dict) -> None:
 				doc = frappe.get_doc(CONTRACT, name)
 				if not _set(doc, values):
 					return "unchanged"
-				doc.save(ignore_permissions=True)
+				doc.save(ignore_permissions=True, ignore_version=True)
 				return "updated"
 			frappe.get_doc({"doctype": CONTRACT, **values}).insert(ignore_permissions=True)
 			return "created"
@@ -254,7 +256,7 @@ def holidays(ctx: frappe._dict) -> None:
 				changed = True
 		if not changed:
 			return "unchanged"
-		doc.save(ignore_permissions=True)
+		doc.save(ignore_permissions=True, ignore_version=True)
 		return "updated"
 
 	_guarded(ctx, "holidays", f"{lark_map.F.HOLIDAYS}:{year}", write)
@@ -274,7 +276,7 @@ def leave(ctx: frappe._dict) -> None:
 				allocation = frappe.get_doc("Leave Allocation", name)
 				if flt(allocation.new_leaves_allocated) != flt(row["new_leaves_allocated"]):
 					allocation.new_leaves_allocated = row["new_leaves_allocated"]
-					allocation.save(ignore_permissions=True)
+					allocation.save(ignore_permissions=True, ignore_version=True)
 					result = "updated"
 			else:
 				allocation = frappe.get_doc(
@@ -289,8 +291,8 @@ def leave(ctx: frappe._dict) -> None:
 						KEY: row[KEY],
 					}
 				)
+				allocation.docstatus = 1  # submitted on insert: a separate submit would save a Version row
 				allocation.insert(ignore_permissions=True)
-				allocation.submit()
 				known[row[KEY]] = allocation.name
 				result = "created"
 			# hrms allows one submitted Leave Adjustment per allocation: it reduces by the days used in Lark.
@@ -320,8 +322,9 @@ def leave(ctx: frappe._dict) -> None:
 						"adjustment_type": "Reduce",
 						"leaves_to_adjust": row["used"],
 						"reason_for_adjustment": "Ngày phép đã dùng, ghi nhận trên Lark",
+						"docstatus": 1,
 					}
-				).submit()
+				).insert(ignore_permissions=True)
 			return "updated" if result == "unchanged" else result
 
 		_guarded(ctx, "leave", row[KEY], write)
