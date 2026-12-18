@@ -48,7 +48,10 @@ reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the e
    `LARK_HRM_BASE_TOKEN=<Base id from its URL> python scripts/dump_lark_hrm.py --out <dir> [--profile <lark-cli profile>]`
    (`--base-token` overrides the variable; the id is never echoed). It asks Lark only for the fields of the allow-list
    in `vet_hrm/lark_fields.py` and drops any other field: no salary, allowance or bank field is ever in a dump. The
-   folder is 0700 and every file 0600. The dump holds personal data: copy it to the ERP host only for an import the PO
+   folder is 0700 and every file 0600. `--out` must be a new or empty folder: the dump is written beside it and
+   renamed into place only when every table is in, so a failed run leaves nothing that looks complete. When Lark
+   no longer knows an allow-listed field the dump fails and names it (a renamed field would silently empty a
+   column); `--allow-missing-fields` dumps without it and lists it in `_meta.json`. The dump holds personal data: copy it to the ERP host only for an import the PO
    ordered, with `scp` into a 0700 folder outside the bench's `sites/` tree (`install -d -m 0700 <dir>` first), and
    after the import delete it with `shred -u <dir>/*.json && rmdir <dir>`, on the host and on the admin machine. The
    report is written 0600; delete it the same way once read.

@@ -66,8 +66,19 @@ def fields_of(record: dict) -> dict:
 	return {key: value for key, value in record.items() if key not in ("record_id", "id")}
 
 
+def _ignored(source: dict) -> set[str]:
+	data = source.get("data") if isinstance(source.get("data"), dict) else source
+	return {
+		item if isinstance(item, str) else str(item.get("field") or item.get("name"))
+		for item in data.get("ignored_fields") or ()
+	}
+
+
 def dump_table(table_id: str, base_args: list[str], work: Path, run) -> tuple[list[dict], list[str]]:
-	"""Every record of one table with its allow-listed fields, and the allow-listed fields Lark ignored."""
+	"""Every record of one table with its allow-listed fields, and the allow-listed fields Lark ignored.
+
+	lark-cli (1.0.101) prints a summary (`record_file`, `manifest_file`, `has_more`, `next_offset`) and writes the rows
+	to `record_file` and `ignored_fields` to `manifest_file`, both relative to `work`."""
 	allowed = F.ALLOW[table_id]
 	projection = [arg for name in allowed for arg in ("--field-id", name)]
 	records, ignored, offset = [], set(), 0
@@ -87,21 +98,22 @@ def dump_table(table_id: str, base_args: list[str], work: Path, run) -> tuple[li
 			"--offset",
 			str(offset),
 		]
-		manifest = json.loads(run(args, work))
-		if manifest.get("ok") is False:
-			error = manifest.get("error") or {}
+		summary = json.loads(run(args, work))
+		if summary.get("ok") is False:
+			error = summary.get("error") or {}
 			raise SystemExit(
 				redact(f"lark-cli refused {table_id}: {error.get('type')} {error.get('message')}", args)
 			)
-		data = manifest.get("data") if isinstance(manifest.get("data"), dict) else manifest
-		for item in data.get("ignored_fields") or ():
-			ignored.add(item if isinstance(item, str) else str(item.get("field") or item.get("name")))
-		page = work / PAGE_FILE
-		lines = page.read_text(encoding="utf-8").splitlines() if page.is_file() else []
-		page.unlink(missing_ok=True)
+		data = summary.get("data") if isinstance(summary.get("data"), dict) else summary
+		ignored |= _ignored(data)
+		if manifest := data.get("manifest_file"):
+			path = work / manifest
+			ignored |= _ignored(json.loads(path.read_text(encoding="utf-8")))
+			path.unlink()
+		page = work / (data.get("record_file") or PAGE_FILE)
+		lines = [line for line in page.read_text(encoding="utf-8").splitlines() if line.strip()]
+		page.unlink()
 		for line in lines:
-			if not line.strip():
-				continue
 			record = json.loads(line)
 			cells = fields_of(record)
 			records.append(
@@ -110,32 +122,48 @@ def dump_table(table_id: str, base_args: list[str], work: Path, run) -> tuple[li
 					"fields": {name: value for name, value in cells.items() if name in allowed},
 				}
 			)
-		if not data.get("has_more"):
+		# An empty page ends the table even when has_more says otherwise: no endless loop on a Lark quirk.
+		if not data.get("has_more") or not lines:
 			return records, sorted(ignored)
 		offset = int(data.get("next_offset") or offset + len(lines))
 
 
-def dump(out: Path, base_args: list[str], run=run_cli) -> dict:
+def dump(out: Path, base_args: list[str], run=run_cli, allow_missing_fields: bool = False) -> dict:
+	"""Dump every table into a new folder beside `out`, renamed to `out` only once every table and `_meta.json` are
+	written: a failed run leaves no dump that looks complete, and never mixes two runs."""
 	out = out.resolve()
 	if in_git_tree(out):
 		raise SystemExit(f"refused: {out} is inside a git work tree; dump outside any repository")
-	out.mkdir(mode=0o700, parents=True, exist_ok=True)
-	os.chmod(out, 0o700)
-	dumped_at = datetime.now(UTC).isoformat(timespec="seconds")
-	meta = {
-		"dumped_at": dumped_at,
-		"allow_list_version": F.VERSION,
-		"tables": list(F.ALLOW),
-		"ignored_fields": {},
-	}
-	with tempfile.TemporaryDirectory(prefix="lark-hrm-pages-") as work:
-		for table_id in F.ALLOW:
-			records, ignored = dump_table(table_id, base_args, Path(work), run)
-			write_private(out / f"{table_id}.json", json.dumps(records, ensure_ascii=False))
-			if ignored:
-				meta["ignored_fields"][table_id] = ignored
-			print(f"{table_id}: {len(records)} records", file=sys.stderr)
-	write_private(out / "_meta.json", json.dumps(meta, ensure_ascii=False, indent=1))
+	if out.exists() and (not out.is_dir() or any(out.iterdir())):
+		raise SystemExit(f"refused: {out} exists and is not empty; give a new folder")
+	out.parent.mkdir(parents=True, exist_ok=True)
+	staging = Path(tempfile.mkdtemp(prefix=f".{out.name}.partial-", dir=out.parent))  # 0700
+	try:
+		meta = {
+			"dumped_at": datetime.now(UTC).isoformat(timespec="seconds"),
+			"allow_list_version": F.VERSION,
+			"tables": list(F.ALLOW),
+			"ignored_fields": {},
+		}
+		with tempfile.TemporaryDirectory(prefix="lark-hrm-pages-") as work:
+			for table_id in F.ALLOW:
+				records, ignored = dump_table(table_id, base_args, Path(work), run)
+				write_private(staging / f"{table_id}.json", json.dumps(records, ensure_ascii=False))
+				if ignored:
+					meta["ignored_fields"][table_id] = ignored
+				print(f"{table_id}: {len(records)} records", file=sys.stderr)
+		if meta["ignored_fields"] and not allow_missing_fields:
+			raise SystemExit(
+				f"Lark does not know allow-listed fields {meta['ignored_fields']}: fix lark_fields.py, or pass"
+				" --allow-missing-fields to dump without them"
+			)
+		write_private(staging / "_meta.json", json.dumps(meta, ensure_ascii=False, indent=1))
+		if out.exists():
+			out.rmdir()  # empty, checked above
+		staging.rename(out)
+	except BaseException:
+		shutil.rmtree(staging, ignore_errors=True)
+		raise
 	return meta
 
 
@@ -147,6 +175,11 @@ def main() -> None:
 	parser.add_argument("--base-token", default=os.environ.get(TOKEN_ENV))
 	parser.add_argument("--profile")
 	parser.add_argument("--lark-cli", dest="cli")
+	parser.add_argument(
+		"--allow-missing-fields",
+		action="store_true",
+		help="write the dump even when Lark does not know an allow-listed field (listed in _meta.json)",
+	)
 	args = parser.parse_args()
 	if not args.base_token:
 		raise SystemExit(f"set {TOKEN_ENV} (or pass --base-token)")
@@ -154,7 +187,7 @@ def main() -> None:
 	if args.profile:
 		base_args += ["--profile", args.profile]
 	base_args += ["base", "+record-list", "--base-token", args.base_token, "--as", "user"]
-	meta = dump(args.out, base_args)
+	meta = dump(args.out, base_args, allow_missing_fields=args.allow_missing_fields)
 	if meta["ignored_fields"]:
 		print(f"allow-listed fields Lark did not know: {meta['ignored_fields']}", file=sys.stderr)
 
