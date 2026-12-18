@@ -42,5 +42,5 @@ def policies() -> tuple:
 	ends = (date(2026, 6, 30), date(2026, 12, 31), date(2027, 1, 31))
 	return tuple(
 		payroll.policy(candidate["from"], end, tuple(candidate["regional_minimum"]))
-		for candidate, end in zip(payroll.RULES, ends, strict=True)
+		for candidate, end in zip(payroll.RULES[:3], ends, strict=True)  # February 2027 on stays unreviewed
 	)

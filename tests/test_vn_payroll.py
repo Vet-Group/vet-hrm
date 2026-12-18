@@ -85,6 +85,34 @@ def test_a_policy_missing_a_fund_refuses_instead_of_crashing(monkeypatch):
 			P.formulas(JAN, region=1)
 
 
+def test_january_2027_region_ii_is_verified_with_the_occupational_accident_rate_of_0_5_percent(monkeypatch):
+	monkeypatch.setattr(P, "VERIFIED_POLICIES", REVIEWED)
+	(entry,) = REVIEWED
+	assert (entry["from"], entry["through"], tuple(entry["caps"])) == (date(2027, 1, 1), JAN, (2,))
+	assert P.rates(JAN, region=2)["BHTNLD_DN"] == 0.005
+	assert P.caps(JAN, region=2) == {"BHXH": 50_600_000, "BHYT": 50_600_000, "BHTN": 101_600_000}
+	assert "0.005" in P.formulas(JAN, region=2)["BHTNLD_DN"]
+
+
+def test_february_2027_uses_0_3_percent_and_is_not_verified(monkeypatch):
+	monkeypatch.setattr(P, "VERIFIED_POLICIES", REVIEWED)
+	feb = date(2027, 2, 28)
+	assert P.rules_on(feb)["employer"]["BHTNLD_DN"] == 0.003
+	assert P.policy(date(2027, 2, 1), feb, (2,))["rates"]["BHTNLD_DN"] == 0.003
+	for day, region in ((feb, 2), (date(2027, 2, 1), 2), (date(2028, 1, 31), 2), (JAN, 1)):
+		with pytest.raises(P.UnverifiedPayrollPolicy):
+			P.formulas(day, region=region)
+
+
+def test_a_policy_spanning_a_rule_change_is_refused():
+	with pytest.raises(ValueError):
+		P.policy(date(2027, 1, 1), date(2027, 2, 28), (2,))
+	with pytest.raises(ValueError):
+		P.policy(date(2027, 2, 1), date(2027, 1, 31), (2,))
+	with pytest.raises(KeyError):  # 2028 minimum wages are not known
+		P.policy(date(2028, 1, 1), date(2028, 12, 31), (2,))
+
+
 def test_region_ii_caps_follow_its_own_minimum_wage():
 	assert P.caps(DEC, region=2)["BHTN"] == 94_600_000  # 20 x 4,730,000 (Decree 293/2025)
 	assert P.caps(JAN, region=2)["BHTN"] == 101_600_000  # 20 x 5,080,000 (Decree 399/2026 Article 3.1)
@@ -99,7 +127,9 @@ def test_2027_minimum_wages_of_decree_399_and_the_policy_built_from_them():
 def test_rule_periods_and_structure_names():
 	assert P.period_start(JUNE) == date(2026, 1, 1)
 	assert P.period_start(DEC) == date(2026, 7, 1)
-	assert P.period_start(JAN) == date(2027, 1, 1) == P.latest()
+	assert P.period_start(JAN) == date(2027, 1, 1)
+	assert P.period_start(date(2027, 2, 28)) == date(2027, 2, 1)
+	assert P.period_start(date(2028, 1, 31)) == P.latest() == date(2028, 1, 1)
 	assert P.structure_name("progressive", JAN, "VET", region=1) == "VET Chinh thuc 2027-01 R1 - VET"
 	assert P.structure_name("flat10", DEC, "VET", region=1) == "VET Khong HD 10% 2026-07 R1 - VET"
 

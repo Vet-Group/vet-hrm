@@ -111,7 +111,11 @@ class TestPayrollStructure(IntegrationTestCase):
 		frappe.db.set_single_value("Payroll Settings", "email_salary_slip_to_employee", 0)
 		cls.company = frappe.get_doc("Company", COMPANY)
 		cls.structures = dict(
-			zip(vn_payroll.STRUCTURES, payroll_structure.make_structures(COMPANY, region=1), strict=True)
+			zip(
+				vn_payroll.STRUCTURES,
+				payroll_structure.make_structures(COMPANY, START, region=1),
+				strict=True,
+			)
 		)
 		cls.payable = cls.company.default_payroll_payable_account
 		frappe.db.set_value("Account", cls.payable, "account_type", "Payable")
@@ -201,7 +205,7 @@ class TestPayrollStructure(IntegrationTestCase):
 		self.addCleanup(frappe.db.set_value, "Salary Component", name, "depends_on_payment_days", original)
 		frappe.db.set_value("Salary Component", name, "depends_on_payment_days", 1)
 		with self.assertRaises(frappe.ValidationError):
-			payroll_structure.make_structures(COMPANY, region=1)
+			payroll_structure.make_structures(COMPANY, START, region=1)
 		self.assertEqual(frappe.db.get_value("Salary Component", name, "depends_on_payment_days"), 1)
 
 	def test_structure_semantics_cannot_be_changed_without_review(self):
@@ -266,7 +270,7 @@ class TestPayrollStructure(IntegrationTestCase):
 		before = frappe.db.count("Salary Structure")
 		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
 			with self.assertRaises(frappe.ValidationError):
-				payroll_structure.make_structures(COMPANY, region=1)
+				payroll_structure.make_structures(COMPANY, START, region=1)
 		self.assertEqual(frappe.db.count("Salary Structure"), before)
 		# A region outside the four needs explicit review.
 		with self.assertRaises(frappe.ValidationError):
@@ -275,7 +279,7 @@ class TestPayrollStructure(IntegrationTestCase):
 	def test_a_refusal_is_a_validation_message_not_a_server_error(self):
 		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
 			with self.assertRaises(frappe.ValidationError) as caught:
-				payroll_structure.make_structures(COMPANY, region=1)
+				payroll_structure.make_structures(COMPANY, START, region=1)
 		self.assertNotIsInstance(caught.exception, vn_payroll.UnverifiedPayrollPolicy)
 		self.assertIn("not verified", str(caught.exception))
 
@@ -338,7 +342,7 @@ class TestPayrollStructure(IntegrationTestCase):
 	def test_structure_creation_requires_server_owned_company_enrollment(self):
 		with patch.dict(frappe.conf, {"vet_hrm_payroll_companies": []}):
 			with self.assertRaises(frappe.ValidationError):
-				payroll_structure.make_structures(COMPANY, region=1)
+				payroll_structure.make_structures(COMPANY, START, region=1)
 
 	def test_stored_structure_cannot_bypass_the_policy_guard(self):
 		person = self._person(0, random.Random(10))
@@ -377,7 +381,9 @@ class TestPayrollStructure(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Salary Slip", slip.name, "docstatus"), 0)
 
 	def test_structures_are_made_once_with_the_period_formulas(self):
-		self.assertEqual(payroll_structure.make_structures(COMPANY, region=1), list(self.structures.values()))
+		self.assertEqual(
+			payroll_structure.make_structures(COMPANY, START, region=1), list(self.structures.values())
+		)
 		formulas = vn_payroll.formulas(START, region=1)
 		for regime, name in self.structures.items():
 			doc = frappe.get_doc("Salary Structure", name)

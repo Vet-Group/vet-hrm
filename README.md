@@ -62,7 +62,7 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
   create structures automatically. Submitted structures are left untouched.
 - After statutory and business-policy review, `payroll_structure.make_structures(company, day, region)` creates the
   two date-and-region-specific structures. Existing structure formulas must match that period and region, and
-  incompatible component flags cause refusal rather than silently changing HR configuration. It currently refuses because no policy is approved. Component accounts remain accounting's.
+  incompatible component flags cause refusal rather than silently changing HR configuration. It currently works for January 2027 and region II only (the one entry of `VERIFIED_POLICIES`). Component accounts remain accounting's.
 - Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
   Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
   region must also reach every draft before validation**. The field default `PAYROLL_REGION` supplies it.
@@ -82,9 +82,14 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 
 ### Outstanding payroll requirements (release blockers, not dropped scope)
 
-- Verify secondary-source insurance rates/caps and the 2027 base salary; map the actual work location to a
-  region. The supplied reference labels the base-salary figure from Decree 161/2026 Article 3(2) original-source;
-  this PR does not independently verify that text or treat an unknown later change as a verified rule.
+- Insurance rates, caps, base salary and the regional minimum wages are read in primary sources for January 2027,
+  region II, and that one policy is verified (`vn_payroll.policy(date(2027, 1, 1), date(2027, 1, 31), (2,))`). From
+  2027-02-01 the occupational accident fund is 0.3 % (Decree 424/2026/ND-CP, until 2027-12-31, then 0.5 % again); that
+  period has its own `RULES` row and is **not** promoted, and a policy cannot span two rule rows. Laws 52/2026/QH16 and
+  53/2026/QH16 amend the social insurance and employment laws from 2027-03-01: re-check them before approving any month
+  from then. The 2028 base salary and minimum wages are unknown. Map the actual work location to a region.
+- Union member fee is not deducted (owner decision). If it is enabled later it is 0.5 % of the social insurance
+  salary, at most 10 % of the base salary (Decision 61/QD-TLD, from 2025-07-01, trade-union members of private companies).
 - Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
   insufficient; non-resident withholding must not silently use resident rules.
 - Qualified cash-uniform exemption with the annual cap/pro-rata allowance is still missing. PCK must not be presumed
