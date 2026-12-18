@@ -117,6 +117,20 @@ Defaults decided for phase 1:
 Open for HR: the status of a transfer (`transfer_status`), whether contract files show salary (they stay out until
 then), and Lark companies beyond the three.
 
+## Check-in and location data
+
+Staff check in on the hrms PWA. Notes for the data-protection impact assessment (Decree 13/2023):
+
+- Location data is read from the employee's phone only for a check-in and is sent to the VET ERP to check the geofence.
+  The PWA's map is shown by Google (Google Maps), so **Google is a recipient of the position** while the map loads.
+- Before the first location read the employee sees the notice `vet_hrm.checkin.consent_notice` (Vietnamese, version
+  `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement is stored once per employee and
+  notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
+- No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it, and only
+  real check-ins by the employee earn công. The PWA must call the two methods before it reads the position; that
+  front-end change belongs to the PWA patch, not to this app, and check-in stays closed until it lands.
+- Coordinates are never stored.
+
 ## Not covered yet
 
 - Cash lunch allowance before 2026-07-01: the old cap is not set in `vn_pit` (accounting to confirm), so the whole cash

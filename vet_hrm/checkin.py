@@ -29,6 +29,14 @@ SHIFT_TYPE = {
 MOBILE = "allow_employee_checkin_from_mobile_app"
 GEOLOCATION = "allow_geolocation_tracking"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
+CONSENT = "VET Checkin Consent"
+# Bump the version when the notice changes: everyone is asked again.
+NOTICE_VERSION = "2026-12-19"
+NOTICE = (
+	"Khi chấm công, ứng dụng đọc vị trí điện thoại của bạn và gửi vị trí đó đến VET ERP để kiểm tra bạn đang ở "
+	"nơi chấm công. Bản đồ trong ứng dụng do Google hiển thị, nên Google cũng nhận được vị trí của bạn trong lúc "
+	"bản đồ tải. Nếu không đồng ý, bạn không chấm công được và không có công."
+)
 INGRESS_BLOCKED = "Chưa có đường nhận chấm công đáng tin cậy: chưa mở chấm công và chưa tính công tháng được."
 VOID_REASON = "vet_checkin_void_reason"  # frappe.flags key `void` sets for the delete guard
 # Level 1 of Employee Checkin: the Employee role reads it and only HR writes it, so a person cannot mark a punch valid.
@@ -178,6 +186,42 @@ def _is_hr_manager() -> bool:
 	return frappe.session.user == "Administrator" or "HR Manager" in frappe.get_roles()
 
 
+def _own_employee() -> str | None:
+	rows = frappe.get_all("Employee", filters={"user_id": frappe.session.user}, pluck="name", limit=2)
+	return rows[0] if len(rows) == 1 else None
+
+
+@frappe.whitelist(methods=["GET"])
+def consent_notice() -> dict:
+	"""The notice the app shows before its first location read, and whether the session user's employee agreed."""
+	employee = _own_employee()
+	given = bool(employee) and frappe.db.get_value(CONSENT, employee, "notice_version") == NOTICE_VERSION
+	return {"version": NOTICE_VERSION, "text": _(NOTICE), "given": bool(given)}
+
+
+@frappe.whitelist(methods=["POST"])
+def give_consent(version: str) -> dict:
+	"""Record that the session user's employee agreed to the notice `version` (once per version)."""
+	employee = _own_employee()
+	if not employee:
+		frappe.throw(_("Tài khoản chưa gắn với nhân viên nào."), frappe.PermissionError)
+	if version != NOTICE_VERSION:
+		frappe.throw(_("Thông báo đã đổi, hãy đọc lại trước khi đồng ý."))
+	values = {
+		"employee": employee,
+		"user": frappe.session.user,
+		"notice_version": NOTICE_VERSION,
+		"consented_on": now_datetime(),
+	}
+	if not frappe.db.exists(CONSENT, employee):
+		frappe.get_doc({"doctype": CONSENT, **values}).insert(ignore_permissions=True)
+	elif frappe.db.get_value(CONSENT, employee, "notice_version") != NOTICE_VERSION:
+		doc = frappe.get_doc(CONSENT, employee)
+		doc.update(values)
+		doc.save(ignore_permissions=True)
+	return {"version": NOTICE_VERSION, "given": True}
+
+
 @save_guard
 def refuse_punch_for_others(doc, method=None):
 	"""Before the insert: until the trusted ingress exists, only HR Manager inserts a punch, never a certified one."""
@@ -195,6 +239,10 @@ def refuse_punch_change(doc, method=None):
 		if own and doc.time and abs((get_datetime(doc.time) - now_datetime()).total_seconds()) > 120:
 			frappe.throw(
 				_("Chấm công của chính mình phải dùng giờ hiện tại của máy chủ."), frappe.PermissionError
+			)
+		if own and frappe.db.get_value(CONSENT, doc.employee, "notice_version") != NOTICE_VERSION:
+			frappe.throw(
+				_("Chưa đồng ý thông báo về vị trí và Google: không chấm công được."), frappe.PermissionError
 			)
 		return
 	previous = frappe.db.get_value(

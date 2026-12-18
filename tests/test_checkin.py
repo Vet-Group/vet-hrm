@@ -37,3 +37,13 @@ def test_checkin_hooks_are_declared_refusal_guards_not_asynchronous_certificatio
 		and node.func.attr in {"enqueue", "enqueue_doc"}
 		for node in ast.walk(module)
 	)
+
+
+def test_the_consent_notice_names_the_recipients_and_the_consequence_of_refusing():
+	module = ast.parse(SOURCE.read_text(encoding="utf-8"))
+	notice = next(
+		ast.literal_eval(node.value)
+		for node in module.body
+		if isinstance(node, ast.Assign) and node.targets[0].id == "NOTICE"
+	)
+	assert "VET ERP" in notice and "Google" in notice and "không chấm công được" in notice

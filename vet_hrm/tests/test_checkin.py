@@ -286,10 +286,45 @@ class TestStaffPunch(IntegrationTestCase):
 		frappe.set_user(self.hr_manager)
 		with self.assertRaisesRegex(frappe.PermissionError, "giờ hiện tại"):
 			self.punch(self.boss, time="2026-01-05 07:25:00")
+		checkin.give_consent(checkin.NOTICE_VERSION)
 		mine = self.punch(self.boss, time=now_datetime())
 		stored = get_datetime(frappe.db.get_value("Employee Checkin", mine.name, "time"))
 		self.assertLess(abs((stored - now_datetime()).total_seconds()), 120)
 		self.assertFalse(mine.custom_vet_source)  # no ingress has certified this row
+
+	def test_no_consent_means_no_punch_for_my_own_employee(self):
+		frappe.set_user(self.hr_manager)
+		before = frappe.db.count("Employee Checkin")
+		with self.assertRaisesRegex(frappe.PermissionError, "Chưa đồng ý"):
+			self.punch(self.boss, time=now_datetime())
+		self.assertEqual(frappe.db.count("Employee Checkin"), before)
+		self.assertTrue(
+			self.punch(self.colleague, time="2027-01-04 07:40:00")
+		)  # no location read, no consent needed
+
+	def test_consent_is_recorded_once_and_readable_by_hr_manager_only(self):
+		frappe.set_user(self.hr_manager)
+		notice = checkin.consent_notice()
+		self.assertFalse(notice["given"])
+		self.assertIn("Google", notice["text"])
+		self.assertIn("VET ERP", notice["text"])
+		with self.assertRaises(frappe.ValidationError):
+			checkin.give_consent("an old version")
+		self.assertFalse(frappe.db.exists(checkin.CONSENT, self.boss))
+		checkin.give_consent(notice["version"])
+		first = frappe.db.get_value(
+			checkin.CONSENT, self.boss, ["user", "notice_version", "consented_on"], as_dict=True
+		)
+		self.assertEqual((first.user, first.notice_version), (self.hr_manager, notice["version"]))
+		checkin.give_consent(notice["version"])
+		self.assertEqual(frappe.db.count(checkin.CONSENT, {"employee": self.boss}), 1)
+		self.assertEqual(frappe.db.get_value(checkin.CONSENT, self.boss, "consented_on"), first.consented_on)
+		self.assertTrue(checkin.consent_notice()["given"])
+		self.assertTrue(frappe.has_permission(checkin.CONSENT, "read", user=self.hr_manager))
+		self.assertFalse(frappe.has_permission(checkin.CONSENT, "read", user=self.staff))
+		frappe.set_user(make_user("checkin.nobody@example.com", "Employee"))
+		with self.assertRaises(frappe.PermissionError):
+			checkin.give_consent(notice["version"])
 
 	def test_hr_manager_may_enter_a_past_punch_for_a_colleague_without_certifying_it(self):
 		theirs = self.hr_punch(self.colleague)

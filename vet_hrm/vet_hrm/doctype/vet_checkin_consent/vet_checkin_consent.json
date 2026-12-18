@@ -1,0 +1,66 @@
+{
+ "actions": [],
+ "autoname": "field:employee",
+ "creation": "2026-12-19 01:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "user",
+  "notice_version",
+  "consented_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Nhân viên",
+   "options": "Employee",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "Người dùng",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notice_version",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Phiên bản thông báo",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "consented_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Đồng ý lúc",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-19 01:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Checkin Consent",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
