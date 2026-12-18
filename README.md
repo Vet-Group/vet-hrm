@@ -57,8 +57,11 @@ reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the e
 3. Apply: add `"apply": 1, "confirm": "<site>"`. Refused unless config `company` names a Company of the site, HR
    Settings "Employee Naming By" is "Employee Number" (the Employee id is the Lark staff code, `NV-ID`) and site config
    `vet_hrm_import_allowed` is set (every site; only the test runner goes without it). A dump of the real Base goes
-   to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same dump changes nothing; a later
-   dump updates what changed in Lark and never deletes.
+   to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same
+   dump changes nothing; a later dump updates what changed in Lark and never deletes.
+
+Until the cutover the Lark Base is the master: a re-import overwrites any ERP edit of an imported field with the Lark
+value. HR keeps editing profiles in Lark, not in the ERP, until the cutover.
 
 The report holds counts, Lark record ids and Lark company names, never a person's name, e-mail, phone or number.
 Every imported record carries `custom_lark_legacy_key` (`lark_legacy_key` on contracts and dependants), the
