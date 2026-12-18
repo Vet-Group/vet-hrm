@@ -84,7 +84,9 @@ FIELDS = {
 			"current_month_income_tax",
 			"future_income_tax_deductions",
 			"total_income_tax",
-		)
+		),
+		# Copied from the Employee when the slip is made.
+		BANK: ("bank_name", "bank_account_no"),
 	},
 	"Salary Detail": {
 		PAY: (
@@ -142,7 +144,8 @@ REPORT_ROLES = {
 	"Income Tax Computation": _PAY_READERS,
 	"Income Tax Deductions": _PAY_READERS,
 	"Employee CTC Break-up": _PAY_READERS,
-	"Accrued Earnings Report": _PAY_READERS,
+	# Over Employee Benefit Ledger, which the viewer does not read.
+	"Accrued Earnings Report": HR,
 	# These two list bank accounts.
 	"Bank Remittance": _BANK_READERS,
 	"Salary Payments via ECS": _BANK_READERS,

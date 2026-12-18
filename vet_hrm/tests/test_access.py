@@ -110,6 +110,7 @@ class TestAccess(IntegrationTestCase):
 		make_user(HR, "HR User")
 		make_user(VIEWER, A.VIEWER)
 		cls.amount, cls.line, cls.words = fake_amount(), fake_amount(), fake_words()
+		cls.bank_name, cls.account = fake_words(), str(fake_amount())
 		cls.records = {"Salary Slip": [], "Salary Structure Assignment": [], "Employee Grievance": []}
 		for employee in (cls.mine, cls.other):
 			cls.records["Salary Slip"].append(
@@ -120,8 +121,14 @@ class TestAccess(IntegrationTestCase):
 						"company": COMPANY,
 						"posting_date": nowdate(),
 						"docstatus": 1,
+						"start_date": nowdate(),
+						"end_date": nowdate(),
+						"currency": "VND",
+						"exchange_rate": 1,
 						"net_pay": cls.amount,
 						"total_in_words": cls.words,
+						"bank_name": cls.bank_name,
+						"bank_account_no": cls.account,
 						"earnings": [{"salary_component": "Phu cap an trua", "amount": cls.line}],
 					}
 				)
@@ -169,6 +176,8 @@ class TestAccess(IntegrationTestCase):
 			expected = {("HR Manager", 0, HR_MANAGER), ("HR User", 0, HR_USER), (A.VIEWER, 0, VIEW)}
 			if doctype in WITH_AMOUNTS:
 				expected |= {("HR Manager", 8, RW), ("HR User", 8, RW), (A.VIEWER, 8, R)}
+			if doctype == "Salary Slip":  # its bank fields
+				expected.add(("HR Manager", 9, RW))
 			self.assertEqual(access.current_rules(doctype), expected, doctype)
 		grievance = {
 			("HR Manager", 0, HR_MANAGER),
@@ -194,6 +203,7 @@ class TestAccess(IntegrationTestCase):
 		self.assertIn("vet_hrm.patches.access_baseline", patches.splitlines())
 
 	def test_field_walk(self):
+		self.assertEqual(access.properties_that_differ(), [])
 		for doctype in A.PAY_DOCTYPES:
 			for meta in (frappe.get_meta(doctype), *map(frappe.get_meta, access._child_tables(doctype))):
 				for df in meta.fields:
@@ -242,6 +252,10 @@ class TestAccess(IntegrationTestCase):
 		self.assertIn(str(self.amount), getdoc_response("Salary Slip", self.records["Salary Slip"][1]))
 		self.assertIn(self.words, getdoc_response(A.GRIEVANCE, self.records[A.GRIEVANCE][1]))
 
+	def assert_no_bank(self, text: str, where: str):
+		self.assertNotIn(self.bank_name, text, where)
+		self.assertNotIn(self.account, text, where)
+
 	def test_the_viewer_reads_pay_but_no_personal_or_bank_field(self):
 		frappe.set_user(VIEWER)
 		slip = self.records["Salary Slip"][1]
@@ -250,23 +264,32 @@ class TestAccess(IntegrationTestCase):
 		self.assertIn(str(self.amount), response)
 		self.assertIn(str(self.line), response)
 		self.assertIn(self.words, response)
+		self.assert_no_bank(response, "getdoc")
 		# list
-		self.assertEqual(self.listed("Salary Slip", fields=["net_pay"])[0].net_pay, self.amount)
+		rows = self.listed("Salary Slip", fields=["net_pay", "bank_name", "bank_account_no"])
+		self.assertEqual(rows[0].net_pay, self.amount)
+		self.assert_no_bank(json.dumps(rows, default=str), "list")
 		# report view
 		frappe.local.form_dict = frappe._dict(
 			doctype="Salary Slip",
-			fields=json.dumps(["`tabSalary Slip`.`name`", "`tabSalary Slip`.`net_pay`"]),
+			fields=json.dumps(
+				[f"`tabSalary Slip`.`{f}`" for f in ("name", "net_pay", "bank_name", "bank_account_no")]
+			),
 			filters=json.dumps([["Salary Slip", "name", "=", slip]]),
 		)
-		self.assertIn(self.amount, frappe.desk.reportview.get()["values"][0])
-		# print
+		result = frappe.desk.reportview.get()
+		self.assertIn(self.amount, result["values"][0])
+		self.assert_no_bank(json.dumps(result, default=str), "report view")
+		# print: the standard layout; the slip's own formats print bank fields, so they are not the viewer's
 		frappe.local.form_dict = frappe._dict(doctype="Salary Slip", name=slip)
-		self.assertIn(str(self.amount), plain(get_context(frappe._dict())["body"]))
-		for print_format in frappe.get_all(
-			"Print Format", {"doc_type": "Salary Slip", "disabled": 0}, pluck="name"
-		):
+		body = plain(get_context(frappe._dict())["body"])
+		self.assertIn(str(self.amount), body)
+		self.assertIn(str(self.line), body)
+		self.assert_no_bank(body, "print")
+		for print_format in frappe.get_all("Print Format", {"doc_type": "Salary Slip"}, pluck="name"):
 			frappe.local.form_dict = frappe._dict(doctype="Salary Slip", name=slip, format=print_format)
-			self.assertIn(str(self.line), plain(get_context(frappe._dict())["body"]), print_format)
+			with self.assertRaises(frappe.PermissionError, msg=print_format):
+				get_context(frappe._dict())
 		# No rule of the viewer at the personal-data or bank level, and no read of Employee or a grievance.
 		self.assertFalse(
 			frappe.get_all("Custom DocPerm", {"role": A.VIEWER, "permlevel": ["not in", [0, 8]]})
@@ -292,6 +315,29 @@ class TestAccess(IntegrationTestCase):
 			self.assertNotIn(str(self.amount), body, print_format)
 			self.assertNotIn(str(self.line), body, print_format)
 			self.assertNotIn(self.words, body, print_format)
+			self.assert_no_bank(body, str(print_format))
+
+	def test_a_reader_of_employee_gets_no_personal_value_from_its_history(self):
+		self.assertEqual(frappe.get_meta("Employee").track_changes, 0)
+		old_phone, old_address = fake_phone(), fake_words()
+		# A Version row written before the baseline turned the history off.
+		frappe.get_doc(
+			{
+				"doctype": "Version",
+				"ref_doctype": "Employee",
+				"docname": self.mine,
+				"data": json.dumps({"changed": [["cell_number", old_phone, fake_phone()]]}),
+			}
+		).insert(ignore_permissions=True)
+		employee = frappe.get_doc("Employee", self.mine)
+		employee.update({"cell_number": fake_phone(), "current_address": old_address})
+		employee.save()
+		employee.update({"cell_number": fake_phone(), "current_address": fake_words()})
+		employee.save()
+		frappe.set_user(LIMITED)  # reads their own Employee at level 0 only
+		response = getdoc_response("Employee", self.mine)
+		self.assertNotIn(old_phone, response)
+		self.assertNotIn(old_address, response)
 
 	def test_global_search_finds_no_phone(self):
 		phone = fake_phone()
@@ -303,7 +349,15 @@ class TestAccess(IntegrationTestCase):
 		self.assertNotIn(phone, json.dumps(search(phone), default=str))
 
 	def test_revert_gives_back_the_standard_rules_and_apply_restores(self):
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+		make_property_setter(
+			"Employee", "cell_number", "label", "Access test label", "Data"
+		)  # not the baseline's
 		access.revert()
+		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").label, "Access test label")
+		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").permlevel, 0)
+		self.assertEqual(frappe.get_meta("Employee").track_changes, 1)
 		self.assertFalse(frappe.db.exists("Custom DocPerm", {"parent": "Salary Slip"}))
 		self.assertIn("Employee", {p.role for p in frappe.get_meta("Salary Slip").permissions})
 		self.assertEqual(frappe.get_meta("Salary Slip").get_field("net_pay").permlevel, 0)
@@ -312,6 +366,8 @@ class TestAccess(IntegrationTestCase):
 		self.assertEqual(access.current_rules("Salary Slip"), access.rule_set("Salary Slip"))
 		self.assertEqual(frappe.get_meta("Salary Slip").get_field("net_pay").permlevel, A.PAY)
 		self.assertTrue(frappe.db.exists("Custom Role", {"report": "Salary Register"}))
+		self.assertEqual(access.properties_that_differ(), [])
+		self.assertEqual(frappe.get_meta("Employee").track_changes, 0)
 
 	def test_a_print_format_of_employee_prints_no_personal_field_for_an_employee(self):
 		phone = fake_phone()
@@ -369,13 +425,20 @@ class TestAccess(IntegrationTestCase):
 		frappe.set_user(VIEWER)
 		self.assertFalse(frappe.get_doc("Report", "Employee Information").is_permitted())
 
-	def test_pay_reports_have_their_roles(self):
-		from frappe.core.doctype.custom_role.custom_role import get_custom_allowed_roles
+	def test_pay_reports_have_their_roles_and_run_for_the_viewer(self):
+		from frappe.desk.query_report import get_report_doc, run
 
-		for report, roles in A.REPORT_ROLES.items():
-			self.assertEqual(sorted(get_custom_allowed_roles("report", report)), sorted(roles), report)
+		self.assertEqual(access.report_roles_that_differ(), [])
 		frappe.set_user(LIMITED)
-		self.assertFalse(frappe.get_doc("Report", "Income Tax Computation").is_permitted())
+		with self.assertRaises(frappe.PermissionError):
+			get_report_doc("Income Tax Computation")
 		frappe.set_user(VIEWER)
-		self.assertTrue(frappe.get_doc("Report", "Salary Register").is_permitted())
-		self.assertFalse(frappe.get_doc("Report", "Bank Remittance").is_permitted())
+		for report, roles in A.REPORT_ROLES.items():
+			if A.VIEWER in roles:
+				get_report_doc(report)  # both gates: the report's roles and report on its DocType
+			else:
+				with self.assertRaises(frappe.PermissionError, msg=report):
+					get_report_doc(report)
+		filters = {"company": COMPANY, "from_date": nowdate(), "to_date": nowdate(), "docstatus": "Submitted"}
+		result = run("Salary Register", filters=filters)
+		self.assertIn(str(self.amount), plain(json.dumps(result["result"], default=str)))

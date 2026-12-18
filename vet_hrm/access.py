@@ -7,6 +7,7 @@
 """
 
 import frappe
+from frappe.core.doctype.custom_role.custom_role import get_custom_allowed_roles
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.permissions import add_permission, update_permission_property
 from frappe.utils.global_search import rebuild_for_doctype
@@ -149,39 +150,66 @@ def _add_level_rules() -> None:
 				update_permission_property(doctype, role, level, "write", 1)
 
 
-def _set_property(doctype: str, fieldname: str, prop: str, value: int) -> bool:
-	"""Make the field's `prop` equal `value` with a Property Setter; True when it changed. A field the installed
-	hrms lacks is skipped here (a test fails on it)."""
-	df = frappe.get_meta(doctype).get_field(fieldname)
-	if df is None or (df.get(prop) or 0) == value:
-		return False
-	make_property_setter(
-		doctype,
-		fieldname,
-		prop,
-		value,
-		"Int" if prop == "permlevel" else "Check",
-		validate_fields_for_doctype=False,
-	)
-	return True
+def _holders() -> list[str]:
+	"""The DocTypes that hold a listed field, themselves or in a child table, or have full rules."""
+	return sorted({*A.FULL_RULES, *(doctype for doctype, _ in level_rules_elsewhere())})
 
 
-def _properties() -> set[str]:
-	"""Field levels, and list/filter/global-search flags off; the DocTypes whose global-search flags changed."""
-	search_changed = set()
+def _history_open(doctype: str) -> bool:
+	"""A role reads `doctype` at level 0 but not every listed level of it. Its form history would show that role the
+	values of those levels: `desk/form/load.get_versions` returns raw Version data, with no field levels."""
+	rules = current_rules(doctype, _table(doctype))
+	readers = {role for role, level, rights in rules if not level and "read" in rights}
+	levels = {(role, level) for role, level, rights in rules if "read" in rights}
+	return any((role, level) not in levels for role in readers for level in _levels(doctype))
+
+
+def wanted_properties() -> list[tuple[str, str | None, str, int]]:
+	"""(DocType, field or None for the DocType itself, property, value): every Property Setter of this baseline."""
+	wanted = []
 	for doctype, levels in A.FIELDS.items():
 		istable = frappe.get_meta(doctype).istable
 		for level, fields in levels.items():
 			for field in fields:
-				_set_property(doctype, field, "permlevel", level)
+				wanted.append((doctype, field, "permlevel", level))
 				if level == A.PAY and not istable:  # in a child table in_list_view is a grid column
-					_set_property(doctype, field, "in_list_view", 0)
-					_set_property(doctype, field, "in_standard_filter", 0)
-				if level == A.PII and _set_property(doctype, field, "in_global_search", 0):
-					search_changed.add(doctype)
-	for doctype in A.TRACK_VIEWS:
-		if not frappe.get_meta(doctype).track_views:
-			make_property_setter(doctype, None, "track_views", 1, "Check", for_doctype=True)
+					wanted += [(doctype, field, "in_list_view", 0), (doctype, field, "in_standard_filter", 0)]
+				if level == A.PII:
+					wanted.append((doctype, field, "in_global_search", 0))
+	wanted += [(doctype, None, "track_views", 1) for doctype in A.TRACK_VIEWS]
+	# The history of a record is not shown at all once track_changes is off, the Version rows already written included.
+	wanted += [(doctype, None, "track_changes", 0) for doctype in _holders() if _history_open(doctype)]
+	return wanted
+
+
+def _current(doctype: str, field: str | None, prop: str):
+	"""The property as the site has it now; None for a field the installed hrms lacks (a test fails on it)."""
+	meta = frappe.get_meta(doctype)
+	owner = meta if field is None else meta.get_field(field)
+	return None if owner is None else owner.get(prop) or 0
+
+
+def properties_that_differ() -> list[str]:
+	return [
+		f"{doctype}.{field or ''}.{prop}"
+		for doctype, field, prop, value in wanted_properties()
+		if _current(doctype, field, prop) != value
+	]
+
+
+def _properties() -> set[str]:
+	"""Write the Property Setters that differ; the DocTypes whose global-search flags changed."""
+	search_changed = set()
+	for doctype, field, prop, value in wanted_properties():
+		current = _current(doctype, field, prop)
+		if current is None or current == value:
+			continue
+		kind = "Int" if prop == "permlevel" else "Check"
+		make_property_setter(
+			doctype, field, prop, value, kind, for_doctype=field is None, validate_fields_for_doctype=False
+		)
+		if prop == "in_global_search":
+			search_changed.add(doctype)
 	return search_changed
 
 
@@ -238,6 +266,15 @@ def _set_print_format_roles(roles_of=print_roles) -> None:
 		doc.save(ignore_permissions=True)
 
 
+def report_roles_that_differ() -> list[str]:
+	return [
+		report
+		for report, roles in A.REPORT_ROLES.items()
+		if frappe.db.exists("Report", report)
+		and sorted(get_custom_allowed_roles("report", report)) != sorted(roles)
+	]
+
+
 def settings_that_differ() -> list[str]:
 	return [
 		f"{doctype}.{field}"
@@ -255,10 +292,9 @@ def apply() -> None:
 	for doctype in A.FULL_RULES:
 		_write_rules(doctype)
 	_add_level_rules()
+	# Rebuilding drops the rows that hold the fields just taken out (a child's: its parents').
 	for doctype in sorted(_properties()):
-		rebuild_for_doctype(
-			doctype
-		)  # drops the rows that hold the fields just taken out (a child's: its parents')
+		rebuild_for_doctype(doctype)
 	_report_roles()
 	_set_print_format_roles()
 	for (doctype, field), value in A.SETTINGS.items():
@@ -269,16 +305,17 @@ def apply() -> None:
 def revert() -> None:
 	"""Undo `apply` (before pinning a release without it, whose next migrate would not undo it): the standard rules
 	and open print formats come back. The two roles, given to nobody, and the settings stay."""
+	setters = wanted_properties()  # read while the rules it depends on are still there
 	for doctype in A.FULL_RULES:
 		frappe.db.delete("Custom DocPerm", {"parent": doctype})
 	for doctype, level in level_rules_elsewhere():
 		if level != A.PII or doctype != "Employee":  # Employee level 7 (dependants) is the install's
 			frappe.db.delete("Custom DocPerm", {"parent": doctype, "permlevel": level})
-	for doctype, levels in A.FIELDS.items():
-		fields = [field for fields in levels.values() for field in fields]
-		frappe.db.delete("Property Setter", {"doc_type": doctype, "field_name": ["in", fields]})
-	for doctype in A.TRACK_VIEWS:
-		frappe.db.delete("Property Setter", {"doc_type": doctype, "property": "track_views"})
+	# Only the setters of this baseline, at the value it wrote: other setters on the same fields (labels, HR's) stay.
+	for doctype, field, prop, value in setters:
+		where = {"doc_type": doctype, "property": prop, "value": str(value)}
+		where |= {"field_name": field} if field else {"doctype_or_field": "DocType"}
+		frappe.db.delete("Property Setter", where)
 	for name in frappe.get_all("Custom Role", {"report": ["in", list(A.REPORT_ROLES)]}, pluck="name"):
 		frappe.delete_doc("Custom Role", name, ignore_permissions=True)
 	_set_print_format_roles(lambda doctype: ())
