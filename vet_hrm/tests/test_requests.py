@@ -65,7 +65,7 @@ class RequestsCase(IntegrationTestCase):
 		"""What `getdoc` (the form, Version rows included) hands the session user, as text."""
 		frappe.local.response = frappe._dict(docs=[])
 		getdoc(doctype, name)
-		return json.dumps(frappe.local.response, default=str)
+		return frappe.as_json(frappe.local.response)
 
 	def decide(self, doc, **values):
 		"""Change status fields as the approval actions do."""
