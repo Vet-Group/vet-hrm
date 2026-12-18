@@ -52,8 +52,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
 
 Rollback: `bench --site <site> execute vet_hrm.access.revert` before pinning a release without this code (roles and
 settings stay). Before `apply` first changes a permission rule set, Property Setter, report role or print-format role,
-it keeps the previous rows (configuration only, no record values) in the global `vet_hrm_access_previous_config`,
-signed with the site's encryption key. `revert` puts exactly those back, only in scopes the baseline manages and only
+it keeps the previous rows (configuration only, no record values) in the app's Single
+`VET Access Journal` (System Manager read-only), signed with the site's encryption key. `revert` puts exactly those back, only in scopes the baseline manages and only
 where nobody changed the configuration since the last `apply` (it lists the ones it skips), and refuses the whole
 journal when its signature, a scope or a row does not check; it refuses when nothing was kept.
 

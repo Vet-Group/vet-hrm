@@ -3,8 +3,9 @@ print-format roles), never a value of an Employee or a pay record.
 
 `remember` keeps the rows of a scope the first time `apply` changes it; `seal` stores, after each `apply`, a fingerprint
 of every scope as `apply` left it; `restore` puts the kept rows back, but only in a scope that still matches its
-fingerprint (one changed since, by an administrator, is left alone and listed). The journal lives in a global default,
-so it is signed (HMAC-SHA256 under the site's encryption key) and every read checks the signature; `restore` then
+fingerprint (one changed since, by an administrator, is left alone and listed). The journal
+is kept in the app's own Single `VET Access Journal` (System Manager read-only, no history) and signed
+(HMAC-SHA256 under the site's encryption key) and every read checks the signature; `restore` then
 refuses the whole journal unless each scope is one the baseline manages and each row belongs to its scope.
 """
 
@@ -15,8 +16,7 @@ import json
 import frappe
 from frappe.utils.password import get_encryption_key
 
-KEY = "vet_hrm_access_previous_config"
-MAC_KEY = "vet_hrm_access_previous_config_mac"
+JOURNAL = "VET Access Journal"
 # DocType -> the filter keys of its scopes (one of the two for a Property Setter), with the values some must have.
 SCOPES = {
 	"Custom DocPerm": {"keys": ({"parent"},), "fixed": {}},
@@ -48,18 +48,17 @@ def _mac(payload: str) -> str:
 
 def _load() -> list[dict]:
 	"""The journal, or a refusal when its signature does not match (a journal not written by `_store`)."""
-	payload = frappe.db.get_global(KEY) or ""
+	payload = frappe.db.get_single_value(JOURNAL, "journal") or ""
 	if not payload:
 		return []
-	if not hmac.compare_digest(_mac(payload), frappe.db.get_global(MAC_KEY) or ""):
+	if not hmac.compare_digest(_mac(payload), frappe.db.get_single_value(JOURNAL, "mac") or ""):
 		_refuse("the journal's signature does not match")
 	return json.loads(payload)
 
 
 def _store(entries: list[dict]) -> None:
 	payload = frappe.as_json(entries) if entries else ""
-	frappe.db.set_global(KEY, payload)
-	frappe.db.set_global(MAC_KEY, _mac(payload) if payload else "")
+	frappe.db.set_single_value(JOURNAL, {"journal": payload, "mac": _mac(payload) if payload else ""})
 
 
 def _rows(doctype: str, filters: dict) -> list[dict]:

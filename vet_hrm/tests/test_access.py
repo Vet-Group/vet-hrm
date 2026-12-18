@@ -374,14 +374,22 @@ class TestAccess(IntegrationTestCase):
 		access.apply()
 
 	def journaled_setters(self) -> list[dict]:
-		entries = json.loads(frappe.db.get_global(access.access_restore.KEY) or "[]")
+		entries = json.loads(frappe.db.get_single_value(access.access_restore.JOURNAL, "journal") or "[]")
 		return [entry for entry in entries if entry["doctype"] == "Property Setter"]
 
 	def test_a_setter_already_at_the_baseline_value_stays_out_of_the_journal_and_survives_revert(self):
 		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
 		access.revert()
-		make_property_setter("Salary Slip", None, "track_views", 1, "Check", for_doctype=True)
+		make_property_setter(
+			"Salary Slip",
+			None,
+			"track_views",
+			1,
+			"Check",
+			for_doctype=True,
+			validate_fields_for_doctype=False,
+		)
 		access.apply()
 		self.assertFalse(
 			[
@@ -401,7 +409,9 @@ class TestAccess(IntegrationTestCase):
 		make_property_setter(
 			"Employee", "cell_number", "permlevel", 3, "Int", validate_fields_for_doctype=False
 		)
-		make_property_setter("Employee", "cell_number", "label", "Access test label", "Data")
+		make_property_setter(
+			"Employee", "cell_number", "label", "Access test label", "Data", validate_fields_for_doctype=False
+		)
 		self.assertIsNone(self.setter_value("Employee", "date_of_birth", "permlevel"))
 		access.apply()
 		journal = {
@@ -435,7 +445,7 @@ class TestAccess(IntegrationTestCase):
 		self.assertEqual(
 			frappe.get_meta("Employee").get_field("cell_number").permlevel, 0
 		)  # the rest came back
-		kept = json.loads(frappe.db.get_global(access.access_restore.KEY))
+		kept = json.loads(frappe.db.get_single_value(access.access_restore.JOURNAL, "journal"))
 		self.assertEqual(
 			[(e["doctype"], e["filters"]) for e in kept], [("Custom Role", {"report": "Salary Register"})]
 		)
@@ -455,7 +465,7 @@ class TestAccess(IntegrationTestCase):
 
 	def test_a_journal_changed_outside_the_baseline_fails_its_signature(self):
 		restore = access.access_restore
-		signed = (frappe.db.get_global(restore.KEY), frappe.db.get_global(restore.MAC_KEY))
+		signed = frappe.db.get_values_from_single(["journal", "mac"], None, restore.JOURNAL, as_dict=True)[0]
 		entries = restore._load()
 		self.assertTrue(entries)
 		# A scope the baseline manages, its rows changed: the role Employee reading slips.
@@ -467,12 +477,13 @@ class TestAccess(IntegrationTestCase):
 		rules["rows"] = [
 			{"doctype": "Custom DocPerm", "parent": "Salary Slip", "role": "Employee", "read": 1}
 		]
-		frappe.db.set_global(restore.KEY, frappe.as_json(entries))  # without the signature
+		frappe.db.set_single_value(
+			restore.JOURNAL, "journal", frappe.as_json(entries)
+		)  # without the signature
 		self.assert_refused_and_nothing_written("signature")
-		frappe.db.set_global(restore.MAC_KEY, "")  # and with none at all
+		frappe.db.set_single_value(restore.JOURNAL, "mac", "")  # and with none at all
 		self.assert_refused_and_nothing_written("signature")
-		frappe.db.set_global(restore.KEY, signed[0])
-		frappe.db.set_global(restore.MAC_KEY, signed[1])
+		frappe.db.set_single_value(restore.JOURNAL, signed)
 		self.assertTrue(restore._load())
 
 	def test_a_signed_journal_for_a_scope_the_baseline_does_not_manage_is_refused(self):
@@ -495,7 +506,7 @@ class TestAccess(IntegrationTestCase):
 
 	def test_apply_then_revert_round_trips_a_signed_journal(self):
 		restore = access.access_restore
-		self.assertTrue(frappe.db.get_global(restore.MAC_KEY))
+		self.assertTrue(frappe.db.get_single_value(restore.JOURNAL, "mac"))
 		before = access.current_rules("Salary Slip")
 		self.assertEqual(access.revert(), [])
 		self.assertFalse(restore._load())
@@ -549,9 +560,9 @@ class TestAccess(IntegrationTestCase):
 	def test_revert_brings_back_what_was_there_before_apply(self):
 		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
-		self.assertTrue(frappe.db.get_global(access.access_restore.KEY))
+		self.assertTrue(frappe.db.get_single_value(access.access_restore.JOURNAL, "journal"))
 		access.revert()
-		self.assertFalse(frappe.db.get_global(access.access_restore.KEY))
+		self.assertFalse(frappe.db.get_single_value(access.access_restore.JOURNAL, "journal"))
 		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").permlevel, 0)
 		self.assertIn("Employee", {p.role for p in frappe.get_meta("Salary Slip").permissions})
 		# Restrictions an administrator set before the baseline: a print role, a report role, a field level.
@@ -571,7 +582,9 @@ class TestAccess(IntegrationTestCase):
 		make_property_setter(
 			"Employee", "cell_number", "permlevel", 3, "Int", validate_fields_for_doctype=False
 		)
-		make_property_setter("Employee", "cell_number", "label", "Access test label", "Data")
+		make_property_setter(
+			"Employee", "cell_number", "label", "Access test label", "Data", validate_fields_for_doctype=False
+		)
 		before_rules = access.current_rules("Salary Slip", access._table("Salary Slip"))
 		access.apply()
 		self.assertEqual(access.properties_that_differ(), [])
