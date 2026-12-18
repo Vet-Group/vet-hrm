@@ -19,12 +19,72 @@ RESIGN = "Nghỉ việc"  # the three-step chain
 
 
 class ApprovalCase(RequestsCase):
+	# Test classes derive from this base only, never from another test class: Frappe's IntegrationTestCase skips its
+	# class set-up (the rollback at the class end included) when a parent class already ran it, so a subclass of a
+	# test class would leave its fixtures for the next class's set-up to commit.
+
 	def act(self, user: str, action, doctype: str, name: str, **kwargs) -> str:
 		frappe.set_user(user)
 		try:
 			return action(doctype, name, **kwargs)
 		finally:
 			frappe.set_user("Administrator")
+
+	def leave(self, **values):
+		return frappe.get_doc(
+			{
+				"doctype": "Leave Application",
+				"employee": self.requester,
+				"leave_type": "Phép năm",
+				"custom_request_type": "Nghỉ phép (≤ 3 ngày)",
+				"company": fake.COMPANY,
+				"from_date": "2027-01-02",
+				"to_date": "2027-01-02",
+				**values,
+			}
+		)
+
+	def holiday(self, day: str) -> None:
+		frappe.get_doc(
+			{
+				"doctype": "Holiday",
+				"parent": fake.HOLIDAY_LIST,
+				"parenttype": "Holiday List",
+				"parentfield": "holidays",
+				"holiday_date": day,
+				"description": "Test holiday",
+			}
+		).db_insert()
+
+	def approved_leave(self, kind: str = rules.SHORT_LEAVE, **values):
+		"""A Leave Application of the requester with its approval decided through the chain of `kind`."""
+		leave = self.leave(custom_request_type=kind, status="Approved", **values).insert(
+			ignore_permissions=True
+		)
+		frappe.set_user(REQUESTER)
+		name = approval.request_leave_approval(leave.name)
+		frappe.set_user("Administrator")
+		for user in {rules.QLTT: MANAGER, rules.HCNS: HR, rules.CEO: BOARD}.values():
+			if frappe.db.get_value(REQUEST, name, "status") == rules.PENDING:
+				self.act(user, approval.approve, REQUEST, name)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.APPROVED)
+		leave.reload()
+		return leave, name
+
+	def carry(self, records: list, deducted: list | None = None, apply: int = 1) -> dict:
+		root = Path(tempfile.mkdtemp())
+		dump = fake_lark_dump.write_dump(root / "dump", fake_lark_dump.TABLES | {F.REQUESTS: records})
+		deducted_path = None
+		if deducted is not None:
+			deducted_path = root / "deducted.json"
+			deducted_path.write_text(json.dumps(deducted), encoding="utf-8")
+		return lark_carry_over.run(
+			str(dump),
+			str(root / "report.json"),
+			apply=apply,
+			confirm=frappe.local.site if apply else None,
+			deducted_path=str(deducted_path) if deducted_path else None,
+		)
 
 	def bells(self, user: str, name: str) -> list[str]:
 		return frappe.get_all(
@@ -76,7 +136,7 @@ class TestChain(ApprovalCase):
 
 	def test_actions_are_post_only_and_typed(self):
 		for action in (approval.send, approval.approve, approval.reject, approval.cancel):
-			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[action], ["POST"])
+			self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[action]), ["POST"])
 
 	def test_department_approvers_name_the_direct_manager(self):
 		frappe.set_user("Administrator")
@@ -120,20 +180,6 @@ class TestAdvanceBell(ApprovalCase):
 
 
 class TestLeaveGuard(ApprovalCase):
-	def leave(self, **values):
-		return frappe.get_doc(
-			{
-				"doctype": "Leave Application",
-				"employee": self.requester,
-				"leave_type": "Phép năm",
-				"custom_request_type": "Nghỉ phép (≤ 3 ngày)",
-				"company": fake.COMPANY,
-				"from_date": "2027-01-02",
-				"to_date": "2027-01-02",
-				**values,
-			}
-		)
-
 	def test_a_full_saturday_is_refused_and_a_half_one_accepted(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "Thứ Bảy"):
 			self.leave().insert(ignore_permissions=True)
@@ -145,8 +191,8 @@ class TestLeaveGuard(ApprovalCase):
 		self.leave(
 			leave_type="Không lương",
 			custom_request_type="Nghỉ việc riêng không hưởng lương",
-			from_date="2027-01-02",
-			to_date="2027-01-05",
+			from_date="2027-01-16",
+			to_date="2027-01-19",
 		).insert(ignore_permissions=True)
 
 
@@ -209,7 +255,7 @@ class TestMonth(ApprovalCase):
 			},
 			{
 				"session": rules.AFTERNOON,
-				"type": "Phép năm",
+				"type": "Nghỉ phép (≤ 3 ngày)",
 				"counts_as_workday": 1,
 				"voids_punch": 1,
 				"uses_annual_leave": 1,
@@ -301,13 +347,14 @@ class TestTransitionSafety(ApprovalCase):
 		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "status"), rules.PENDING)
 
 	def test_inactive_hr_cannot_approve_their_own_request_or_advance(self):
-		doc = self.request(as_user=HR, kind=RESIGN)
+		doc = self.request(as_user=HR, kind=RESIGN, employee=self.hr)
 		self.act(HR, approval.send, REQUEST, doc.name)
 		frappe.db.set_value(REQUEST, doc.name, "waiting_on", rules.HCNS)
 		frappe.set_user(HR)
 		advance = frappe.get_doc(
 			{
 				"doctype": ADVANCE,
+				"employee": self.hr,
 				"advance_date": "2027-01-10",
 				"kind": "Ứng lương",
 				"amount": fake.FAKE_AMOUNT,
@@ -329,7 +376,7 @@ class TestTransitionSafety(ApprovalCase):
 			forged.save()
 
 	def test_disabled_manager_falls_back_to_hr_and_repeat_approval_is_refused(self):
-		doc = self.request()
+		doc = self.request(kind="Đi trễ")  # one step: the direct manager
 		self.act(REQUESTER, approval.send, REQUEST, doc.name)
 		frappe.db.set_value("User", MANAGER, "enabled", 0)
 		self.act(HR, approval.approve, REQUEST, doc.name)
@@ -337,7 +384,7 @@ class TestTransitionSafety(ApprovalCase):
 			self.act(HR, approval.approve, REQUEST, doc.name)
 
 
-class TestNativeLeaveSafety(TestLeaveGuard):
+class TestNativeLeaveSafety(ApprovalCase):
 	def test_native_leave_needs_matching_approval_and_edits_invalidate_it(self):
 		leave = self.leave(
 			from_date="2027-01-11",
@@ -381,14 +428,211 @@ class TestNativeLeaveSafety(TestLeaveGuard):
 		self.assertFalse(frappe.db.exists("Leave Application", leave.name))
 
 	def test_saturday_public_holiday_does_not_require_half_day(self):
-		frappe.get_doc(
-			{
-				"doctype": "Holiday",
-				"parent": fake.HOLIDAY_LIST,
-				"parenttype": "Holiday List",
-				"parentfield": "holidays",
-				"holiday_date": "2027-01-09",
-				"description": "Test holiday",
-			}
-		).db_insert()
+		self.holiday("2027-01-09")
 		self.leave(from_date="2027-01-08", to_date="2027-01-11").insert(ignore_permissions=True)
+
+
+class TestLeaveInvariants(ApprovalCase):
+	def ask(self, leave) -> str:
+		frappe.set_user(REQUESTER)
+		try:
+			return approval.request_leave_approval(leave.name)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_a_short_type_refuses_a_longer_leave(self):
+		five = self.leave(from_date="2027-01-11", to_date="2027-01-15").insert(ignore_permissions=True)
+		with self.assertRaisesRegex(frappe.ValidationError, "covers at most"):
+			self.ask(five)
+		self.holiday("2027-01-20")
+		half = self.leave(
+			custom_request_type=rules.HALF_DAY_LEAVE,
+			from_date="2027-01-18",
+			to_date="2027-01-21",
+			half_day=1,
+			half_day_date="2027-01-21",
+			custom_session=rules.MORNING,
+		).insert(ignore_permissions=True)
+		self.assertEqual(half.total_leave_days, 2.5)
+		with self.assertRaisesRegex(frappe.ValidationError, "covers at most"):
+			self.ask(half)
+
+	def test_a_leave_at_the_limit_of_its_type_is_accepted(self):
+		three = self.leave(from_date="2027-01-11", to_date="2027-01-13").insert(ignore_permissions=True)
+		self.assertEqual(three.total_leave_days, 3)
+		self.assertTrue(self.ask(three))
+		half = self.leave(
+			custom_request_type=rules.HALF_DAY_LEAVE,
+			from_date="2027-01-14",
+			to_date="2027-01-14",
+			half_day=1,
+			half_day_date="2027-01-14",
+			custom_session=rules.MORNING,
+		).insert(ignore_permissions=True)
+		self.assertEqual(half.total_leave_days, 0.5)
+		self.assertTrue(self.ask(half))
+
+	def test_a_stricter_type_for_a_short_leave_keeps_its_three_steps(self):
+		leave = self.leave(
+			custom_request_type=rules.OVER_3_DAYS, from_date="2027-01-18", to_date="2027-01-19"
+		).insert(ignore_permissions=True)
+		name = self.ask(leave)
+		self.assertEqual(len(rules.steps(frappe.db.get_value(REQUEST, name, "approval_chain"))), 3)
+
+	def test_a_holiday_added_after_approval_blocks_the_submit(self):
+		leave, _name = self.approved_leave(from_date="2027-01-18", to_date="2027-01-20")
+		self.holiday("2027-01-19")
+		with self.assertRaisesRegex(frappe.ValidationError, "needs approval"):
+			leave.submit()
+
+	def test_asking_again_after_an_edit_leaves_one_live_approval(self):
+		leave = self.leave(from_date="2027-01-11", to_date="2027-01-12", status="Approved").insert(
+			ignore_permissions=True
+		)
+		frappe.set_user(REQUESTER)
+		first = approval.request_leave_approval(leave.name)
+		frappe.set_user("Administrator")
+		leave.to_date = "2027-01-13"
+		leave.save(ignore_permissions=True)
+		frappe.set_user(REQUESTER)
+		second = approval.request_leave_approval(leave.name)
+		frappe.set_user("Administrator")
+		self.act(MANAGER, approval.approve, REQUEST, second)
+		leave.reload()
+		leave.to_date = "2027-01-12"
+		leave.save(ignore_permissions=True)
+		frappe.set_user(REQUESTER)
+		third = approval.request_leave_approval(leave.name)
+		frappe.set_user("Administrator")
+		status = {n: frappe.db.get_value(REQUEST, n, "status") for n in (first, second, third)}
+		self.assertEqual(status, {first: rules.CANCELLED, second: rules.CANCELLED, third: rules.PENDING})
+		live = frappe.db.count(
+			REQUEST,
+			{"leave_application": leave.name, "status": ["in", [rules.DRAFT, rules.PENDING, rules.APPROVED]]},
+		)
+		self.assertEqual(live, 1)
+		with self.assertRaisesRegex(frappe.ValidationError, "needs approval"):
+			leave.reload()
+			leave.submit()
+
+	def test_a_cancelled_approval_blocks_the_submit(self):
+		leave, name = self.approved_leave(from_date="2027-01-11", to_date="2027-01-12")
+		self.act(HR, approval.cancel, REQUEST, name)
+		with self.assertRaisesRegex(frappe.ValidationError, "needs approval"):
+			leave.submit()
+
+	def test_an_approved_leave_counts_nothing_until_hr_submits_it(self):
+		leave, _name = self.approved_leave(from_date="2027-01-11", to_date="2027-01-12")
+		days = {row["date"] for row in api.month_requests(self.requester, "2027-01")}
+		self.assertFalse(days & {frappe.utils.getdate("2027-01-11"), frappe.utils.getdate("2027-01-12")})
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": leave.name}), 0)
+		frappe.set_user(HR)
+		self.assertIn(leave.name, [row.name for row in approval.leave_awaiting_submit()])
+		frappe.set_user(REQUESTER)
+		with self.assertRaises(frappe.PermissionError):
+			approval.leave_awaiting_submit()
+		frappe.set_user("Administrator")
+		self.assertEqual(
+			list(frappe.allowed_http_methods_for_whitelisted_func[approval.leave_awaiting_submit]), ["GET"]
+		)
+		leave.submit()
+		self.assertTrue(frappe.db.count("Leave Ledger Entry", {"transaction_name": leave.name}))
+
+	def test_nobody_approves_their_own_request_at_any_step(self):
+		doc = self.request(as_user=HR, kind=RESIGN, session=rules.FULL_DAY, employee=self.hr)
+		self.act(HR, approval.send, REQUEST, doc.name)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "waiting_on"), rules.QLTT)
+		with self.assertRaises(frappe.PermissionError):
+			self.act(
+				HR, approval.approve, REQUEST, doc.name
+			)  # HR decides a step nobody is named for, not its own
+		self.decide(frappe.get_doc(REQUEST, doc.name), waiting_on=rules.HCNS)
+		with self.assertRaises(frappe.PermissionError):
+			self.act(HR, approval.approve, REQUEST, doc.name)
+		board = fake.make_employee("Test Board", BOARD)
+		own = self.request(as_user=HR, kind=RESIGN, session=rules.FULL_DAY, employee=board)
+		self.act(HR, approval.send, REQUEST, own.name)
+		self.decide(frappe.get_doc(REQUEST, own.name), waiting_on=rules.CEO)
+		with self.assertRaises(frappe.PermissionError):
+			self.act(BOARD, approval.approve, REQUEST, own.name)
+
+	def test_a_late_arrival_on_annual_leave_earns_its_session(self):
+		doc = self.request(kind="Đi trễ", uses_annual_leave=1)
+		self.decide(doc, status=rules.APPROVED)
+		rows = [r for r in api.month_requests(self.requester, "2027-01") if r["type"] == "Đi trễ"]
+		self.assertEqual(
+			[(r["date"], r["uses_annual_leave"], r["cong"]) for r in rows],
+			[(frappe.utils.getdate("2027-01-04"), 1, 0.5)],
+		)
+
+
+class TestCarriedLeave(ApprovalCase):
+	NUMBER = "VHRQ-T-LEAVE"
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_value("Employee", self.requester, "employee_number", self.NUMBER)
+
+	def annual(self, record_id: str, start: str, end: str) -> dict:
+		return fake.lark_request(record_id, self.NUMBER, rules.SHORT_LEAVE, start, end, annual=True)
+
+	def test_proven_annual_leave_is_carried_with_its_days_and_no_ledger_row(self):
+		report = self.carry(
+			[self.annual("recLeaveT01", "2027-01-25T07:30", "2027-01-26T16:30")], ["recLeaveT01"]
+		)
+		self.assertEqual(report["created"], 1)
+		rows = [r for r in api.month_requests(self.requester, "2027-01") if r["type"] == rules.SHORT_LEAVE]
+		self.assertEqual(
+			[(r["date"], r["uses_annual_leave"], r["cong"]) for r in rows],
+			[(frappe.utils.getdate("2027-01-25"), 1, 1.0), (frappe.utils.getdate("2027-01-26"), 1, 1.0)],
+		)
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"employee": self.requester}), 0)
+
+	def test_unproven_annual_leave_is_skipped_and_an_earlier_copy_cancelled(self):
+		record = self.annual("recLeaveT02", "2027-01-25T07:30", "2027-01-25T16:30")
+		self.assertEqual(self.carry([record], ["recLeaveT02"])["created"], 1)
+		first = self.carry([record])
+		self.assertEqual(
+			(first["skipped"], first["cancelled"]), ({"annual_leave_unproven": ["recLeaveT02"]}, 1)
+		)
+		again = self.carry([record])
+		self.assertEqual([again[k] for k in ("created", "updated", "unchanged", "cancelled")], [0, 0, 0, 0])
+		key = f"{F.REQUESTS}:recLeaveT02"
+		self.assertEqual(frappe.db.get_value(REQUEST, {"lark_legacy_key": key}, "status"), rules.CANCELLED)
+
+	def test_a_native_leave_on_a_carried_day_is_refused_and_reported(self):
+		record = self.annual("recLeaveT03", "2027-01-27T07:30", "2027-01-27T16:30")
+		self.assertEqual(self.carry([record], ["recLeaveT03"])["overlaps_native_leave"], [])
+		leave, _name = self.approved_leave(from_date="2027-01-27", to_date="2027-01-27")
+		with self.assertRaisesRegex(frappe.ValidationError, "already carries leave"):
+			leave.submit()
+		self.assertEqual(self.carry([record], ["recLeaveT03"])["overlaps_native_leave"], ["recLeaveT03"])
+
+	def test_a_carried_change_in_lark_updates_the_copy(self):
+		record = fake.lark_request(
+			"recLeaveT04", self.NUMBER, "Làm việc từ xa / tại nhà", "2027-01-04T07:30", "2027-01-04T16:30"
+		)
+		self.assertEqual(self.carry([record])["created"], 1)
+		record["fields"]["4M_Ngày kết thúc"] = fake.lark_ms("2027-01-05T16:30")
+		self.assertEqual(self.carry([record])["updated"], 1)
+		key = f"{F.REQUESTS}:recLeaveT04"
+		self.assertEqual(
+			str(frappe.db.get_value(REQUEST, {"lark_legacy_key": key}, "end_at")), "2027-01-05 16:30:00"
+		)
+
+	def test_an_apply_failing_part_way_writes_nothing(self):
+		good = fake.lark_request(
+			"recLeaveT05", self.NUMBER, "Làm việc từ xa / tại nhà", "2027-01-04T07:30", "2027-01-04T16:30"
+		)
+		# This type may not use annual leave: its save fails after the first record was carried.
+		bad = fake.lark_request(
+			"recLeaveT06",
+			self.NUMBER,
+			"Làm việc từ xa / tại nhà",
+			"2027-01-05T07:30",
+			"2027-01-05T16:30",
+			annual=True,
+		)
+		with self.assertRaises(frappe.ValidationError):
+			self.carry([good, bad], ["recLeaveT06"])
+		self.assertFalse(frappe.db.exists(REQUEST, {"lark_legacy_key": ["is", "set"]}))

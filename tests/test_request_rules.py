@@ -156,3 +156,19 @@ def test_lark_request_maps_one_record():
 def test_table_37_carries_no_money_or_reason_field():
 	assert not any(word in name for name in F.ALLOW[F.REQUESTS] for word in ("Lương", "Lý do"))
 	assert set(F.ALLOW[F.REQUESTS]).isdisjoint(F.EXCLUDED[F.REQUESTS])
+
+
+def test_a_saturday_afternoon_earns_no_credit():
+	saturday = D(2027, 1, 2)
+	assert R.session_cong(R.AFTERNOON, None, saturday) == 0.0
+	assert R.session_cong(R.MORNING, None, saturday) == 0.5
+	assert R.session_cong(R.FULL_DAY, None, saturday) == 0.5
+
+
+def test_a_type_covers_leave_up_to_its_limit_only():
+	assert not R.too_long(R.SHORT_LEAVE, 3)
+	assert R.too_long(R.SHORT_LEAVE, 3.5)
+	assert not R.too_long(R.HALF_DAY_LEAVE, 0.5)
+	assert R.too_long(R.HALF_DAY_LEAVE, 1)
+	assert not R.too_long(R.OVER_3_DAYS, 30)  # the longest chain has no limit
+	assert set(R.MAX_LEAVE_DAYS) <= {kind["request_type"] for kind in R.REQUEST_TYPES}

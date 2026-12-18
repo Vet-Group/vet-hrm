@@ -76,6 +76,7 @@ _LEAVE = {"target": LEAVE_APPLICATION, "voids_punch": 1}
 # Base never used (Nghỉ Lễ Tết: holidays come from the Holiday List; Nghỉ Hằng năm: annual leave is a flag) are left
 # out. A carried Lark request of a leave type is filed on VET HR Request: the Base already deducted its leave.
 # Frappe refuses "<" and ">" in a name: the Base's label of the long leave is kept in `LARK_LABELS` for the carry-over.
+HALF_DAY_LEAVE, SHORT_LEAVE = "Nghỉ phép nửa ngày (0.5 ngày)", "Nghỉ phép (≤ 3 ngày)"
 OVER_3_DAYS = "Nghỉ phép (trên 3 ngày)"
 LARK_LABELS = {"Nghỉ phép (> 3 ngày)": OVER_3_DAYS}
 
@@ -92,14 +93,14 @@ REQUEST_TYPES = (
 	_type("Làm việc theo phân công của cấp trên", GROUP_1, QLTT, counts_as_workday=1, cong_per_shift=0.5),
 	_type("Nghỉ việc", GROUP_4, _QHC),
 	_type(
-		"Nghỉ phép nửa ngày (0.5 ngày)",
+		HALF_DAY_LEAVE,
 		GROUP_4,
 		QLTT,
 		may_use_annual_leave=1,
 		leave_type=ANNUAL_LEAVE,
 		**_LEAVE,
 	),
-	_type("Nghỉ phép (≤ 3 ngày)", GROUP_4, QLTT, may_use_annual_leave=1, leave_type=ANNUAL_LEAVE, **_LEAVE),
+	_type(SHORT_LEAVE, GROUP_4, QLTT, may_use_annual_leave=1, leave_type=ANNUAL_LEAVE, **_LEAVE),
 	_type(OVER_3_DAYS, GROUP_4, _QHC, may_use_annual_leave=1, leave_type=ANNUAL_LEAVE, **_LEAVE),
 	_type(
 		"Nghỉ việc riêng có hưởng lương",
@@ -116,6 +117,15 @@ REQUEST_TYPES = (
 	_type("Nghỉ Thai sản (Lao động nam)", GROUP_3, _HC, is_health=1, leave_type=MATERNITY, **_LEAVE),
 	_type("Tạm hoãn Hợp đồng lao động", GROUP_4, _HC, leave_type=SUSPENSION, **_LEAVE),
 )
+
+# The most leave days (hrms `total_leave_days`: deducted days, holidays aside) a type's approval chain covers. A
+# longer leave needs the longer type and its longer chain; a short leave may still take the stricter type.
+MAX_LEAVE_DAYS = {HALF_DAY_LEAVE: 0.5, SHORT_LEAVE: 3}
+
+
+def too_long(request_type: str, leave_days: float) -> bool:
+	limit = MAX_LEAVE_DAYS.get(request_type)
+	return limit is not None and leave_days > limit
 
 
 def steps(chain: str) -> tuple[str, ...]:
@@ -157,6 +167,8 @@ def days(start: date, end: date) -> list[date]:
 def session_cong(session: str | None, cong_per_shift: float | None, day: date) -> float:
 	"""Workday credit of one day of a request: the type's credit of a session, else half a day for a morning or an
 	afternoon and a whole day otherwise; a Saturday is a half day."""
+	if day.weekday() == SATURDAY and session == AFTERNOON:
+		return 0.0
 	credit = cong_per_shift or (HALF if session in (MORNING, AFTERNOON) else 1.0)
 	return min(credit, HALF) if day.weekday() == SATURDAY else credit
 

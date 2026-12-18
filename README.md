@@ -149,6 +149,13 @@ come from table 53 and HR's reviewed list: `set_department_approvers(path, apply
 Department names to ordered user lists; `apply=1` saves it. Ordinary Saturdays require half-day paid leave; leave
 without pay may span Saturdays.
 
+A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
+and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as hrms
+`total_leave_days`). Asking again after an edit cancels every live approval of older details, so one stays live.
+Submitting the leave (the ledger entry) stays HR's step and needs an approval of its current details; it is refused on
+a day that carries Lark leave. `leave_awaiting_submit()` (GET, HR only) lists approved leave not yet submitted, by name
+and dates.
+
 Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
 
 - `month_requests(employee, month)`: dictionaries with `date`, `session`, `type`, `counts_as_workday`, `voids_punch`,
@@ -163,6 +170,10 @@ call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key 
 unchanged records; a carried record withdrawn in Lark becomes Cancelled. The report holds only counts and record IDs.
 Run the confirmed carry-over on January 1 and reconcile it again on January 3, with HR checking unknown types and
 unmapped employee codes before payroll. The dump must use the current allow-list version and include table 37.
+Annual leave is carried only for the record IDs in `deducted_path` (a local JSON list HR confirms the Base already
+deducted); others are skipped as `annual_leave_unproven`, and an earlier copy is cancelled. The monthly leave close
+deducts only requests without a Lark legacy key. `overlaps_native_leave` lists carried records that overlap a Leave
+Application. An apply that fails part way writes nothing.
 
 ## Not covered yet
 

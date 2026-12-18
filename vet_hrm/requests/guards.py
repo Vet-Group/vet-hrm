@@ -2,9 +2,9 @@
 
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import flt, getdate
 from hrms.utils.holiday_list import get_holiday_dates_between_range
-from vet_erp.contract.guards import save_guard
+from vet_erp.contract.guards import locked_read, save_guard
 
 from vet_hrm.requests import rules as R
 
@@ -44,6 +44,14 @@ def leave_kind(doc):
 	kind = frappe.get_doc("VET Request Type", label)
 	if kind.target_doctype != "Leave Application" or kind.leave_type != doc.leave_type or kind.disabled:
 		frappe.throw(_("The request type does not match this Leave Type."))
+	# The type decides the approval chain, so a leave longer than its type covers would skip steps.
+	if R.too_long(kind.name, flt(doc.total_leave_days)):
+		frappe.throw(
+			_(
+				"{0} covers at most {1} leave days; this leave counts {2}. Choose the longer leave type."
+			).format(kind.name, R.MAX_LEAVE_DAYS[kind.name], flt(doc.total_leave_days)),
+			title=_("Leave type too short"),
+		)
 	return kind
 
 
@@ -74,8 +82,10 @@ def leave_privacy(doc, method=None):
 
 @save_guard
 def approved_leave(doc, method=None):
+	"""Submitting a leave posts its ledger: only with an approval of its current details, and never on a day the
+	Base already counted as carried leave. The approval row is read under `FOR UPDATE`, so a cancel of it waits."""
 	leave_kind(doc)
-	if not frappe.db.exists(
+	approval = locked_read(
 		"VET HR Request",
 		{
 			"leave_application": doc.name,
@@ -84,9 +94,33 @@ def approved_leave(doc, method=None):
 			"request_type": doc.custom_request_type,
 			"status": R.APPROVED,
 		},
-	):
+		"name",
+		shared=False,
+	)
+	if not approval:
 		frappe.throw(
 			_(
 				"This leave needs approval for its current employee, type, dates and duration before submission."
 			)
 		)
+	leave_kinds = set(
+		frappe.get_all("VET Request Type", filters={"target_doctype": R.LEAVE_APPLICATION}, pluck="name")
+	)
+	for carried in frappe.get_all(
+		"VET HR Request",
+		filters={
+			"employee": doc.employee,
+			"lark_legacy_key": ["is", "set"],
+			"status": ["!=", R.CANCELLED],
+			"start_at": ["<=", f"{doc.to_date} 23:59:59"],
+			"end_at": [">=", f"{doc.from_date} 00:00:00"],
+		},
+		fields=["name", "request_type", "uses_annual_leave"],
+	):
+		if carried.uses_annual_leave or carried.request_type in leave_kinds:
+			frappe.throw(
+				_("{0} already carries leave from Lark on these days; it was counted there.").format(
+					carried.name
+				),
+				title=_("Leave already carried"),
+			)

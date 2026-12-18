@@ -114,7 +114,13 @@ def lark_ms(moment: str) -> int:
 
 
 def lark_request(
-	record_id: str, employee_number: str, kind: str, start: str, end: str, status: str = "Approved"
+	record_id: str,
+	employee_number: str,
+	kind: str,
+	start: str,
+	end: str,
+	status: str = "Approved",
+	annual: bool = False,
 ):
 	"""One made-up record of Lark table 37 (the carried fields only)."""
 	return {
@@ -126,7 +132,7 @@ def lark_request(
 			"4M_Ca làm việc": "Cả ngày",
 			"4M_Ngày bắt đầu": lark_ms(start),
 			"4M_Ngày kết thúc": lark_ms(end),
-			"4M_Sử dụng phép năm": "Không",
+			"4M_Sử dụng phép năm": "Có" if annual else "Không",
 			"2M_Status": status,
 		},
 	}

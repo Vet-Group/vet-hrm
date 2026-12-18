@@ -154,7 +154,11 @@ def check_save(doc) -> None:
 			changed = _changed(doc, before, DECISION_FIELDS[doc.doctype])
 		if changed:
 			frappe.throw(_("{0} change only through the approval actions.").format(", ".join(changed)))
-	if before is not None and before.status != R.DRAFT:
+	if (
+		before is not None
+		and before.status != R.DRAFT
+		and doc.flags.get(DECISION_FLAG) is not _DECISION_TOKEN
+	):
 		if changed := _changed(doc, before, CONTENT_FIELDS[doc.doctype]):
 			frappe.throw(_("{0} cannot change after the record was sent.").format(", ".join(changed)))
 
@@ -367,7 +371,8 @@ def cancel(doctype: str, name: str) -> str:
 	if (
 		doctype == REQUEST
 		and doc.leave_application
-		and frappe.db.get_value("Leave Application", doc.leave_application, "docstatus") == 1
+		# Locked: a submit that read this approval finishes first, or waits for the cancel.
+		and frappe.db.get_value("Leave Application", doc.leave_application, "docstatus", for_update=True) == 1
 	):
 		frappe.throw(_("Cancel the submitted Leave Application before cancelling its approval."))
 	values = {"status": R.CANCELLED}
@@ -418,17 +423,22 @@ def request_leave_approval(name: str) -> str:
 		frappe.throw(_("Only a draft Leave Application can request approval."))
 	kind = leave_kind(leave)
 	fingerprint = leave_fingerprint(leave)
-	previous = frappe.get_all(
+	# One live approval per leave: an approval of details the leave no longer has is cancelled, so it can neither be
+	# decided later nor come back when the leave is edited back.
+	current = None
+	for row in frappe.get_all(
 		REQUEST,
-		filters={
-			"leave_application": name,
-			"leave_fingerprint": fingerprint,
-			"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
-		},
-		pluck="name",
-	)
-	if previous:
-		return previous[0]
+		filters={"leave_application": name, "status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]]},
+		fields=["name", "leave_fingerprint"],
+		order_by="creation asc",
+	):
+		if row.leave_fingerprint == fingerprint and current is None:
+			current = row.name
+			continue
+		stale = frappe.get_doc(REQUEST, row.name, for_update=True)
+		_save(stale, status=R.CANCELLED, **_enter(stale, None))
+	if current:
+		return current
 	doc = frappe.get_doc(
 		{
 			"doctype": REQUEST,
@@ -450,3 +460,22 @@ def request_leave_approval(name: str) -> str:
 	doc.insert(ignore_permissions=True)
 	send(REQUEST, doc.name)
 	return doc.name
+
+
+@frappe.whitelist(methods=["GET"])
+def leave_awaiting_submit() -> list[dict]:
+	"""HR's list of Leave Applications whose approval is done but which are not submitted yet (no ledger row): the
+	leave name and its dates only. Submitting stays HR's step."""
+	if not is_hr():
+		frappe.throw(_("Only HR reads this list."), frappe.PermissionError)
+	approved = frappe.get_all(
+		REQUEST,
+		filters={"status": R.APPROVED, "leave_application": ["is", "set"]},
+		pluck="leave_application",
+	)
+	return frappe.get_all(
+		"Leave Application",
+		filters={"name": ["in", approved or [""]], "docstatus": 0},
+		fields=["name", "from_date", "to_date"],
+		order_by="from_date asc, name asc",
+	)
