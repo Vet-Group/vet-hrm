@@ -121,9 +121,15 @@ class TestDryRun(LarkImportCase):
 
 	def test_a_dry_run_reports_an_unrestricted_employee_reader(self):
 		# A role HR let read Employee (a rule of Role Permissions Manager), held by a user with no User Permission.
-		add_permission("Employee", "Accounts User", 0)  # a select-only rule exists already
-		update_permission_property("Employee", "Accounts User", 0, "read", 1)
-		make_user("lark-import-dry-run@example.test", "Accounts User")
+		# A role of its own: a bench of other apps has test users on the stock roles, which would change the count.
+		role = "Lark Import Test Reader"
+		if not frappe.db.exists("Role", role):
+			frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(
+				ignore_permissions=True
+			)
+		add_permission("Employee", role, 0)
+		update_permission_property("Employee", role, 0, "read", 1)
+		make_user("lark-import-dry-run@example.test", role)
 		self.run_import()  # reports, does not refuse
 		report = json.loads(self.report.read_text(encoding="utf-8"))
 		self.assertIn("employee_read_unrestricted: 1 user(s)", report["apply_problems"])
