@@ -68,6 +68,14 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same
    dump changes nothing; a later dump updates what changed in Lark and never deletes.
 
+Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
+apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
+and System Manager holds a role that reads Employee at permlevel 0 without a User Permission on Employee (for all
+DocTypes or for Employee) that limits them to their own record; a dry-run reports it. Phase 3 (self-service, where
+every employee signs in) needs an exception in the erp child-app contract so vet_hrm may own `has_permission` and
+`permission_query_conditions` hooks on Employee: `child_app_hooks.py` refuses them today on a DocType the app does
+not own.
+
 Until the cutover the Lark Base is the master: a re-import overwrites any ERP edit of an imported field with the Lark
 value. HR keeps editing profiles in Lark, not in the ERP, until the cutover.
 

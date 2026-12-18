@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import frappe
+from frappe.permissions import add_permission, update_permission_property
 from frappe.tests import IntegrationTestCase
 from hrms.utils.holiday_list import get_holiday_list_for_employee
 
@@ -54,6 +55,19 @@ def ensure_company() -> None:
 
 def counts() -> dict:
 	return {doctype: frappe.db.count(doctype) for doctype in DOCTYPES}
+
+
+def make_user(email: str, *roles: str) -> str:
+	frappe.get_doc(
+		{
+			"doctype": "User",
+			"email": email,
+			"first_name": "Lark Import Test",
+			"send_welcome_email": 0,
+			"roles": [{"role": role} for role in roles],
+		}
+	).insert(ignore_permissions=True)
+	return email
 
 
 class LarkImportCase(IntegrationTestCase):
@@ -104,6 +118,16 @@ class TestDryRun(LarkImportCase):
 		self.assertEqual(report["steps"]["failing"], {"rolled_back": {"created": 1}})
 		self.assertNotIn("rolled_back", report["steps"]["departments"])
 		self.assertEqual(report["failed_step"], "failing: RuntimeError")
+
+	def test_a_dry_run_reports_an_unrestricted_employee_reader(self):
+		# A role HR let read Employee (a rule of Role Permissions Manager), held by a user with no User Permission.
+		add_permission("Employee", "Accounts User", 0)  # a select-only rule exists already
+		update_permission_property("Employee", "Accounts User", 0, "read", 1)
+		make_user("lark-import-dry-run@example.test", "Accounts User")
+		self.run_import()  # reports, does not refuse
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertIn("employee_read_unrestricted: 1 user(s)", report["apply_problems"])
+		self.assertIn("employees", report["steps"])
 
 	def test_a_dry_run_without_a_company_reports_it(self):
 		summary = self.run_import(config={})
@@ -339,6 +363,23 @@ class TestApply(LarkImportCase):
 			report["leave_used_exceeds_allocation"],
 			[{"record": f"{F.LEAVE}:recLeaveTB", "reasons": ["used_exceeds_allocation"], "shortfall": 3}],
 		)
+
+	def test_apply_is_refused_while_a_user_reads_every_employee(self):
+		self.apply()
+		# ERPNext keeps the role Employee only on a user linked to an Employee; without a User Permission
+		# (create_user_permission off) that user reads every profile.
+		user = make_user("lark-import-unrestricted@example.test")
+		employee = frappe.get_doc("Employee", "NV-T001")  # active: the user of a Left employee is disabled
+		employee.update({"user_id": user, "create_user_permission": 0})
+		employee.save()
+		frappe.get_doc("User", user).add_roles("Employee")
+		with self.assertRaisesRegex(frappe.ValidationError, r"employee_read_unrestricted: 1 user\(s\)"):
+			self.apply()
+		# Limited to their own Employee record, the user no longer blocks the import.
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": user, "allow": "Employee", "for_value": "NV-T001"}
+		).insert(ignore_permissions=True)
+		self.assertEqual(self.apply()["errors"], 0)
 
 	def test_apply_is_refused_on_a_dump_with_ignored_fields(self):
 		fake.write_dump(self.dump, ignored_fields={F.HISTORY: ["4M_LS Chi nhánh"]})

@@ -6,8 +6,9 @@ hrms/ERPNext with a JSON report.
 - The dump is made by `scripts/dump_lark_hrm.py` (allow-listed fields only); `lark_map` maps it in pure code.
 - A dry-run is the default: the whole run in one transaction, then rolled back.
 - `apply=1` needs `confirm` equal to the site name, config `company` (an existing Company), HR Settings "Employee
-  Naming By" = "Employee Number" (the Employee id is the Lark staff code) and site config `vet_hrm_import_allowed` on
-  every site but a test run. Each step commits.
+  Naming By" = "Employee Number" (the Employee id is the Lark staff code), site config `vet_hrm_import_allowed` on
+  every site but a test run, and no user outside HR who reads every Employee (a User Permission on Employee limits
+  one). Each step commits.
 - Steps: masters (departments, designations, branches, employment types, the leave type), employees with their
   dependants, contracts, the holiday list of the year with its Holiday List Assignment to config `company`, leave
   allocations with one Leave Adjustment for the days used.
@@ -78,6 +79,45 @@ def _guarded(ctx: frappe._dict, step: str, key: str, work) -> str | None:
 	return result
 
 
+SEES_ALL_EMPLOYEES = {"HR Manager", "HR User", "System Manager", "Administrator"}
+
+
+def _unrestricted_employee_readers() -> int:
+	"""Enabled users who read Employee at permlevel 0 through a role other than HR's, without a User Permission that
+	limits them to Employee records. ERPNext lets the role Employee read every profile; once profiles are imported such a
+	user would read all of them. (Limiting it in a has_permission hook needs an erp contract exception: phase 3.)"""
+	table = "Custom DocPerm" if frappe.db.exists("Custom DocPerm", {"parent": "Employee"}) else "DocPerm"
+	roles = set(frappe.get_all(table, {"parent": "Employee", "permlevel": 0, "read": 1}, pluck="role"))
+	roles -= SEES_ALL_EMPLOYEES
+	if not roles:
+		return 0
+	users = set(
+		frappe.get_all("User", {"enabled": 1, "name": ["not in", ("Administrator", "Guest")]}, pluck="name")
+	)
+	if "All" not in roles:
+		readers = set(
+			frappe.get_all("Has Role", {"parenttype": "User", "role": ["in", list(roles)]}, pluck="parent")
+		)
+		if "Desk User" in roles:
+			readers |= set(frappe.get_all("User", {"user_type": "System User"}, pluck="name"))
+		users &= readers
+	users -= set(
+		frappe.get_all(
+			"Has Role", {"parenttype": "User", "role": ["in", list(SEES_ALL_EMPLOYEES)]}, pluck="parent"
+		)
+	)
+	limited = {
+		p.user
+		for p in frappe.get_all(
+			"User Permission",
+			{"allow": "Employee"},
+			["user", "apply_to_all_doctypes", "applicable_for"],
+		)
+		if p.apply_to_all_doctypes or p.applicable_for in (None, "", "Employee")
+	}
+	return len(users - limited)
+
+
 def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 	"""What an apply needs; a dry-run reports them and goes on."""
 	problems = []
@@ -91,6 +131,8 @@ def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 	missing = sorted({c for c in conf["companies"].values() if not frappe.db.exists("Company", c)})
 	if missing:
 		problems.append(f"Companies not on this site: {', '.join(missing)}")
+	if unrestricted := _unrestricted_employee_readers():
+		problems.append(f"employee_read_unrestricted: {unrestricted} user(s)")
 	if frappe.db.get_single_value("HR Settings", "emp_created_by") != "Employee Number":
 		problems.append('HR Settings "Employee Naming By" must be "Employee Number"')
 	# Fails closed: every site needs the flag, the test runner aside.
