@@ -45,8 +45,9 @@ reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the e
 2. Dry-run (the default; everything rolled back), then read the report:
    `bench --site <site> execute vet_hrm.lark_import.run --kwargs '{"dump_dir": "<dir>", "config": "<config.json>", "report_path": "<report.json>"}'`
 3. Apply: add `"apply": 1, "confirm": "<site>"`. Refused unless config `company` names a Company of the site, HR
-   Settings "Employee Naming By" is "Employee Number" (the Employee id is the Lark staff code, `NV-ID`) and, on
-   production, site config `vet_hrm_import_allowed` is set. A second run on the same dump changes nothing; a later
+   Settings "Employee Naming By" is "Employee Number" (the Employee id is the Lark staff code, `NV-ID`) and site config
+   `vet_hrm_import_allowed` is set (every site; only the test runner goes without it). A dump of the real Base goes
+   to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same dump changes nothing; a later
    dump updates what changed in Lark and never deletes.
 
 The report holds counts, Lark record ids and Lark company names, never a person's name, e-mail, phone or number.

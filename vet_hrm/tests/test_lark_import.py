@@ -182,9 +182,14 @@ class TestApply(LarkImportCase):
 			self.run_import(apply=1, confirm="another.site")
 		with self.assertRaisesRegex(frappe.ValidationError, "config.company is not set"):
 			self.apply(config={})
-		with patch.dict(frappe.local.conf, {"vet_env": "production"}):
-			with self.assertRaisesRegex(frappe.ValidationError, "vet_hrm_import_allowed"):
-				self.apply()
+		# Outside the test runner every site needs the flag, production or not.
+		for env in ("production", "staging", None):
+			with (
+				patch.dict(frappe.flags, {"in_test": False}),
+				patch.dict(frappe.local.conf, {"vet_env": env}),
+			):
+				with self.assertRaisesRegex(frappe.ValidationError, "vet_hrm_import_allowed"):
+					self.apply()
 		frappe.db.set_single_value("HR Settings", "emp_created_by", "Naming Series")
 		with self.assertRaisesRegex(frappe.ValidationError, "Employee Number"):
 			self.apply()

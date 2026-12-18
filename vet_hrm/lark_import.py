@@ -6,8 +6,8 @@ hrms/ERPNext with a JSON report.
 - The dump is made by `scripts/dump_lark_hrm.py` (allow-listed fields only); `lark_map` maps it in pure code.
 - A dry-run is the default: the whole run in one transaction, then rolled back.
 - `apply=1` needs `confirm` equal to the site name, config `company` (an existing Company), HR Settings "Employee
-  Naming By" = "Employee Number" (the Employee id is the Lark staff code) and, on a production site, site config
-  `vet_hrm_import_allowed`. Each step commits.
+  Naming By" = "Employee Number" (the Employee id is the Lark staff code) and site config `vet_hrm_import_allowed` on
+  every site but a test run. Each step commits.
 - Steps: masters (departments, designations, branches, employment types, the leave type), employees with their
   dependants, contracts, the holiday list of the year, leave allocations with one Leave Adjustment for the days used.
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
@@ -87,7 +87,8 @@ def _problems(conf: dict, confirm: str | None) -> list[str]:
 		problems.append(f"Companies not on this site: {', '.join(missing)}")
 	if frappe.db.get_single_value("HR Settings", "emp_created_by") != "Employee Number":
 		problems.append('HR Settings "Employee Naming By" must be "Employee Number"')
-	if frappe.conf.get("vet_env") == "production" and not frappe.conf.get(FLAG):
+	# Fails closed: every site needs the flag, the test runner aside.
+	if not frappe.conf.get(FLAG) and not (frappe.flags.in_test or frappe.conf.get("vet_env") == "test"):
 		problems.append(f"site config {FLAG} is not set")
 	return problems
 
