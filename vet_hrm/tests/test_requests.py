@@ -259,17 +259,14 @@ class TestAdvance(RequestsCase):
 		frappe.set_user("Administrator")
 		return doc
 
-	def read_back(self, name: str) -> str:
-		return super().read_back(ADVANCE, name)
-
 	def test_the_requester_reads_their_own_amount_and_nobody_else_does(self):
 		doc = self.advance()
 		frappe.set_user(REQUESTER)
-		self.assertIn(str(fake.FAKE_AMOUNT), self.read_back(doc.name))
+		self.assertIn(str(fake.FAKE_AMOUNT), self.read_back(ADVANCE, doc.name))
 		frappe.set_user(OTHER)
 		self.assertEqual(frappe.get_list(ADVANCE, pluck="name"), [])
 		with self.assertRaises(frappe.PermissionError):
-			self.read_back(doc.name)
+			self.read_back(ADVANCE, doc.name)
 		frappe.set_user(MANAGER)
 		self.assertFalse(frappe.has_permission(ADVANCE, "read", doc=doc.name))
 		for reader in (HR, BOARD):
@@ -287,7 +284,7 @@ class TestAdvance(RequestsCase):
 		employee = fake.make_employee("Test Level Zero", LEVEL_0)
 		doc = self.advance(as_user=HR, employee=employee)
 		frappe.set_user(LEVEL_0)
-		text = self.read_back(doc.name)
+		text = self.read_back(ADVANCE, doc.name)
 		self.assertIn(doc.name, text)
 		self.assertNotIn(str(fake.FAKE_AMOUNT), text)
 
