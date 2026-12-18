@@ -24,6 +24,9 @@ for a Leave Type that may not go negative, `leave_refused` for any other refusal
 a half day that falls before 2027, an overlap, a type too short for its days), listed for HR. The carried records that
 overlap another Leave Application are listed in `overlaps_native_leave`.
 
+A Lark half-day, short or long leave request whose "use annual leave" cell is No is leave without pay: it is carried
+as the leave-without-pay request type and Leave Type, never deducted from annual leave.
+
 A late arrival or early leave that uses annual leave is carried as a request only. Contract of the monthly leave close
 (`leave_month.close`, leave work): it deducts 0.25 day of annual leave for every approved late-arrival or early-leave
 request with `uses_annual_leave` in the month, carried ones included; leave days reach the ledger through Leave
@@ -193,8 +196,6 @@ def _submit_leave(doc, first) -> None:
 		session, half_date = doc.session, start
 	elif saturdays := work_saturdays(doc.employee, kind.leave_type, start, end):
 		session, half_date = R.MORNING, saturdays[0]  # a Saturday is a half workday
-	# TODO: a Lark short or long leave request whose "use annual leave" cell is No may mean leave without pay, yet it
-	# is filed on the annual leave type here and deducts annual leave; HR has to say what that cell means.
 	leave = frappe.get_doc(
 		{
 			"doctype": R.LEAVE_APPLICATION,

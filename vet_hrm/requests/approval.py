@@ -339,26 +339,37 @@ def send(doctype: str, name: str) -> str:
 	return doc.status
 
 
-# TODO: nothing stops one person from deciding two steps in a row (a direct manager who is also HR, an HR Manager who
-# also holds the board role). Whether a chain must refuse that is the owner's decision; until then the rule stays as is.
+def _advance(doc, note: str | None = None) -> None:
+	"""The current decider approves the step `doc` waits on: it moves to the next step of its chain, or is approved."""
+	chain = pending_chain(doc)
+	following = chain[chain.index(doc.waiting_on) + 1 :]
+	values = {"decided_by": frappe.session.user, "decided_on": frappe.utils.now_datetime()}
+	if note:
+		values["decision_note"] = note
+	values |= _enter(doc, following[0] if following else None)
+	if not following:
+		values["status"] = R.APPROVED
+	_save(doc, **values)
+
+
 @frappe.whitelist(methods=["POST"])
 def approve(doctype: str, name: str) -> str:
-	"""The decider of the current step approves: the request moves to the next step of its chain, or is approved."""
+	"""The decider of the current step approves: the request moves to the next step of its chain, or is approved.
+	When the same user decides the next step too, that approval completes it: each such step is saved as approved by
+	them with the note "same approver as the previous step" (one Version row each), so the audit trail keeps every step.
+	Only consecutive steps: a later step another person decides still waits."""
 	doc = _load(doctype, name)
 	if doctype == REQUEST:
 		pending_chain(doc)
 	if not may_decide(doc):
 		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
-	values = {"decided_by": frappe.session.user, "decided_on": frappe.utils.now_datetime()}
-	following = ()
 	if doctype == REQUEST:
-		chain = pending_chain(doc)
-		following = chain[chain.index(doc.waiting_on) + 1 :]
-		values |= _enter(doc, following[0] if following else None)
-	if not following:
-		values["status"] = R.APPROVED
-	_save(doc, **values)
-	if following:
+		_advance(doc)
+		while doc.status == R.PENDING and waits_on(doc):
+			_advance(doc, _("Same approver as the previous step"))
+	else:
+		_save(doc, status=R.APPROVED, decided_by=frappe.session.user, decided_on=frappe.utils.now_datetime())
+	if doc.status == R.PENDING:
 		bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
 	else:
 		bell(doc, [requester_user(doc)], subject(doc, _("đã được duyệt")))

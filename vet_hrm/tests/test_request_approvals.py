@@ -147,6 +147,35 @@ class TestChain(ApprovalCase):
 		self.assertIsNone(doc.current_approver)
 		self.act(HR, approval.approve, REQUEST, doc.name)
 
+	def versions(self, name: str) -> int:
+		return frappe.db.count("Version", {"ref_doctype": REQUEST, "docname": name})
+
+	def test_one_approver_of_two_consecutive_steps_completes_both_and_keeps_the_audit(self):
+		both = fake.make_user("req-both@example.test", "HR User", "Employee")  # the manager is also HR
+		frappe.db.set_value("Employee", self.requester, "leave_approver", both)
+		doc = self.request(kind=RESIGN, session=rules.FULL_DAY)
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		sent = self.versions(doc.name)
+		self.assertEqual(self.act(both, approval.approve, REQUEST, doc.name), rules.PENDING)
+		doc.reload()
+		self.assertEqual((doc.waiting_on, doc.decided_by), (rules.CEO, both))
+		self.assertEqual(doc.decision_note, "Same approver as the previous step")
+		self.assertEqual(self.versions(doc.name) - sent, 2)  # one saved version per step
+		with self.assertRaises(frappe.PermissionError):
+			self.act(both, approval.approve, REQUEST, doc.name)  # the board still holds the CEO step
+		self.assertEqual(self.act(BOARD, approval.approve, REQUEST, doc.name), rules.APPROVED)
+
+	def test_a_later_step_that_is_not_consecutive_still_waits(self):
+		# The manager holds the board role: the first and the last step are theirs, the HR step between is not.
+		both = fake.make_user("req-qltt-board@example.test", rules.VIEWER, "Employee")
+		frappe.db.set_value("Employee", self.requester, "leave_approver", both)
+		doc = self.request(kind=RESIGN, session=rules.FULL_DAY)
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		self.assertEqual(self.act(both, approval.approve, REQUEST, doc.name), rules.PENDING)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "waiting_on"), rules.HCNS)
+		self.assertEqual(self.act(HR, approval.approve, REQUEST, doc.name), rules.PENDING)
+		self.assertEqual(self.act(both, approval.approve, REQUEST, doc.name), rules.APPROVED)
+
 	def test_sending_a_request_of_a_type_with_a_broken_chain_says_why(self):
 		doc = self.request(kind="Đi trễ")
 		frappe.db.set_value("VET Request Type", "Đi trễ", "approval_chain", "Nobody")
@@ -295,7 +324,12 @@ class TestCarryOver(ApprovalCase):
 				"recReqT001", number, "Làm việc từ xa / tại nhà", "2026-12-31T07:30", "2027-01-04T16:30"
 			),
 			fake.lark_request(
-				"recReqT002", number, "Nghỉ phép (> 3 ngày)", "2027-01-11T07:30", "2027-01-15T16:30"
+				"recReqT002",
+				number,
+				"Nghỉ phép (> 3 ngày)",
+				"2027-01-11T07:30",
+				"2027-01-15T16:30",
+				annual=True,
 			),
 			fake.lark_request(
 				"recReqT003", number, "Làm việc từ xa / tại nhà", "2026-12-21T07:30", "2026-12-21T16:30"
@@ -793,6 +827,24 @@ class TestCarriedLeave(ApprovalCase):
 		self.assertEqual(frappe.db.get_value("Leave Application", carried.leave_application, "docstatus"), 2)
 		self.assertEqual(self.carried("recLeaveT05").status, rules.APPROVED)
 		self.assertEqual(sum(self.ledger()), -1)
+
+	def test_a_lark_leave_that_does_not_use_annual_leave_is_carried_as_leave_without_pay(self):
+		record = fake.lark_request(
+			"recLeaveT16", self.NUMBER, rules.SHORT_LEAVE, "2027-01-26T07:30", "2027-01-27T16:30"
+		)  # "use annual leave" is No
+		report = self.carry([record])
+		self.assertEqual((report["created"], report["skipped"]), (1, {}))
+		carried = self.carried("recLeaveT16")
+		leave = frappe.get_doc("Leave Application", carried.leave_application)
+		self.assertEqual(
+			(carried.request_type, carried.uses_annual_leave, leave.leave_type, leave.docstatus),
+			(rules.UNPAID_LEAVE, 0, rules.UNPAID, 1),
+		)
+		self.assertFalse(
+			frappe.db.exists(
+				"Leave Ledger Entry", {"employee": self.requester, "leave_type": rules.ANNUAL_LEAVE}
+			)
+		)
 
 	def test_a_leave_over_a_saturday_deducts_the_saturday_as_a_half_day(self):
 		week = self.annual("recLeaveT11", "2027-01-11T07:30", "2027-01-16T16:30", kind=rules.OVER_3_DAYS)

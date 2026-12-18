@@ -154,6 +154,21 @@ def test_lark_request_maps_one_record():
 	assert R.ends_on_or_after(row, D(2027, 1, 8)) and not R.ends_on_or_after(row, D(2027, 1, 9))
 
 
+def _leave_record(label, annual):
+	cells = {"4M_Loại đơn từ": label, "4M_Sử dụng phép năm": "Có" if annual else "Không"}
+	return {"record_id": "recLeaveU1", "fields": cells | {"4M_Ngày bắt đầu": _ms("2027-01-04T07:30:00")}}
+
+
+def test_a_lark_leave_that_does_not_use_annual_leave_is_leave_without_pay():
+	for label in ("Nghỉ phép nửa ngày (0.5 ngày)", "Nghỉ phép (≤ 3 ngày)", "Nghỉ phép (> 3 ngày)"):
+		assert R.lark_request(_leave_record(label, annual=False))["request_type"] == R.UNPAID_LEAVE
+	assert R.lark_request(_leave_record("Nghỉ phép (> 3 ngày)", annual=True))["request_type"] == R.OVER_3_DAYS
+	# Other types keep their own, with or without annual leave.
+	assert R.lark_request(_leave_record("Đi trễ", annual=False))["request_type"] == "Đi trễ"
+	unpaid = next(k for k in R.REQUEST_TYPES if k["request_type"] == R.UNPAID_LEAVE)
+	assert unpaid["leave_type"] == R.UNPAID and R.LEAVE_TYPES[R.UNPAID]["is_lwp"]
+
+
 def test_a_request_without_an_end_reaches_no_day():
 	assert not R.ends_on_or_after({"end_at": None}, D(2027, 1, 1))
 

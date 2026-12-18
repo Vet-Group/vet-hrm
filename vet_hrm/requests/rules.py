@@ -80,6 +80,10 @@ _LEAVE = {"target": LEAVE_APPLICATION, "voids_punch": 1}
 HALF_DAY_LEAVE, SHORT_LEAVE = "Nghỉ phép nửa ngày (0.5 ngày)", "Nghỉ phép (≤ 3 ngày)"
 OVER_3_DAYS = "Nghỉ phép (trên 3 ngày)"
 LARK_LABELS = {"Nghỉ phép (> 3 ngày)": OVER_3_DAYS}
+# The annual leave types of the Base, and the type of leave without pay a Lark leave request that does not use annual
+# leave is carried as (it is never deducted from annual leave).
+ANNUAL_LEAVE_TYPES = (HALF_DAY_LEAVE, SHORT_LEAVE, OVER_3_DAYS)
+UNPAID_LEAVE = "Nghỉ việc riêng không hưởng lương"
 
 REQUEST_TYPES = (
 	_type("Tăng ca", GROUP_5, QLTT, is_overtime=1),
@@ -111,7 +115,7 @@ REQUEST_TYPES = (
 		leave_type=PAID_PERSONAL,
 		**_LEAVE,
 	),
-	_type("Nghỉ việc riêng không hưởng lương", GROUP_4, QLTT, leave_type=UNPAID, **_LEAVE),
+	_type(UNPAID_LEAVE, GROUP_4, QLTT, leave_type=UNPAID, **_LEAVE),
 	_type("Nghỉ Ốm đau (Bản thân)", GROUP_3, _QH, is_health=1, leave_type=SICK, **_LEAVE),
 	_type("Nghỉ Chăm sóc con ốm", GROUP_3, _QH, is_health=1, leave_type=CHILD_SICK, **_LEAVE),
 	_type("Nghỉ Thai sản (Lao động nữ)", GROUP_3, _HC, is_health=1, leave_type=MATERNITY, **_LEAVE),
@@ -250,16 +254,20 @@ def lark_request(record: dict) -> dict:
 	link = lark_map.MARKDOWN_LINK.fullmatch(number)
 	session = lark_map.text(cells.get("4M_Ca làm việc"))
 	label = lark_map.text(cells.get("4M_Loại đơn từ"))
+	label = LARK_LABELS.get(label, label)
+	uses_annual_leave = int(lark_map.text(cells.get("4M_Sử dụng phép năm")) == LARK_YES)
+	if label in ANNUAL_LEAVE_TYPES and not uses_annual_leave:
+		label = UNPAID_LEAVE  # a Lark leave request that does not use annual leave is leave without pay
 	return {
 		"lark_legacy_key": lark_map.legacy_key(F.REQUESTS, record["record_id"]),
 		"lark_request_no": (link.group(1) if link else number) or None,
 		"employee_number": lark_map.text(cells.get("4L_NV-ID")),
 		"lark_status": lark_map.text(cells.get("2M_Status")),
-		"request_type": LARK_LABELS.get(label, label),
+		"request_type": label,
 		"session": session if session in (MORNING, AFTERNOON, FULL_DAY) else None,
 		"start_at": _local(start),
 		"end_at": _local(end),
-		"uses_annual_leave": int(lark_map.text(cells.get("4M_Sử dụng phép năm")) == LARK_YES),
+		"uses_annual_leave": uses_annual_leave,
 		"override_cong": lark_map.number(cells.get("2M_Công được tính 2 (manual)")) or 0,
 		"sunday_cong": lark_map.number(cells.get("4F_Công công tác CN (manual)")) or 0,
 	}

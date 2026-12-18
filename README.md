@@ -143,7 +143,9 @@ Masters are written at install and by the patch `requests_setup` (`requests/leav
 
 Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) accept POST only. The direct-manager
 step uses the Employee's leave approver or the nearest Department's first enabled leave approver, then falls back
-to HR. The board handles the CEO step (HR Manager if nobody holds the board role). Nobody approves their own request:
+to HR. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
+as approved by them with the note "Same approver as the previous step" (a Version row per step); a later step that is
+not next to it still waits. Nobody approves their own request:
 a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.
 A record that was decided (approved or rejected) is cancelled, never deleted.
 The next deciders and the requester receive Frappe bell notices without amounts or reasons. Department approvers
@@ -186,7 +188,8 @@ submitted to the leave ledger. A rerun leaves it as it is; a date or type change
 reverses) and submits a new one; a withdrawn, rejected or deleted Lark row cancels it and the carried request. A
 record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
 not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
-overlap; HR files it in ERP). A full-day leave takes the first Saturday of its range as its morning half day. Late arrival and
+overlap; HR files it in ERP). A Lark half-day, short or long leave whose "use annual leave" cell is No is leave without pay: it is carried as the
+unpaid leave type and Leave Type, never deducted from annual leave. A full-day leave takes the first Saturday of its range as its morning half day. Late arrival and
 early leave using annual leave are carried as requests; the monthly leave close deducts 0.25 day for each, carried
 ones included. `overlaps_native_leave` lists carried records that overlap another Leave
 Application. An apply that fails with an unexpected error part way writes nothing.
