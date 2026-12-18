@@ -1,5 +1,6 @@
 """Office setup and fail-closed check-in safety on fictional employees only."""
 
+import importlib
 from unittest.mock import patch
 
 import frappe
@@ -118,6 +119,20 @@ class TestCheckin(IntegrationTestCase):
 		self.assertEqual(
 			tuple(frappe.db.get_value("Shift Location", checkin.LOCATION, ["latitude", "longitude"])), OFFICE
 		)
+
+	def test_go_live_refuses_while_an_employee_with_an_account_has_not_agreed(self):
+		user = make_user("checkin.waiting@example.com", "Employee")
+		frappe.db.set_value("Employee", self.people[0], "user_id", user)
+
+		def waiting() -> list:
+			return [p for p in checkin.go_live()["problems"] if self.people[0] in p and "chưa đồng ý" in p]
+
+		self.assertTrue(waiting())
+		frappe.set_user(user)
+		self.addCleanup(frappe.set_user, "Administrator")
+		checkin.give_consent(checkin.NOTICE_VERSION)
+		frappe.set_user("Administrator")
+		self.assertFalse(waiting())
 
 	def test_assign_all_dry_run_writes_nothing(self):
 		report = checkin.assign_all()
@@ -295,7 +310,7 @@ class TestStaffPunch(IntegrationTestCase):
 	def test_no_consent_means_no_punch_for_my_own_employee(self):
 		frappe.set_user(self.hr_manager)
 		before = frappe.db.count("Employee Checkin")
-		with self.assertRaisesRegex(frappe.PermissionError, "Chưa đồng ý"):
+		with self.assertRaisesRegex(frappe.PermissionError, "Chưa đồng ý.*dong-y-cham-cong"):
 			self.punch(self.boss, time=now_datetime())
 		self.assertEqual(frappe.db.count("Employee Checkin"), before)
 		self.assertTrue(
@@ -325,6 +340,37 @@ class TestStaffPunch(IntegrationTestCase):
 		frappe.set_user(make_user("checkin.nobody@example.com", "Employee"))
 		with self.assertRaises(frappe.PermissionError):
 			checkin.give_consent(notice["version"])
+
+	def consent_page(self) -> frappe._dict:
+		context = frappe._dict()
+		importlib.import_module("vet_hrm.www.dong_y_cham_cong").get_context(context)
+		return context
+
+	def test_the_consent_page_sends_a_guest_to_login(self):
+		frappe.set_user("Guest")
+		self.addCleanup(setattr, frappe.local.flags, "redirect_location", None)
+		with self.assertRaises(frappe.Redirect):
+			self.consent_page()
+		self.assertEqual(frappe.local.flags.redirect_location, f"/login?redirect-to={checkin.CONSENT_PAGE}")
+
+	def test_the_consent_page_records_consent_once_and_then_shows_it(self):
+		frappe.set_user(self.hr_manager)
+		page = self.consent_page()
+		self.assertEqual((page.employee, page.given), (self.boss, False))
+		self.assertIn("Google", page.notice)
+		checkin.give_consent(page.version)  # what its button posts
+		checkin.give_consent(page.version)
+		self.assertEqual(frappe.db.count(checkin.CONSENT, {"employee": self.boss}), 1)
+		page = self.consent_page()
+		self.assertEqual((page.employee, page.given), (self.boss, True))
+
+	def test_the_consent_page_writes_nothing_for_a_user_without_an_employee(self):
+		frappe.set_user(make_user("checkin.unbound@example.com", "Employee"))
+		page = self.consent_page()
+		self.assertEqual((page.employee, page.given), (None, False))
+		with self.assertRaises(frappe.PermissionError):
+			checkin.give_consent(page.version)
+		self.assertFalse(frappe.db.count(checkin.CONSENT))
 
 	def test_hr_manager_may_enter_a_past_punch_for_a_colleague_without_certifying_it(self):
 		theirs = self.hr_punch(self.colleague)

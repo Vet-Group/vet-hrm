@@ -126,9 +126,13 @@ Staff check in on the hrms PWA. Notes for the data-protection impact assessment 
 - Before the first location read the employee sees the notice `vet_hrm.checkin.consent_notice` (Vietnamese, version
   `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement is stored once per employee and
   notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
-- No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it, and only
-  real check-ins by the employee earn công. The PWA must call the two methods before it reads the position; that
-  front-end change belongs to the PWA patch, not to this app, and check-in stays closed until it lands.
+- The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
+  button, or says the notice was already accepted and links to `/hrms`). The PWA itself is not patched.
+- No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
+  message gives the page's address, and only real check-ins by the employee earn công. `go_live` refuses while any
+  Active employee with a user has not agreed to the current notice version, so geolocation is enabled only after
+  everyone has.
+- HR onboarding checklist: a new joiner agrees on that page before they get the PWA login.
 - Coordinates are never stored.
 
 ## Not covered yet

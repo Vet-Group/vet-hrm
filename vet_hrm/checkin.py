@@ -9,7 +9,7 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-from frappe.utils import get_datetime, getdate, now_datetime
+from frappe.utils import get_datetime, get_url, getdate, now_datetime
 from vet_erp.contract.guards import save_guard
 
 SHIFT = "VET Hanh chinh"
@@ -30,6 +30,7 @@ MOBILE = "allow_employee_checkin_from_mobile_app"
 GEOLOCATION = "allow_geolocation_tracking"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
 CONSENT = "VET Checkin Consent"
+CONSENT_PAGE = "/dong-y-cham-cong"  # vet_hrm/www: where an employee agrees to the notice
 # Bump the version when the notice changes: everyone is asked again.
 NOTICE_VERSION = "2026-12-19"
 NOTICE = (
@@ -157,6 +158,17 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 		)
 	)
 	active = frappe.get_all("Employee", filters={"status": "Active"}, pluck="name")
+	agreed = set(frappe.get_all(CONSENT, filters={"notice_version": NOTICE_VERSION}, pluck="employee"))
+	with_account = frappe.get_all(
+		"Employee", filters={"status": "Active", "user_id": ["is", "set"]}, pluck="name"
+	)
+	waiting = sorted(set(with_account) - agreed)
+	if waiting:
+		problems.append(
+			_("{0} nhân viên có tài khoản chưa đồng ý thông báo vị trí: {1}").format(
+				len(waiting), ", ".join(waiting)
+			)
+		)
 	unassigned = len(set(active) - assigned)
 	if unassigned:
 		problems.append(_("{0} nhân viên đang làm việc chưa được xếp ca {1}").format(unassigned, SHIFT))
@@ -186,7 +198,7 @@ def _is_hr_manager() -> bool:
 	return frappe.session.user == "Administrator" or "HR Manager" in frappe.get_roles()
 
 
-def _own_employee() -> str | None:
+def own_employee() -> str | None:
 	rows = frappe.get_all("Employee", filters={"user_id": frappe.session.user}, pluck="name", limit=2)
 	return rows[0] if len(rows) == 1 else None
 
@@ -194,7 +206,7 @@ def _own_employee() -> str | None:
 @frappe.whitelist(methods=["GET"])
 def consent_notice() -> dict:
 	"""The notice the app shows before its first location read, and whether the session user's employee agreed."""
-	employee = _own_employee()
+	employee = own_employee()
 	given = bool(employee) and frappe.db.get_value(CONSENT, employee, "notice_version") == NOTICE_VERSION
 	return {"version": NOTICE_VERSION, "text": _(NOTICE), "given": bool(given)}
 
@@ -202,7 +214,7 @@ def consent_notice() -> dict:
 @frappe.whitelist(methods=["POST"])
 def give_consent(version: str) -> dict:
 	"""Record that the session user's employee agreed to the notice `version` (once per version)."""
-	employee = _own_employee()
+	employee = own_employee()
 	if not employee:
 		frappe.throw(_("Tài khoản chưa gắn với nhân viên nào."), frappe.PermissionError)
 	if version != NOTICE_VERSION:
@@ -242,7 +254,10 @@ def refuse_punch_change(doc, method=None):
 			)
 		if own and frappe.db.get_value(CONSENT, doc.employee, "notice_version") != NOTICE_VERSION:
 			frappe.throw(
-				_("Chưa đồng ý thông báo về vị trí và Google: không chấm công được."), frappe.PermissionError
+				_(
+					"Chưa đồng ý thông báo về vị trí và Google: không chấm công được. Hãy đồng ý tại {0}."
+				).format(get_url(CONSENT_PAGE)),
+				frappe.PermissionError,
 			)
 		return
 	previous = frappe.db.get_value(

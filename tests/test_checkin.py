@@ -47,3 +47,9 @@ def test_the_consent_notice_names_the_recipients_and_the_consequence_of_refusing
 		if isinstance(node, ast.Assign) and node.targets[0].id == "NOTICE"
 	)
 	assert "VET ERP" in notice and "Google" in notice and "không chấm công được" in notice
+
+
+def test_the_consent_page_posts_the_agreement_and_links_on_to_the_app():
+	page = (SOURCE.parent / "www" / "dong-y-cham-cong.html").read_text(encoding="utf-8")
+	assert "/api/method/vet_hrm.checkin.give_consent" in page and 'href="/hrms"' in page
+	assert 'CONSENT_PAGE = "/dong-y-cham-cong"' in SOURCE.read_text(encoding="utf-8")
