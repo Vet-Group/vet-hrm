@@ -22,6 +22,9 @@ from vet_hrm.requests import rules as R
 REQUEST, ADVANCE = "VET HR Request", "VET Salary Advance"
 DECISION_FLAG = "vet_hrm_decision"
 _DECISION_TOKEN = object()
+# The Lark carry-over alone may rewrite what a carried request (one with `lark_legacy_key`) says, after it was sent.
+CARRY_FLAG = "vet_hrm_carry"
+_CARRY_TOKEN = object()
 DECISION_FIELDS = {
 	REQUEST: (
 		"status",
@@ -40,7 +43,7 @@ DECISION_FIELDS = {
 }
 # What the board does with an advance it does not own: it reads, never writes.
 VIEWER_RIGHTS = ("read", "print", "report")
-# What the requester typed: frozen once the request left Draft, except for HR.
+# What the requester typed: frozen for everyone once the request left Draft (the carry-over aside).
 CONTENT_FIELDS = {
 	REQUEST: ("employee", "request_type", "session", "start_at", "end_at", "uses_annual_leave", "reason"),
 	ADVANCE: ("employee", "advance_date", "kind", "amount"),
@@ -136,6 +139,12 @@ def advance_query(user=None):
 def check_save(doc) -> None:
 	"""The rules every save of a request or an advance keeps, whoever saves it."""
 	user = frappe.session.user
+	before = doc.get_doc_before_save()
+	# First, so whoever saves the form (requester, approver or HR) gets the same answer.
+	carry = doc.flags.get(CARRY_FLAG) is _CARRY_TOKEN and doc.get("lark_legacy_key")
+	if before is not None and before.status != R.DRAFT and not carry:
+		if changed := _changed(doc, before, CONTENT_FIELDS[doc.doctype]):
+			frappe.throw(_("{0} cannot change after the record was sent.").format(", ".join(changed)))
 	if not is_hr(user) and user != "Administrator" and doc.flags.get(DECISION_FLAG) is not _DECISION_TOKEN:
 		own = employee_of(user)
 		if not own or (doc.is_new() and frappe.db.get_value("Employee", own, "status") != "Active"):
@@ -145,7 +154,6 @@ def check_save(doc) -> None:
 		doc.employee = own
 	if doc.doctype == REQUEST and doc.waiting_on != R.QLTT:
 		doc.current_approver = None  # the named manager decides only their own step
-	before = doc.get_doc_before_save()
 	if doc.flags.get(DECISION_FLAG) is not _DECISION_TOKEN:
 		if before is None:
 			changed = [f for f in DECISION_FIELDS[doc.doctype] if f != "status" and doc.get(f)]
@@ -154,13 +162,6 @@ def check_save(doc) -> None:
 			changed = _changed(doc, before, DECISION_FIELDS[doc.doctype])
 		if changed:
 			frappe.throw(_("{0} change only through the approval actions.").format(", ".join(changed)))
-	if (
-		before is not None
-		and before.status != R.DRAFT
-		and doc.flags.get(DECISION_FLAG) is not _DECISION_TOKEN
-	):
-		if changed := _changed(doc, before, CONTENT_FIELDS[doc.doctype]):
-			frappe.throw(_("{0} cannot change after the record was sent.").format(", ".join(changed)))
 
 
 def _changed(doc, before, fields) -> list[str]:
@@ -363,17 +364,18 @@ def reject(doctype: str, name: str, note: str | None = None) -> str:
 @frappe.whitelist(methods=["POST"])
 def cancel(doctype: str, name: str) -> str:
 	"""The requester cancels a draft or a pending request; HR cancels any that is not cancelled yet."""
+	# The lock order of a submit: the Leave Application first, then its approval. A submit that read this approval
+	# finishes first, or waits for the cancel.
+	leave = frappe.db.get_value(REQUEST, name, "leave_application") if doctype == REQUEST else None
+	submitted = (
+		bool(leave) and frappe.db.get_value("Leave Application", leave, "docstatus", for_update=True) == 1
+	)
 	doc = _load(doctype, name)
 	doc.check_permission("read")
 	own = is_requester(doc, frappe.session.user)
 	if doc.status == R.CANCELLED or not (is_hr() or (own and doc.status in R.OPEN)):
 		frappe.throw(_("You cannot cancel this request."), frappe.PermissionError)
-	if (
-		doctype == REQUEST
-		and doc.leave_application
-		# Locked: a submit that read this approval finishes first, or waits for the cancel.
-		and frappe.db.get_value("Leave Application", doc.leave_application, "docstatus", for_update=True) == 1
-	):
+	if doctype == REQUEST and doc.leave_application and (submitted or doc.leave_application != leave):
 		frappe.throw(_("Cancel the submitted Leave Application before cancelling its approval."))
 	values = {"status": R.CANCELLED}
 	if doctype == REQUEST:
@@ -426,17 +428,22 @@ def request_leave_approval(name: str) -> str:
 	# One live approval per leave: an approval of details the leave no longer has is cancelled, so it can neither be
 	# decided later nor come back when the leave is edited back.
 	current = None
-	for row in frappe.get_all(
-		REQUEST,
-		filters={"leave_application": name, "status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]]},
-		fields=["name", "leave_fingerprint"],
-		order_by="creation asc",
+	live = [R.DRAFT, R.PENDING, R.APPROVED]
+	table = frappe.qb.DocType(REQUEST)
+	for row in (  # a locking read sees the rows a concurrent ask committed meanwhile
+		frappe.qb.from_(table)
+		.select(table.name, table.leave_fingerprint)
+		.where((table.leave_application == name) & table.status.isin(live))
+		.orderby(table.creation)
+		.for_update()
+		.run(as_dict=True)
 	):
 		if row.leave_fingerprint == fingerprint and current is None:
 			current = row.name
 			continue
 		stale = frappe.get_doc(REQUEST, row.name, for_update=True)
-		_save(stale, status=R.CANCELLED, **_enter(stale, None))
+		if stale.status in live:
+			_save(stale, status=R.CANCELLED, **_enter(stale, None))
 	if current:
 		return current
 	doc = frappe.get_doc(
@@ -457,7 +464,10 @@ def request_leave_approval(name: str) -> str:
 	if not is_hr() and not is_requester(doc, frappe.session.user):
 		frappe.throw(_("You can only file for yourself."), frappe.PermissionError)
 	doc.flags[DECISION_FLAG] = _DECISION_TOKEN
-	doc.insert(ignore_permissions=True)
+	try:
+		doc.insert(ignore_permissions=True)
+	finally:
+		doc.flags.pop(DECISION_FLAG, None)
 	send(REQUEST, doc.name)
 	return doc.name
 
@@ -468,14 +478,24 @@ def leave_awaiting_submit() -> list[dict]:
 	leave name and its dates only. Submitting stays HR's step."""
 	if not is_hr():
 		frappe.throw(_("Only HR reads this list."), frappe.PermissionError)
-	approved = frappe.get_all(
-		REQUEST,
-		filters={"status": R.APPROVED, "leave_application": ["is", "set"]},
-		pluck="leave_application",
+	from vet_hrm.requests.guards import leave_fingerprint
+
+	leave, request = frappe.qb.DocType("Leave Application"), frappe.qb.DocType(REQUEST)
+	# shortcut: the oldest 500 only, enough while HR submits daily; page it if the backlog ever grows past that.
+	rows = (
+		frappe.qb.from_(leave)
+		.join(request)
+		.on(request.leave_application == leave.name)
+		.select(leave.name, request.leave_fingerprint)
+		.where((request.status == R.APPROVED) & (leave.docstatus == 0))
+		.orderby(leave.from_date)
+		.orderby(leave.name)
+		.limit(500)
+		.run(as_dict=True)
 	)
-	return frappe.get_all(
-		"Leave Application",
-		filters={"name": ["in", approved or [""]], "docstatus": 0},
-		fields=["name", "from_date", "to_date"],
-		order_by="from_date asc, name asc",
-	)
+	listed = []
+	for row in rows:
+		doc = frappe.get_doc("Leave Application", row.name)
+		if leave_fingerprint(doc) == row.leave_fingerprint:  # an edited leave needs a new approval first
+			listed.append({"name": doc.name, "from_date": doc.from_date, "to_date": doc.to_date})
+	return listed

@@ -151,7 +151,9 @@ without pay may span Saturdays.
 
 A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
 and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as hrms
-`total_leave_days`). Asking again after an edit cancels every live approval of older details, so one stays live.
+`total_leave_days`, together with the same Leave Type's leave next to it: touching, or only Sundays and holidays
+between). A Saturday half day is the morning. Asking again after an edit cancels every live approval of older details,
+so one stays live.
 Submitting the leave (the ledger entry) stays HR's step and needs an approval of its current details; it is refused on
 a day that carries Lark leave. `leave_awaiting_submit()` (GET, HR only) lists approved leave not yet submitted, by name
 and dates.
@@ -170,9 +172,14 @@ call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key 
 unchanged records; a carried record withdrawn in Lark becomes Cancelled. The report holds only counts and record IDs.
 Run the confirmed carry-over on January 1 and reconcile it again on January 3, with HR checking unknown types and
 unmapped employee codes before payroll. The dump must use the current allow-list version and include table 37.
-Annual leave is carried only for the record IDs in `deducted_path` (a local JSON list HR confirms the Base already
-deducted); others are skipped as `annual_leave_unproven`, and an earlier copy is cancelled. The monthly leave close
-deducts only requests without a Lark legacy key. `overlaps_native_leave` lists carried records that overlap a Leave
+ERP opens with the closing 2026 leave balance, so ERP deducts the carried January leave: a carried request of a leave
+type gets a Leave Application from January 1 (same Leave Type, end and half day), linked to it as its approval and
+submitted to the leave ledger. A rerun leaves it as it is; a date or type change in Lark cancels it (the ledger entry
+reverses) and submits a new one; a withdrawn, rejected or deleted Lark row cancels it and the carried request. A
+record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
+not go negative) or `leave_refused` (for example a full Saturday or an overlap; HR files it in ERP). Late arrival and
+early leave using annual leave are carried as requests; the monthly leave close deducts 0.25 day for each, carried
+ones included. `overlaps_native_leave` lists carried records that overlap another Leave
 Application. An apply that fails part way writes nothing.
 
 ## Not covered yet

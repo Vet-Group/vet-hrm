@@ -74,7 +74,8 @@ _LEAVE = {"target": LEAVE_APPLICATION, "voids_punch": 1}
 # request of the type is filed on, its Leave Type, whether it voids the punches it covers, whether it is health data
 # (type and dates only: no reason at level 0) and the công of one session when it is not the schedule's. Types the
 # Base never used (Nghỉ Lễ Tết: holidays come from the Holiday List; Nghỉ Hằng năm: annual leave is a flag) are left
-# out. A carried Lark request of a leave type is filed on VET HR Request: the Base already deducted its leave.
+# out. A carried Lark request of a leave type stays a VET HR Request, the approval of the Leave Application that
+# deducts its leave.
 # Frappe refuses "<" and ">" in a name: the Base's label of the long leave is kept in `LARK_LABELS` for the carry-over.
 HALF_DAY_LEAVE, SHORT_LEAVE = "Nghỉ phép nửa ngày (0.5 ngày)", "Nghỉ phép (≤ 3 ngày)"
 OVER_3_DAYS = "Nghỉ phép (trên 3 ngày)"

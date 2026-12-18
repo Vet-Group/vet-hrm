@@ -239,7 +239,8 @@
    "hidden": 1,
    "label": "Leave Application",
    "options": "Leave Application",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "leave_fingerprint",
@@ -250,7 +251,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-18 20:00:00.000000",
+ "modified": "2026-12-18 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET HR Request",
