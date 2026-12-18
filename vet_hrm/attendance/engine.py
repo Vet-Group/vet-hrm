@@ -17,6 +17,7 @@ and 39.3), with these changes decided for the move to the ERP:
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from math import isfinite
 
 from vet_hrm.attendance.calendar import SATURDAY, SATURDAY_HALF_FROM, SUNDAY
 
@@ -81,16 +82,16 @@ class Punch:
 
 
 # Who recorded a check-in (set server-side by the check-in guard): the person, HR, or an import. Anything else, or
-# nothing, is not counted.
+# nothing, blocks calculation for HR review.
 SOURCES = frozenset({"self", "hr", "import"})
 
 
-def punch_from(row) -> Punch | None:
-	"""A stored check-in (`time`, `creation`, `source`, `location_valid`) as a punch, or None when it does not count.
+def punch_from(row) -> Punch:
+	"""A stored check-in as a punch; unverified provenance blocks the calculation instead of becoming absence.
 	The location verdict is the check-in guard's; it is never derived from coordinates here."""
-	if row.get("source") not in SOURCES:
-		return None
-	return Punch(row["time"], row.get("creation") or 0, location_ok=bool(row.get("location_valid")))
+	if row.get("source") not in SOURCES or row.get("location_valid") not in (0, 1):
+		raise ValueError("Unverified check-in provenance or location; HR review is required.")
+	return Punch(row["time"], row.get("creation") or 0, location_ok=bool(row["location_valid"]))
 
 
 @dataclass(frozen=True)
@@ -170,6 +171,12 @@ def _covers(request: RequestDay, session: str) -> bool:
 	return request.session in (session, FULL_DAY, "", None)
 
 
+def required_hour(value: float | None) -> float:
+	if value is None or not isfinite(value) or not 0 <= value < 24:
+		raise ValueError("Schedule hours must be finite values between 0 and 24.")
+	return value
+
+
 def _classify(punch: Punch, settings: Settings) -> tuple[date, float, str, str, int]:
 	day, hour = punch.time.date(), _hour(punch.time)
 	rows = schedule_on(day, settings)
@@ -177,11 +184,11 @@ def _classify(punch: Punch, settings: Settings) -> tuple[date, float, str, str, 
 	out_max = morning_out.out_max
 	if day.weekday() == SATURDAY and morning_out.saturday_out_max is not None:
 		out_max = morning_out.saturday_out_max
-	session = MORNING if hour < out_max else AFTERNOON
+	session = MORNING if hour < required_hour(out_max) else AFTERNOON
 	rule_in, rule_out = rows[(session, IN)], rows[(session, OUT)]
-	if rule_in.grace < hour < rule_out.grace:
+	if required_hour(rule_in.grace) < hour < required_hour(rule_out.grace):
 		kind = KTC
-	elif hour - rule_in.grace <= 0.5:
+	elif hour - required_hour(rule_in.grace) <= 0.5:
 		kind = IN
 	else:
 		kind = OUT
@@ -189,7 +196,7 @@ def _classify(punch: Punch, settings: Settings) -> tuple[date, float, str, str, 
 		kind = IN  # a late arrival, paid for the time worked instead of losing the session
 	if not punch.location_ok:
 		klass = 0
-	elif hour < rule_in.on_time or hour > rule_out.on_time:
+	elif hour < required_hour(rule_in.on_time) or hour > required_hour(rule_out.on_time):
 		klass = 1
 	else:
 		klass = 2
@@ -219,7 +226,9 @@ def _proportional(
 	"""The session's công for the time worked inside it; with annual leave the missed time is paid as leave."""
 	if annual:
 		return rule_in.session_cong
-	start, end = rule_in.on_time, rule_out.on_time
+	start, end = required_hour(rule_in.on_time), required_hour(rule_out.on_time)
+	if end <= start:
+		raise ValueError("The session end must follow its start.")
 	worked = max(0.0, min(leave, end) - max(arrive, start))
 	return rule_in.session_cong * worked / (end - start)
 
@@ -310,8 +319,8 @@ def compute(
 		if rule.deducts_beyond_missed_time and settings.missed_time_rule == PROPORTIONAL:
 			rows_on = schedule_on(day, settings)
 			rule_in, rule_out = rows_on[(session, IN)], rows_on[(session, OUT)]
-			arrive = f["ins"][0]["hour"] if in_factor else rule_in.on_time
-			leave = f["outs"][-1]["hour"] if out_factor else rule_out.on_time
+			arrive = f["ins"][0]["hour"] if in_factor else required_hour(rule_in.on_time)
+			leave = f["outs"][-1]["hour"] if out_factor else required_hour(rule_out.on_time)
 			score = _proportional(rule_in, rule_out, arrive, leave, f["annual"])
 		if day.weekday() == SATURDAY:
 			score *= schedule_on(day, settings)[(session, IN)].saturday_factor
@@ -326,7 +335,7 @@ def compute(
 		morning = _round(sum(r["score"] for r in on_day if r["session"] == MORNING))
 		afternoon = _round(sum(r["score"] for r in on_day if r["session"] == AFTERNOON))
 		request_cong = 0.0
-		if day.weekday() != SUNDAY:
+		if day.weekday() != SUNDAY and day not in holiday_set:
 			request_cong = _round(sum(r.cong for r in by_day.get(day, ()) if r.counts_as_workday))
 		saturday_cap = day.weekday() == SATURDAY and day >= settings.saturday_cap_from
 		cap = settings.saturday_day_cap if saturday_cap else DAY_CAP
@@ -342,7 +351,10 @@ def compute(
 				final=_round(min(morning + afternoon + request_cong, cap)),
 				late=any(f["late"] for f in day_facts),
 				early=any(f["early"] for f in day_facts),
-				forgot_out=any(f["first"] and f["first"]["forgot_out"] for f in day_facts),
+				forgot_out=any(
+					f["first"] and f["first"]["kind"] == IN and not f["outs"] and not f["first"]["no_credit"]
+					for f in day_facts
+				),
 				wrong_location=any(r["klass"] == 0 for r in on_day),
 				no_credit=any(r["no_credit"] or r["kind"] == KTC for r in on_day),
 				holiday=day in holiday_set,

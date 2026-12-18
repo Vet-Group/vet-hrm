@@ -160,7 +160,7 @@ def test_forgotten_check_outs_count_in_order_across_the_month():
 	month = run([at(day, "07:20") for day in days])
 	assert [d.morning for d in month.days] == [0.4, 0.4, 0.25]
 	assert [p.forgot_out for p in month.punches] == [1, 2, None]
-	assert all(d.forgot_out for d in month.days[:2]) and not month.days[2].forgot_out
+	assert all(d.forgot_out for d in month.days)
 	# The afternoon counts too, in time order.
 	month = run([at(days[0], "13:00"), at(days[0], "07:20"), at(days[1], "07:20")])
 	assert [p.forgot_out for p in month.punches] == [2, 1, None]
@@ -196,7 +196,7 @@ def test_saturday_v1_is_a_whole_day():
 def test_the_v2_afternoon_factor_zeroes_a_saturday_afternoon_when_the_morning_ends_early():
 	early_end = tuple(
 		r
-		if not (r.effective_from == base_rules.V2 and r.check == E.OUT and r.session == E.MORNING)
+		if not (r.effective_from >= base_rules.V2 and r.check == E.OUT and r.session == E.MORNING)
 		else E.ScheduleRule(r.effective_from, r.session, r.check, r.on_time, r.grace, 12.5, 12.5)
 		for r in base_rules.SCHEDULE
 	)
@@ -269,9 +269,50 @@ def test_only_check_ins_from_the_guard_count_and_location_comes_from_its_verdict
 	assert E.punch_from({**row, "source": "hr", "location_valid": 0}).location_ok is False
 	assert E.punch_from({**row, "source": "import"}) is not None
 	for source in (None, "", "other"):
-		assert E.punch_from({**row, "source": source}) is None
-	# Coordinates are never read: a row without a verdict is off site.
-	assert (
-		E.punch_from({"time": moment, "source": "self", "latitude": 10.0, "longitude": 106.0}).location_ok
-		is False
+		with pytest.raises(ValueError, match="Unverified"):
+			E.punch_from({**row, "source": source})
+	# Coordinates are never evidence of verification; missing verdict blocks instead of becoming absence.
+	with pytest.raises(ValueError, match="Unverified"):
+		E.punch_from({"time": moment, "source": "self", "latitude": 10.0, "longitude": 106.0})
+
+
+@pytest.mark.parametrize("value", [None, -1, 24, float("nan"), float("inf")])
+def test_invalid_schedule_hours_raise_before_arithmetic(value):
+	with pytest.raises(ValueError, match="Schedule hours"):
+		E.required_hour(value)
+
+
+def test_no_punch_is_distinct_from_an_unverified_punch():
+	assert run([]).day_total == 0
+	assert run([], holidays=[MON]).holiday_credit == 1
+	with pytest.raises(ValueError, match="Unverified"):
+		E.punch_from({"time": datetime(2027, 1, 4, 7, 20)})
+
+
+def test_holiday_and_paid_request_do_not_credit_the_same_day_twice():
+	leave = E.RequestDay(MON, E.FULL_DAY, "Phép năm", True, True, True, 1)
+	result = run([], [leave], holidays=[MON])
+	assert result.day_total == 0
+	assert E.month_total(result.day_total, result.holiday_credit) == 1
+
+
+def test_morning_early_leave_change_applies_from_its_actual_date():
+	assert run([at(date(2026, 11, 24), "09:45")]).punches[0].kind == E.KTC
+	assert run([at(date(2026, 11, 25), "09:45")]).punches[0].kind == E.OUT
+
+
+@pytest.mark.parametrize("row", base_rules.SCORES)
+def test_matrix_key_matches_each_of_the_33_rows_including_zero_credit(row):
+	key = (
+		row.in_factor,
+		row.out_factor,
+		row.late_early_request,
+		row.forgot_out,
+		row.annual_leave,
+		row.no_credit,
 	)
+	assert E._matrix(MON, BASE, key) == row
+
+
+def test_unmatched_matrix_key_returns_no_credit():
+	assert E._matrix(MON, BASE, (0.5, 0.5, True, None, True, False)) is None

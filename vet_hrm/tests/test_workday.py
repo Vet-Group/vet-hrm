@@ -80,6 +80,7 @@ class TestWorkday(IntegrationTestCase):
 		self.addCleanup(frappe.db.rollback, save_point="workday_test")
 		self.requests = {}
 		stubs = (
+			patch.object(workday, "assert_trusted_ingress"),
 			patch.object(workday, "_month_requests", lambda employee, month: self.requests.get(employee, [])),
 			patch.object(workday, "_holidays", lambda employee, start, end: [NEW_YEAR]),
 		)
@@ -216,10 +217,36 @@ class TestWorkday(IntegrationTestCase):
 		self.assertEqual(result.days[1].morning, 0.5)
 
 	def test_only_guarded_check_ins_count_and_off_site_ones_score_nothing(self):
-		punch(self.own, "2027-01-04 07:20:00", source=None)  # not recorded through the check-in guard
 		punch(self.own, "2027-01-04 07:30:00", location_valid=0)
 		punch(self.own, "2027-01-04 11:35:00", source="hr")
 		employee = frappe._dict(name=self.own, date_of_joining="2026-06-01", relieving_date=None)
 		result = workday.compute_for(employee, MONTH, workday.settings())
 		self.assertEqual([(p.punch.time.minute, p.klass) for p in result.punches], [(30, 0), (35, 1)])
 		self.assertTrue(result.days[1].wrong_location)
+
+	def test_unverified_checkin_blocks_month_instead_of_becoming_absence(self):
+		punch(self.own, "2027-01-04 07:20:00", source=None)
+		with self.assertRaisesRegex(ValueError, "Unverified"):
+			workday.recompute(MONTH)
+
+	def test_untrusted_ingress_blocks_recompute_and_lock(self):
+		with patch.object(
+			workday, "assert_trusted_ingress", side_effect=frappe.ValidationError("Untrusted ingress")
+		):
+			with self.assertRaises(frappe.ValidationError):
+				workday.recompute(MONTH)
+			with self.assertRaises(frappe.ValidationError):
+				workday.lock(MONTH)
+
+	def test_locked_workdays_cannot_be_deleted(self):
+		workday.recompute(MONTH)
+		workday.lock(MONTH)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(workday.DOCTYPE, self.record(self.own).name)
+
+	def test_calculated_totals_cannot_be_forged_by_saving(self):
+		workday.recompute(MONTH)
+		doc = self.record(self.own)
+		doc.day_total = 12
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()

@@ -16,7 +16,7 @@ DAY_FLOATS = ("morning", "afternoon", "punch_total", "request_cong", "day_cap", 
 DAY_FLAGS = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
 TOTALS = ("punch_total", "day_total", "holiday_credit")
 # Employee Checkin fields owned by the check-in module (its save guard sets them server-side).
-CHECKIN_SOURCE, CHECKIN_LOCATION_VALID = "source", "location_valid"
+CHECKIN_SOURCE, CHECKIN_LOCATION_VALID = "custom_vet_source", "custom_vet_location_ok"
 
 
 def install() -> None:
@@ -148,6 +148,26 @@ def _employees(start, end) -> list:
 	]
 
 
+def assert_trusted_ingress() -> None:
+	try:
+		from vet_hrm.checkin import assert_trusted_ingress as check
+	except ImportError:
+		frappe.throw(_("Trusted check-in ingress is not installed; workday calculation is blocked."))
+	check()
+
+
+def serialize_month_write() -> None:
+	# One installed, app-owned row serializes recompute, lock and manual edits until the transaction commits.
+	if not frappe.db.get_value(
+		"VET Schedule Rule",
+		{"parent": SETTINGS, "parenttype": SETTINGS},
+		"name",
+		order_by="idx asc",
+		for_update=True,
+	):
+		frappe.throw(_("Workday schedule is not installed."))
+
+
 def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
 	"""The engine's result for one employee (a row of `_employees`) and month."""
 	start, end = calendar.month_bounds(month)
@@ -226,6 +246,8 @@ def recompute(month: str) -> dict:
 	"""Recompute every employee's record of `month` from today's data; a record whose result did not change is not
 	saved. HR's extra công and override stay. Refused once the month is locked."""
 	start, end = calendar.month_bounds(month)
+	assert_trusted_ingress()
+	serialize_month_write()
 	if is_locked(month):
 		frappe.throw(_("The workdays of {0} are locked.").format(month))
 	rules = settings()
@@ -234,15 +256,18 @@ def recompute(month: str) -> dict:
 		totals, days = _values(compute_for(employee, month, rules))
 		name = frappe.db.get_value(DOCTYPE, {"employee": employee.name, "month": month})
 		if not name:
-			frappe.get_doc(
+			doc = frappe.get_doc(
 				{"doctype": DOCTYPE, "employee": employee.name, "month": month, **totals, "days": days}
-			).insert(ignore_permissions=True)
+			)
+			doc.flags.workday_calculation = True
+			doc.insert(ignore_permissions=True)
 			counts["created"] += 1
 			continue
 		doc = frappe.get_doc(DOCTYPE, name)
 		if _stored(doc) == (totals, days):
 			counts["unchanged"] += 1
 			continue
+		doc.flags.workday_calculation = True
 		doc.update(totals)
 		doc.set("days", days)
 		doc.save(ignore_permissions=True)
@@ -253,7 +278,7 @@ def recompute(month: str) -> dict:
 def enqueue_recompute(month: str) -> None:
 	frappe.enqueue(
 		"vet_hrm.attendance.workday.recompute",
-		queue="default",
+		queue="resolve",
 		job_id=f"vet_hrm:workday:{month}",
 		deduplicate=True,
 		month=month,
@@ -282,6 +307,7 @@ def _month(month: str) -> str:
 def recompute_month(month: str) -> None:
 	"""HR: queue the recompute of a month that is not locked."""
 	frappe.only_for(("HR Manager", "HR User"))
+	assert_trusted_ingress()
 	if is_locked(_month(month)):
 		frappe.throw(_("The workdays of {0} are locked.").format(month))
 	enqueue_recompute(month)
@@ -291,6 +317,8 @@ def recompute_month(month: str) -> None:
 def lock(month: str) -> int:
 	"""HR Manager: lock every record of a month (payroll reads it from then on); returns how many were locked."""
 	frappe.only_for("HR Manager")
+	assert_trusted_ingress()
+	serialize_month_write()
 	names = frappe.get_all(DOCTYPE, filters={"month": _month(month), "locked": 0}, pluck="name")
 	for name in names:
 		# Not a save: a locked record refuses saves, this is the one way in.

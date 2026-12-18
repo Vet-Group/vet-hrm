@@ -2,6 +2,7 @@
 2026-12-18: company rules, no personal data. They seed `VET HR Settings`; HR edits them there afterwards.
 """
 
+from dataclasses import replace
 from datetime import date
 
 from vet_hrm.attendance.engine import AFTERNOON, FULL_DAY, IN, MORNING, OUT, ScheduleRule, ScoreRule
@@ -18,10 +19,20 @@ SCHEDULE = (
 	ScheduleRule(V1, AFTERNOON, OUT, on_time=16.4999, grace=15.0, out_max=23.9),
 	ScheduleRule(V1, FULL_DAY, session_cong=1.0),
 	ScheduleRule(V2, MORNING, IN, on_time=7.5167, grace=8.0166),
-	ScheduleRule(V2, MORNING, OUT, on_time=11.4999, grace=9.5, out_max=12.5, saturday_out_max=23.9),
+	ScheduleRule(V2, MORNING, OUT, on_time=11.4999, grace=10.0, out_max=12.5, saturday_out_max=23.9),
 	ScheduleRule(V2, AFTERNOON, IN, on_time=13.0167, grace=13.5166, saturday_factor=0.0),
 	ScheduleRule(V2, AFTERNOON, OUT, on_time=16.4999, grace=15.0, out_max=23.9, saturday_factor=0.0),
 	ScheduleRule(V2, FULL_DAY, session_cong=1.0, saturday_factor=0.5),
+)
+
+SCHEDULE += tuple(
+	replace(
+		row,
+		effective_from=date(2026, 11, 25),
+		grace=9.5 if row.session == MORNING and row.check == OUT else row.grace,
+	)
+	for row in SCHEDULE
+	if row.effective_from == V2
 )
 
 # (in factor, out factor, late/early request, forgot-out ordinal, annual leave, no credit, công, deducts beyond the

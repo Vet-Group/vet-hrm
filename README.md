@@ -138,7 +138,7 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
   reads only their own (`has_permission` and `permission_query_conditions` of the app). A change of the total clears
   the employee's confirmation.
 - Jobs: every night the current month is recomputed, and the previous one while it has records and is not locked
-  (queue `default`, one job per month). HR queues a recompute with the POST method
+  (queue `resolve`, one job per month). HR queues a recompute with the POST method
   `vet_hrm.attendance.workday.recompute_month`; HR Manager locks a month with `vet_hrm.attendance.workday.lock`, after
   which recompute and edits are refused. A recompute keeps HR's extra and override and saves nothing that did not
   change.
@@ -158,7 +158,17 @@ Where the app differs from the Base on purpose:
   its own month, never a Sunday (a Sunday holiday gets a compensatory day in the Holiday List), and only dates the
   person was employed; a Saturday holiday counts 0.5 from 2026-11-01.
 - Request công comes per day, so a request over several days no longer adds its whole công to each day.
-- Punches off site score nothing, as in the Base, but hrms refuses them at check-in once geolocation is on.
+- Check-ins must have trusted server provenance. The check-in module owns `custom_vet_source` (self/hr/import),
+  `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks recomputation instead
+  of turning into unpaid absence. Off-site punches retain class 0. Coordinates are not read.
+- Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. Its current implementation intentionally
+  refuses: asynchronous GPS cleanup is not trusted ingress. Until the synchronous check-in route and legacy audit
+  land, these operations are blocked even if the custom fields exist. There is no setting bypass.
+- A public holiday and a paid request cannot credit the same date twice.
+
+Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.
+The combined check-in/request/access-baseline bench has not been verified. H3 holiday handling and the missing-punch
+assumption of scheduled start/end are provisional policy choices, not HR sign-off. This draft is not payroll-ready.
 
 ## Not covered yet
 
