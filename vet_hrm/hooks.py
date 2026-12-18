@@ -23,7 +23,8 @@ after_install = "vet_hrm.setup.install"
 # --- payroll setup (end) ---
 
 # --- check-in: positions of mobile check-ins dropped once hrms has checked the geofence (begin) ---
-# Only an enqueue inside the save of the hrms record; the job clears the position (vet_hrm.checkin).
+# Only an enqueue inside the save of the hrms record; after the commit the job keeps the distance and drops the
+# position (vet_hrm.checkin).
 doc_events = {
 	"Employee Checkin": {"after_insert": "vet_hrm.checkin.clear_coordinates_later"},  # check-in
 }

@@ -177,9 +177,7 @@ class TestCheckin(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.GEOLOCATION), 0)
 
 	def test_a_check_in_inside_200_m_is_kept_and_one_outside_is_refused(self):
-		self.set_office()
-		checkin.assign_all(apply=1)
-		checkin.go_live(apply=1)
+		self.live()
 		with self.assertRaises(CheckinRadiusExceededError):
 			self.punch(self.people[0], FAR)
 		evening = self.punch(self.people[0], NEAR, time="2027-01-04 21:00:00")
@@ -189,27 +187,68 @@ class TestCheckin(IntegrationTestCase):
 		kept = self.punch(self.people[0], NEAR)
 		self.assertEqual(kept.shift, checkin.SHIFT)
 
-	def test_the_position_is_dropped_after_the_insert(self):
+	def live(self):
 		self.set_office()
 		checkin.assign_all(apply=1)
 		checkin.go_live(apply=1)
+
+	def stored(self, name: str) -> dict:
+		return frappe.db.get_value(
+			"Employee Checkin",
+			name,
+			["latitude", "longitude", "geolocation", "custom_vet_distance_m", "custom_vet_location_ok"],
+			as_dict=True,
+		)
+
+	def test_hrms_needs_the_position_in_validate_so_it_cannot_be_dropped_before(self):
+		# before_insert runs before validate (frappe Document.insert): a position emptied there is refused by hrms.
+		self.live()
+		with self.assertRaisesRegex(frappe.ValidationError, "Latitude and longitude"):
+			self.punch(self.people[0], (0, 0))
+
+	def test_the_insert_queues_the_job_that_keeps_only_the_distance(self):
+		self.live()
+		errors = frappe.db.count("Error Log")
 		with patch("frappe.enqueue") as enqueue:
 			kept = self.punch(self.people[0], NEAR)
 		enqueue.assert_any_call(
 			checkin.CLEAR_JOB, queue="short", checkin=kept.name, enqueue_after_commit=True
 		)
-		self.assertTrue(frappe.db.get_value("Employee Checkin", kept.name, "geolocation"))
 		checkin.clear_coordinates(kept.name)
-		row = frappe.db.get_value(
-			"Employee Checkin", kept.name, ["latitude", "longitude", "geolocation"], as_dict=True
-		)
+		row = self.stored(kept.name)
 		self.assertEqual((row.latitude, row.longitude, row.geolocation), (0, 0, None))
-		self.assertEqual(frappe.db.get_value("Employee Checkin", kept.name, "employee"), self.people[0])
+		self.assertTrue(28 <= row.custom_vet_distance_m <= 38, row.custom_vet_distance_m)
+		self.assertEqual(row.custom_vet_location_ok, 1)
+		checkin.clear_coordinates(kept.name)  # again: nothing left to drop, the distance stays
+		self.assertEqual(self.stored(kept.name), row)
+		versions = frappe.get_all(
+			"Version", filters={"ref_doctype": "Employee Checkin", "docname": kept.name}, pluck="data"
+		)
+		self.assertEqual([v for v in versions if "1.0003" in v or "100.0" in v], [])
+		self.assertEqual(frappe.db.count("Error Log"), errors)
+
+	def test_the_sweep_drops_every_position_left(self):
+		self.live()
+		first = self.punch(self.people[0], NEAR)
+		frappe.db.set_single_value(
+			"HR Settings", checkin.GEOLOCATION, 0
+		)  # a check-in kept without the geofence
+		far = self.punch(self.people[1], FAR)
+		checkin.clear_coordinates()
+		self.assertEqual(self.stored(first.name).custom_vet_location_ok, 1)
+		row = self.stored(far.name)
+		self.assertEqual((row.latitude, row.longitude, row.geolocation), (0, 0, None))
+		self.assertEqual(row.custom_vet_location_ok, 0)
+		self.assertGreater(row.custom_vet_distance_m, 1000)
+
+	def test_distance_fields_are_read_only_for_staff(self):
+		meta = frappe.get_meta("Employee Checkin")
+		for field in ("custom_vet_distance_m", "custom_vet_location_ok"):
+			self.assertEqual((meta.get_field(field).permlevel, meta.get_field(field).read_only), (1, 1))
+		self.assertEqual(checkin.place_check(self.people[0], "2027-01-04", 0, 0), (None, 0))
 
 	def test_auto_attendance_makes_no_attendance(self):
-		self.set_office()
-		checkin.assign_all(apply=1)
-		checkin.go_live(apply=1)
+		self.live()
 		self.punch(self.people[0], NEAR)
 		before = frappe.db.count("Attendance")
 		with patch.object(

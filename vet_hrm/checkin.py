@@ -13,14 +13,20 @@ switch that opens check-in to staff.
   holds an active assignment of another shift is listed and left alone. A second run changes nothing.
 - `go_live` turns on check-in from the mobile app and, unless `geolocation=0`, the geofence (hrms then refuses a
   check-in without a position or more than the location's radius away). Run it only after the employee notice.
-- The position of a check-in is needed only for the geofence check: once the check-in is saved, a job sets its
-  latitude, longitude and geolocation back to empty, so no position of a person is kept.
+- The position of a check-in is needed only for the geofence check. hrms validates it in `validate` and writes the row
+  with the position; this app may not change a record of hrms inside its save (child-app contract: only an enqueue or a
+  check-and-raise guard). So right after the commit a job keeps the distance to the shift location and whether it was
+  inside the radius (`custom_vet_distance_m`, `custom_vet_location_ok`) and empties latitude, longitude and
+  geolocation. `clear_coordinates()` with no argument sweeps every check-in still holding a position.
+- `place_check` is the distance rule on its own, for a check-in page of VET that would never store the position.
 """
 
 from datetime import date
 
 import frappe
-from frappe.utils import getdate
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+from frappe.utils import flt, getdate
+from hrms.hr.utils import get_distance_between_coordinates
 
 SHIFT = "VET Hanh chinh"
 LOCATION = "DD01"
@@ -39,10 +45,33 @@ SHIFT_TYPE = {
 MOBILE = "allow_employee_checkin_from_mobile_app"
 GEOLOCATION = "allow_geolocation_tracking"
 CLEAR_JOB = "vet_hrm.checkin.clear_coordinates"
+POSITION = {"latitude": 0, "longitude": 0, "geolocation": None}
+# Level 1 of Employee Checkin: the Employee role reads it and only HR writes it, so a person cannot mark a punch valid.
+FIELDS = {
+	"Employee Checkin": [
+		{
+			"fieldname": "custom_vet_distance_m",
+			"label": "Khoảng cách tới nơi chấm công (m)",
+			"fieldtype": "Int",
+			"read_only": 1,
+			"permlevel": 1,
+			"insert_after": "longitude",
+		},
+		{
+			"fieldname": "custom_vet_location_ok",
+			"label": "Trong phạm vi chấm công",
+			"fieldtype": "Check",
+			"read_only": 1,
+			"permlevel": 1,
+			"insert_after": "custom_vet_distance_m",
+		},
+	]
+}
 
 
 def install():
 	"""Create what is missing, never change what exists (HR may have typed the coordinates or edited the shift)."""
+	create_custom_fields(FIELDS, update=True)
 	if not frappe.db.exists("Shift Type", SHIFT):
 		frappe.get_doc({"doctype": "Shift Type", "name": SHIFT, **SHIFT_TYPE}).insert(ignore_permissions=True)
 	if not frappe.db.exists("Shift Location", LOCATION):
@@ -144,10 +173,58 @@ def clear_coordinates_later(doc, method=None):
 	frappe.enqueue(CLEAR_JOB, queue="short", checkin=doc.name, enqueue_after_commit=True)
 
 
-def clear_coordinates(checkin: str):
-	frappe.db.set_value(
-		"Employee Checkin",
-		checkin,
-		{"latitude": 0, "longitude": 0, "geolocation": None},
-		update_modified=False,
+def place_check(employee: str, time, latitude, longitude) -> tuple[int | None, int]:
+	"""Metres from the location of the employee's shift on that day, and 1 when inside its radius; (None, 0) without a
+	position or without a located shift."""
+	if not (flt(latitude) or flt(longitude)):
+		return None, 0
+	day = getdate(time)
+	located = frappe.get_all(
+		"Shift Assignment",
+		filters={
+			"employee": employee,
+			"docstatus": 1,
+			"status": "Active",
+			"start_date": ["<=", day],
+			"shift_location": ["is", "set"],
+		},
+		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", day]],
+		pluck="shift_location",
+		limit=1,
+	)
+	if not located:
+		return None, 0
+	place = frappe.db.get_value(
+		"Shift Location", located[0], ["latitude", "longitude", "checkin_radius"], as_dict=True
+	)
+	metres = round(
+		get_distance_between_coordinates(place.latitude, place.longitude, flt(latitude), flt(longitude))
+	)
+	return metres, int(metres <= place.checkin_radius)
+
+
+def clear_coordinates(checkin: str | None = None):
+	"""Keep the distance and the in-radius flag of a check-in and drop its position; every check-in still holding a
+	position when `checkin` is not given."""
+	names = [checkin] if checkin else _with_position()
+	for name in names:
+		row = frappe.db.get_value(
+			"Employee Checkin", name, ["employee", "time", "latitude", "longitude"], as_dict=True
+		)
+		if not row:
+			continue
+		metres, inside = place_check(row.employee, row.time, row.latitude, row.longitude)
+		values = dict(POSITION)
+		if metres is not None:  # a second run finds no position and keeps the first result
+			values.update(custom_vet_distance_m=metres, custom_vet_location_ok=inside)
+		frappe.db.set_value("Employee Checkin", name, values, update_modified=False)
+
+
+def _with_position() -> list:
+	table = frappe.qb.DocType("Employee Checkin")
+	return (
+		frappe.qb.from_(table)
+		.select(table.name)
+		.where((table.latitude != 0) | (table.longitude != 0) | table.geolocation.isnotnull())
+		.run(pluck=True)
 	)
