@@ -31,7 +31,15 @@ PAY_DOCTYPES = (
 GRIEVANCE = "Employee Grievance"
 # DocTypes whose permission rules vet_hrm writes in full: Custom DocPerm replaces every standard rule of a DocType, so
 # the role Employee (and Employee Self Service, which hrms re-adds on migrate) loses its read here.
-FULL_RULES = (*PAY_DOCTYPES, GRIEVANCE)
+EXTRA_PAY_DOCTYPES = (
+	"Employee Promotion",
+	"Employee Benefit Application",
+	"Employee Benefit Claim",
+	"Employee Benefit Ledger",
+	"Employee Other Income",
+)
+BANK_REQUEST = "Bank Details Change Request"
+FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE)
 
 FIELDS = {
 	"Employee": {
@@ -39,6 +47,10 @@ FIELDS = {
 			"date_of_birth",
 			"cell_number",
 			"personal_email",
+			"prefered_email",
+			"bio",
+			"reason_for_leaving",
+			"education",
 			"permanent_address",
 			"current_address",
 			"person_to_be_contacted",
@@ -50,6 +62,16 @@ FIELDS = {
 		PAY: ("ctc", "salary_mode"),
 		BANK: ("bank_name", "bank_ac_no", "iban"),
 	},
+	"Employee Education": {
+		PII: ("school_univ", "qualification", "level", "year_of_passing", "class_per", "maj_opt_subj")
+	},
+	"Employee Promotion": {PAY: ("current_ctc", "revised_ctc")},
+	BANK_REQUEST: {BANK: ("bank_name", "bank_ac_no", "iban")},
+	"Employee Benefit Application": {PAY: ("max_benefits", "remaining_benefit", "total_amount")},
+	"Employee Benefit Application Detail": {PAY: ("max_benefit_amount", "amount")},
+	"Employee Benefit Claim": {PAY: ("max_amount_eligible", "claimed_amount", "yearly_benefit")},
+	"Employee Benefit Ledger": {PAY: ("yearly_benefit", "amount")},
+	"Employee Other Income": {PAY: ("amount",)},
 	GRIEVANCE: {PII: ("description", "cause_of_grievance", "resolution_detail")},
 	"Salary Slip": {
 		PAY: (
@@ -139,6 +161,8 @@ REPORT_ROLES = {
 	"Employee Leave Balance": HR,
 	"Employee Leave Balance Summary": HR,
 	"Employee Advance Summary": _PAY_READERS,
+	# Joins Salary Slip despite declaring Timesheet as its reference DocType.
+	"Project Profitability": HR,
 	"Salary Register": _PAY_READERS,
 	"Salary Payments Based On Payment Mode": _PAY_READERS,
 	"Income Tax Computation": _PAY_READERS,

@@ -317,6 +317,38 @@ class TestAccess(IntegrationTestCase):
 			self.assertNotIn(self.words, body, print_format)
 			self.assert_no_bank(body, str(print_format))
 
+	def test_new_holders_keep_pay_bank_and_personal_values_behind_levels(self):
+		checks = {
+			"Employee Promotion": "current_ctc",
+			"Employee Benefit Application": "total_amount",
+			"Employee Benefit Claim": "claimed_amount",
+			"Employee Benefit Ledger": "amount",
+			"Employee Other Income": "amount",
+			A.BANK_REQUEST: "bank_ac_no",
+		}
+		for doctype, field in checks.items():
+			self.assertGreaterEqual(frappe.get_meta(doctype).get_field(field).permlevel, A.PAY, doctype)
+			self.assertFalse(frappe.has_permission(doctype, "read", user=LIMITED), doctype)
+		for field in ("prefered_email", "bio", "reason_for_leaving", "education"):
+			self.assertEqual(frappe.get_meta("Employee").get_field(field).permlevel, A.PII, field)
+		self.assertEqual(frappe.get_meta("Employee Education").get_field("school_univ").permlevel, A.PII)
+
+	def test_project_profitability_runs_only_for_hr(self):
+		from frappe.desk.query_report import get_report_doc
+
+		frappe.set_user(VIEWER)
+		with self.assertRaises(frappe.PermissionError):
+			get_report_doc("Project Profitability")
+		frappe.set_user(HR)
+		self.assertEqual(get_report_doc("Project Profitability").name, "Project Profitability")
+
+	def test_employee_birth_date_copy_to_user_is_a_documented_dependency(self):
+		employee = frappe.get_doc("Employee", self.mine)
+		employee.date_of_birth = "1991-02-03"
+		employee.save(ignore_permissions=True, ignore_version=False)
+		self.assertEqual(str(frappe.db.get_value("User", LIMITED, "birth_date")), "1991-02-03")
+		self.assertEqual(frappe.get_meta("User").get_field("birth_date").permlevel, 0)
+
 	def test_global_search_finds_no_phone(self):
 		phone = fake_phone()
 		frappe.db.set_value("Employee", self.other, "cell_number", phone)
@@ -326,26 +358,256 @@ class TestAccess(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		self.assertNotIn(phone, json.dumps(search(phone), default=str))
 
-	def test_revert_gives_back_the_standard_rules_and_apply_restores(self):
+	def setter_value(self, doctype: str, field: str | None, prop: str):
+		where = {"doc_type": doctype, "property": prop}
+		where |= {"field_name": field} if field else {"doctype_or_field": "DocType"}
+		return frappe.db.get_value("Property Setter", where, "value")
+
+	def forget_setters(self, *setters) -> None:
+		"""Leave the site as the other tests expect (the class shares one transaction): the setters made before apply
+		go, then apply writes the baseline and its journal again."""
+		for doctype, field, prop in setters:
+			where = {"doc_type": doctype, "property": prop}
+			where |= {"field_name": field} if field else {"doctype_or_field": "DocType"}
+			frappe.db.delete("Property Setter", where)
+		frappe.clear_cache()
+		access.apply()
+
+	def journaled_setters(self) -> list[dict]:
+		entries = json.loads(frappe.db.get_global(access.access_restore.KEY) or "[]")
+		return [entry for entry in entries if entry["doctype"] == "Property Setter"]
+
+	def test_a_setter_already_at_the_baseline_value_stays_out_of_the_journal_and_survives_revert(self):
 		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
-		make_property_setter(
-			"Employee", "cell_number", "label", "Access test label", "Data"
-		)  # not the baseline's
 		access.revert()
-		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").label, "Access test label")
-		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").permlevel, 0)
-		self.assertEqual(frappe.get_meta("Employee").track_changes, 1)
-		self.assertFalse(frappe.db.exists("Custom DocPerm", {"parent": "Salary Slip"}))
-		self.assertIn("Employee", {p.role for p in frappe.get_meta("Salary Slip").permissions})
-		self.assertEqual(frappe.get_meta("Salary Slip").get_field("net_pay").permlevel, 0)
-		self.assertFalse(frappe.db.exists("Custom Role", {"report": "Salary Register"}))
+		make_property_setter("Salary Slip", None, "track_views", 1, "Check", for_doctype=True)
 		access.apply()
-		self.assertEqual(access.current_rules("Salary Slip"), access.rule_set("Salary Slip"))
-		self.assertEqual(frappe.get_meta("Salary Slip").get_field("net_pay").permlevel, A.PAY)
-		self.assertTrue(frappe.db.exists("Custom Role", {"report": "Salary Register"}))
+		self.assertFalse(
+			[
+				e
+				for e in self.journaled_setters()
+				if e["filters"].get("property") == "track_views" and e["filters"]["doc_type"] == "Salary Slip"
+			]
+		)
+		access.revert()
+		self.assertEqual(self.setter_value("Salary Slip", None, "track_views"), "1")
+		self.forget_setters(("Salary Slip", None, "track_views"))
+
+	def test_the_journal_holds_only_setters_the_baseline_wrote_with_their_previous_value(self):
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+		access.revert()
+		make_property_setter(
+			"Employee", "cell_number", "permlevel", 3, "Int", validate_fields_for_doctype=False
+		)
+		make_property_setter("Employee", "cell_number", "label", "Access test label", "Data")
+		self.assertIsNone(self.setter_value("Employee", "date_of_birth", "permlevel"))
+		access.apply()
+		journal = {
+			(e["filters"]["doc_type"], e["filters"].get("field_name"), e["filters"]["property"]): e["rows"]
+			for e in self.journaled_setters()
+		}
+		wanted = {(d, f, p) for d, f, p, _ in access.wanted_properties()}
+		self.assertLessEqual(
+			{(d, f, p) for d, f, p in journal}, wanted
+		)  # no label, nothing outside the baseline
+		self.assertEqual([row["value"] for row in journal[("Employee", "cell_number", "permlevel")]], ["3"])
+		self.assertEqual(journal[("Employee", "date_of_birth", "permlevel")], [])  # created by the baseline
+		access.revert()
+		self.assertEqual(self.setter_value("Employee", "cell_number", "permlevel"), "3")
+		self.assertIsNone(self.setter_value("Employee", "date_of_birth", "permlevel"))
+		self.assertEqual(self.setter_value("Employee", "cell_number", "label"), "Access test label")
+		self.forget_setters(("Employee", "cell_number", "permlevel"), ("Employee", "cell_number", "label"))
+
+	def test_revert_skips_a_scope_changed_since_apply_and_restores_the_rest(self):
+		custom_role = frappe.get_doc("Custom Role", {"report": "Salary Register"})
+		custom_role.append("roles", {"role": "Accounts Manager"})  # an administrator's change after apply
+		custom_role.save(ignore_permissions=True)
+		drifted = access.revert()
+		self.assertEqual(drifted, ['Custom Role {"report": "Salary Register"}'])
+		self.assertIn(
+			"Accounts Manager",
+			frappe.get_all(
+				"Has Role", {"parenttype": "Custom Role", "parent": custom_role.name}, pluck="role"
+			),
+		)
+		self.assertEqual(
+			frappe.get_meta("Employee").get_field("cell_number").permlevel, 0
+		)  # the rest came back
+		kept = json.loads(frappe.db.get_global(access.access_restore.KEY))
+		self.assertEqual(
+			[(e["doctype"], e["filters"]) for e in kept], [("Custom Role", {"report": "Salary Register"})]
+		)
+		frappe.delete_doc("Custom Role", custom_role.name, ignore_permissions=True)
+		access.access_restore._store([])
+		access.apply()
+		self.assertEqual(access.report_roles_that_differ(), [])
+
+	def assert_refused_and_nothing_written(self, why: str):
+		permlevel = frappe.get_meta("Employee").get_field("cell_number").permlevel
+		rules = access.current_rules("Salary Slip")
+		with self.assertRaisesRegex(frappe.ValidationError, why):
+			access.revert()
+		self.assertFalse(frappe.db.exists("User", "access-tampered@example.test"))
+		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").permlevel, permlevel)
+		self.assertEqual(access.current_rules("Salary Slip"), rules)
+
+	def test_a_journal_changed_outside_the_baseline_fails_its_signature(self):
+		restore = access.access_restore
+		signed = (frappe.db.get_global(restore.KEY), frappe.db.get_global(restore.MAC_KEY))
+		entries = restore._load()
+		self.assertTrue(entries)
+		# A scope the baseline manages, its rows changed: the role Employee reading slips.
+		rules = next(
+			e
+			for e in entries
+			if e["doctype"] == "Custom DocPerm" and e["filters"] == {"parent": "Salary Slip"}
+		)
+		rules["rows"] = [
+			{"doctype": "Custom DocPerm", "parent": "Salary Slip", "role": "Employee", "read": 1}
+		]
+		frappe.db.set_global(restore.KEY, frappe.as_json(entries))  # without the signature
+		self.assert_refused_and_nothing_written("signature")
+		frappe.db.set_global(restore.MAC_KEY, "")  # and with none at all
+		self.assert_refused_and_nothing_written("signature")
+		frappe.db.set_global(restore.KEY, signed[0])
+		frappe.db.set_global(restore.MAC_KEY, signed[1])
+		self.assertTrue(restore._load())
+
+	def test_a_signed_journal_for_a_scope_the_baseline_does_not_manage_is_refused(self):
+		restore = access.access_restore
+		entries = restore._load()
+		outside = [
+			{"doctype": "Custom DocPerm", "filters": {"parent": "User"}, "rows": [], "after": ""},
+			{"doctype": "Custom Role", "filters": {"report": "General Ledger"}, "rows": [], "after": ""},
+			{
+				"doctype": "Property Setter",
+				"filters": {"doc_type": "User", "field_name": "birth_date", "property": "permlevel"},
+				"rows": [],
+				"after": "",
+			},
+		]
+		for entry in outside:
+			restore._store([*entries, entry])
+			self.assert_refused_and_nothing_written("does not manage")
+		restore._store(entries)
+
+	def test_apply_then_revert_round_trips_a_signed_journal(self):
+		restore = access.access_restore
+		self.assertTrue(frappe.db.get_global(restore.MAC_KEY))
+		before = access.current_rules("Salary Slip")
+		self.assertEqual(access.revert(), [])
+		self.assertFalse(restore._load())
+		self.assertIn("Employee", {p.role for p in frappe.get_meta("Salary Slip").permissions})
+		access.apply()
+		self.assertEqual(access.current_rules("Salary Slip"), before)
 		self.assertEqual(access.properties_that_differ(), [])
-		self.assertEqual(frappe.get_meta("Employee").track_changes, 1)
+
+	def test_a_tampered_journal_is_refused_before_anything_is_written(self):
+		restore = access.access_restore
+		entries = restore._load()
+		user_row = {
+			"doctype": "User",
+			"name": "access-tampered@example.test",
+			"email": "access-tampered@example.test",
+		}
+		tampered = [
+			[*entries, {"doctype": "User", "filters": {"name": user_row["name"]}, "rows": [user_row]}],
+			[*entries, {"doctype": "Custom DocPerm", "filters": {"parent": "Employee"}, "rows": [user_row]}],
+			[
+				*entries,
+				{
+					"doctype": "Custom DocPerm",
+					"filters": {"parent": "Employee"},
+					"rows": [
+						{"doctype": "Custom DocPerm", "parent": "Salary Slip", "role": "Employee", "read": 1}
+					],
+				},
+			],
+			[
+				*entries,
+				{
+					"doctype": "Custom Role",
+					"filters": {"report": "Salary Register"},
+					"rows": [
+						{
+							"doctype": "Custom Role",
+							"name": "x",
+							"report": "Salary Register",
+							"roles": [{"doctype": "Employee", "parenttype": "Custom Role", "parent": "x"}],
+						}
+					],
+				},
+			],
+		]
+		for case in tampered:  # signed, so these reach the scope and row checks
+			restore._store(case)
+			self.assert_refused_and_nothing_written("Access rollback refused")
+		restore._store(entries)
+
+	def test_revert_brings_back_what_was_there_before_apply(self):
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+		self.assertTrue(frappe.db.get_global(access.access_restore.KEY))
+		access.revert()
+		self.assertFalse(frappe.db.get_global(access.access_restore.KEY))
+		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").permlevel, 0)
+		self.assertIn("Employee", {p.role for p in frappe.get_meta("Salary Slip").permissions})
+		# Restrictions an administrator set before the baseline: a print role, a report role, a field level.
+		slip_format = frappe.get_all("Print Format", {"doc_type": "Salary Slip"}, pluck="name")[0]
+		print_format = frappe.get_doc("Print Format", slip_format)
+		print_format.set("roles", [{"role": "Accounts Manager"}])
+		print_format.flags.ignore_validate = True
+		print_format.save(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Custom Role",
+				"report": "Salary Register",
+				"ref_doctype": "Salary Slip",
+				"roles": [{"role": "Accounts Manager"}],
+			}
+		).insert(ignore_permissions=True)
+		make_property_setter(
+			"Employee", "cell_number", "permlevel", 3, "Int", validate_fields_for_doctype=False
+		)
+		make_property_setter("Employee", "cell_number", "label", "Access test label", "Data")
+		before_rules = access.current_rules("Salary Slip", access._table("Salary Slip"))
+		access.apply()
+		self.assertEqual(access.properties_that_differ(), [])
+		access.revert()
+		frappe.clear_cache()
+		self.assertEqual(
+			frappe.get_all("Has Role", {"parenttype": "Print Format", "parent": slip_format}, pluck="role"),
+			["Accounts Manager"],
+		)
+		self.assertEqual(
+			frappe.get_all(
+				"Has Role",
+				{
+					"parenttype": "Custom Role",
+					"parent": frappe.db.get_value("Custom Role", {"report": "Salary Register"}),
+				},
+				pluck="role",
+			),
+			["Accounts Manager"],
+		)
+		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").permlevel, 3)
+		self.assertEqual(frappe.get_meta("Employee").get_field("cell_number").label, "Access test label")
+		self.assertEqual(access.current_rules("Salary Slip", access._table("Salary Slip")), before_rules)
+		self.assertEqual(frappe.get_meta("Salary Slip").track_views, 0)
+		# The class shares one transaction: the administrator's restrictions go before apply runs again.
+		print_format.reload()
+		print_format.set("roles", [])
+		print_format.flags.ignore_validate = True
+		print_format.save(ignore_permissions=True)
+		frappe.delete_doc(
+			"Custom Role",
+			frappe.db.get_value("Custom Role", {"report": "Salary Register"}),
+			ignore_permissions=True,
+		)
+		self.forget_setters(("Employee", "cell_number", "permlevel"), ("Employee", "cell_number", "label"))
+		self.assertEqual(access.properties_that_differ(), [])
 
 	def test_a_print_format_of_employee_prints_no_personal_field_for_an_employee(self):
 		phone = fake_phone()

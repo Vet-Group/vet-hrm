@@ -29,25 +29,33 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   until the owner decides who reads pay and who pays.
 - The full permission rules of the pay DocTypes (Salary Slip, Salary Structure Assignment, Additional Salary, Payroll
   Entry, Employee Advance, Leave Encashment, Employee Incentive, Retention Bonus, Arrear, Payroll Correction, Salary
-  Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. The role Employee
-  and Employee Self Service read none of them (not even their own slip until the self-service pages), and no rule has
-  the e-mail, share or import right. A later migrate puts back what HR changed in Role Permissions Manager.
+  Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. The same HR-only
+  rules cover the other DocTypes that hold pay or bank values: Employee Promotion, Employee Benefit Application, Claim
+  and Ledger, Employee Other Income and Bank Details Change Request. The role Employee and Employee Self Service read
+  none of them (not even their own slip, benefit claim or bank change request until the self-service pages: employees
+  can no longer raise those requests in the desk), and no rule has the e-mail, share or import right. A later migrate puts back what HR changed in Role Permissions Manager.
 - Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
-  (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Amount fields leave list views and
-  standard filters; Employee phone and personal e-mail leave global search (rebuilt for Employee when that changes).
-- Release blocker: form history remains enabled. Frappe returns raw Version data without field-level filtering.
-  Synchronous restricted-history protection requires an ERP contract extension before this baseline may ship;
-  an asynchronous scrub job is not a secrecy boundary and is not implemented.
+  (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Level 7 also covers the preferred
+  e-mail (it copies the personal one), bio, reason for leaving and the education table. Amount fields leave list views
+  and standard filters; Employee phone and personal e-mail leave global search (rebuilt for Employee when that changes).
+- Release blockers outside this app (the contract allows no fix here): form history stays on and Frappe returns raw
+  Version data without field levels (https://github.com/Vet-Group/erp/issues/1421; an asynchronous scrub is not a
+  secrecy boundary and is not implemented); Employee copies the date of birth to `User.birth_date` (level 0, User keeps
+  its history); the hrms birthday and profile responses and the heatmap do not apply field levels.
 - Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
-  viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every
+  viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
+  reads Salary Slip although it is filed under Timesheet); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every
   level (Employee: HR Manager), so a share-key link or any other user gets the standard layout, which hides the levels
   they do not read. Global search drops the rows of a DocType whose personal field leaves it.
 - Settings: no payslip e-mail, payroll accounting entries not split per employee, no leave notification, no
   share-key link in desk e-mails (`attach_view_link`); views of Salary Slip and Salary Structure Assignment are logged.
 
 Rollback: `bench --site <site> execute vet_hrm.access.revert` before pinning a release without this code (roles and
-settings stay). It deletes only the Property Setters this baseline writes, at the value it writes; one that HR had set
-to another value before is overwritten by the baseline and not brought back.
+settings stay). Before `apply` first changes a permission rule set, Property Setter, report role or print-format role,
+it keeps the previous rows (configuration only, no record values) in the global `vet_hrm_access_previous_config`,
+signed with the site's encryption key. `revert` puts exactly those back, only in scopes the baseline manages and only
+where nobody changed the configuration since the last `apply` (it lists the ones it skips), and refuses the whole
+journal when its signature, a scope or a row does not check; it refuses when nothing was kept.
 
 ## hrms settings the payroll needs
 

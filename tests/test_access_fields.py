@@ -20,5 +20,5 @@ def test_no_employee_role_reads_a_pay_report():
 		assert not {"Employee", "Employee Self Service"} & set(roles), report
 
 
-def test_full_rules_cover_the_pay_doctypes_and_grievances():
-	assert set(A.FULL_RULES) == {*A.PAY_DOCTYPES, A.GRIEVANCE}
+def test_full_rules_cover_the_pay_and_bank_doctypes_and_grievances():
+	assert set(A.FULL_RULES) == {*A.PAY_DOCTYPES, *A.EXTRA_PAY_DOCTYPES, A.BANK_REQUEST, A.GRIEVANCE}

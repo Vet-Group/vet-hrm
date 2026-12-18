@@ -3,8 +3,11 @@
 - `apply`: roles, the full permission rules of the pay DocTypes and Employee Grievance, field levels, list, filter and
   global-search flags, report roles (Custom Role), print format roles, settings and read tracking. Run by a patch, at install and after
   every migrate (hrms re-syncs its standard records on migrate); it writes only what differs.
-- `revert`: removes what `apply` wrote (rules, Property Setters, Custom Roles); the roles and settings stay.
+- `revert`: puts back the rules, Property Setters, report roles and print-format roles kept before `apply` first
+  changed them (`access_restore`); the roles and settings stay.
 """
+
+import json
 
 import frappe
 from frappe.core.doctype.custom_role.custom_role import get_custom_allowed_roles
@@ -13,6 +16,7 @@ from frappe.permissions import add_permission, update_permission_property
 from frappe.utils.global_search import rebuild_for_doctype
 
 from vet_hrm import access_fields as A
+from vet_hrm import access_restore
 
 # Rights at level 0; a rule at a higher level reads and, for an HR role, writes.
 RIGHTS = {
@@ -95,6 +99,7 @@ def _write_rules(doctype: str) -> None:
 	wanted = rule_set(doctype)
 	if current_rules(doctype) == wanted:
 		return
+	access_restore.remember("Custom DocPerm", {"parent": doctype})
 	frappe.db.delete("Custom DocPerm", {"parent": doctype})
 	for role, level, rights in sorted(wanted, key=lambda rule: (rule[0], rule[1])):
 		frappe.get_doc(
@@ -145,6 +150,7 @@ def _add_level_rules() -> None:
 				"Custom DocPerm", {"parent": doctype, "role": role, "permlevel": level}
 			):
 				continue
+			access_restore.remember("Custom DocPerm", {"parent": doctype})
 			add_permission(doctype, role, permlevel=level)
 			if role in A.HR:
 				update_permission_property(doctype, role, level, "write", 1)
@@ -188,6 +194,8 @@ def _properties() -> set[str]:
 		current = _current(doctype, field, prop)
 		if current is None or current == value:
 			continue
+		where = {"field_name": field} if field else {"doctype_or_field": "DocType"}
+		access_restore.remember("Property Setter", {"doc_type": doctype, "property": prop, **where})
 		kind = "Int" if prop == "permlevel" else "Check"
 		make_property_setter(
 			doctype, field, prop, value, kind, for_doctype=field is None, validate_fields_for_doctype=False
@@ -205,6 +213,7 @@ def _report_roles() -> None:
 		doc = frappe.get_doc("Custom Role", name) if name else frappe.new_doc("Custom Role")
 		if name and sorted(r.role for r in doc.roles) == sorted(roles):
 			continue
+		access_restore.remember("Custom Role", {"report": report})
 		doc.report = report
 		doc.ref_doctype = frappe.db.get_value("Report", report, "ref_doctype")
 		doc.set("roles", [{"role": role} for role in roles])
@@ -245,6 +254,7 @@ def _set_print_format_roles(roles_of=print_roles) -> None:
 		doc = frappe.get_doc("Print Format", name)
 		if sorted(row.role for row in doc.roles) == roles:
 			continue
+		access_restore.remember("Has Role", {"parent": name, "parenttype": "Print Format"})
 		doc.set("roles", [{"role": role} for role in roles])
 		doc.flags.ignore_validate = True  # a standard format refuses a save outside a migrate
 		doc.save(ignore_permissions=True)
@@ -284,26 +294,27 @@ def apply() -> None:
 	for (doctype, field), value in A.SETTINGS.items():
 		if frappe.db.get_single_value(doctype, field) != value:
 			frappe.db.set_single_value(doctype, field, value)
+	access_restore.seal()
 
 
-def revert() -> None:
-	"""Undo `apply` (before pinning a release without it, whose next migrate would not undo it): the standard rules
-	and open print formats come back. The two roles, given to nobody, and the settings stay."""
-	setters = wanted_properties()  # read while the rules it depends on are still there
-	for doctype in A.FULL_RULES:
-		frappe.db.delete("Custom DocPerm", {"parent": doctype})
-	for doctype, level in level_rules_elsewhere():
-		if level != A.PII or doctype != "Employee":  # Employee level 7 (dependants) is the install's
-			frappe.db.delete("Custom DocPerm", {"parent": doctype, "permlevel": level})
-	# Only the setters of this baseline, at the value it wrote: other setters on the same fields (labels, HR's) stay.
-	for doctype, field, prop, value in setters:
-		where = {"doc_type": doctype, "property": prop, "value": str(value)}
-		where |= {"field_name": field} if field else {"doctype_or_field": "DocType"}
-		frappe.db.delete("Property Setter", where)
-	for name in frappe.get_all("Custom Role", {"report": ["in", list(A.REPORT_ROLES)]}, pluck="name"):
-		frappe.delete_doc("Custom Role", name, ignore_permissions=True)
-	_set_print_format_roles(lambda doctype: ())
+def managed_scopes() -> dict[str, set]:
+	"""The configuration scopes this baseline writes, which alone a rollback may write back."""
+	return {
+		"Custom DocPerm": {*A.FULL_RULES, *(doctype for doctype, _ in level_rules_elsewhere())},
+		"Property Setter": {(doctype, field, prop) for doctype, field, prop, _ in wanted_properties()},
+		"Custom Role": set(A.REPORT_ROLES),
+		"Has Role": set(_print_formats()),
+	}
+
+
+def revert() -> list[str]:
+	"""Restore the configuration kept before this baseline first changed it; keep roles and settings. A scope changed
+	since the last `apply` is left as it is and listed (its journal entry stays)."""
+	drifted = access_restore.restore(managed_scopes())
 	frappe.clear_cache()
 	for doctype, levels in A.FIELDS.items():
 		if A.PII in levels:
 			rebuild_for_doctype(doctype)
+	if drifted:
+		print(json.dumps({"skipped_as_changed_since_apply": drifted}, indent=1))
+	return drifted
