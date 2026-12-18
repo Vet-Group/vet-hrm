@@ -296,6 +296,15 @@ def employee(record: dict, rows: list[dict], conf: dict) -> tuple[dict, list[str
 		reasons.append("status")
 	elif status == "Left" and not relieved:
 		reasons.append("relieving_date")
+	# ERPNext's own Employee checks, named here instead of a bare error type at insert.
+	born = day(f.get("4M_Ngày sinh"))
+	if born and joined and born > joined:
+		reasons.append("date_of_birth_after_joining")
+	if relieved and joined and relieved < joined:
+		reasons.append("relieving_before_joining")
+	for field, cell in (("personal_email", "4M_CN-Email cá nhân"), ("company_email", "4M_CN-Email công ty")):
+		if text(f.get(cell)) and not values[field]:
+			reasons.append(f"{field}_invalid")
 	return values, reasons
 
 

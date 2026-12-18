@@ -265,3 +265,26 @@ def test_used_days_beyond_the_allocation_are_capped_and_reported(tmp_path):
 	assert planned["report"]["leave_used_exceeds_allocation"] == [
 		{"record": f"{F.LEAVE}:recLeaveTB", "reasons": ["used_exceeds_allocation"], "shortfall": 3}
 	]
+
+
+@pytest.mark.parametrize(
+	("cells", "reason"),
+	[
+		(
+			{"4M_Ngày sinh": "2021-01-01", "4M_Ngày gia nhập VET (manual)": "2020-01-06"},
+			"date_of_birth_after_joining",
+		),
+		(
+			{"4M_Tình trạng LV hiện tại": "Đã nghỉ việc", "4M_NV-Ngày nghỉ việc": "2019-12-31"},
+			"relieving_before_joining",
+		),
+		({"4M_CN-Email cá nhân": "not an address"}, "personal_email_invalid"),
+		({"4M_CN-Email công ty": "a@@example.test"}, "company_email_invalid"),
+	],
+)
+def test_erpnext_employee_rules_are_named_skip_reasons(cells, reason):
+	conf = M.config(CONFIG, date(2026, 12, 18))
+	record = copy.deepcopy(fake.TABLES[F.EMPLOYEES][0])
+	record["fields"].update(cells)
+	rows = [{"company": fake.LARK_COMPANY, "signed": None}]
+	assert M.employee(record, rows, conf)[1] == [reason]
