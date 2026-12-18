@@ -124,7 +124,9 @@ class TestDryRun(LarkImportCase):
 		# A role of its own: a bench of other apps has test users on the stock roles, which would change the count.
 		role = "Lark Import Test Reader"
 		if not frappe.db.exists("Role", role):
-			frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(ignore_permissions=True)
+			frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(
+				ignore_permissions=True
+			)
 		add_permission("Employee", role, 0)
 		update_permission_property("Employee", role, 0, "read", 1)
 		make_user("lark-import-dry-run@example.test", role)
