@@ -76,7 +76,7 @@ Config (a JSON file or a dict):
 | `transfer_status` | `Active` | Employee status for the Lark status "transfer" |
 | `leave_type` | `Phép năm` | Leave Type of the allocations (created when missing) |
 | `year` | the dump's year | year of the leave allocations and the holiday list |
-| `holiday_list_name` | `VET <year>` | Holiday List the holidays go to |
+| `holiday_list_name` | `VET <year>` | Holiday List the holidays go to; assigned to `company` from 1 January (a Holiday List Assignment, which hrms reads) unless an assignment HR made already covers the year: then it is left alone and the report counts `holiday_assignment_conflict` |
 
 Defaults decided for phase 1:
 

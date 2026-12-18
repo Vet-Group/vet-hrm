@@ -9,7 +9,8 @@ hrms/ERPNext with a JSON report.
   Naming By" = "Employee Number" (the Employee id is the Lark staff code) and site config `vet_hrm_import_allowed` on
   every site but a test run. Each step commits.
 - Steps: masters (departments, designations, branches, employment types, the leave type), employees with their
-  dependants, contracts, the holiday list of the year, leave allocations with one Leave Adjustment for the days used.
+  dependants, contracts, the holiday list of the year with its Holiday List Assignment to config `company`, leave
+  allocations with one Leave Adjustment for the days used.
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
   known record whose Lark values changed is updated; a second run on the same dump changes nothing. Nothing is deleted.
 - A record that fails is rolled back alone and reported by record id and error type.
@@ -259,7 +260,39 @@ def holidays(ctx: frappe._dict) -> None:
 		doc.save(ignore_permissions=True, ignore_version=True)
 		return "updated"
 
-	_guarded(ctx, "holidays", f"{lark_map.F.HOLIDAYS}:{year}", write)
+	if _guarded(ctx, "holidays", f"{lark_map.F.HOLIDAYS}:{year}", write) != "error":
+		_guarded(ctx, "holiday_assignment", f"{lark_map.F.HOLIDAYS}:{year}", lambda: _assign_holidays(ctx))
+
+
+def _assign_holidays(ctx: frappe._dict) -> str:
+	"""hrms finds an employee's holidays through a Holiday List Assignment (employee, else company): assign the year's
+	list to config `company` from 1 January. An assignment HR made that already covers the year is left alone."""
+	name, company, year = ctx.conf["holiday_list_name"], ctx.conf["company"], ctx.conf["year"]
+	start = date(year, 1, 1)
+	mine = {"applicable_for": "Company", "assigned_to": company, "docstatus": 1}
+	if frappe.db.exists("Holiday List Assignment", {**mine, "holiday_list": name}):
+		return "unchanged"
+	for other in frappe.get_all(
+		"Holiday List Assignment",
+		filters={**mine, "holiday_list": ["!=", name], "from_date": ["<=", date(year, 12, 31)]},
+		fields=["holiday_list", "from_date"],
+	):
+		if (
+			other.from_date >= start
+			or frappe.db.get_value("Holiday List", other.holiday_list, "to_date") >= start
+		):
+			return "holiday_assignment_conflict"
+	frappe.get_doc(
+		{
+			"doctype": "Holiday List Assignment",
+			"applicable_for": "Company",
+			"assigned_to": company,
+			"holiday_list": name,
+			"from_date": start,
+			"docstatus": 1,
+		}
+	).insert(ignore_permissions=True)
+	return "created"
 
 
 def leave(ctx: frappe._dict) -> None:

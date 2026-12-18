@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from hrms.utils.holiday_list import get_holiday_list_for_employee
 
 from vet_hrm import lark_import
 from vet_hrm import lark_map as M
@@ -26,6 +27,7 @@ DOCTYPES = (
 	"VET Employment Contract",
 	"Holiday List",
 	"Holiday",
+	"Holiday List Assignment",
 	"Leave Type",
 	"Leave Allocation",
 	"Leave Adjustment",
@@ -142,6 +144,9 @@ class TestApply(LarkImportCase):
 		holidays = frappe.get_doc("Holiday List", "VET 2026").holidays
 		self.assertEqual(len(holidays), 3)
 		self.assertEqual([h.is_half_day for h in holidays if str(h.holiday_date) == "2026-12-26"], [1])
+		self.assertEqual(summary["steps"]["holiday_assignment"], {"created": 1})
+		# hrms resolves the employee's holidays through the company assignment.
+		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2026-07-01"), "VET 2026")
 
 		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
 		self.assertEqual((allocation.docstatus, allocation.new_leaves_allocated), (1, 15))
@@ -159,6 +164,30 @@ class TestApply(LarkImportCase):
 		self.assertEqual(again["errors"], 0)
 		for step, result in again["steps"].items():
 			self.assertEqual(set(result) - {"unchanged"}, set(), step)
+
+	def test_a_holiday_assignment_of_hr_for_the_year_is_left_alone(self):
+		other = frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": "VET HRM Lark Test Other 2026",
+				"from_date": "2026-01-01",
+				"to_date": "2026-12-31",
+			}
+		).insert()
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List Assignment",
+				"applicable_for": "Company",
+				"assigned_to": COMPANY,
+				"holiday_list": other.name,
+				"from_date": "2026-01-01",
+			}
+		).submit()
+		before = frappe.db.count("Holiday List Assignment")
+		summary = self.apply()
+		self.assertEqual(summary["steps"]["holiday_assignment"], {"holiday_assignment_conflict": 1})
+		self.assertEqual(frappe.db.count("Holiday List Assignment"), before)
+		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2026-07-01"), other.name)
 
 	def test_a_changed_lark_value_updates_the_record(self):
 		self.apply()
