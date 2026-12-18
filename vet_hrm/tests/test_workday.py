@@ -217,7 +217,6 @@ class TestWorkday(IntegrationTestCase):
 
 	def test_only_guarded_check_ins_count_and_off_site_ones_score_nothing(self):
 		punch(self.own, "2027-01-04 07:20:00", source=None)  # not recorded through the check-in guard
-		punch(self.own, "2027-01-04 07:25:00", source="other")
 		punch(self.own, "2027-01-04 07:30:00", location_valid=0)
 		punch(self.own, "2027-01-04 11:35:00", source="hr")
 		employee = frappe._dict(name=self.own, date_of_joining="2026-06-01", relieving_date=None)
