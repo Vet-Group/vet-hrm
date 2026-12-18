@@ -260,3 +260,18 @@ def test_month_totals():
 def test_no_schedule_in_force_raises():
 	with pytest.raises(ValueError):
 		run([at(date(2024, 12, 31), "07:20")])
+
+
+def test_only_check_ins_from_the_guard_count_and_location_comes_from_its_verdict():
+	moment = datetime(2027, 1, 4, 7, 20)
+	row = {"time": moment, "creation": moment, "source": "self", "location_valid": 1}
+	assert E.punch_from(row) == E.Punch(moment, moment, location_ok=True)
+	assert E.punch_from({**row, "source": "hr", "location_valid": 0}).location_ok is False
+	assert E.punch_from({**row, "source": "import"}) is not None
+	for source in (None, "", "other"):
+		assert E.punch_from({**row, "source": source}) is None
+	# Coordinates are never read: a row without a verdict is off site.
+	assert (
+		E.punch_from({"time": moment, "source": "self", "latitude": 10.0, "longitude": 106.0}).location_ok
+		is False
+	)

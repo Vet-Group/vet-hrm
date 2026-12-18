@@ -15,6 +15,8 @@ HR_ROLES = frozenset({"HR Manager", "HR User"})
 DAY_FLOATS = ("morning", "afternoon", "punch_total", "request_cong", "day_cap", "day_final")
 DAY_FLAGS = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
 TOTALS = ("punch_total", "day_total", "holiday_credit")
+# Employee Checkin fields owned by the check-in module (its save guard sets them server-side).
+CHECKIN_SOURCE, CHECKIN_LOCATION_VALID = "source", "location_valid"
 
 
 def install() -> None:
@@ -149,18 +151,31 @@ def _employees(start, end) -> list:
 def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
 	"""The engine's result for one employee (a row of `_employees`) and month."""
 	start, end = calendar.month_bounds(month)
+	rows = frappe.get_all(
+		"Employee Checkin",
+		filters=[
+			["employee", "=", employee.name],
+			["time", ">=", start],
+			["time", "<", add_days(end, 1)],
+		],
+		# Fields the check-in guard sets on every check-in; a check-in without them does not count.
+		fields=["time", "creation", CHECKIN_SOURCE, CHECKIN_LOCATION_VALID],
+		order_by="time asc, creation asc",
+	)
 	punches = [
-		engine.Punch(row.time, row.creation)
-		for row in frappe.get_all(
-			"Employee Checkin",
-			filters=[
-				["employee", "=", employee.name],
-				["time", ">=", start],
-				["time", "<", add_days(end, 1)],
-			],
-			fields=["time", "creation"],
-			order_by="time asc, creation asc",
+		punch
+		for punch in (
+			engine.punch_from(
+				{
+					"time": r.time,
+					"creation": r.creation,
+					"source": r.get(CHECKIN_SOURCE),
+					"location_valid": r.get(CHECKIN_LOCATION_VALID),
+				}
+			)
+			for r in rows
 		)
+		if punch
 	]
 	return engine.compute(
 		punches,

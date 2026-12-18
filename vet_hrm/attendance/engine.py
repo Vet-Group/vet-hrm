@@ -80,6 +80,19 @@ class Punch:
 	no_credit: bool = False
 
 
+# Who recorded a check-in (set server-side by the check-in guard): the person, HR, or an import. Anything else, or
+# nothing, is not counted.
+SOURCES = frozenset({"self", "hr", "import"})
+
+
+def punch_from(row) -> Punch | None:
+	"""A stored check-in (`time`, `creation`, `source`, `location_valid`) as a punch, or None when it does not count.
+	The location verdict is the check-in guard's; it is never derived from coordinates here."""
+	if row.get("source") not in SOURCES:
+		return None
+	return Punch(row["time"], row.get("creation") or 0, location_ok=bool(row.get("location_valid")))
+
+
 @dataclass(frozen=True)
 class RequestDay:
 	"""One day of an approved request or leave, as the requests module gives it."""

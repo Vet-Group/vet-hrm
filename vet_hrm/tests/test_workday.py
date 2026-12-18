@@ -5,6 +5,7 @@ from datetime import date, datetime
 from unittest.mock import patch
 
 import frappe
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.tests import IntegrationTestCase
 
 from vet_hrm.attendance import base_rules, engine, workday
@@ -33,10 +34,33 @@ def make_employee(first_name: str, user: str | None = None) -> str:
 	)
 
 
-def punch(employee: str, moment: str) -> None:
-	frappe.get_doc({"doctype": "Employee Checkin", "employee": employee, "time": moment}).insert(
-		ignore_permissions=True
-	)
+def punch(employee: str, moment: str, source: str | None = "self", location_valid: int = 1) -> None:
+	frappe.get_doc(
+		{
+			"doctype": "Employee Checkin",
+			"employee": employee,
+			"time": moment,
+			workday.CHECKIN_SOURCE: source,
+			workday.CHECKIN_LOCATION_VALID: location_valid,
+		}
+	).insert(ignore_permissions=True)
+
+
+def ensure_checkin_fields() -> None:
+	"""Stand-ins for the fields the check-in module adds to Employee Checkin, when this site lacks them."""
+	meta = frappe.get_meta("Employee Checkin")
+	fields = [
+		{
+			"fieldname": workday.CHECKIN_SOURCE,
+			"label": "Source",
+			"fieldtype": "Select",
+			"options": "\nself\nhr\nimport",
+		},
+		{"fieldname": workday.CHECKIN_LOCATION_VALID, "label": "Location valid", "fieldtype": "Check"},
+	]
+	missing = [field for field in fields if not meta.has_field(field["fieldname"])]
+	if missing:
+		create_custom_fields({"Employee Checkin": missing})
 
 
 class TestWorkday(IntegrationTestCase):
@@ -44,6 +68,7 @@ class TestWorkday(IntegrationTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		ensure_company()
+		ensure_checkin_fields()
 		workday.install()
 		cls.own_user = make_user("workday-own@example.test", "Employee")
 		cls.own = make_employee("Workday Own", cls.own_user)
@@ -189,3 +214,13 @@ class TestWorkday(IntegrationTestCase):
 			[datetime(2027, 1, 4, 7, 20), datetime(2027, 1, 4, 11, 35)],
 		)
 		self.assertEqual(result.days[1].morning, 0.5)
+
+	def test_only_guarded_check_ins_count_and_off_site_ones_score_nothing(self):
+		punch(self.own, "2027-01-04 07:20:00", source=None)  # not recorded through the check-in guard
+		punch(self.own, "2027-01-04 07:25:00", source="other")
+		punch(self.own, "2027-01-04 07:30:00", location_valid=0)
+		punch(self.own, "2027-01-04 11:35:00", source="hr")
+		employee = frappe._dict(name=self.own, date_of_joining="2026-06-01", relieving_date=None)
+		result = workday.compute_for(employee, MONTH, workday.settings())
+		self.assertEqual([(p.punch.time.minute, p.klass) for p in result.punches], [(30, 0), (35, 1)])
+		self.assertTrue(result.days[1].wrong_location)
