@@ -299,6 +299,18 @@ class TestStaffPunch(IntegrationTestCase):
 		self.staff = make_user("checkin.staff@example.com", "Employee")
 		self.hr = make_user("checkin.hr@example.com", "HR User", "Employee")
 		frappe.db.set_value("Employee", self.me, "user_id", self.staff)
+		self.assertTrue(
+			frappe.has_permission("Employee Checkin", "create", user=self.staff),
+			(
+				frappe.get_roles(self.staff),
+				frappe.db.get_value("User", self.staff, "user_type"),
+				[
+					(p.role, p.permlevel, p.create, p.read)
+					for p in frappe.get_meta("Employee Checkin").permissions
+					if p.role in ("Employee", "Employee Self Service")
+				],
+			),
+		)
 
 	def punch(self, employee: str, time=None):
 		values = {"doctype": "Employee Checkin", "employee": employee, "log_type": "IN"}
