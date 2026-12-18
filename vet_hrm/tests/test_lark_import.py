@@ -1,0 +1,191 @@
+"""The Lark profile import on the made-up dump of `fake_lark_dump`. Apply runs in the class transaction with its
+per-step commit turned off, each test rolled back to a savepoint; the dry-run, which ends with a full rollback, runs in a class of its own."""
+
+import json
+import re
+import shutil
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from vet_hrm import lark_import
+from vet_hrm import lark_map as M
+from vet_hrm.tests import fake_lark_dump as fake
+
+COMPANY = "VET HRM Lark Test Company"
+F = M.F
+DOCTYPES = (
+	"Employee",
+	"Department",
+	"Designation",
+	"Branch",
+	"Employment Type",
+	"VET Employment Contract",
+	"Holiday List",
+	"Holiday",
+	"Leave Type",
+	"Leave Allocation",
+	"Leave Adjustment",
+)
+
+
+def ensure_company() -> None:
+	"""A made-up company and the genders, committed once: a Company is too heavy to make per test."""
+	for gender in ("Male", "Female"):
+		if not frappe.db.exists("Gender", gender):
+			frappe.get_doc({"doctype": "Gender", "gender": gender}).insert(ignore_permissions=True)
+	if not frappe.db.exists("Company", COMPANY):
+		frappe.get_doc(
+			{
+				"doctype": "Company",
+				"company_name": COMPANY,
+				"abbr": "VHLT",
+				"default_currency": "VND",
+				"country": "Vietnam",
+			}
+		).insert(ignore_permissions=True)
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- a test fixture shared by the classes
+
+
+def counts() -> dict:
+	return {doctype: frappe.db.count(doctype) for doctype in DOCTYPES}
+
+
+class LarkImportCase(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		ensure_company()
+
+	def setUp(self):
+		super().setUp()
+		folder = Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, folder, True)
+		self.dump = fake.write_dump(folder / "dump")
+		self.report = folder / "report.json"
+
+	def run_import(self, config: dict | None = None, **kwargs) -> dict:
+		conf = {"company": COMPANY} if config is None else config
+		return lark_import.run(str(self.dump), conf, str(self.report), **kwargs)
+
+	def assert_report_has_no_personal_value(self):
+		text = self.report.read_text(encoding="utf-8")
+		self.assertEqual([v for v in fake.PEOPLE if v.casefold() in text.casefold()], [])
+		self.assertNotIn("@", text)
+		self.assertIsNone(re.search(r"\d{9,}", text))
+		self.assertNotIn("NV-T00", text)
+
+
+class TestDryRun(LarkImportCase):
+	def test_a_dry_run_writes_nothing(self):
+		before = counts()
+		summary = self.run_import()
+		self.assertEqual(counts(), before)
+		self.assertEqual(summary["mode"], "dry-run")
+		self.assertEqual(summary["steps"]["employees"].get("created"), 2)
+		self.assertEqual(summary["errors"], 0)
+		self.assert_report_has_no_personal_value()
+
+	def test_a_dry_run_without_a_company_reports_it(self):
+		summary = self.run_import(config={})
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertIn("config.company is not set", report["apply_problems"])
+		self.assertNotIn("employees", summary["steps"])
+
+
+class TestApply(LarkImportCase):
+	def setUp(self):
+		super().setUp()
+		commit = patch.object(lark_import, "_commit")
+		commit.start()
+		self.addCleanup(commit.stop)
+		# The tests of a class share one transaction: each starts from the same state.
+		frappe.db.savepoint("lark_import_test")
+		self.addCleanup(frappe.db.rollback, save_point="lark_import_test")
+		frappe.db.set_single_value("HR Settings", "emp_created_by", "Employee Number")
+
+	def apply(self, **kwargs) -> dict:
+		return self.run_import(apply=1, confirm=frappe.local.site, **kwargs)
+
+	def test_apply_creates_the_records_and_a_second_run_changes_nothing(self):
+		summary = self.apply()
+		self.assertEqual(summary["errors"], 0, self.report.read_text(encoding="utf-8"))
+		self.assertEqual(summary["steps"]["employees"], {"created": 2})
+
+		a = frappe.get_doc("Employee", "NV-T001")
+		self.assertEqual(a.custom_lark_legacy_key, f"{F.EMPLOYEES}:recEmpTA")
+		self.assertEqual((a.company, a.custom_lark_company), (COMPANY, fake.LARK_COMPANY))
+		self.assertEqual(
+			(a.gender, a.status, a.designation, a.branch), ("Female", "Active", fake.DESIGNATION, fake.BRANCH)
+		)
+		self.assertEqual(frappe.db.get_value("Department", a.department, "department_name"), fake.DEPARTMENT)
+		self.assertEqual(a.custom_vn_dependants, 1)
+		self.assertEqual(
+			[d.lark_legacy_key for d in a.custom_vn_dependant_details], [f"{F.DEPENDANTS}:recDepTA1"]
+		)
+		b = frappe.get_doc("Employee", "NV-T002")
+		self.assertEqual((b.status, str(b.relieving_date)), ("Left", "2026-06-30"))
+		self.assertFalse(frappe.db.exists("Employee", "NV-T003"))  # no birth date
+
+		contracts = frappe.get_all(
+			"VET Employment Contract", filters={"employee": "NV-T001"}, fields=["contract_number", "status"]
+		)
+		self.assertEqual(
+			sorted((c.contract_number, c.status) for c in contracts),
+			[("VB11", M.CONTRACT_EXPIRED), ("VB12", M.CONTRACT_ACTIVE)],
+		)
+
+		holidays = frappe.get_doc("Holiday List", "VET 2026").holidays
+		self.assertEqual(len(holidays), 3)
+		self.assertEqual([h.is_half_day for h in holidays if str(h.holiday_date) == "2026-12-26"], [1])
+
+		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
+		self.assertEqual((allocation.docstatus, allocation.new_leaves_allocated), (1, 15))
+		adjustment = frappe.get_all(
+			"Leave Adjustment",
+			filters={"leave_allocation": allocation.name, "docstatus": 1},
+			fields=["adjustment_type", "leaves_to_adjust"],
+		)
+		self.assertEqual([(r.adjustment_type, r.leaves_to_adjust) for r in adjustment], [("Reduce", 1)])
+		self.assert_report_has_no_personal_value()
+
+		before = counts()
+		again = self.apply()
+		self.assertEqual(counts(), before)
+		self.assertEqual(again["errors"], 0)
+		for step, result in again["steps"].items():
+			self.assertEqual(set(result) - {"unchanged"}, set(), step)
+
+	def test_a_changed_lark_value_updates_the_record(self):
+		self.apply()
+		tables = json.loads(json.dumps(fake.TABLES))
+		tables[F.EMPLOYEES][0]["fields"]["4M_Số điện thoại 2 (manual)"] = "0900000009"
+		tables[F.LEAVE][0]["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 2
+		fake.write_dump(self.dump, tables)
+		summary = self.apply()
+		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0900000009")
+		allocation = frappe.db.get_value("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
+		self.assertEqual(
+			frappe.db.get_value(
+				"Leave Adjustment", {"leave_allocation": allocation, "docstatus": 1}, "leaves_to_adjust"
+			),
+			2,
+		)
+
+	def test_apply_is_refused_without_its_guards(self):
+		before = counts()
+		with self.assertRaisesRegex(frappe.ValidationError, "confirm must be the site name"):
+			self.run_import(apply=1, confirm="another.site")
+		with self.assertRaisesRegex(frappe.ValidationError, "config.company is not set"):
+			self.apply(config={})
+		with patch.dict(frappe.local.conf, {"vet_env": "production"}):
+			with self.assertRaisesRegex(frappe.ValidationError, "vet_hrm_import_allowed"):
+				self.apply()
+		frappe.db.set_single_value("HR Settings", "emp_created_by", "Naming Series")
+		with self.assertRaisesRegex(frappe.ValidationError, "Employee Number"):
+			self.apply()
+		self.assertEqual(counts(), before)

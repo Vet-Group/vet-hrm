@@ -1,0 +1,377 @@
+"""The Lark profile import: HR profiles of the Lark Base HRM, read from a dump on disk (never from Lark), written to
+hrms/ERPNext with a JSON report.
+
+    bench --site <site> execute vet_hrm.lark_import.run --kwargs '{"dump_dir": ..., "config": ..., "report_path": ...}'
+
+- The dump is made by `scripts/dump_lark_hrm.py` (allow-listed fields only); `lark_map` maps it in pure code.
+- A dry-run is the default: the whole run in one transaction, then rolled back.
+- `apply=1` needs `confirm` equal to the site name, config `company` (an existing Company), HR Settings "Employee
+  Naming By" = "Employee Number" (the Employee id is the Lark staff code) and, on a production site, site config
+  `vet_hrm_import_allowed`. Each step commits.
+- Steps: masters (departments, designations, branches, employment types, the leave type), employees with their
+  dependants, contracts, the holiday list of the year, leave allocations with one Leave Adjustment for the days used.
+- A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
+  known record whose Lark values changed is updated; a second run on the same dump changes nothing. Nothing is deleted.
+- A record that fails is rolled back alone and reported by record id and error type.
+- The report holds counts, record ids and Lark company names; never a person's name, e-mail, phone or number.
+"""
+
+import json
+import time
+from datetime import date
+from pathlib import Path
+
+import frappe
+from frappe.utils import cint, flt
+
+from vet_hrm import lark_map
+from vet_hrm.setup import DEPENDANT_TABLE
+
+CONTRACT = "VET Employment Contract"
+KEY = "custom_lark_legacy_key"
+ROW = "lark_hrm_row"
+FLAG = "vet_hrm_import_allowed"
+
+
+def _commit() -> None:
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- one step of a resumable import
+
+
+def _norm(value):
+	if isinstance(value, date):
+		return value.isoformat()
+	if isinstance(value, float) and value.is_integer():
+		return int(value)
+	return None if value in ("", None) else value
+
+
+def _set(doc, values: dict) -> bool:
+	"""Put `values` on `doc` where they differ; True when something changed."""
+	changed = False
+	for field, value in values.items():
+		if _norm(doc.get(field)) != _norm(value):
+			doc.set(field, value)
+			changed = True
+	return changed
+
+
+def _count(ctx: frappe._dict, step: str, result: str) -> None:
+	counts = ctx.report["steps"].setdefault(step, {})
+	counts[result] = counts.get(result, 0) + 1
+
+
+def _guarded(ctx: frappe._dict, step: str, key: str, work) -> str | None:
+	"""Run one record's write; on an error roll back that record alone and report it (type only: a message can hold
+	personal data)."""
+	frappe.db.savepoint(ROW)
+	try:
+		result = work()
+	except Exception as e:
+		frappe.db.rollback(save_point=ROW)
+		frappe.local.message_log = []
+		ctx.report["errors"].append({"step": step, "record": key, "error": type(e).__name__})
+		result = "error"
+	_count(ctx, step, result)
+	return result
+
+
+def _problems(conf: dict, confirm: str | None) -> list[str]:
+	"""What an apply needs; a dry-run reports them and goes on."""
+	problems = []
+	if confirm != frappe.local.site:
+		problems.append("confirm must be the site name")
+	if not conf["company"]:
+		problems.append("config.company is not set")
+	missing = sorted({c for c in conf["companies"].values() if not frappe.db.exists("Company", c)})
+	if missing:
+		problems.append(f"Companies not on this site: {', '.join(missing)}")
+	if frappe.db.get_single_value("HR Settings", "emp_created_by") != "Employee Number":
+		problems.append('HR Settings "Employee Naming By" must be "Employee Number"')
+	if frappe.conf.get("vet_env") == "production" and not frappe.conf.get(FLAG):
+		problems.append(f"site config {FLAG} is not set")
+	return problems
+
+
+# ---------------------------------------------------------------- steps
+
+
+def _master(ctx: frappe._dict, step: str, doctype: str, values: dict, key: str | None = None) -> None:
+	def write() -> str:
+		if frappe.db.exists(doctype, values):
+			return "unchanged"
+		doc = frappe.get_doc({"doctype": doctype, **values})
+		if key:
+			doc.set(KEY, key)
+		doc.insert(ignore_permissions=True)
+		return "created"
+
+	_guarded(ctx, step, str(key or next(iter(values.values()))), write)
+
+
+def masters(ctx: frappe._dict) -> None:
+	plan = ctx.plan
+	for name, company in plan["departments"]:
+		_master(
+			ctx,
+			"departments",
+			"Department",
+			{"department_name": name, "company": company},
+			f"{lark_map.F.DEPARTMENTS}:{company}/{name}",
+		)
+	for name in plan["designations"]:
+		_master(
+			ctx, "designations", "Designation", {"designation_name": name}, f"{lark_map.F.HISTORY}:{name}"
+		)
+	for name in plan["branches"]:
+		_master(ctx, "branches", "Branch", {"branch": name})
+	for name in plan["employment_types"]:
+		_master(ctx, "employment_types", "Employment Type", {"employee_type_name": name})
+	if not frappe.db.exists("Leave Type", ctx.conf["leave_type"]):
+		_master(
+			ctx,
+			"leave_type",
+			"Leave Type",
+			{"leave_type_name": ctx.conf["leave_type"], "is_carry_forward": 1},
+		)
+
+
+def _known(doctype: str, field: str = KEY) -> dict[str, str]:
+	return dict(frappe.get_all(doctype, filters={field: ["is", "set"]}, fields=[field, "name"], as_list=True))
+
+
+def employees(ctx: frappe._dict) -> None:
+	known = _known("Employee")
+	for row in ctx.plan["employees"]:
+		values = dict(row)
+		department = values.pop("department_name")
+		values["department"] = (
+			frappe.db.get_value("Department", {"department_name": department, "company": values["company"]})
+			if department
+			else None
+		)
+		if department and not values["department"]:
+			_count(ctx, "employees", "department_not_found")
+		rows = ctx.plan["dependants"].get(values[KEY], [])
+		name = known.get(values[KEY])
+		if not name and frappe.db.exists("Employee", values["employee_number"]):
+			ctx.report["skipped"].setdefault("employees", []).append(
+				{"record": values[KEY], "reasons": ["employee_number_taken"]}
+			)
+			continue
+
+		def write(name=name, values=values, rows=rows) -> str:
+			if not name:
+				doc = frappe.get_doc({"doctype": "Employee", **values})
+				for dependant in rows:
+					doc.append(DEPENDANT_TABLE, dependant)
+				doc.insert(ignore_permissions=True)
+				known[values[KEY]] = doc.name
+				return "created"
+			doc = frappe.get_doc("Employee", name)
+			values.pop("employee_number")  # the Employee id: never renamed by an import
+			changed = _set(doc, values)
+			have = {r.lark_legacy_key: r for r in doc.get(DEPENDANT_TABLE) if r.lark_legacy_key}
+			for dependant in rows:
+				if existing := have.get(dependant["lark_legacy_key"]):
+					changed |= _set(existing, dependant)
+				else:
+					doc.append(DEPENDANT_TABLE, dependant)
+					changed = True
+			if not changed:
+				return "unchanged"
+			doc.save(ignore_permissions=True)
+			return "updated"
+
+		_guarded(ctx, "employees", values[KEY], write)
+	ctx.employees = known
+	for employee_key, rows in ctx.plan["dependants"].items():
+		if employee_key not in known:
+			ctx.report["skipped"].setdefault("dependants", []).extend(
+				{"record": row["lark_legacy_key"], "reasons": ["employee_not_imported"]} for row in rows
+			)
+
+
+def _employee(ctx: frappe._dict, step: str, row: dict) -> str | None:
+	name = ctx.employees.get(row["employee_key"])
+	if not name:
+		ctx.report["skipped"].setdefault(step, []).append(
+			{"record": row.get(KEY) or row.get("lark_legacy_key"), "reasons": ["employee_not_imported"]}
+		)
+	return name
+
+
+def contracts(ctx: frappe._dict) -> None:
+	known = _known(CONTRACT, "lark_legacy_key")
+	for row in ctx.plan["contracts"]:
+		employee = _employee(ctx, "contracts", row)
+		if not employee:
+			continue
+		values = {k: v for k, v in row.items() if k != "employee_key"} | {"employee": employee}
+
+		def write(values=values) -> str:
+			if name := known.get(values["lark_legacy_key"]):
+				doc = frappe.get_doc(CONTRACT, name)
+				if not _set(doc, values):
+					return "unchanged"
+				doc.save(ignore_permissions=True)
+				return "updated"
+			frappe.get_doc({"doctype": CONTRACT, **values}).insert(ignore_permissions=True)
+			return "created"
+
+		_guarded(ctx, "contracts", values["lark_legacy_key"], write)
+
+
+def holidays(ctx: frappe._dict) -> None:
+	rows, name, year = ctx.plan["holidays"], ctx.conf["holiday_list_name"], ctx.conf["year"]
+	if not rows:
+		return
+
+	def write() -> str:
+		if not frappe.db.exists("Holiday List", name):
+			doc = frappe.get_doc(
+				{
+					"doctype": "Holiday List",
+					"holiday_list_name": name,
+					"from_date": f"{year}-01-01",
+					"to_date": f"{year}-12-31",
+					KEY: f"{lark_map.F.HOLIDAYS}:{year}",
+					"holidays": rows,
+				}
+			)
+			doc.insert(ignore_permissions=True)
+			return "created"
+		doc = frappe.get_doc("Holiday List", name)
+		have = {_norm(h.holiday_date): h for h in doc.holidays}
+		changed = False
+		for row in rows:
+			if existing := have.get(row["holiday_date"]):
+				changed |= _set(
+					existing, {"description": row["description"], "is_half_day": row["is_half_day"]}
+				)
+			else:
+				doc.append("holidays", row)
+				changed = True
+		if not changed:
+			return "unchanged"
+		doc.save(ignore_permissions=True)
+		return "updated"
+
+	_guarded(ctx, "holidays", f"{lark_map.F.HOLIDAYS}:{year}", write)
+
+
+def leave(ctx: frappe._dict) -> None:
+	known = _known("Leave Allocation")
+	leave_type = ctx.conf["leave_type"]
+	for row in ctx.plan["leave"]:
+		employee = _employee(ctx, "leave", row)
+		if not employee:
+			continue
+
+		def write(row=row, employee=employee) -> str:
+			result = "unchanged"
+			if name := known.get(row[KEY]):
+				allocation = frappe.get_doc("Leave Allocation", name)
+				if flt(allocation.new_leaves_allocated) != flt(row["new_leaves_allocated"]):
+					allocation.new_leaves_allocated = row["new_leaves_allocated"]
+					allocation.save(ignore_permissions=True)
+					result = "updated"
+			else:
+				allocation = frappe.get_doc(
+					{
+						"doctype": "Leave Allocation",
+						"employee": employee,
+						"leave_type": leave_type,
+						"from_date": row["from_date"],
+						"to_date": row["to_date"],
+						"new_leaves_allocated": row["new_leaves_allocated"],
+						"carry_forward": 0,
+						KEY: row[KEY],
+					}
+				)
+				allocation.insert(ignore_permissions=True)
+				allocation.submit()
+				known[row[KEY]] = allocation.name
+				result = "created"
+			# hrms allows one submitted Leave Adjustment per allocation: it reduces by the days used in Lark.
+			current = frappe.db.get_value(
+				"Leave Adjustment",
+				{"leave_allocation": allocation.name, "docstatus": 1},
+				["name", "leaves_to_adjust"],
+				as_dict=True,
+			)
+			if current and flt(current.leaves_to_adjust) == flt(row["used"]):
+				return result
+			if not current and not row["used"]:
+				return result
+			if current:
+				frappe.get_doc("Leave Adjustment", current.name).cancel()
+			if row["used"]:
+				frappe.get_doc(
+					{
+						"doctype": "Leave Adjustment",
+						"employee": employee,
+						"leave_type": leave_type,
+						"leave_allocation": allocation.name,
+						"from_date": allocation.from_date,
+						"to_date": allocation.to_date,
+						"allocated_leaves": allocation.total_leaves_allocated,
+						"posting_date": allocation.from_date,
+						"adjustment_type": "Reduce",
+						"leaves_to_adjust": row["used"],
+						"reason_for_adjustment": "Ngày phép đã dùng, ghi nhận trên Lark",
+					}
+				).submit()
+			return "updated" if result == "unchanged" else result
+
+		_guarded(ctx, "leave", row[KEY], write)
+
+
+STEPS = (masters, employees, contracts, holidays, leave)
+
+
+def run(
+	dump_dir: str,
+	config: str | dict,
+	report_path: str,
+	apply: int = 0,
+	confirm: str | None = None,
+) -> dict:
+	"""Import the dump at `dump_dir` with `config` (a JSON file or a dict) and write the JSON report to `report_path`;
+	returns the step counts. A dry-run unless `apply`."""
+	started = time.monotonic()
+	apply = bool(cint(apply))
+	dump = lark_map.load_dump(dump_dir)
+	data = config if isinstance(config, dict) else json.loads(Path(config).read_text(encoding="utf-8"))
+	conf = lark_map.config(data, dump["dumped_at"].astimezone(lark_map.TZ).date())
+	plan = lark_map.plan(dump, conf)
+	problems = _problems(conf, confirm)
+	if apply and problems:
+		raise frappe.ValidationError("Lark HRM import refused: " + "; ".join(problems))
+	report = {
+		"site": frappe.local.site,
+		"mode": "apply" if apply else "dry-run",
+		**plan["report"],
+		"apply_problems": problems,
+		"steps": {},
+		"errors": [],
+	}
+	ctx = frappe._dict(conf=conf, plan=plan, report=report, employees={})
+	step = None
+	try:
+		for step in STEPS:
+			step(ctx)
+			if apply:
+				_commit()
+	except Exception as e:
+		frappe.db.rollback()
+		# The counts of this step were rolled back with it; earlier steps of an apply stay committed.
+		report["failed_step"] = f"{step.__name__ if step else '-'}: {type(e).__name__}"
+		raise
+	finally:
+		report["seconds"] = round(time.monotonic() - started, 1)
+		Path(report_path).write_text(
+			json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8"
+		)
+	if not apply:
+		frappe.db.rollback()
+	return {"mode": report["mode"], "steps": report["steps"], "errors": len(report["errors"])}
