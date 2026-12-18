@@ -29,9 +29,8 @@ SHIFT_TYPE = {
 MOBILE = "allow_employee_checkin_from_mobile_app"
 GEOLOCATION = "allow_geolocation_tracking"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
-INGRESS_BLOCKED = (
-	"Trusted synchronous check-in ingress is not installed; go-live and workday recompute are blocked."
-)
+INGRESS_BLOCKED = "Chưa có đường nhận chấm công đáng tin cậy: chưa mở chấm công và chưa tính công tháng được."
+VOID_REASON = "vet_checkin_void_reason"  # frappe.flags key `void` sets for the delete guard
 # Level 1 of Employee Checkin: the Employee role reads it and only HR writes it, so a person cannot mark a punch valid.
 FIELDS = {
 	"Employee Checkin": [
@@ -134,14 +133,14 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	"""Open mobile check-in (with the geofence unless `geolocation=0`); refuses while the location is not set up."""
 	problems = [INGRESS_BLOCKED]
 	if not frappe.db.exists("Shift Type", SHIFT):
-		problems.append(f"Shift Type {SHIFT} is missing")
+		problems.append(_("Thiếu Shift Type {0}").format(SHIFT))
 	place = frappe.db.get_value(
 		"Shift Location", LOCATION, ["latitude", "longitude", "checkin_radius"], as_dict=True
 	)
 	if not place:
-		problems.append(f"Shift Location {LOCATION} is missing")
+		problems.append(_("Thiếu Shift Location {0}").format(LOCATION))
 	elif geolocation and not (place.latitude and place.longitude and place.checkin_radius > 0):
-		problems.append(f"Shift Location {LOCATION} needs its latitude, longitude and radius")
+		problems.append(_("Shift Location {0} cần vĩ độ, kinh độ và bán kính").format(LOCATION))
 	assigned = set(
 		frappe.get_all(
 			"Shift Assignment",
@@ -150,70 +149,108 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 		)
 	)
 	active = frappe.get_all("Employee", filters={"status": "Active"}, pluck="name")
+	unassigned = len(set(active) - assigned)
+	if unassigned:
+		problems.append(_("{0} nhân viên đang làm việc chưa được xếp ca {1}").format(unassigned, SHIFT))
 	report = {
 		"apply": int(apply),
 		"problems": problems,
 		"settings": {MOBILE: 1, GEOLOCATION: int(bool(geolocation))},
-		"active_without_assignment": len(set(active) - assigned),
+		"active_without_assignment": unassigned,
 	}
 	if apply:
 		if problems:
-			frappe.throw("; ".join(problems), title="Check-in not ready")
+			frappe.throw("; ".join(problems), title=_("Chưa sẵn sàng chấm công"))
 		frappe.db.set_single_value("HR Settings", report["settings"])
 	return report
 
 
 def assert_trusted_ingress() -> None:
 	"""Fail closed until synchronous sanitization, provenance guards and legacy-row audit exist."""
-	frappe.throw(INGRESS_BLOCKED)
+	frappe.throw(_(INGRESS_BLOCKED))
 
 
 def _is_hr() -> bool:
 	return frappe.session.user == "Administrator" or bool(HR_ROLES & set(frappe.get_roles()))
 
 
+def _is_hr_manager() -> bool:
+	return frappe.session.user == "Administrator" or "HR Manager" in frappe.get_roles()
+
+
 @save_guard
 def refuse_punch_for_others(doc, method=None):
-	"""Before the insert: without an HR role, a person punches only for the Employee bound to their user."""
+	"""Before the insert: until the trusted ingress exists, only HR Manager inserts a punch, never a certified one."""
 	_refuse_certification(doc)
-	if _is_hr():
-		return
-	if doc.time and abs((get_datetime(doc.time) - now_datetime()).total_seconds()) > 120:
-		frappe.throw("A self check-in must use the current server time.", frappe.PermissionError)
-	# shortcut: the user_id lookup of identity.employee_of, inlined until that module is on main; call it then.
-	own = frappe.get_all(
-		"Employee",
-		filters={"user_id": frappe.session.user},
-		fields=["name", "status", "date_of_joining", "relieving_date"],
-		limit=2,
-	)
-	if len(own) != 1 or doc.employee != own[0].name:
-		frappe.throw(_("Chỉ được chấm công cho chính mình."), frappe.PermissionError)
-	employee = own[0]
-	today = now_datetime().date()
-	if (
-		employee.status != "Active"
-		or not employee.date_of_joining
-		or getdate(employee.date_of_joining) > today
-		or (employee.relieving_date and getdate(employee.relieving_date) < today)
-	):
-		frappe.throw("Only currently employed staff may check in.", frappe.PermissionError)
+	if not _is_hr_manager():
+		frappe.throw(_("Chưa mở chấm công: chỉ HR Manager được thêm lần chấm công."), frappe.PermissionError)
 
 
 @save_guard
 def refuse_punch_change(doc, method=None):
-	"""Only HR may change uncertified punches; nobody may forge or invalidate certification."""
+	"""A punch of the session user's own employee uses the current server time; nobody retypes who, when or which way."""
 	_refuse_certification(doc)
-	if doc.is_new() or _is_hr():
+	if doc.is_new():
+		own = frappe.db.get_value("Employee", doc.employee, "user_id") == frappe.session.user
+		if own and doc.time and abs((get_datetime(doc.time) - now_datetime()).total_seconds()) > 120:
+			frappe.throw(
+				_("Chấm công của chính mình phải dùng giờ hiện tại của máy chủ."), frappe.PermissionError
+			)
 		return
-	frappe.throw(_("Không được sửa hay xoá lần chấm công đã lưu."), frappe.PermissionError)
+	previous = frappe.db.get_value(
+		"Employee Checkin", doc.name, ["employee", "time", "log_type"], as_dict=True
+	)
+	if previous and (
+		doc.employee != previous.employee
+		or get_datetime(doc.time) != get_datetime(previous.time)
+		or doc.log_type != previous.log_type
+	):
+		frappe.throw(
+			_("Không được đổi nhân viên, giờ hay chiều của lần chấm công; sửa công qua yêu cầu đã duyệt."),
+			frappe.PermissionError,
+		)
+	if not _is_hr():
+		frappe.throw(_("Không được sửa lần chấm công đã lưu."), frappe.PermissionError)
+
+
+@save_guard
+def refuse_punch_delete(doc, method=None):
+	"""Only HR Manager deletes a punch, through `void`, which brings the reason."""
+	if not _is_hr_manager() or not frappe.flags.get(VOID_REASON):
+		frappe.throw(
+			_("Chỉ HR Manager được xoá lần chấm công, bằng vet_hrm.checkin.void kèm lý do."),
+			frappe.PermissionError,
+		)
+
+
+def void(name: str, reason: str) -> None:
+	"""Delete a punch; the reason stays as a Comment on its Employee. Plain Python, not whitelisted."""
+	reason = (reason or "").strip()
+	if not reason:
+		frappe.throw(_("Cần ghi lý do xoá lần chấm công."))
+	if not _is_hr_manager():
+		frappe.throw(_("Chỉ HR Manager được xoá lần chấm công."), frappe.PermissionError)
+	punch = frappe.db.get_value("Employee Checkin", name, ["employee", "log_type", "time"], as_dict=True)
+	if not punch:
+		frappe.throw(_("Không có lần chấm công {0}").format(name))
+	frappe.flags[VOID_REASON] = reason
+	try:
+		frappe.delete_doc("Employee Checkin", name)
+	finally:
+		frappe.flags.pop(VOID_REASON, None)
+	frappe.get_doc("Employee", punch.employee).add_comment(
+		"Comment",
+		_("Đã xoá lần chấm công {0} ({1}, {2}): {3}").format(name, punch.log_type, punch.time, reason),
+	)
 
 
 @save_guard
 def refuse_coordinates(doc, method=None):
 	"""Until synchronous sanitization is available, never persist a phone's position."""
 	if doc.latitude or doc.longitude or doc.geolocation:
-		frappe.throw("Coordinate-bearing check-ins are blocked until synchronous sanitization is installed.")
+		frappe.throw(
+			_("Chưa lưu được tọa độ: chấm công có tọa độ bị chặn cho tới khi có bước làm sạch đồng bộ.")
+		)
 
 
 def _refuse_certification(doc):
@@ -221,15 +258,11 @@ def _refuse_certification(doc):
 	if doc.is_new():
 		if any(doc.get(field) not in (None, "", 0) for field in fields):
 			frappe.throw(
-				"Direct check-in writes cannot certify provenance or location.", frappe.PermissionError
+				_("Ghi trực tiếp không được xác nhận nguồn hay vị trí chấm công."), frappe.PermissionError
 			)
 		return
 	previous = frappe.db.get_value("Employee Checkin", doc.name, list(fields), as_dict=True)
 	if not previous:
-		frappe.throw("Check-in certification could not be verified.", frappe.PermissionError)
+		frappe.throw(_("Không kiểm tra được xác nhận của lần chấm công."), frappe.PermissionError)
 	if any((doc.get(field) or 0) != (previous.get(field) or 0) for field in fields):
-		frappe.throw("Stored check-in certification cannot be changed directly.", frappe.PermissionError)
-	if any(previous.get(field) for field in fields):
-		frappe.throw(
-			"Certified legacy check-ins are immutable pending the ingress audit.", frappe.PermissionError
-		)
+		frappe.throw(_("Không được đổi xác nhận đã lưu của lần chấm công."), frappe.PermissionError)

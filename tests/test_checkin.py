@@ -21,7 +21,7 @@ def test_readiness_is_an_unconditional_release_blocker_not_a_setting():
 	call = statements[0].value
 	assert isinstance(call, ast.Call)
 	assert ast.unparse(call.func) == "frappe.throw"
-	assert ast.unparse(call.args[0]) == "INGRESS_BLOCKED"
+	assert ast.unparse(call.args[0]) == "_(INGRESS_BLOCKED)"
 
 
 def test_checkin_hooks_are_declared_refusal_guards_not_asynchronous_certification():

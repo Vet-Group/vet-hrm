@@ -28,7 +28,7 @@ doc_events = {
 		"before_insert": "vet_hrm.checkin.refuse_punch_for_others",
 		"validate": "vet_hrm.checkin.refuse_punch_change",
 		"before_save": "vet_hrm.checkin.refuse_coordinates",
-		"on_trash": "vet_hrm.checkin.refuse_punch_change",
+		"on_trash": "vet_hrm.checkin.refuse_punch_delete",
 	},  # check-in
 }
 # --- check-in (end) ---
