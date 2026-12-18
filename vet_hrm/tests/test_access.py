@@ -4,6 +4,7 @@ database (no controller): what is under test is who reads them, not how hrms com
 import json
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 import frappe
 import frappe.desk.reportview
@@ -152,6 +153,9 @@ class TestAccess(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
 		self.addCleanup(frappe.set_user, "Administrator")
+		# A bench built without assets (CI) has no assets.json, which the print view's stylesheet tag reads.
+		assets = frappe.utils.get_assets_json
+		self.enterContext(patch("frappe.utils.get_assets_json", lambda: assets() or {}))
 
 	def listed(self, doctype: str, **kwargs) -> list:
 		try:
