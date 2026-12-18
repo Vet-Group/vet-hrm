@@ -43,6 +43,11 @@ position, employment contracts (`VET Employment Contract`), dependants (`VET Emp
 permlevel 7, a level of its own: HR Manager and HR User only), the holiday list of the year and annual leave. The field mapping and its
 reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the erp repository.
 
+The level 7 rules come from Frappe's `add_permission`, which first copies every standard Employee permission rule of
+ERPNext and hrms into Custom DocPerm: from then on the site reads Employee permissions from Custom DocPerm only, and a
+rule an ERPNext or hrms upgrade adds or changes on Employee does not reach it. After such an upgrade compare the
+Employee rules in Role Permissions Manager with the new standard ones and carry over what changed.
+
 1. Dump, on an admin machine with lark-cli signed in (read-only; never on the ERP host), into a folder outside any git
    work tree (the script refuses one inside):
    `LARK_HRM_BASE_TOKEN=<Base id from its URL> python scripts/dump_lark_hrm.py --out <dir> [--profile <lark-cli profile>]`
