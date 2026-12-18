@@ -17,11 +17,15 @@ def refuse_pay_import(doc, method=None):
 		)
 
 
+def _no_value(doctype: str, fieldname: str) -> bool:
+	return doctype == "Employee" and fieldname in EMPLOYEE_NO_VALUE
+
+
 def _restricted(doctype: str, fieldname: str) -> bool:
 	"""A personal, pay or bank field (level 7 to 9 as the site has it), or a field Employee keeps empty."""
 	field = frappe.get_meta(doctype).get_field(fieldname)
 	level = field.permlevel if field else 0
-	return PII <= level <= BANK or (doctype == "Employee" and fieldname in EMPLOYEE_NO_VALUE)
+	return PII <= level <= BANK or _no_value(doctype, fieldname)
 
 
 def _plain(value) -> str | None:
@@ -33,24 +37,30 @@ def _plain(value) -> str | None:
 def refuse_personal_employee_import(doc, method=None):
 	"""An Employee Data Import is HR Manager only when it can carry personal, pay or bank columns (its file is kept like
 	any File): always for a Google Sheets URL, whose content can change after this check, and for a file with such a
-	column. Runs before the Data Import's own validate, which already fetches the sheet."""
-	if doc.reference_doctype != "Employee" or EMPLOYEE_IMPORT_ROLE in frappe.get_roles():
+	column. A file with a column Employee keeps empty (ctc, bank) is refused for HR Manager too: every row would be.
+	Runs before the Data Import's own validate, which already fetches the sheet."""
+	if doc.reference_doctype != "Employee":
 		return
+	manager = EMPLOYEE_IMPORT_ROLE in frappe.get_roles()
 	if doc.google_sheets_url:
+		if manager:
+			return
 		raise VetHrmError("Data Import of Employee from a Google Sheets URL is refused: HR Manager only")
 	if not doc.import_file:
 		return
+	refused = _no_value if manager else _restricted
 	found = set()
 	for column in doc.get_importer().import_file.header.columns:
 		df = column.df
 		if not df or column.skip_import or not df.get("fieldname"):
 			continue
 		doctype = df.get("parent") or doc.reference_doctype
-		if _restricted(doctype, df.fieldname):
+		if refused(doctype, df.fieldname):
 			found.add(f"{doctype}.{df.fieldname}")
 	if found:
 		raise VetHrmError(
-			f"Data Import of Employee with {', '.join(sorted(found))} is refused: HR Manager only"
+			f"Data Import of Employee with {', '.join(sorted(found))} is refused: "
+			+ ("these columns stay empty" if manager else "HR Manager only")
 		)
 
 

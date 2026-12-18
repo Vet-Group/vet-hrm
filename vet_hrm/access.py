@@ -399,6 +399,9 @@ def inventory() -> dict:
 		"data_import_guard": GUARD
 		in frappe.get_hooks("doc_events").get("Data Import", {}).get("before_insert", []),
 		"pulse_api_key_set": bool(frappe.conf.get("pulse_api_key")),
+		# An unexpected error stores the request body in Error Log, and developer mode adds local variables to it.
+		"developer_mode_on": bool(frappe.conf.get("developer_mode")),
+		"journal_signature_invalid": not access_restore.signature_ok(),
 	}
 	problems = [
 		key
@@ -415,6 +418,8 @@ def inventory() -> dict:
 			("print_formats_differ", report["print_formats_differ"]),
 			("data_import_guard", not report["data_import_guard"]),
 			("pulse_api_key_set", report["pulse_api_key_set"]),
+			("developer_mode_on", report["developer_mode_on"]),
+			("journal_signature_invalid", report["journal_signature_invalid"]),
 		)
 		if bad
 	]

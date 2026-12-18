@@ -5,8 +5,10 @@ print-format roles), never a value of an Employee or a pay record.
 of every scope as `apply` left it; `restore` puts the kept rows back, but only in a scope that still matches its
 fingerprint (one changed since, by an administrator, is left alone and listed). The journal
 is kept in the app's own Single `VET Access Journal` (System Manager read-only, no history) and signed
-(HMAC-SHA256 under the site's encryption key) and every read checks the signature; `restore` then
+(HMAC-SHA256 under the site's encryption key, with a domain prefix) and `restore` checks the signature, then
 refuses the whole journal unless each scope is one the baseline manages and each row belongs to its scope.
+`remember` and `seal` skip a journal whose signature fails (a changed site key, a database restored elsewhere): the walls
+must not wait for the rollback journal, and `signature_ok` lets the inventory report it.
 """
 
 import hashlib
@@ -42,18 +44,29 @@ VOLATILE = {
 }
 
 
-def _mac(payload: str) -> str:
-	return hmac.new(get_encryption_key().encode(), payload.encode(), hashlib.sha256).hexdigest()
+# The encryption key also encrypts passwords: the journal's MAC is made under its own prefix.
+DOMAIN = b"vet_hrm.access_journal\0"
+
+
+def _mac(payload: str, domain: bytes = DOMAIN) -> str:
+	return hmac.new(get_encryption_key().encode(), domain + payload.encode(), hashlib.sha256).hexdigest()
+
+
+def signature_ok() -> bool:
+	"""False for a journal not written by `_store` on this site. A MAC made before the prefix (empty domain) still
+	passes until the next `_store` signs it again; drop that once every site has run `apply` on this version."""
+	payload = frappe.db.get_single_value(JOURNAL, "journal") or ""
+	mac = (frappe.db.get_single_value(JOURNAL, "mac") or "").encode()
+	return not payload or any(
+		hmac.compare_digest(_mac(payload, domain).encode(), mac) for domain in (DOMAIN, b"")
+	)
 
 
 def _load() -> list[dict]:
 	"""The journal, or a refusal when its signature does not match (a journal not written by `_store`)."""
-	payload = frappe.db.get_single_value(JOURNAL, "journal") or ""
-	if not payload:
-		return []
-	if not hmac.compare_digest(_mac(payload), frappe.db.get_single_value(JOURNAL, "mac") or ""):
+	if not signature_ok():
 		_refuse("the journal's signature does not match")
-	return json.loads(payload)
+	return json.loads(frappe.db.get_single_value(JOURNAL, "journal") or "[]")
 
 
 def _store(entries: list[dict]) -> None:
@@ -81,6 +94,8 @@ def _fingerprint(doctype: str, filters: dict) -> str:
 
 
 def remember(doctype: str, filters: dict) -> None:
+	if not signature_ok():
+		return
 	entries = _load()
 	if any(e["doctype"] == doctype and e["filters"] == filters for e in entries):
 		return
@@ -90,7 +105,7 @@ def remember(doctype: str, filters: dict) -> None:
 
 def seal() -> None:
 	"""After `apply`: the fingerprint of each scope as it is now."""
-	if entries := _load():
+	if signature_ok() and (entries := _load()):
 		for entry in entries:
 			entry["after"] = _fingerprint(entry["doctype"], entry["filters"])
 		_store(entries)
