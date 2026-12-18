@@ -2,8 +2,12 @@
 
 import importlib.util
 import json
+import os
+import stat
 from datetime import date
 from pathlib import Path
+
+import pytest
 
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map as M
@@ -73,3 +77,23 @@ def test_dump_keeps_only_allow_listed_fields(tmp_path):
 	# The import reads what the script writes.
 	dump = M.load_dump(tmp_path)
 	assert dump["dropped_fields"] == 0 and dump["dumped_at"].date() <= date.today()
+
+
+def test_dump_refuses_a_folder_inside_a_git_work_tree(tmp_path):
+	(tmp_path / ".git").mkdir()
+	with pytest.raises(SystemExit, match="git work tree"):
+		dump_lark_hrm.dump(tmp_path / "dump", ["lark-cli", "--base-token", "FAKE"], run=FakeLarkCli())
+	assert not (tmp_path / "dump").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_dump_files_are_private(tmp_path):
+	out = tmp_path / "dump"
+	dump_lark_hrm.dump(out, ["lark-cli", "--base-token", "FAKE"], run=FakeLarkCli())
+	assert stat.S_IMODE(out.stat().st_mode) == 0o700
+	assert {stat.S_IMODE(path.stat().st_mode) for path in out.iterdir()} == {0o600}
+
+
+def test_the_base_token_is_redacted():
+	args = ["lark-cli", "base", "+record-list", "--base-token", "bascnSECRET123", "--as", "user"]
+	assert dump_lark_hrm.redact("no access to bascnSECRET123/tbl", args) == "no access to [redacted]/tbl"

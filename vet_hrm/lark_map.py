@@ -8,6 +8,7 @@ The plan's report holds counts and record ids only: never a person's name, e-mai
 """
 
 import json
+import os
 import re
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
@@ -93,6 +94,14 @@ def load_dump(path) -> dict:
 			)
 		tables[table_id] = records
 	return {"dumped_at": dumped_at, "tables": tables, "dropped_fields": dropped}
+
+
+def write_private(path, text: str) -> None:
+	"""Write `text` to a file only its owner can read (0600): dumps and reports hold personal data or record ids."""
+	fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+	with os.fdopen(fd, "w", encoding="utf-8") as file:
+		file.write(text)
+	os.chmod(path, 0o600)  # a file that existed keeps its old mode through os.open
 
 
 def config(data: dict, as_of: date) -> dict:

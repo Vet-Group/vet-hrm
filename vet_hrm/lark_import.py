@@ -370,9 +370,7 @@ def run(
 		raise
 	finally:
 		report["seconds"] = round(time.monotonic() - started, 1)
-		Path(report_path).write_text(
-			json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8"
-		)
+		lark_map.write_private(report_path, json.dumps(report, ensure_ascii=False, indent=1, default=str))
 	if not apply:
 		frappe.db.rollback()
 	return {"mode": report["mode"], "steps": report["steps"], "errors": len(report["errors"])}

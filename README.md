@@ -37,11 +37,15 @@ position, employment contracts (`VET Employment Contract`), dependants (`VET Emp
 permlevel 7, a level of its own: HR Manager and HR User only), the holiday list of the year and annual leave. The field mapping and its
 reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the erp repository.
 
-1. Dump, on an admin machine with lark-cli signed in (read-only; never on the ERP host):
-   `python scripts/dump_lark_hrm.py --base-token <Base id from its URL> --out <dir> [--profile <lark-cli profile>]`. It asks Lark only for the fields of
-   the allow-list in `vet_hrm/lark_fields.py` and drops any other field: no salary, allowance or bank field is ever in
-   a dump. `_meta.json` lists allow-listed fields Lark no longer has. The dump holds personal data: copy it to the ERP
-   host only for an import the PO ordered, and delete it afterwards.
+1. Dump, on an admin machine with lark-cli signed in (read-only; never on the ERP host), into a folder outside any git
+   work tree (the script refuses one inside):
+   `LARK_HRM_BASE_TOKEN=<Base id from its URL> python scripts/dump_lark_hrm.py --out <dir> [--profile <lark-cli profile>]`
+   (`--base-token` overrides the variable; the id is never echoed). It asks Lark only for the fields of the allow-list
+   in `vet_hrm/lark_fields.py` and drops any other field: no salary, allowance or bank field is ever in a dump. The
+   folder is 0700 and every file 0600. The dump holds personal data: copy it to the ERP host only for an import the PO
+   ordered, with `scp` into a 0700 folder outside the bench's `sites/` tree (`install -d -m 0700 <dir>` first), and
+   after the import delete it with `shred -u <dir>/*.json && rmdir <dir>`, on the host and on the admin machine. The
+   report is written 0600; delete it the same way once read.
 2. Dry-run (the default; everything rolled back), then read the report:
    `bench --site <site> execute vet_hrm.lark_import.run --kwargs '{"dump_dir": "<dir>", "config": "<config.json>", "report_path": "<report.json>"}'`
 3. Apply: add `"apply": 1, "confirm": "<site>"`. Refused unless config `company` names a Company of the site, HR

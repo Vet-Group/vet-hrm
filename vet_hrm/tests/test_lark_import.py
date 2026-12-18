@@ -88,6 +88,7 @@ class TestDryRun(LarkImportCase):
 		self.assertEqual(summary["steps"]["employees"].get("created"), 2)
 		self.assertEqual(summary["errors"], 0)
 		self.assert_report_has_no_personal_value()
+		self.assertEqual(self.report.stat().st_mode & 0o777, 0o600)
 
 	def test_a_dry_run_without_a_company_reports_it(self):
 		summary = self.run_import(config={})
