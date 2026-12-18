@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import add_to_date, get_datetime, now_datetime
 from hrms.hr.doctype.employee_checkin.employee_checkin import CheckinRadiusExceededError
 from hrms.hr.doctype.shift_type.shift_type import process_auto_attendance_for_all_shifts
 
@@ -33,6 +34,19 @@ def ensure_company() -> None:
 			}
 		).insert(ignore_permissions=True)
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- a test fixture shared by the tests
+
+
+def make_user(email: str, *roles: str) -> str:
+	frappe.get_doc(
+		{
+			"doctype": "User",
+			"email": email,
+			"first_name": "Checkin Test",
+			"send_welcome_email": 0,
+			"roles": [{"role": role} for role in roles],
+		}
+	).insert(ignore_permissions=True)
+	return email
 
 
 def make_employee(number: str, status: str = "Active", joined: str = "2026-06-01") -> str:
@@ -196,7 +210,14 @@ class TestCheckin(IntegrationTestCase):
 		return frappe.db.get_value(
 			"Employee Checkin",
 			name,
-			["latitude", "longitude", "geolocation", "custom_vet_distance_m", "custom_vet_location_ok"],
+			[
+				"latitude",
+				"longitude",
+				"geolocation",
+				"custom_vet_distance_m",
+				"custom_vet_location_ok",
+				"custom_vet_source",
+			],
 			as_dict=True,
 		)
 
@@ -212,14 +233,15 @@ class TestCheckin(IntegrationTestCase):
 		with patch("frappe.enqueue") as enqueue:
 			kept = self.punch(self.people[0], NEAR)
 		enqueue.assert_any_call(
-			checkin.CLEAR_JOB, queue="short", checkin=kept.name, enqueue_after_commit=True
+			checkin.SETTLE_JOB, queue="short", checkin=kept.name, enqueue_after_commit=True
 		)
-		checkin.clear_coordinates(kept.name)
+		checkin.settle(kept.name)
 		row = self.stored(kept.name)
 		self.assertEqual((row.latitude, row.longitude, row.geolocation), (0, 0, None))
 		self.assertTrue(28 <= row.custom_vet_distance_m <= 38, row.custom_vet_distance_m)
 		self.assertEqual(row.custom_vet_location_ok, 1)
-		checkin.clear_coordinates(kept.name)  # again: nothing left to drop, the distance stays
+		self.assertEqual(row.custom_vet_source, "import")  # made by Administrator
+		checkin.settle(kept.name)  # again: nothing left to drop, the distance stays
 		self.assertEqual(self.stored(kept.name), row)
 		versions = frappe.get_all(
 			"Version", filters={"ref_doctype": "Employee Checkin", "docname": kept.name}, pluck="data"
@@ -234,7 +256,7 @@ class TestCheckin(IntegrationTestCase):
 			"HR Settings", checkin.GEOLOCATION, 0
 		)  # a check-in kept without the geofence
 		far = self.punch(self.people[1], FAR)
-		checkin.clear_coordinates()
+		checkin.settle()
 		self.assertEqual(self.stored(first.name).custom_vet_location_ok, 1)
 		row = self.stored(far.name)
 		self.assertEqual((row.latitude, row.longitude, row.geolocation), (0, 0, None))
@@ -243,7 +265,7 @@ class TestCheckin(IntegrationTestCase):
 
 	def test_distance_fields_are_read_only_for_staff(self):
 		meta = frappe.get_meta("Employee Checkin")
-		for field in ("custom_vet_distance_m", "custom_vet_location_ok"):
+		for field in ("custom_vet_distance_m", "custom_vet_location_ok", "custom_vet_source"):
 			self.assertEqual((meta.get_field(field).permlevel, meta.get_field(field).read_only), (1, 1))
 		self.assertEqual(checkin.place_check(self.people[0], "2027-01-04", 0, 0), (None, 0))
 
@@ -256,3 +278,73 @@ class TestCheckin(IntegrationTestCase):
 		):  # hrms commits between shifts; keep the test's rows uncommitted
 			process_auto_attendance_for_all_shifts()
 		self.assertEqual(frappe.db.count("Attendance"), before)
+
+
+class TestStaffPunch(IntegrationTestCase):
+	"""What a person with only the Employee role can do to check-ins, through the same insert and save the app uses."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		ensure_company()
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.savepoint("checkin_staff_test")
+		self.addCleanup(frappe.db.rollback, save_point="checkin_staff_test")
+		self.addCleanup(frappe.set_user, "Administrator")
+		checkin_setup.execute()  # geolocation off: these tests are about who and when, not where
+		self.me = make_employee("11")
+		self.colleague = make_employee("12")
+		self.staff = make_user("checkin.staff@example.com", "Employee")
+		self.hr = make_user("checkin.hr@example.com", "HR User", "Employee")
+		frappe.db.set_value("Employee", self.me, "user_id", self.staff)
+
+	def punch(self, employee: str, time=None):
+		values = {"doctype": "Employee Checkin", "employee": employee, "log_type": "IN"}
+		if time:
+			values["time"] = time
+		return frappe.get_doc(values).insert()
+
+	def test_staff_punch_for_themselves_at_the_server_time_whatever_the_phone_sends(self):
+		frappe.set_user(self.staff)
+		mine = self.punch(self.me, time="2026-01-05 07:25:00")
+		frappe.set_user("Administrator")
+		stored = get_datetime(frappe.db.get_value("Employee Checkin", mine.name, "time"))
+		self.assertLess(abs((stored - now_datetime()).total_seconds()), 120)
+		checkin.settle(mine.name)
+		self.assertEqual(frappe.db.get_value("Employee Checkin", mine.name, "custom_vet_source"), "self")
+
+	def test_staff_cannot_punch_for_a_colleague(self):
+		frappe.set_user(self.staff)
+		with self.assertRaises(frappe.PermissionError):
+			self.punch(self.colleague)
+
+	def test_a_user_bound_to_no_employee_cannot_punch(self):
+		frappe.set_user(make_user("checkin.unbound@example.com", "Employee"))
+		with self.assertRaises(frappe.PermissionError):
+			self.punch(self.me)
+
+	def test_staff_cannot_change_or_delete_a_saved_punch(self):
+		frappe.set_user(self.staff)
+		mine = self.punch(self.me)
+		doc = frappe.get_doc("Employee Checkin", mine.name)
+		doc.time = add_to_date(now_datetime(), hours=-3)
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+		doc = frappe.get_doc("Employee Checkin", mine.name)
+		doc.log_type = "OUT"
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+		with self.assertRaises(frappe.PermissionError):
+			frappe.delete_doc("Employee Checkin", mine.name)
+
+	def test_hr_may_punch_for_anyone_at_a_past_time_and_fix_it(self):
+		frappe.set_user(self.hr)
+		theirs = self.punch(self.colleague, time="2027-01-04 07:40:00")
+		self.assertEqual(str(theirs.time), "2027-01-04 07:40:00")
+		theirs.log_type = "OUT"
+		theirs.save()
+		frappe.set_user("Administrator")
+		checkin.settle(theirs.name)
+		self.assertEqual(frappe.db.get_value("Employee Checkin", theirs.name, "custom_vet_source"), "hr")

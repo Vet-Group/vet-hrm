@@ -22,10 +22,15 @@ required_apps = ["erpnext", "hrms", "vet_erp"]
 after_install = "vet_hrm.setup.install"
 # --- payroll setup (end) ---
 
-# --- check-in: positions of mobile check-ins dropped once hrms has checked the geofence (begin) ---
-# Only an enqueue inside the save of the hrms record; after the commit the job keeps the distance and drops the
-# position (vet_hrm.checkin).
+# --- check-in: staff punch only for themselves; positions dropped once hrms has checked the geofence (begin) ---
+# Inside the save of the hrms record only the guards of SAVE_GUARDS and an enqueue; after the commit the job keeps the
+# distance and the source and drops the position (vet_hrm.checkin).
 doc_events = {
-	"Employee Checkin": {"after_insert": "vet_hrm.checkin.clear_coordinates_later"},  # check-in
+	"Employee Checkin": {
+		"before_insert": "vet_hrm.checkin.refuse_punch_for_others",
+		"validate": "vet_hrm.checkin.refuse_punch_change",
+		"on_trash": "vet_hrm.checkin.refuse_punch_change",
+		"after_insert": "vet_hrm.checkin.settle_later",
+	},  # check-in
 }
 # --- check-in (end) ---
