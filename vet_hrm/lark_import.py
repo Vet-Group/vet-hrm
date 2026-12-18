@@ -182,7 +182,7 @@ def masters(ctx: frappe._dict) -> None:
 		)
 	for name in plan["branches"]:
 		_master(ctx, "branches", "Branch", {"branch": name})
-	# A site set up without ERPNext's setup wizard has no Gender records, and every Employee links one.
+	# A site set up without Frappe's setup wizard has no Gender records, and every Employee links one.
 	for name in sorted(set(lark_map.GENDER.values())):
 		_master(ctx, "genders", "Gender", {"gender": name})
 	for name in plan["employment_types"]:

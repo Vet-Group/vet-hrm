@@ -241,7 +241,7 @@ class TestApply(LarkImportCase):
 			self.assertEqual(set(result) - {"unchanged"}, set(), step)
 
 	def test_a_site_without_genders_gets_them(self):
-		# A site set up without ERPNext's setup wizard (staging, production) has no Gender records.
+		# A site set up without Frappe's setup wizard (staging, production) has no Gender records.
 		frappe.db.delete("Gender", {"name": ("in", ("Male", "Female"))})
 		summary = self.apply()
 		self.assertEqual(summary["errors"], 0, self.report.read_text(encoding="utf-8"))
