@@ -415,9 +415,15 @@ def leave(
 		"to_date": date(year, 12, 31).isoformat(),
 		"new_leaves_allocated": accrued + (number(f.get("2M_Nghỉ phép (Cộng thêm)")) or 0),
 		"used": number(f.get("2M_Ngày phép đã dùng thêm 2 (manual)")) or 0,
+		"shortfall": 0,
 		"differs_from_lark": lark is not None
 		and lark + (number(f.get("1F_2. Thâm niên trên 5 năm")) or 0) != accrued,
 	}
+	# hrms refuses a Reduce adjustment beyond the balance (allow_negative aside): the allocation stays, the adjustment
+	# stops at the days allocated and the report counts the days short.
+	if values["used"] > values["new_leaves_allocated"] > 0:
+		values["shortfall"] = values["used"] - values["new_leaves_allocated"]
+		values["used"] = values["new_leaves_allocated"]
 	return ids[0], values, ([] if values["new_leaves_allocated"] > 0 else ["no_days"])
 
 
@@ -476,7 +482,7 @@ def plan(dump: dict, conf: dict) -> dict:
 		else:
 			contracts.append({**values, "employee_key": legacy_key(F.EMPLOYEES, employee_id)})
 
-	allocations, other_years, differs = [], 0, 0
+	allocations, other_years, differs, capped = [], 0, 0, []
 	for record in tables[F.LEAVE]:
 		employee_id, values, reasons = leave(record, rows_of, joined_of, conf, as_of, relieved_of)
 		if reasons:
@@ -485,6 +491,14 @@ def plan(dump: dict, conf: dict) -> dict:
 			other_years += 1
 		else:
 			differs += values.pop("differs_from_lark")
+			if shortfall := values.pop("shortfall"):
+				capped.append(
+					{
+						"record": values["custom_lark_legacy_key"],
+						"reasons": ["used_exceeds_allocation"],
+						"shortfall": shortfall,
+					}
+				)
 			allocations.append({**values, "employee_key": legacy_key(F.EMPLOYEES, employee_id)})
 
 	return {
@@ -509,6 +523,7 @@ def plan(dump: dict, conf: dict) -> dict:
 			"unmapped_companies": sorted(unmapped),  # Lark company names: organisations, not people
 			"leave_other_years": other_years,
 			"leave_accrual_differs_from_lark": differs,
+			"leave_used_exceeds_allocation": capped,  # record ids and day counts only
 			"skipped": skipped,
 		},
 	}

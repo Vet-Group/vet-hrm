@@ -254,3 +254,15 @@ def test_load_dump_returns_the_ignored_fields(tmp_path):
 	assert M.load_dump(tmp_path)["ignored_fields"] == {F.HISTORY: ["4M_LS Chi nhánh"]}
 	plan = M.plan(M.load_dump(tmp_path), M.config(CONFIG, date(2026, 12, 18)))
 	assert plan["report"]["ignored_fields"] == {F.HISTORY: ["4M_LS Chi nhánh"]}
+
+
+def test_used_days_beyond_the_allocation_are_capped_and_reported(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	leave_b = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTB")
+	leave_b["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 9  # 6 days allocated
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), M.config(CONFIG, date(2026, 12, 18)))
+	b = by_key(planned["leave"])[f"{F.LEAVE}:recLeaveTB"]
+	assert (b["new_leaves_allocated"], b["used"]) == (6, 6)
+	assert planned["report"]["leave_used_exceeds_allocation"] == [
+		{"record": f"{F.LEAVE}:recLeaveTB", "reasons": ["used_exceeds_allocation"], "shortfall": 3}
+	]

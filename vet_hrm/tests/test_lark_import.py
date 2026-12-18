@@ -241,6 +241,27 @@ class TestApply(LarkImportCase):
 		self.assertEqual(frappe.local.message_log, [])
 		self.assert_report_has_no_personal_value()
 
+	def test_used_days_beyond_the_allocation_keep_the_allocation(self):
+		tables = json.loads(json.dumps(fake.TABLES))
+		leave_b = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTB")
+		leave_b["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 9  # 6 days allocated
+		fake.write_dump(self.dump, tables)
+		summary = self.apply()
+		self.assertEqual(summary["errors"], 0, self.report.read_text(encoding="utf-8"))
+		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTB"})
+		self.assertEqual((allocation.docstatus, allocation.new_leaves_allocated), (1, 6))
+		self.assertEqual(
+			frappe.db.get_value(
+				"Leave Adjustment", {"leave_allocation": allocation.name, "docstatus": 1}, "leaves_to_adjust"
+			),
+			6,
+		)
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(
+			report["leave_used_exceeds_allocation"],
+			[{"record": f"{F.LEAVE}:recLeaveTB", "reasons": ["used_exceeds_allocation"], "shortfall": 3}],
+		)
+
 	def test_apply_is_refused_on_a_dump_with_ignored_fields(self):
 		fake.write_dump(self.dump, ignored_fields={F.HISTORY: ["4M_LS Chi nhánh"]})
 		before = counts()
