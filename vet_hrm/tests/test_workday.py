@@ -7,8 +7,10 @@ from unittest.mock import patch
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.tests import IntegrationTestCase
+from frappe.utils import now_datetime
 
 from vet_hrm.attendance import base_rules, engine, workday
+from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 from vet_hrm.tests.test_lark_import import COMPANY, ensure_company, make_user
 
 MONTH = "2027-01"
@@ -16,7 +18,7 @@ NEW_YEAR = date(2027, 1, 1)
 
 
 def make_employee(first_name: str, user: str | None = None) -> str:
-	return (
+	name = (
 		frappe.get_doc(
 			{
 				"doctype": "Employee",
@@ -32,18 +34,23 @@ def make_employee(first_name: str, user: str | None = None) -> str:
 		.insert(ignore_permissions=True)
 		.name
 	)
+	if user:  # the identity of a user is its confirmed binding, which only the identity module writes
+		frappe.db.set_value("Employee", name, {CONFIRMED: now_datetime(), CONFIRMED_USER: user})
+	return name
 
 
 def punch(employee: str, moment: str, source: str | None = "self", location_valid: int = 1) -> None:
-	frappe.get_doc(
-		{
-			"doctype": "Employee Checkin",
-			"employee": employee,
-			"time": moment,
-			workday.CHECKIN_SOURCE: source,
-			workday.CHECKIN_LOCATION_VALID: location_valid,
-		}
-	).insert(ignore_permissions=True)
+	name = (
+		frappe.get_doc({"doctype": "Employee Checkin", "employee": employee, "time": moment})
+		.insert(ignore_permissions=True)
+		.name
+	)
+	# A direct write: the check-in module refuses a source or location on a new punch, only it certifies one.
+	frappe.db.set_value(
+		"Employee Checkin",
+		name,
+		{workday.CHECKIN_SOURCE: source, workday.CHECKIN_LOCATION_VALID: location_valid},
+	)
 
 
 def ensure_checkin_fields() -> None:

@@ -50,7 +50,7 @@ CONFIRMED = "custom_vn_user_confirmed_on"
 CONFIRMED_USER = "custom_vn_confirmed_user"
 PII = DEPENDANT_PERMLEVEL  # personal data: HR Manager and HR User only
 # The identity confirmation: a level no role has a rule on, so only code (`ignore_permissions`) writes it, never an API call.
-BINDING_PERMLEVEL = 8
+BINDING_PERMLEVEL = 6  # below the levels of the access baseline (7 to 9): no role has a rule on it
 
 
 def _pii(fieldname: str, label: str, fieldtype: str = "Data", **extra) -> dict:

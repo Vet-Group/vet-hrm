@@ -6,6 +6,9 @@ Builders only (no test case here); the bench tests of requests call them inside 
 from datetime import datetime, timedelta, timezone
 
 import frappe
+from frappe.utils import now_datetime
+
+from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 
 COMPANY = "VET HRM Requests Test Company"
 DEPARTMENT_NAME = "Phòng Đơn Thử"
@@ -88,7 +91,7 @@ def department() -> str:
 
 
 def make_employee(first_name: str, user: str | None = None, **values) -> str:
-	return (
+	name = (
 		frappe.get_doc(
 			{
 				"doctype": "Employee",
@@ -106,6 +109,9 @@ def make_employee(first_name: str, user: str | None = None, **values) -> str:
 		.insert(ignore_permissions=True)
 		.name
 	)
+	if user:  # the identity of a user is its confirmed binding, which only the identity module writes
+		frappe.db.set_value("Employee", name, {CONFIRMED: now_datetime(), CONFIRMED_USER: user})
+	return name
 
 
 def lark_ms(moment: str) -> int:

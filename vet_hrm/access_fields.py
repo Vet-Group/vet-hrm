@@ -198,6 +198,10 @@ FIELDS = {
 	"VET Salary Advance": {PAY: ("amount",)},
 }
 
+# (DocType, role, level) the inventory does not report: the role reads and writes the level on its own record only,
+# which the DocType's `has_permission` hook enforces. The requester of a salary advance enters and reads their own amount.
+OWN_RECORD_GRANTS = {("VET Salary Advance", "Employee", PAY)}
+
 # Employee keeps no pay or bank value: any reader of an Employee record reads its Version rows, which have no field
 # levels (`desk/form/load.get_versions`).
 # DocTypes whose Data Import is refused: the file of an import is kept (R2, then the B2 backups).

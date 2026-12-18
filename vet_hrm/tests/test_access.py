@@ -287,10 +287,18 @@ class TestAccess(IntegrationTestCase):
 					df = meta.get_field(field)
 					self.assertIsNotNone(df, f"{doctype}.{field}")
 					self.assertEqual(df.permlevel, level, f"{doctype}.{field}")
+					# A Property Setter, unless the field's own definition (a Custom Field of this app, or the app's own
+					# DocType) already carries the level: the baseline writes only what differs.
 					self.assertTrue(
 						frappe.db.exists(
 							"Property Setter",
 							{"doc_type": doctype, "field_name": field, "property": "permlevel"},
+						)
+						or frappe.db.exists(
+							"Custom Field", {"dt": doctype, "fieldname": field, "permlevel": level}
+						)
+						or frappe.db.exists(
+							"DocField", {"parent": doctype, "fieldname": field, "permlevel": level}
 						),
 						f"{doctype}.{field}",
 					)

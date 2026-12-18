@@ -286,7 +286,7 @@ Refused and listed by employee id: two e-mails that disagree (`email_mismatch`),
 Employees, a disabled User, a User bound to another Employee, a User holding Administrator, System Manager, HR Manager
 or HR User (`user_privileged`). A bound `user_id` is never changed: a differing e-mail is listed as `drift` for HR. A
 `user_id` set by hand is listed in `needs_confirm` and confirmed only when its employee id is in `"confirm_manual":
-[...]`. The confirmation fields are at permlevel 8, which no role has a rule on. HR binds a joiner with the POST method
+[...]`. The confirmation fields are at permlevel 6, which no role has a rule on (levels 7 to 9 belong to the access baseline). HR binds a joiner with the POST method
 `vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the
 same site flag as the import.
 ## Requests and approvals

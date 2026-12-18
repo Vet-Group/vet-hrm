@@ -350,6 +350,8 @@ def unexpected_level_grants() -> list[dict]:
 		for role, level, rights in sorted(
 			current_rules(doctype, _table(doctype)), key=lambda r: (r[0], r[1])
 		):
+			if (doctype, role, level) in A.OWN_RECORD_GRANTS:
+				continue
 			listed = A.LEVEL_ROLES.get(level, ())
 			allowed = ({"read", "write"} if role in A.HR else {"read"}) if role in listed else set()
 			if level in A.LEVEL_ROLES and (rights & {"read", "write"}) - allowed:
