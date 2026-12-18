@@ -5,6 +5,8 @@
   every migrate (hrms re-syncs its standard records on migrate); it writes only what differs.
 - `revert`: puts back the rules, Property Setters, report roles and print-format roles kept before `apply` first
   changed them (`access_restore`); the roles and settings stay.
+- `inventory`: `bench --site <site> execute vet_hrm.access.inventory`. Reads, prints counts, flags and role names only,
+  and records today's date as the "clean" marker when nothing is wrong (`clean_on`), or clears it.
 """
 
 import json
@@ -13,6 +15,7 @@ import frappe
 from frappe.core.doctype.custom_role.custom_role import get_custom_allowed_roles
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.permissions import add_permission, update_permission_property
+from frappe.utils import nowdate
 from frappe.utils.global_search import rebuild_for_doctype
 
 from vet_hrm import access_fields as A
@@ -53,6 +56,8 @@ FLAGS = (
 	"select",
 	"if_owner",
 )
+MARKER = "vet_hrm_access_clean_on"
+GUARD = "vet_hrm.guards.refuse_pay_import"
 
 
 def _child_tables(doctype: str) -> list[str]:
@@ -318,3 +323,89 @@ def revert() -> list[str]:
 	if drifted:
 		print(json.dumps({"skipped_as_changed_since_apply": drifted}, indent=1))
 	return drifted
+
+
+def unexpected_level_grants() -> list[dict]:
+	"""Rules on every holder that read or write a listed level beyond `LEVEL_ROLES`. Reported, never deleted: the grant
+	may be an administrator's. Above level 0 Frappe uses only read and write, so other flags are not grants."""
+	holders = {*A.FULL_RULES, *(d for d, _ in level_rules_elsewhere())}
+	found = []
+	for doctype in sorted(holders):
+		for role, level, rights in sorted(
+			current_rules(doctype, _table(doctype)), key=lambda r: (r[0], r[1])
+		):
+			listed = A.LEVEL_ROLES.get(level, ())
+			allowed = ({"read", "write"} if role in A.HR else {"read"}) if role in listed else set()
+			if level in A.LEVEL_ROLES and (rights & {"read", "write"}) - allowed:
+				found.append({"doctype": doctype, "role": role, "level": level})
+	return found
+
+
+def _users_with(role: str) -> int:
+	enabled = frappe.get_all(
+		"User", {"enabled": 1, "name": ["not in", ("Administrator", "Guest")]}, pluck="name"
+	)
+	return frappe.db.count(
+		"Has Role", {"parenttype": "User", "role": role, "parent": ["in", enabled or [""]]}
+	)
+
+
+def inventory() -> dict:
+	from vet_hrm.lark_import import _unrestricted_employee_readers
+
+	effective = {doctype: current_rules(doctype, _table(doctype)) for doctype in A.FULL_RULES}
+	foreign = {
+		doctype: sorted(roles)
+		for doctype, rules in effective.items()
+		if (
+			roles := {r for r, level, rights in rules if not level and "read" in rights}
+			- set(_roles(doctype))
+		)
+	}
+	email_or_share = sum(
+		1 for rules in effective.values() for _, _, rights in rules if rights & {"email", "share"}
+	)
+	report = {
+		"users_per_role": {
+			role: _users_with(role) for role in ("System Manager", "HR Manager", "HR User", A.VIEWER, A.PAYER)
+		},
+		"employee_read_unrestricted": _unrestricted_employee_readers(),
+		"foreign_readers": foreign,
+		"rules_differ": [d for d, rules in effective.items() if rules != rule_set(d)],
+		"email_or_share_rules": email_or_share,
+		# Field levels, list/filter/global-search flags and view logging.
+		"unexpected_level_grants": unexpected_level_grants(),
+		"properties_differ": properties_that_differ(),
+		"report_roles_differ": report_roles_that_differ(),
+		"settings_differ": settings_that_differ(),
+		"print_formats_differ": print_formats_that_differ(),
+		"data_import_guard": GUARD
+		in frappe.get_hooks("doc_events").get("Data Import", {}).get("before_insert", []),
+		"pulse_api_key_set": bool(frappe.conf.get("pulse_api_key")),
+	}
+	problems = [
+		key
+		for key, bad in (
+			("employee_read_unrestricted", report["employee_read_unrestricted"]),
+			("foreign_readers", foreign),
+			("rules_differ", report["rules_differ"]),
+			("email_or_share_rules", email_or_share),
+			("unexpected_level_grants", report["unexpected_level_grants"]),
+			("properties_differ", report["properties_differ"]),
+			("report_roles_differ", report["report_roles_differ"]),
+			("settings_differ", report["settings_differ"]),
+			("print_formats_differ", report["print_formats_differ"]),
+			("data_import_guard", not report["data_import_guard"]),
+			("pulse_api_key_set", report["pulse_api_key_set"]),
+		)
+		if bad
+	]
+	report |= {"problems": problems, "clean": not problems}
+	frappe.db.set_global(MARKER, "" if problems else nowdate())
+	print(json.dumps(report, indent=1, sort_keys=True))
+	return report
+
+
+def clean_on() -> str | None:
+	"""The day of the last clean inventory, or None."""
+	return frappe.db.get_global(MARKER) or None

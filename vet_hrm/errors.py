@@ -1,0 +1,15 @@
+"""Errors of vet_hrm. A message reaches the Error Log, Sentry, the browser and journald, so it names DocTypes, record
+ids and field names only, never a value (an amount, a name, a number)."""
+
+import frappe
+
+
+class VetHrmError(frappe.ValidationError):
+	"""An error whose message holds DocTypes, record ids and field names only."""
+
+
+def safe_error(error: BaseException, doctype: str | None = None, name: str | None = None) -> VetHrmError:
+	"""`error` without its message, which can quote a value (a database error quotes the row): its class and the record
+	it hit. Raise it `from None`, so the original is not chained into the traceback."""
+	where = " ".join(str(part) for part in (doctype, name) if part)
+	return VetHrmError(f"{type(error).__name__} on {where}" if where else type(error).__name__)

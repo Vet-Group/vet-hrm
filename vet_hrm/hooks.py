@@ -24,6 +24,10 @@ after_install = "vet_hrm.setup.install"
 
 # --- access and secrecy: walls around pay and personal data (begin) ---
 # hrms re-syncs its standard records on migrate (its Employee Self Service rules among them), so the walls of
-# vet_hrm.access are written again after each one; it writes only what differs.
+# vet_hrm.access are written again after each one; it writes only what differs. Guards declared in SAVE_GUARDS.
 after_migrate = "vet_hrm.access.apply"
+doc_events = {
+	"Data Import": {"before_insert": "vet_hrm.guards.refuse_pay_import"},
+	"Employee": {"validate": "vet_hrm.guards.refuse_money_on_employee"},
+}
 # --- access and secrecy (end) ---

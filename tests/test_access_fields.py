@@ -20,5 +20,22 @@ def test_no_employee_role_reads_a_pay_report():
 		assert not {"Employee", "Employee Self Service"} & set(roles), report
 
 
-def test_full_rules_cover_the_pay_and_bank_doctypes_and_grievances():
+def test_employee_keeps_no_pay_or_bank_value():
+	assert set(A.EMPLOYEE_NO_VALUE) == {"ctc", *A.FIELDS["Employee"][A.BANK]}
 	assert set(A.FULL_RULES) == {*A.PAY_DOCTYPES, *A.EXTRA_PAY_DOCTYPES, A.BANK_REQUEST, A.GRIEVANCE}
+
+
+def test_both_save_guards_stay_hooked_and_declared():
+	from vet_hrm import hooks, vet_contract
+
+	guards = {
+		("Data Import", "before_insert"): "vet_hrm.guards.refuse_pay_import",
+		("Employee", "validate"): "vet_hrm.guards.refuse_money_on_employee",
+	}
+	for (doctype, event), path in guards.items():
+		assert hooks.doc_events[doctype][event] == path, (doctype, event)
+		assert vet_contract.SAVE_GUARDS[doctype][event] == (path,), (doctype, event)
+
+
+def test_every_pay_or_bank_doctype_refuses_a_data_import():
+	assert set(A.IMPORT_REFUSED) == {*A.PAY_DOCTYPES, *A.EXTRA_PAY_DOCTYPES, A.BANK_REQUEST}

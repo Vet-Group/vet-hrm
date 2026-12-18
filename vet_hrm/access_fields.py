@@ -149,6 +149,12 @@ FIELDS = {
 	"Retention Bonus": {PAY: ("bonus_amount",)},
 }
 
+# Employee keeps no pay or bank value: any reader of an Employee record reads its Version rows, which have no field
+# levels (`desk/form/load.get_versions`).
+# DocTypes whose Data Import is refused: the file of an import is kept (R2, then the B2 backups).
+IMPORT_REFUSED = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST)
+EMPLOYEE_NO_VALUE = ("ctc", *FIELDS["Employee"][BANK])
+
 # Report -> the roles that may run it (a Custom Role, which wins over the report's own roles that hrms re-syncs). Every
 # report over a DocType of FIELDS or FULL_RULES is listed (a test checks it).
 _PAY_READERS = (*HR, VIEWER)

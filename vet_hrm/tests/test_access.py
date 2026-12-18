@@ -1,8 +1,10 @@
 """The walls of `vet_hrm.access` on made-up people and amounts (`fake_pay`). Pay records are written straight to the
 database (no controller): what is under test is who reads them, not how hrms computes them."""
 
+import io
 import json
 import re
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +18,7 @@ from frappe.www.printview import get_context
 
 from vet_hrm import access
 from vet_hrm import access_fields as A
+from vet_hrm.errors import VetHrmError, safe_error
 from vet_hrm.tests.fake_pay import fake_amount, fake_phone, fake_words
 from vet_hrm.tests.test_lark_import import COMPANY, ensure_company
 
@@ -317,6 +320,26 @@ class TestAccess(IntegrationTestCase):
 			self.assertNotIn(self.words, body, print_format)
 			self.assert_no_bank(body, str(print_format))
 
+	def test_a_level_0_reader_gets_no_amount_from_getdoc(self):
+		employee = frappe.get_doc("Employee", self.mine)
+		for field in A.EMPLOYEE_NO_VALUE:  # Employee keeps no pay or bank value, so no Version row holds one
+			employee.reload()
+			employee.set(field, str(fake_amount()))
+			with self.assertRaises(VetHrmError):
+				employee.save()
+		employee.reload()
+		employee.cell_number = fake_phone()
+		employee.save()  # a Version row
+		frappe.set_user(LIMITED)
+		response = getdoc_response("Employee", self.mine)
+		self.assertIn('"versions"', response)
+		self.assertNotIn(str(self.amount), response)
+		for doctype in frappe.get_all("DocType", {"module": "VET HRM", "istable": 0}, pluck="name"):
+			meta = frappe.get_meta(doctype)
+			money = [df for df in meta.fields if df.fieldtype == "Currency" or "in_words" in df.fieldname]
+			low = [df.fieldname for df in money if df.permlevel < A.PAY]
+			self.assertFalse(low and frappe.has_permission(doctype, "read"), doctype)
+
 	def test_new_holders_keep_pay_bank_and_personal_values_behind_levels(self):
 		checks = {
 			"Employee Promotion": "current_ctc",
@@ -342,6 +365,54 @@ class TestAccess(IntegrationTestCase):
 		frappe.set_user(HR)
 		self.assertEqual(get_report_doc("Project Profitability").name, "Project Profitability")
 
+	def test_inventory_reports_unexpected_level_grants_without_deleting_them(self):
+		frappe.get_doc(
+			{
+				"doctype": "Custom DocPerm",
+				"parent": "Employee",
+				"parenttype": "DocType",
+				"parentfield": "permissions",
+				"role": "Projects User",
+				"permlevel": A.BANK,
+				"read": 1,
+			}
+		).insert(ignore_permissions=True)
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertIn(
+			{"doctype": "Employee", "role": "Projects User", "level": A.BANK},
+			report["unexpected_level_grants"],
+		)
+		self.assertIn("unexpected_level_grants", report["problems"])
+		# An HR role at a level it is not listed for (HR User and the bank level).
+		frappe.get_doc(
+			{
+				"doctype": "Custom DocPerm",
+				"parent": "Employee",
+				"parenttype": "DocType",
+				"parentfield": "permissions",
+				"role": "HR User",
+				"permlevel": A.BANK,
+				"read": 1,
+			}
+		).insert(ignore_permissions=True)
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertIn(
+			{"doctype": "Employee", "role": "HR User", "level": A.BANK}, report["unexpected_level_grants"]
+		)
+		self.assertTrue(
+			frappe.db.exists(
+				"Custom DocPerm", {"parent": "Employee", "role": "Projects User", "permlevel": A.BANK}
+			)
+		)
+		# The class shares one transaction: take the two grants away again for the rollback tests.
+		frappe.db.delete(
+			"Custom DocPerm",
+			{"parent": "Employee", "role": ["in", ["Projects User", "HR User"]], "permlevel": A.BANK},
+		)
+		frappe.clear_cache(doctype="Employee")
+
 	def test_employee_birth_date_copy_to_user_is_a_documented_dependency(self):
 		employee = frappe.get_doc("Employee", self.mine)
 		employee.date_of_birth = "1991-02-03"
@@ -357,6 +428,69 @@ class TestAccess(IntegrationTestCase):
 		self.assertNotIn(phone, json.dumps(search(phone), default=str))
 		frappe.set_user("Administrator")
 		self.assertNotIn(phone, json.dumps(search(phone), default=str))
+
+	def test_data_import_is_refused_for_pay_and_bank(self):
+		for doctype in A.IMPORT_REFUSED:
+			with self.assertRaisesRegex(VetHrmError, doctype):
+				frappe.get_doc(
+					{
+						"doctype": "Data Import",
+						"reference_doctype": doctype,
+						"import_type": "Insert New Records",
+					}
+				).insert()
+		frappe.get_doc(
+			{"doctype": "Data Import", "reference_doctype": "Department", "import_type": "Insert New Records"}
+		).insert()
+
+	def test_inventory_prints_counts_only_and_keeps_the_marker(self):
+		out = io.StringIO()
+		with (
+			patch("vet_hrm.lark_import._unrestricted_employee_readers", return_value=0),
+			redirect_stdout(out),
+		):
+			report = access.inventory()
+		self.assertEqual(report["problems"], [])
+		self.assertEqual(access.clean_on(), nowdate())
+		self.assertNotIn("@", out.getvalue())
+		self.assertEqual(
+			set(report["users_per_role"]), {"System Manager", "HR Manager", "HR User", A.VIEWER, A.PAYER}
+		)
+		# The role Employee reading slips again: not clean, and the marker goes.
+		frappe.get_doc(
+			{
+				"doctype": "Custom DocPerm",
+				"parent": "Salary Slip",
+				"parenttype": "DocType",
+				"parentfield": "permissions",
+				"role": "Employee",
+				"read": 1,
+			}
+		).insert(ignore_permissions=True)
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertEqual(report["foreign_readers"], {"Salary Slip": ["Employee"]})
+		self.assertIn("rules_differ", report["problems"])
+		self.assertIsNone(access.clean_on())
+		access.apply()
+		self.assertEqual(access.current_rules("Salary Slip"), access.rule_set("Salary Slip"))
+		# An amount back in the list view and a pay report open to the role Employee.
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+		make_property_setter("Salary Slip", "net_pay", "in_list_view", 1, "Check")
+		custom_role = frappe.get_doc("Custom Role", {"report": "Salary Register"})
+		custom_role.append("roles", {"role": "Employee"})
+		custom_role.save(ignore_permissions=True)
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertEqual(
+			sorted(report["properties_differ"]),
+			["Salary Slip.net_pay.in_list_view"],
+		)
+		self.assertEqual(report["report_roles_differ"], ["Salary Register"])
+		self.assertIsNone(access.clean_on())
+		access.apply()
+		self.assertEqual((access.properties_that_differ(), access.report_roles_that_differ()), ([], []))
 
 	def setter_value(self, doctype: str, field: str | None, prop: str):
 		where = {"doc_type": doctype, "property": prop}
@@ -695,3 +829,11 @@ class TestAccess(IntegrationTestCase):
 		filters = {"company": COMPANY, "from_date": nowdate(), "to_date": nowdate(), "docstatus": "Submitted"}
 		result = run("Salary Register", filters=filters)
 		self.assertIn(str(self.amount), plain(json.dumps(result["result"], default=str)))
+
+
+class TestSafeError(IntegrationTestCase):
+	def test_the_message_names_the_record_and_class_only(self):
+		error = safe_error(ValueError(f"Duplicate entry {fake_amount()}"), "Salary Slip", "SAL-T-1")
+		self.assertIsInstance(error, frappe.ValidationError)
+		self.assertEqual(str(error), "ValueError on Salary Slip SAL-T-1")
+		self.assertEqual(str(safe_error(KeyError("x"))), "KeyError")

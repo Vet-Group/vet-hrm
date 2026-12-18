@@ -49,6 +49,16 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   they do not read. Global search drops the rows of a DocType whose personal field leaves it.
 - Settings: no payslip e-mail, payroll accounting entries not split per employee, no leave notification, no
   share-key link in desk e-mails (`attach_view_link`); views of Salary Slip and Salary Structure Assignment are logged.
+- Guards: a Data Import of a pay DocType is refused (its file would be kept in R2 and B2), and Employee keeps no pay or
+  bank value (`ctc`, bank fields): pay lives on the Salary Structure Assignment, and Employee is read by many roles, by
+  any code that loads it whole and through Version rows with no field levels.
+  hrms' Employee Promotion with a revised CTC and its Bank Details Change Request are refused for that reason.
+
+Check a site (read-only; prints counts, flags and role names, never a user):
+`bench --site <site> execute vet_hrm.access.inventory`. When nothing is wrong it records the day as the clean marker
+(`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager reads everything in
+Frappe: review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
+level 7, 8 or 9 beyond the roles listed for that level.
 
 Rollback: `bench --site <site> execute vet_hrm.access.revert` before pinning a release without this code (roles and
 settings stay). Before `apply` first changes a permission rule set, Property Setter, report role or print-format role,
@@ -56,6 +66,9 @@ it keeps the previous rows (configuration only, no record values) in the app's S
 `VET Access Journal` (System Manager read-only), signed with the site's encryption key. `revert` puts exactly those back, only in scopes the baseline manages and only
 where nobody changed the configuration since the last `apply` (it lists the ones it skips), and refuses the whole
 journal when its signature, a scope or a row does not check; it refuses when nothing was kept.
+
+Errors raised by the app are `vet_hrm.errors.VetHrmError`, whose message names DocTypes, record ids and field names
+only; `safe_error` turns any exception into one without its message.
 
 ## hrms settings the payroll needs
 
