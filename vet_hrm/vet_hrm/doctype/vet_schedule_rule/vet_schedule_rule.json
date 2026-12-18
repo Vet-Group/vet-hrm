@@ -13,7 +13,9 @@
   "out_max_hour",
   "saturday_out_max_hour",
   "session_cong",
-  "saturday_factor"
+  "saturday_factor",
+  "work_start_hour",
+  "work_end_hour"
  ],
  "fields": [
   {
@@ -80,6 +82,18 @@
    "in_list_view": 1,
    "label": "Hệ số công thứ 7",
    "precision": "3"
+  },
+  {
+   "fieldname": "work_start_hour",
+   "fieldtype": "Float",
+   "label": "Working session start",
+   "precision": "4"
+  },
+  {
+   "fieldname": "work_end_hour",
+   "fieldtype": "Float",
+   "label": "Working session end",
+   "precision": "4"
   }
  ],
  "istable": 1,

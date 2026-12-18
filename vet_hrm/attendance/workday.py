@@ -32,6 +32,8 @@ def install() -> None:
 				"session": rule.session,
 				"check_type": rule.check,
 				"on_time_hour": rule.on_time,
+				"work_start_hour": rule.work_start,
+				"work_end_hour": rule.work_end,
 				"grace_hour": rule.grace,
 				"out_max_hour": rule.out_max,
 				"saturday_out_max_hour": rule.saturday_out_max,
@@ -63,8 +65,8 @@ def install() -> None:
 	doc.save(ignore_permissions=True)
 
 
-def settings() -> engine.Settings:
-	doc = frappe.get_single(SETTINGS)
+def settings(doc=None) -> engine.Settings:
+	doc = doc or frappe.get_single(SETTINGS)
 	return engine.Settings(
 		schedule=tuple(
 			engine.ScheduleRule(
@@ -78,6 +80,8 @@ def settings() -> engine.Settings:
 				r.saturday_out_max_hour or None,
 				flt(r.session_cong),
 				flt(r.saturday_factor),
+				r.work_start_hour if r.check_type == engine.IN else None,
+				r.work_end_hour if r.check_type == engine.OUT else None,
 			)
 			for r in doc.schedule_rules
 		),
@@ -320,6 +324,8 @@ def lock(month: str) -> int:
 	assert_trusted_ingress()
 	serialize_month_write()
 	names = frappe.get_all(DOCTYPE, filters={"month": _month(month), "locked": 0}, pluck="name")
+	if not names and not is_locked(month):
+		frappe.throw(_("Recompute the month before locking it."))
 	for name in names:
 		# Not a save: a locked record refuses saves, this is the one way in.
 		frappe.db.set_value(DOCTYPE, name, "locked", 1)

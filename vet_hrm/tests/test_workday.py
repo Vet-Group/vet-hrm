@@ -250,3 +250,14 @@ class TestWorkday(IntegrationTestCase):
 		doc.day_total = 12
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()
+
+	def test_empty_month_cannot_appear_successfully_locked(self):
+		with self.assertRaises(frappe.ValidationError):
+			workday.lock("2099-01")
+		self.assertFalse(workday.is_locked("2099-01"))
+
+	def test_invalid_settings_are_rejected_on_save(self):
+		doc = frappe.get_single(workday.SETTINGS)
+		doc.saturday_day_cap = -0.5
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()

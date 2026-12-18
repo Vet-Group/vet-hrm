@@ -47,17 +47,17 @@ MATRIX_CASES = {
 	"forgot out, 2nd": (["07:20"], None, 1, 0.4, 0.5),
 	"forgot out, 3rd": (["07:20"], None, 2, 0.25, 0.5),
 	"forgot in": (["11:35"], None, 0, 0.25, 0.5),
-	"early leave": (["07:20", "10:30"], None, 0, 0.25, 0.374),
-	"late arrival": (["07:45", "11:35"], None, 0, 0.25, 0.471),
-	"late and early": (["07:45", "10:30"], None, 0, 0.0, 0.345),
-	"late, forgot out 1st": (["07:45"], None, 0, 0.15, 0.471),
-	"late, forgot out 2nd": (["07:45"], None, 1, 0.15, 0.471),
-	"late, forgot out 3rd": (["07:45"], None, 2, 0.0, 0.471),
-	"early, forgot in": (["10:30"], None, 0, 0.0, 0.374),
-	"excused late": (["07:45", "11:35"], "late", 0, 0.25, 0.471),
-	"excused, forgot out 1st": (["07:45"], "late", 0, 0.15, 0.471),
-	"excused, forgot out 2nd": (["07:45"], "late", 1, 0.15, 0.471),
-	"excused, forgot out 3rd": (["07:45"], "late", 2, 0.0, 0.471),
+	"early leave": (["07:20", "10:30"], None, 0, 0.25, 0.375),
+	"late arrival": (["07:45", "11:35"], None, 0, 0.25, 0.469),
+	"late and early": (["07:45", "10:30"], None, 0, 0.0, 0.344),
+	"late, forgot out 1st": (["07:45"], None, 0, 0.15, 0.469),
+	"late, forgot out 2nd": (["07:45"], None, 1, 0.15, 0.469),
+	"late, forgot out 3rd": (["07:45"], None, 2, 0.0, 0.469),
+	"early, forgot in": (["10:30"], None, 0, 0.0, 0.375),
+	"excused late": (["07:45", "11:35"], "late", 0, 0.25, 0.469),
+	"excused, forgot out 1st": (["07:45"], "late", 0, 0.15, 0.469),
+	"excused, forgot out 2nd": (["07:45"], "late", 1, 0.15, 0.469),
+	"excused, forgot out 3rd": (["07:45"], "late", 2, 0.0, 0.469),
 	"excused, forgot in": (["11:35"], "late", 0, 0.0, 0.5),
 	"leave-excused late": (["07:45", "11:35"], "leave", 0, 0.5, 0.5),
 	"leave-excused, forgot out 1st": (["07:45"], "leave", 0, 0.4, 0.5),
@@ -123,7 +123,7 @@ def test_a_first_punch_in_the_no_credit_window_loses_the_session_under_the_base_
 	day = run(punches).days[0]
 	assert day.no_credit
 	# Lawful rule: a late arrival paid from 08:30.
-	assert morning(run(punches, settings=LAWFUL)) == 0.377
+	assert morning(run(punches, settings=LAWFUL)) == 0.375
 
 
 def test_a_no_credit_window_tap_after_an_on_time_arrival_does_not_cancel_it():
@@ -197,7 +197,9 @@ def test_the_v2_afternoon_factor_zeroes_a_saturday_afternoon_when_the_morning_en
 	early_end = tuple(
 		r
 		if not (r.effective_from >= base_rules.V2 and r.check == E.OUT and r.session == E.MORNING)
-		else E.ScheduleRule(r.effective_from, r.session, r.check, r.on_time, r.grace, 12.5, 12.5)
+		else E.ScheduleRule(
+			r.effective_from, r.session, r.check, r.on_time, r.grace, 12.5, 12.5, work_end=r.work_end
+		)
 		for r in base_rules.SCHEDULE
 	)
 	settings = E.Settings(early_end, base_rules.SCORES, missed_time_rule=E.BASE_MATRIX)
@@ -316,3 +318,33 @@ def test_matrix_key_matches_each_of_the_33_rows_including_zero_credit(row):
 
 def test_unmatched_matrix_key_returns_no_credit():
 	assert E._matrix(MON, BASE, (0.5, 0.5, True, None, True, False)) is None
+
+
+def test_unsupported_forgotten_tolerance_blocks_instead_of_losing_worked_time():
+	from dataclasses import replace
+
+	with pytest.raises(ValueError, match="tolerance"):
+		run([at(MON, "07:20")], settings=replace(LAWFUL, forgot_out_tolerance=3))
+
+
+def test_missing_score_rule_blocks_proportional_calculation():
+	from dataclasses import replace
+
+	incomplete = tuple(r for r in base_rules.SCORES if not (r.in_factor == r.out_factor == 1))
+	with pytest.raises(ValueError, match="Missing workday score rule"):
+		run([at(MON, "07:20"), at(MON, "11:35")], settings=replace(LAWFUL, scores=incomplete))
+
+
+@pytest.mark.parametrize("cap", [-0.5, 1.1, float("nan")])
+def test_invalid_saturday_cap_cannot_make_negative_workdays(cap):
+	from dataclasses import replace
+
+	with pytest.raises(ValueError, match="Saturday"):
+		run([at(SAT, "07:20"), at(SAT, "11:35")], settings=replace(LAWFUL, saturday_day_cap=cap))
+
+
+def test_incomplete_schedule_is_rejected_even_without_punches():
+	from dataclasses import replace
+
+	with pytest.raises(ValueError, match="Each schedule"):
+		run([], settings=replace(LAWFUL, schedule=base_rules.SCHEDULE[:-2]))

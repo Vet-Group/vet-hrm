@@ -13,15 +13,21 @@ V1, V2 = date(2025, 1, 1), date(2026, 11, 1)
 # morning only (every Saturday punch belongs to the morning, the afternoon factor is 0). The morning early-leave edge
 # is 09:30 since 2026-11-25.
 SCHEDULE = (
-	ScheduleRule(V1, MORNING, IN, on_time=7.5167, grace=8.0166),
-	ScheduleRule(V1, MORNING, OUT, on_time=11.0, grace=9.5, out_max=12.5, saturday_out_max=12.5),
-	ScheduleRule(V1, AFTERNOON, IN, on_time=13.0167, grace=13.5166),
-	ScheduleRule(V1, AFTERNOON, OUT, on_time=16.4999, grace=15.0, out_max=23.9),
+	ScheduleRule(V1, MORNING, IN, on_time=7.5167, grace=8.0166, work_start=7.5),
+	ScheduleRule(
+		V1, MORNING, OUT, on_time=11.0, grace=9.5, out_max=12.5, saturday_out_max=12.5, work_end=11.0
+	),
+	ScheduleRule(V1, AFTERNOON, IN, on_time=13.0167, grace=13.5166, work_start=13.0),
+	ScheduleRule(V1, AFTERNOON, OUT, on_time=16.4999, grace=15.0, out_max=23.9, work_end=16.5),
 	ScheduleRule(V1, FULL_DAY, session_cong=1.0),
-	ScheduleRule(V2, MORNING, IN, on_time=7.5167, grace=8.0166),
-	ScheduleRule(V2, MORNING, OUT, on_time=11.4999, grace=10.0, out_max=12.5, saturday_out_max=23.9),
-	ScheduleRule(V2, AFTERNOON, IN, on_time=13.0167, grace=13.5166, saturday_factor=0.0),
-	ScheduleRule(V2, AFTERNOON, OUT, on_time=16.4999, grace=15.0, out_max=23.9, saturday_factor=0.0),
+	ScheduleRule(V2, MORNING, IN, on_time=7.5167, grace=8.0166, work_start=7.5),
+	ScheduleRule(
+		V2, MORNING, OUT, on_time=11.4999, grace=10.0, out_max=12.5, saturday_out_max=23.9, work_end=11.5
+	),
+	ScheduleRule(V2, AFTERNOON, IN, on_time=13.0167, grace=13.5166, saturday_factor=0.0, work_start=13.0),
+	ScheduleRule(
+		V2, AFTERNOON, OUT, on_time=16.4999, grace=15.0, out_max=23.9, saturday_factor=0.0, work_end=16.5
+	),
 	ScheduleRule(V2, FULL_DAY, session_cong=1.0, saturday_factor=0.5),
 )
 

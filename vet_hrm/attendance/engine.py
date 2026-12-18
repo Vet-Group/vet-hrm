@@ -43,6 +43,8 @@ class ScheduleRule:
 	saturday_out_max: float | None = None
 	session_cong: float = 0.5
 	saturday_factor: float = 1.0
+	work_start: float | None = None
+	work_end: float | None = None
 
 
 @dataclass(frozen=True)
@@ -226,11 +228,41 @@ def _proportional(
 	"""The session's công for the time worked inside it; with annual leave the missed time is paid as leave."""
 	if annual:
 		return rule_in.session_cong
-	start, end = required_hour(rule_in.on_time), required_hour(rule_out.on_time)
+	start, end = required_hour(rule_in.work_start), required_hour(rule_out.work_end)
 	if end <= start:
 		raise ValueError("The session end must follow its start.")
 	worked = max(0.0, min(leave, end) - max(arrive, start))
 	return rule_in.session_cong * worked / (end - start)
+
+
+def validate_settings(settings: Settings) -> None:
+	if settings.missed_time_rule not in (PROPORTIONAL, BASE_MATRIX):
+		raise ValueError("Unknown missed-time policy.")
+	if not 0 <= settings.forgot_out_tolerance <= 2:
+		raise ValueError("Forgotten check-out tolerance must be between zero and two.")
+	if not 0 <= settings.saturday_day_cap <= 1:
+		raise ValueError("Saturday credit cap must be between zero and one.")
+	for version in {r.effective_from for r in settings.schedule}:
+		rows = schedule_on(version, settings)
+		for session in (MORNING, AFTERNOON):
+			if (session, IN) not in rows or (session, OUT) not in rows:
+				raise ValueError("Each schedule version needs both sessions and both checks.")
+			arrival, departure = rows[(session, IN)], rows[(session, OUT)]
+			for row in (arrival, departure):
+				required_hour(row.on_time)
+				required_hour(row.grace)
+				for value in (row.session_cong, row.saturday_factor):
+					if not isfinite(value) or not 0 <= value <= 1:
+						raise ValueError("Schedule credit and factors must be between zero and one.")
+			if required_hour(departure.work_end) <= required_hour(arrival.work_start):
+				raise ValueError("The session end must follow its start.")
+			required_hour(departure.out_max)
+		for key in ((MORNING, OUT),):
+			if rows[key].saturday_out_max is not None:
+				required_hour(rows[key].saturday_out_max)
+	for rule in settings.scores:
+		if not all(isfinite(v) and 0 <= v <= 1 for v in (rule.in_factor, rule.out_factor, rule.cong)):
+			raise ValueError("Score credit and factors must be finite values between zero and one.")
 
 
 def compute(
@@ -246,6 +278,7 @@ def compute(
 	`requests` are the approved request days of the month, `holidays` the public holiday dates of the month (weekly
 	offs excluded). Only the first valid punch of a session carries the session's score.
 	"""
+	validate_settings(settings)
 	holiday_set = set(holidays)
 	by_day: dict[date, list[RequestDay]] = {}
 	for request in requests:
@@ -314,13 +347,15 @@ def compute(
 		key = (in_factor, out_factor, f["excused"], first["forgot_out"], f["annual"], False)
 		rule = _matrix(day, settings, key)
 		if rule is None:
+			if settings.missed_time_rule == PROPORTIONAL:
+				raise ValueError("Missing workday score rule; HR must repair the matrix before calculation.")
 			continue
 		score = rule.cong
 		if rule.deducts_beyond_missed_time and settings.missed_time_rule == PROPORTIONAL:
 			rows_on = schedule_on(day, settings)
 			rule_in, rule_out = rows_on[(session, IN)], rows_on[(session, OUT)]
-			arrive = f["ins"][0]["hour"] if in_factor else required_hour(rule_in.on_time)
-			leave = f["outs"][-1]["hour"] if out_factor else required_hour(rule_out.on_time)
+			arrive = f["ins"][0]["hour"] if in_factor else required_hour(rule_in.work_start)
+			leave = f["outs"][-1]["hour"] if out_factor else required_hour(rule_out.work_end)
 			score = _proportional(rule_in, rule_out, arrive, leave, f["annual"])
 		if day.weekday() == SATURDAY:
 			score *= schedule_on(day, settings)[(session, IN)].saturday_factor
