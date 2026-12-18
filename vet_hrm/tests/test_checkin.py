@@ -283,6 +283,23 @@ class TestStaffPunch(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			self.punch(self.me)
 
+	def test_inactive_departed_and_future_joiners_cannot_check_in(self):
+		for values in (
+			{"status": "Inactive"},
+			{"status": "Left"},
+			{"status": "Active", "relieving_date": add_to_date(now_datetime(), days=-1).date()},
+			{
+				"status": "Active",
+				"relieving_date": None,
+				"date_of_joining": add_to_date(now_datetime(), days=1).date(),
+			},
+		):
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee", self.me, values)
+			frappe.set_user(self.staff)
+			with self.assertRaisesRegex(frappe.PermissionError, "currently employed"):
+				self.punch(self.me)
+
 	def test_staff_cannot_change_or_delete_a_saved_punch(self):
 		frappe.set_user(self.staff)
 		mine = self.punch(self.me)
@@ -304,3 +321,32 @@ class TestStaffPunch(IntegrationTestCase):
 		theirs.log_type = "OUT"
 		theirs.save()
 		self.assertFalse(theirs.custom_vet_source)  # HR edits do not certify provenance
+
+	def test_hr_cannot_certify_an_existing_punch_by_update(self):
+		frappe.set_user(self.hr)
+		row = self.punch(self.colleague, time="2027-01-04 08:00:00")
+		for field, value in (
+			("custom_vet_source", "hr"),
+			("custom_vet_location_ok", 1),
+			("custom_vet_distance_m", 10),
+		):
+			doc = frappe.get_doc("Employee Checkin", row.name)
+			doc.set(field, value)
+			with self.assertRaisesRegex(frappe.PermissionError, "certification cannot be changed"):
+				doc.save()
+			self.assertFalse(frappe.db.get_value("Employee Checkin", row.name, field))
+
+	def test_legacy_certification_cannot_survive_identity_or_time_changes(self):
+		frappe.set_user(self.hr)
+		row = self.punch(self.colleague, time="2027-01-04 08:01:00")
+		# Simulate a legacy row made before these guards, not a supported ingress route.
+		frappe.db.set_value(
+			"Employee Checkin", row.name, {"custom_vet_source": "hr", "custom_vet_location_ok": 1}
+		)
+		for field, value in (("employee", self.me), ("time", "2027-01-04 08:02:00"), ("log_type", "OUT")):
+			doc = frappe.get_doc("Employee Checkin", row.name)
+			doc.set(field, value)
+			with self.assertRaisesRegex(frappe.PermissionError, "Certified legacy"):
+				doc.save()
+		with self.assertRaisesRegex(frappe.PermissionError, "Certified legacy"):
+			frappe.delete_doc("Employee Checkin", row.name)

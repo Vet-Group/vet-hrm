@@ -175,24 +175,35 @@ def _is_hr() -> bool:
 @save_guard
 def refuse_punch_for_others(doc, method=None):
 	"""Before the insert: without an HR role, a person punches only for the Employee bound to their user."""
-	if any(
-		doc.get(field) not in (None, "", 0)
-		for field in ("custom_vet_source", "custom_vet_location_ok", "custom_vet_distance_m")
-	):
-		frappe.throw("Direct check-in writes cannot certify provenance or location.", frappe.PermissionError)
+	_refuse_certification(doc)
 	if _is_hr():
 		return
 	if doc.time and abs((get_datetime(doc.time) - now_datetime()).total_seconds()) > 120:
 		frappe.throw("A self check-in must use the current server time.", frappe.PermissionError)
 	# shortcut: the user_id lookup of identity.employee_of, inlined until that module is on main; call it then.
-	own = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, "name")
-	if not own or doc.employee != own:
+	own = frappe.get_all(
+		"Employee",
+		filters={"user_id": frappe.session.user},
+		fields=["name", "status", "date_of_joining", "relieving_date"],
+		limit=2,
+	)
+	if len(own) != 1 or doc.employee != own[0].name:
 		frappe.throw(_("Chỉ được chấm công cho chính mình."), frappe.PermissionError)
+	employee = own[0]
+	today = now_datetime().date()
+	if (
+		employee.status != "Active"
+		or not employee.date_of_joining
+		or getdate(employee.date_of_joining) > today
+		or (employee.relieving_date and getdate(employee.relieving_date) < today)
+	):
+		frappe.throw("Only currently employed staff may check in.", frappe.PermissionError)
 
 
 @save_guard
 def refuse_punch_change(doc, method=None):
-	"""A saved check-in is changed or deleted only by HR."""
+	"""Only HR may change uncertified punches; nobody may forge or invalidate certification."""
+	_refuse_certification(doc)
 	if doc.is_new() or _is_hr():
 		return
 	frappe.throw(_("Không được sửa hay xoá lần chấm công đã lưu."), frappe.PermissionError)
@@ -203,3 +214,22 @@ def refuse_coordinates(doc, method=None):
 	"""Until synchronous sanitization is available, never persist a phone's position."""
 	if doc.latitude or doc.longitude or doc.geolocation:
 		frappe.throw("Coordinate-bearing check-ins are blocked until synchronous sanitization is installed.")
+
+
+def _refuse_certification(doc):
+	fields = ("custom_vet_source", "custom_vet_location_ok", "custom_vet_distance_m")
+	if doc.is_new():
+		if any(doc.get(field) not in (None, "", 0) for field in fields):
+			frappe.throw(
+				"Direct check-in writes cannot certify provenance or location.", frappe.PermissionError
+			)
+		return
+	previous = frappe.db.get_value("Employee Checkin", doc.name, list(fields), as_dict=True)
+	if not previous:
+		frappe.throw("Check-in certification could not be verified.", frappe.PermissionError)
+	if any((doc.get(field) or 0) != (previous.get(field) or 0) for field in fields):
+		frappe.throw("Stored check-in certification cannot be changed directly.", frappe.PermissionError)
+	if any(previous.get(field) for field in fields):
+		frappe.throw(
+			"Certified legacy check-ins are immutable pending the ingress audit.", frappe.PermissionError
+		)
