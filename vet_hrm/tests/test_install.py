@@ -1,7 +1,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from vet_hrm.setup import install
+from vet_hrm.setup import DEPENDANT_PERMLEVEL, install
 
 
 class TestInstall(IntegrationTestCase):
@@ -33,11 +33,13 @@ class TestInstall(IntegrationTestCase):
 			field = frappe.get_meta(doctype).get_field("custom_lark_legacy_key")
 			self.assertEqual((field.unique, field.read_only, field.permlevel), (1, 1, 0), doctype)
 		table = frappe.get_meta("Employee").get_field("custom_vn_dependant_details")
-		self.assertEqual((table.options, table.permlevel), ("VET Employee Dependant", 1))
+		self.assertEqual((table.options, table.permlevel), ("VET Employee Dependant", DEPENDANT_PERMLEVEL))
+		levels = {df.permlevel for df in frappe.get_meta("VET Employee Dependant").fields}
+		self.assertEqual(levels, {DEPENDANT_PERMLEVEL})
 		self.assertEqual(frappe.get_meta("Employee").get_field("custom_lark_company").read_only, 1)
 		rules = frappe.get_all(
 			"Custom DocPerm",
-			filters={"parent": "Employee", "permlevel": 1},
+			filters={"parent": "Employee", "permlevel": DEPENDANT_PERMLEVEL},
 			fields=["role", "read", "write"],
 		)
 		self.assertEqual(
@@ -45,3 +47,13 @@ class TestInstall(IntegrationTestCase):
 		)
 		contract = {p.role for p in frappe.get_meta("VET Employment Contract").permissions}
 		self.assertEqual(contract, {"HR Manager", "HR User"})
+
+	def test_no_rule_at_level_1_and_an_hr_change_is_kept(self):
+		install()
+		self.assertFalse(frappe.db.exists("Custom DocPerm", {"parent": "Employee", "permlevel": 1}))
+		rule = frappe.db.get_value(
+			"Custom DocPerm", {"parent": "Employee", "role": "HR User", "permlevel": DEPENDANT_PERMLEVEL}
+		)
+		frappe.db.set_value("Custom DocPerm", rule, "write", 0)
+		install()  # a later migrate
+		self.assertEqual(frappe.db.get_value("Custom DocPerm", rule, "write"), 0)

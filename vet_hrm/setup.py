@@ -41,6 +41,9 @@ LEGACY_KEY = {
 	"no_copy": 1,
 }
 DEPENDANT_TABLE = "custom_vn_dependant_details"
+# The Employee table field and every field of VET Employee Dependant: a level no other app uses, so a rule another app
+# or HR adds at level 1 never opens dependants.
+DEPENDANT_PERMLEVEL = 7
 LARK_FIELDS = {
 	"Employee": [
 		{**LEGACY_KEY, "insert_after": "employee_number"},
@@ -52,13 +55,13 @@ LARK_FIELDS = {
 			"no_copy": 1,
 			"insert_after": "company",
 		},
-		# Personal data of third persons: permlevel 1, which only HR Manager and HR User read (PERMLEVEL_ROLES).
+		# Personal data of third persons: a level of its own that only HR Manager and HR User read (PERMLEVEL_ROLES).
 		{
 			"fieldname": DEPENDANT_TABLE,
 			"label": "Người phụ thuộc",
 			"fieldtype": "Table",
 			"options": "VET Employee Dependant",
-			"permlevel": 1,
+			"permlevel": DEPENDANT_PERMLEVEL,
 			"insert_after": "custom_vn_pit_commitment",
 		},
 	],
@@ -133,8 +136,12 @@ def install():
 	create_custom_fields(EMPLOYEE_FIELDS, update=True)
 	create_custom_fields(LARK_FIELDS, update=True)
 	for role in PERMLEVEL_ROLES:
-		add_permission("Employee", role, permlevel=1)  # leaves an existing rule as it is
-		update_permission_property("Employee", role, 1, "write", 1)
+		# Only when missing: a rule HR changed since (write removed, say) is left as it is.
+		if not frappe.db.exists(
+			"Custom DocPerm", {"parent": "Employee", "role": role, "permlevel": DEPENDANT_PERMLEVEL}
+		):
+			add_permission("Employee", role, permlevel=DEPENDANT_PERMLEVEL)
+			update_permission_property("Employee", role, DEPENDANT_PERMLEVEL, "write", 1)
 	for name, abbr, kind, extra in SALARY_COMPONENTS:
 		if frappe.db.exists("Salary Component", name):
 			continue

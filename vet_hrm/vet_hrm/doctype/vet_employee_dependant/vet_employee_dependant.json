@@ -19,7 +19,7 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Họ và tên",
-   "permlevel": 1,
+   "permlevel": 7,
    "reqd": 1
   },
   {
@@ -27,47 +27,47 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Quan hệ",
-   "permlevel": 1
+   "permlevel": 7
   },
   {
    "fieldname": "birth_date",
    "fieldtype": "Date",
    "in_list_view": 1,
    "label": "Ngày sinh",
-   "permlevel": 1
+   "permlevel": 7
   },
   {
    "fieldname": "tax_id",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Mã số thuế",
-   "permlevel": 1
+   "permlevel": 7
   },
   {
    "fieldname": "registered_from",
    "fieldtype": "Date",
    "in_list_view": 1,
    "label": "Đăng ký giảm trừ từ",
-   "permlevel": 1
+   "permlevel": 7
   },
   {
    "fieldname": "registered_to",
    "fieldtype": "Date",
    "label": "Đăng ký giảm trừ đến",
-   "permlevel": 1
+   "permlevel": 7
   },
   {
    "fieldname": "lark_legacy_key",
    "fieldtype": "Data",
    "label": "Mã Lark",
    "no_copy": 1,
-   "permlevel": 1,
+   "permlevel": 7,
    "read_only": 1
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-18 16:00:00.000000",
+ "modified": "2026-12-18 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET Employee Dependant",

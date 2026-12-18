@@ -34,7 +34,7 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 
 HR profiles come from the Lark Base HRM until the cutover: departments, designations, employees with their current
 position, employment contracts (`VET Employment Contract`), dependants (`VET Employee Dependant` rows on the Employee,
-permlevel 1: HR Manager and HR User only), the holiday list of the year and annual leave. The field mapping and its
+permlevel 7, a level of its own: HR Manager and HR User only), the holiday list of the year and annual leave. The field mapping and its
 reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the erp repository.
 
 1. Dump, on an admin machine with lark-cli signed in (read-only; never on the ERP host):
