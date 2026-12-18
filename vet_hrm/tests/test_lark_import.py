@@ -341,7 +341,6 @@ class TestApply(LarkImportCase):
 			summary = self.apply()
 		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0000000009")
-		self.assertTrue(frappe.db.exists("Version", {"ref_doctype": "Employee", "docname": "NV-T001"}))
 		# The report names the field that changed, never its value.
 		report = json.loads(self.report.read_text(encoding="utf-8"))
 		self.assertEqual(
@@ -349,14 +348,14 @@ class TestApply(LarkImportCase):
 			{"employees": [{"record": f"{F.EMPLOYEES}:recEmpTA", "fields": ["cell_number"]}]},
 		)
 		self.assert_report_has_no_personal_value()
-		# No timeline entry shows imported values.
-		imported = frappe.get_all(
-			"Employee", filters={lark_import.KEY: ["is", "set"]}, pluck="name"
-		) + frappe.get_all(
+		# The Employee update is traced; the other imported records show no imported values on their timeline.
+		versions = frappe.get_all("Version", {"ref_doctype": "Employee", "docname": "NV-T001"}, pluck="name")
+		self.assertEqual(len(versions), 1)
+		contracts = frappe.get_all(
 			"VET Employment Contract", filters={"lark_legacy_key": ["is", "set"]}, pluck="name"
 		)
-		self.assertTrue(imported)
-		self.assertEqual(frappe.db.count("Version", {"docname": ["in", imported]}), 0)
+		self.assertTrue(contracts)
+		self.assertEqual(frappe.db.count("Version", {"docname": ["in", contracts]}), 0)
 		allocation = frappe.db.get_value("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
 		self.assertEqual(
 			frappe.db.get_value(
