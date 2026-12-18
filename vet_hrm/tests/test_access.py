@@ -4,6 +4,7 @@ database (no controller): what is under test is who reads them, not how hrms com
 import io
 import json
 import re
+import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -443,10 +444,119 @@ class TestAccess(IntegrationTestCase):
 			{"doctype": "Data Import", "reference_doctype": "Department", "import_type": "Insert New Records"}
 		).insert()
 
+	def employee_import(self, columns: dict[str, str]):
+		"""A Data Import of Employee with a CSV file of these columns (label -> made-up value)."""
+		content = ",".join(columns) + "\n" + ",".join(columns.values()) + "\n"
+		file = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": f"access-{frappe.generate_hash(length=6)}.csv",
+				"content": content,
+			}
+		).insert(ignore_permissions=True)
+		return frappe.get_doc(
+			{
+				"doctype": "Data Import",
+				"reference_doctype": "Employee",
+				"import_type": "Insert New Records",
+				"import_file": file.file_url,
+			}
+		).insert(ignore_permissions=True)
+
+	def test_an_employee_import_with_personal_or_pay_columns_is_hr_manager_only(self):
+		meta = frappe.get_meta("Employee")
+		first_name = meta.get_label("first_name")
+		personal = {first_name: "Access Test", meta.get_label("cell_number"): fake_phone()}
+		bank = {first_name: "Access Test", meta.get_label("bank_ac_no"): str(fake_amount())}
+		frappe.set_user(HR)  # HR User
+		for columns, field in ((personal, "Employee.cell_number"), (bank, "Employee.bank_ac_no")):
+			with self.assertRaisesRegex(VetHrmError, field):
+				self.employee_import(columns)
+		self.employee_import({first_name: "Access Test"})  # no restricted column
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", HR).add_roles("HR Manager")
+		frappe.set_user(HR)
+		self.employee_import(personal)
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", HR).remove_roles("HR Manager")
+
+	def test_an_employee_import_from_a_sheet_url_is_hr_manager_only(self):
+		frappe.set_user(HR)  # HR User
+		with self.assertRaisesRegex(VetHrmError, "Google Sheets"):
+			frappe.get_doc(
+				{
+					"doctype": "Data Import",
+					"reference_doctype": "Employee",
+					"import_type": "Insert New Records",
+					"google_sheets_url": "https://docs.google.com/spreadsheets/d/access-test/edit",
+				}
+			).insert(ignore_permissions=True)
+
+	def test_a_file_swapped_after_the_check_is_refused_when_the_import_runs(self):
+		label = frappe.get_meta("Employee").get_label
+		phone = fake_phone()
+		frappe.set_user(HR)  # HR User
+		data_import = self.employee_import({label("first_name"): "Access Test"})  # passes the check
+		swapped = {
+			label("first_name"): "Access Swap",
+			label("gender"): "Male",
+			label("date_of_birth"): "1990-01-01",
+			label("date_of_joining"): "2020-01-01",
+			label("company"): COMPANY,
+			label("cell_number"): phone,
+		}
+		content = ",".join(swapped) + "\n" + ",".join(swapped.values()) + "\n"
+		file = frappe.get_doc({"doctype": "File", "file_name": "access-swap.csv", "content": content}).insert(
+			ignore_permissions=True
+		)
+		frappe.db.set_value(
+			"Data Import", data_import.name, "import_file", file.file_url
+		)  # no save, no check
+		# The importer commits each row and rolls back a failed one; keep both inside this test's transaction.
+		rollback = frappe.db.rollback
+		frappe.db.savepoint("access_swap")
+		with (
+			patch.object(frappe.db, "commit"),
+			patch.object(frappe.db, "rollback", lambda **_: rollback(save_point="access_swap")),
+		):
+			frappe.get_doc("Data Import", data_import.name).start_import()  # runs now in tests
+		self.assertFalse(frappe.db.exists("Employee", {"cell_number": phone}))
+		logs = frappe.get_all(
+			"Data Import Log", {"data_import": data_import.name}, ["success", "messages", "exception"]
+		)
+		self.assertTrue(logs)
+		self.assertFalse(any(log.success for log in logs))
+		self.assertIn("HR Manager only", json.dumps(logs, default=str))
+
+	# Vet-Group/erp#1421: Frappe's form history returns raw Version data with no field levels; vet_hrm keeps the audit
+	# trail (track_changes on) and the contract allows no fix here. Remove the decorator when the synchronous restricted
+	# history lands: the test must then pass.
+	@unittest.expectedFailure
+	def test_a_level_0_reader_gets_no_old_personal_value_from_the_form_history(self):
+		old_phone, old_address = fake_phone(), fake_words()
+		employee = frappe.get_doc("Employee", self.mine)
+		employee.update({"cell_number": old_phone, "current_address": old_address})
+		employee.save(ignore_version=False)
+		employee.update({"cell_number": fake_phone(), "current_address": fake_words()})
+		employee.save(ignore_version=False)
+		frappe.set_user(LIMITED)  # reads their own Employee at level 0 only
+		response = getdoc_response("Employee", self.mine)
+		self.assertIn('"versions"', response)
+		self.assertNotIn(old_phone, response)
+		self.assertNotIn(old_address, response)
+
 	def test_inventory_prints_counts_only_and_keeps_the_marker(self):
 		out = io.StringIO()
+		# Until Vet-Group/erp#1421 the form history of Employee stays open, so no site is clean: that blocks release.
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertEqual(report["version_history_open"].get("Employee"), True)
+		self.assertIn("version_history_open", report["problems"])
+		self.assertIsNone(access.clean_on())
+		# The rest of the clean path, with that one gate set aside.
 		with (
 			patch("vet_hrm.lark_import._unrestricted_employee_readers", return_value=0),
+			patch("vet_hrm.access.version_history_open", return_value={}),
 			redirect_stdout(out),
 		):
 			report = access.inventory()

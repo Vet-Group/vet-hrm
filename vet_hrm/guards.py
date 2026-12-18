@@ -1,9 +1,10 @@
 """Save guards of vet_hrm on records of other apps, declared in `SAVE_GUARDS` of `vet_contract.py`: each only checks
 and raises."""
 
+import frappe
 from vet_erp.contract.guards import save_guard
 
-from vet_hrm.access_fields import EMPLOYEE_NO_VALUE, IMPORT_REFUSED
+from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
 from vet_hrm.errors import VetHrmError
 
 
@@ -13,6 +14,80 @@ def refuse_pay_import(doc, method=None):
 	if doc.reference_doctype in IMPORT_REFUSED:
 		raise VetHrmError(
 			f"Data Import of {doc.reference_doctype} is refused: pay data never goes into a file"
+		)
+
+
+def _restricted(doctype: str, fieldname: str) -> bool:
+	"""A personal, pay or bank field (level 7 to 9 as the site has it), or a field Employee keeps empty."""
+	field = frappe.get_meta(doctype).get_field(fieldname)
+	level = field.permlevel if field else 0
+	return PII <= level <= BANK or (doctype == "Employee" and fieldname in EMPLOYEE_NO_VALUE)
+
+
+def _plain(value) -> str | None:
+	"""A value as text, empty as None: a date read from the database equals the same date typed in a file."""
+	return str(value) if value not in (None, "", 0) else None
+
+
+@save_guard
+def refuse_personal_employee_import(doc, method=None):
+	"""An Employee Data Import is HR Manager only when it can carry personal, pay or bank columns (its file is kept like
+	any File): always for a Google Sheets URL, whose content can change after this check, and for a file with such a
+	column. Runs before the Data Import's own validate, which already fetches the sheet."""
+	if doc.reference_doctype != "Employee" or EMPLOYEE_IMPORT_ROLE in frappe.get_roles():
+		return
+	if doc.google_sheets_url:
+		raise VetHrmError("Data Import of Employee from a Google Sheets URL is refused: HR Manager only")
+	if not doc.import_file:
+		return
+	found = set()
+	for column in doc.get_importer().import_file.header.columns:
+		df = column.df
+		if not df or column.skip_import or not df.get("fieldname"):
+			continue
+		doctype = df.get("parent") or doc.reference_doctype
+		if _restricted(doctype, df.fieldname):
+			found.add(f"{doctype}.{df.fieldname}")
+	if found:
+		raise VetHrmError(
+			f"Data Import of Employee with {', '.join(sorted(found))} is refused: HR Manager only"
+		)
+
+
+@save_guard
+def refuse_personal_values_from_import(doc, method=None):
+	"""While a Data Import runs (the start path saves no Data Import, so this is where its rows land), an Employee row
+	that sets or changes a personal, pay or bank value is refused unless the importing user is an HR Manager: whatever
+	file or sheet the import reads by then."""
+	if not frappe.flags.in_import or EMPLOYEE_IMPORT_ROLE in frappe.get_roles():
+		return
+	before = doc.get_doc_before_save()
+	changed = [
+		df.fieldname
+		for df in doc.meta.fields
+		if df.fieldtype not in ("Table", "Table MultiSelect")
+		and _restricted("Employee", df.fieldname)
+		and _plain(doc.get(df.fieldname)) != _plain(before.get(df.fieldname) if before else None)
+	]
+	for table in doc.meta.get_table_fields():
+		fields = [
+			f.fieldname
+			for f in frappe.get_meta(table.options).fields
+			if _restricted(table.options, f.fieldname)
+		]
+		if _restricted("Employee", table.fieldname) or fields:
+
+			def rows(record, table=table, fields=fields):
+				return [
+					[_plain(row.get(f)) for f in fields]
+					for row in (record.get(table.fieldname) if record else [])
+				]
+
+			if rows(doc) != rows(before):
+				changed.append(table.fieldname)
+	if changed:
+		raise VetHrmError(
+			f"Employee {doc.name}: {', '.join(changed)} from a Data Import is refused: HR Manager only"
 		)
 
 

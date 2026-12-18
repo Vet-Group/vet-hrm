@@ -49,7 +49,10 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   they do not read. Global search drops the rows of a DocType whose personal field leaves it.
 - Settings: no payslip e-mail, payroll accounting entries not split per employee, no leave notification, no
   share-key link in desk e-mails (`attach_view_link`); views of Salary Slip and Salary Structure Assignment are logged.
-- Guards: a Data Import of a pay DocType is refused (its file would be kept in R2 and B2), and Employee keeps no pay or
+- Guards: a Data Import is refused for the pay and bank DocTypes and Employee Grievance (its file would be kept in R2
+  and B2). An Employee Data Import is HR Manager only when it can carry a personal, pay or bank column (level 7 to 9,
+  child tables included): a Google Sheets URL always, a file when it has such a column, and again row by row while the
+  import runs (the file could be swapped after the check). Employee keeps no pay or
   bank value (`ctc`, bank fields): pay lives on the Salary Structure Assignment, and Employee is read by many roles, by
   any code that loads it whole and through Version rows with no field levels.
   hrms' Employee Promotion with a revised CTC and its Bank Details Change Request are refused for that reason.
@@ -58,7 +61,9 @@ Check a site (read-only; prints counts, flags and role names, never a user):
 `bench --site <site> execute vet_hrm.access.inventory`. When nothing is wrong it records the day as the clean marker
 (`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager reads everything in
 Frappe: review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
-level 7, 8 or 9 beyond the roles listed for that level.
+level 7, 8 or 9 beyond the roles listed for that level, and `version_history_open` for each holder DocType whose form
+history shows a level-0 reader values it cannot read (Employee): that keeps every site unclean, and the release blocked,
+until Vet-Group/erp#1421.
 
 Rollback: `bench --site <site> execute vet_hrm.access.revert` before pinning a release without this code (roles and
 settings stay). Before `apply` first changes a permission rule set, Property Setter, report role or print-format role,

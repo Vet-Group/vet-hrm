@@ -29,13 +29,18 @@ def test_both_save_guards_stay_hooked_and_declared():
 	from vet_hrm import hooks, vet_contract
 
 	guards = {
-		("Data Import", "before_insert"): "vet_hrm.guards.refuse_pay_import",
-		("Employee", "validate"): "vet_hrm.guards.refuse_money_on_employee",
+		("Data Import", "before_insert"): ("vet_hrm.guards.refuse_pay_import",),
+		("Data Import", "before_validate"): ("vet_hrm.guards.refuse_personal_employee_import",),
+		("Employee", "validate"): (
+			"vet_hrm.guards.refuse_money_on_employee",
+			"vet_hrm.guards.refuse_personal_values_from_import",
+		),
 	}
-	for (doctype, event), path in guards.items():
-		assert hooks.doc_events[doctype][event] == path, (doctype, event)
-		assert vet_contract.SAVE_GUARDS[doctype][event] == (path,), (doctype, event)
+	for (doctype, event), paths in guards.items():
+		hooked = hooks.doc_events[doctype][event]
+		assert tuple([hooked] if isinstance(hooked, str) else hooked) == paths, (doctype, event)
+		assert vet_contract.SAVE_GUARDS[doctype][event] == paths, (doctype, event)
 
 
 def test_every_pay_or_bank_doctype_refuses_a_data_import():
-	assert set(A.IMPORT_REFUSED) == {*A.PAY_DOCTYPES, *A.EXTRA_PAY_DOCTYPES, A.BANK_REQUEST}
+	assert set(A.IMPORT_REFUSED) == {*A.PAY_DOCTYPES, *A.EXTRA_PAY_DOCTYPES, A.BANK_REQUEST, A.GRIEVANCE}

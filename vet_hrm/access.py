@@ -325,6 +325,22 @@ def revert() -> list[str]:
 	return drifted
 
 
+def version_history_open() -> dict[str, bool]:
+	"""Holder DocTypes whose form history shows a level-0 reader values of levels it does not read:
+	`desk/form/load.get_versions` returns raw Version data. Stays open until the synchronous restricted history of
+	Vet-Group/erp#1421; `track_changes` stays on (the audit trail) and nothing scrubs Version rows afterwards."""
+	opened = {}
+	for doctype in sorted({*A.FULL_RULES, *(d for d, _ in level_rules_elsewhere())}):
+		if not frappe.get_meta(doctype).track_changes:
+			continue
+		rules = current_rules(doctype, _table(doctype))
+		readers = {role for role, level, rights in rules if not level and "read" in rights}
+		reads = {(role, level) for role, level, rights in rules if "read" in rights}
+		if any((role, level) not in reads for role in readers for level in _levels(doctype)):
+			opened[doctype] = True
+	return opened
+
+
 def unexpected_level_grants() -> list[dict]:
 	"""Rules on every holder that read or write a listed level beyond `LEVEL_ROLES`. Reported, never deleted: the grant
 	may be an administrator's. Above level 0 Frappe uses only read and write, so other flags are not grants."""
@@ -375,6 +391,7 @@ def inventory() -> dict:
 		"email_or_share_rules": email_or_share,
 		# Field levels, list/filter/global-search flags and view logging.
 		"unexpected_level_grants": unexpected_level_grants(),
+		"version_history_open": version_history_open(),
 		"properties_differ": properties_that_differ(),
 		"report_roles_differ": report_roles_that_differ(),
 		"settings_differ": settings_that_differ(),
@@ -391,6 +408,7 @@ def inventory() -> dict:
 			("rules_differ", report["rules_differ"]),
 			("email_or_share_rules", email_or_share),
 			("unexpected_level_grants", report["unexpected_level_grants"]),
+			("version_history_open", report["version_history_open"]),
 			("properties_differ", report["properties_differ"]),
 			("report_roles_differ", report["report_roles_differ"]),
 			("settings_differ", report["settings_differ"]),

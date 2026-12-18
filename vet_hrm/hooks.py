@@ -27,7 +27,15 @@ after_install = "vet_hrm.setup.install"
 # vet_hrm.access are written again after each one; it writes only what differs. Guards declared in SAVE_GUARDS.
 after_migrate = "vet_hrm.access.apply"
 doc_events = {
-	"Data Import": {"before_insert": "vet_hrm.guards.refuse_pay_import"},
-	"Employee": {"validate": "vet_hrm.guards.refuse_money_on_employee"},
+	"Data Import": {
+		"before_insert": "vet_hrm.guards.refuse_pay_import",
+		"before_validate": "vet_hrm.guards.refuse_personal_employee_import",
+	},
+	"Employee": {
+		"validate": [
+			"vet_hrm.guards.refuse_money_on_employee",
+			"vet_hrm.guards.refuse_personal_values_from_import",
+		]
+	},
 }
 # --- access and secrecy (end) ---
