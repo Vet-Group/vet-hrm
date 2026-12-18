@@ -1,0 +1,4 @@
+Copyright (c) 2026 VET Group. All rights reserved.
+
+This repository is public so that anyone can read it and so that its CI runs on GitHub-hosted runners.
+No license is granted to use, copy, modify or distribute this code.
