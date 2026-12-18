@@ -134,7 +134,9 @@ Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 202
   an advance its requester, HR and `VET HR Viewer`. User Permissions on Employee do not decide this (the `employee`
   link ignores them). Status and decision fields change only through the approval actions; a requester's text is
   frozen once the request is sent; the công overrides are HR only (level 1); a health type carries no reason (HR may
-  keep a note at level 7).
+  keep a note at level 7; the DocType keeps no Version rows, which would copy the note past its level). A
+  named direct manager reads and lists a request only while it waits on their step; the board reads advances but
+  never writes them, and only HR files or edits for another employee.
 - `vet_hrm/identity.py` is a stand-in for the identity module of the Lark identity work (`employee_of`).
 
 Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).

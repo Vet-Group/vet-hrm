@@ -30,6 +30,8 @@ DECISION_FIELDS = {
 	),
 	ADVANCE: ("status", "decided_by", "decided_on", "decision_note"),
 }
+# What the board does with an advance it does not own: it reads, never writes.
+VIEWER_RIGHTS = ("read", "print", "report")
 # What the requester typed: frozen once the request left Draft, except for HR.
 CONTENT_FIELDS = {
 	REQUEST: ("employee", "request_type", "session", "start_at", "end_at", "uses_annual_leave", "reason"),
@@ -84,19 +86,25 @@ def request_query(user=None):
 	user = user or frappe.session.user
 	if user == "Administrator" or is_hr(user):
 		return ""
+	# The same steps as `waits_on`: the named direct manager at that step, the board at the CEO step.
 	table = f"`tab{REQUEST}`"
 	pending = f"{table}.status = {frappe.db.escape(R.PENDING)}"
-	conditions = [f"({table}.current_approver = {frappe.db.escape(user)} and {pending})"]
+	conditions = [
+		f"({pending} and {table}.waiting_on = {frappe.db.escape(R.QLTT)}"
+		f" and {table}.current_approver = {frappe.db.escape(user)})"
+	]
 	if employee := employee_of(user):
 		conditions.append(f"{table}.employee = {frappe.db.escape(employee)}")
 	if R.VIEWER in frappe.get_roles(user):
-		conditions.append(f"({table}.waiting_on = {frappe.db.escape(R.CEO)} and {pending})")
+		conditions.append(f"({pending} and {table}.waiting_on = {frappe.db.escape(R.CEO)})")
 	return f"({' or '.join(conditions)})"
 
 
 def advance_permission(doc, ptype=None, user=None):
 	user = user or frappe.session.user
-	if ptype == "create" or reads_all_advances(user):
+	if ptype == "create" or is_hr(user):
+		return True
+	if ptype in VIEWER_RIGHTS and R.VIEWER in frappe.get_roles(user):
 		return True
 	if doc.employee and doc.employee == employee_of(user):
 		return True
@@ -117,14 +125,15 @@ def advance_query(user=None):
 def check_save(doc) -> None:
 	"""The rules every save of a request or an advance keeps, whoever saves it."""
 	user = frappe.session.user
-	privileged = is_hr(user) if doc.doctype == REQUEST else reads_all_advances(user)
-	if not privileged and user != "Administrator":
+	if not is_hr(user) and user != "Administrator":
 		own = employee_of(user)
 		if not own:
 			frappe.throw(_("Your login is not linked to an active Employee."), frappe.PermissionError)
 		if doc.employee and doc.employee != own:
 			frappe.throw(_("You can only file for yourself."), frappe.PermissionError)
 		doc.employee = own
+	if doc.doctype == REQUEST and doc.waiting_on != R.QLTT:
+		doc.current_approver = None  # the named manager decides only their own step
 	before = doc.get_doc_before_save()
 	if not doc.flags.get(DECISION_FLAG):
 		if before is None:

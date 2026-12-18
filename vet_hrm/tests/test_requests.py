@@ -60,6 +60,12 @@ class RequestsCase(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		return doc
 
+	def read_back(self, doctype: str, name: str) -> str:
+		"""What `getdoc` (the form, Version rows included) hands the session user, as text."""
+		frappe.local.response = frappe._dict(docs=[])
+		getdoc(doctype, name)
+		return json.dumps(frappe.local.response, default=str)
+
 	def decide(self, doc, **values):
 		"""Change status fields as the approval actions do."""
 		doc.reload()
@@ -141,6 +147,23 @@ class TestFiling(RequestsCase):
 		self.request(kind="Nghỉ khám sức khoẻ định kỳ")
 		self.assertEqual(frappe.get_meta(REQUEST).get_field("health_note").permlevel, 7)
 
+	def test_the_health_note_reaches_hr_only_and_no_version_row(self):
+		self.assertEqual(frappe.get_meta(REQUEST).track_changes, 0)
+		note = "made-up health note"
+		doc = self.request(kind="Nghỉ khám sức khoẻ định kỳ")
+		frappe.set_user(HR)
+		hr_copy = frappe.get_doc(REQUEST, doc.name)
+		hr_copy.health_note = note
+		hr_copy.save()
+		self.assertIn(note, self.read_back(REQUEST, doc.name))
+		frappe.set_user("Administrator")
+		self.decide(doc, status=rules.PENDING, waiting_on=rules.QLTT, current_approver=MANAGER)
+		for reader in (REQUESTER, MANAGER):
+			frappe.set_user(reader)
+			text = self.read_back(REQUEST, doc.name)
+			self.assertIn(doc.name, text)
+			self.assertNotIn(note, text)
+
 	def test_a_leave_type_is_filed_as_a_leave_application(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.request(kind="Nghỉ phép (≤ 3 ngày)")
@@ -188,6 +211,16 @@ class TestReading(RequestsCase):
 		self.assertEqual(frappe.get_list(REQUEST, pluck="name"), [])
 		self.assertFalse(frappe.has_permission(REQUEST, "read", doc=doc.name))
 
+	def test_a_named_manager_lists_only_what_waits_on_their_step(self):
+		doc = self.decide(
+			self.request(), status=rules.PENDING, waiting_on=rules.HCNS, current_approver=MANAGER
+		)
+		self.assertIsNone(doc.current_approver)  # a step other than the direct manager's names nobody
+		frappe.db.set_value(REQUEST, doc.name, "current_approver", MANAGER)  # a stale name left in the table
+		frappe.set_user(MANAGER)
+		self.assertEqual(frappe.get_list(REQUEST, pluck="name"), [])
+		self.assertFalse(frappe.has_permission(REQUEST, "read", doc=doc.name))
+
 	def test_the_board_reads_a_request_only_at_the_ceo_step(self):
 		doc = self.decide(self.request(kind="Nghỉ việc"), status=rules.PENDING, waiting_on=rules.HCNS)
 		frappe.set_user(BOARD)
@@ -214,10 +247,7 @@ class TestAdvance(RequestsCase):
 		return doc
 
 	def read_back(self, name: str) -> str:
-		"""What `getdoc` (the form) hands the session user, as text."""
-		frappe.local.response = frappe._dict(docs=[])
-		getdoc(ADVANCE, name)
-		return json.dumps(frappe.local.response, default=str)
+		return super().read_back(ADVANCE, name)
 
 	def test_the_requester_reads_their_own_amount_and_nobody_else_does(self):
 		doc = self.advance()
@@ -232,6 +262,9 @@ class TestAdvance(RequestsCase):
 		for reader in (HR, BOARD):
 			frappe.set_user(reader)
 			self.assertEqual(frappe.get_list(ADVANCE, pluck="name"), [doc.name])
+		self.assertTrue(frappe.has_permission(ADVANCE, "print", doc=doc.name))
+		self.assertFalse(frappe.has_permission(ADVANCE, "write", doc=doc.name))
+		self.assertFalse(frappe.has_permission(ADVANCE, "delete", doc=doc.name))
 
 	def test_a_level_0_reader_gets_no_amount(self):
 		# The rule is gone with the rollback; the cached meta must follow it.
