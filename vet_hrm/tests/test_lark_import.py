@@ -92,6 +92,19 @@ class TestDryRun(LarkImportCase):
 		self.assert_report_has_no_personal_value()
 		self.assertEqual(self.report.stat().st_mode & 0o777, 0o600)
 
+	def test_the_counts_of_a_failed_step_are_marked_rolled_back(self):
+		def failing(ctx):
+			lark_import._count(ctx, "failing", "created")
+			raise RuntimeError
+
+		with patch.object(lark_import, "STEPS", (lark_import.masters, failing)):
+			with self.assertRaises(RuntimeError):
+				self.run_import()
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(report["steps"]["failing"], {"rolled_back": {"created": 1}})
+		self.assertNotIn("rolled_back", report["steps"]["departments"])
+		self.assertEqual(report["failed_step"], "failing: RuntimeError")
+
 	def test_a_dry_run_without_a_company_reports_it(self):
 		summary = self.run_import(config={})
 		report = json.loads(self.report.read_text(encoding="utf-8"))

@@ -419,15 +419,19 @@ def run(
 		"errors": [],
 	}
 	ctx = frappe._dict(conf=conf, plan=plan, report=report, employees={})
-	step = None
+	step, done = None, {}
 	try:
 		for step in STEPS:
+			done = json.loads(json.dumps(report["steps"]))
 			step(ctx)
 			if apply:
 				_commit()
 	except Exception as e:
 		frappe.db.rollback()
-		# The counts of this step were rolled back with it; earlier steps of an apply stay committed.
+		# What this step counted was rolled back with it; earlier steps of an apply stay committed.
+		for key, counted in list(report["steps"].items()):
+			if done.get(key) != counted:
+				report["steps"][key] = {"rolled_back": counted}
 		report["failed_step"] = f"{step.__name__ if step else '-'}: {type(e).__name__}"
 		raise
 	finally:
