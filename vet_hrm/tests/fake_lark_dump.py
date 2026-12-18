@@ -30,8 +30,8 @@ PEOPLE = (
 	"Test Dependant A1",
 	"test.a@example.test",
 	"test.b@example.test",
-	"0900000001",
-	"0900000002",
+	"0000000001",
+	"0000000002",
 	"TAXFAKE0001",
 )
 
@@ -51,7 +51,7 @@ TABLES = {
 				"4M_Danh xưng": "Chị",
 				"4M_Ngày sinh": "1990-02-03",
 				"4M_CN-Email cá nhân": "Test.A@Example.test ",
-				"4M_Số điện thoại 2 (manual)": "0900000001",
+				"4M_Số điện thoại 2 (manual)": "0000000001",
 				"4M_CN-Tình trạng hôn nhân 2 (manual)": "Đã kết hôn",
 				"4M_Ngày gia nhập VET (manual)": _ms("2020-01-06"),
 				"4M_Tình trạng LV hiện tại": "Đang làm việc",
@@ -69,7 +69,7 @@ TABLES = {
 				"4L_CN-Giới tính": "Nam",
 				"4M_Ngày sinh": "1985-07-08 00:00:00",
 				"4M_CN-Email công ty": "test.b@example.test",
-				"4M_Số điện thoại 2 (manual)": "0900000002",
+				"4M_Số điện thoại 2 (manual)": "0000000002",
 				"4M_Tình trạng LV hiện tại": "Đã nghỉ việc",
 				"4M_NV-Ngày nghỉ việc": "2026-06-30",
 			},

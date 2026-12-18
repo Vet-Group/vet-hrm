@@ -163,14 +163,14 @@ class TestApply(LarkImportCase):
 	def test_a_changed_lark_value_updates_the_record(self):
 		self.apply()
 		tables = json.loads(json.dumps(fake.TABLES))
-		tables[F.EMPLOYEES][0]["fields"]["4M_Số điện thoại 2 (manual)"] = "0900000009"
+		tables[F.EMPLOYEES][0]["fields"]["4M_Số điện thoại 2 (manual)"] = "0000000009"
 		tables[F.LEAVE][0]["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 2
 		fake.write_dump(self.dump, tables)
 		# Outside tests Frappe writes a Version row on save unless told not to; the runner turns that off.
 		with patch.object(frappe, "in_test", False):
 			summary = self.apply()
 		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
-		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0900000009")
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0000000009")
 		# No timeline entry shows imported values.
 		imported = frappe.get_all(
 			"Employee", filters={lark_import.KEY: ["is", "set"]}, pluck="name"
@@ -186,6 +186,22 @@ class TestApply(LarkImportCase):
 			),
 			2,
 		)
+
+	def test_a_record_frappe_rejects_is_reported_by_error_type_only(self):
+		tables = json.loads(json.dumps(fake.TABLES))
+		bad_phone = "phone of test.a@example.test"  # not a phone number: Frappe throws, naming the value
+		tables[F.EMPLOYEES][0]["fields"]["4M_Số điện thoại 2 (manual)"] = bad_phone
+		fake.write_dump(self.dump, tables)
+		frappe.local.message_log = []
+		summary = self.apply()
+		self.assertEqual(summary["steps"]["employees"].get("error"), 1)
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		error = next(e for e in report["errors"] if e["step"] == "employees")
+		self.assertEqual(set(error), {"step", "record", "error"})
+		self.assertTrue(error["error"].isidentifier())  # a type name, no message
+		self.assertNotIn(bad_phone, self.report.read_text(encoding="utf-8"))
+		self.assertEqual(frappe.local.message_log, [])
+		self.assert_report_has_no_personal_value()
 
 	def test_apply_is_refused_without_its_guards(self):
 		before = counts()
