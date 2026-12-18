@@ -247,3 +247,10 @@ def test_without_a_company_every_employee_is_skipped(tmp_path):
 )
 def test_number_reads_decimal_commas_and_thousands_separators(raw, expected):
 	assert M.number(raw) == expected
+
+
+def test_load_dump_returns_the_ignored_fields(tmp_path):
+	fake.write_dump(tmp_path, ignored_fields={F.HISTORY: ["4M_LS Chi nhánh"]})
+	assert M.load_dump(tmp_path)["ignored_fields"] == {F.HISTORY: ["4M_LS Chi nhánh"]}
+	plan = M.plan(M.load_dump(tmp_path), M.config(CONFIG, date(2026, 12, 18)))
+	assert plan["report"]["ignored_fields"] == {F.HISTORY: ["4M_LS Chi nhánh"]}

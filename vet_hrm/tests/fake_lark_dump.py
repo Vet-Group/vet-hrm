@@ -240,11 +240,18 @@ TABLES = {
 }
 
 
-def write_dump(folder: Path, tables: dict | None = None, dumped_at: str = DUMPED_AT) -> Path:
+def write_dump(
+	folder: Path, tables: dict | None = None, dumped_at: str = DUMPED_AT, ignored_fields: dict | None = None
+) -> Path:
 	"""Write the dump (or `tables`) as `scripts/dump_lark_hrm.py` does and return the folder."""
 	folder.mkdir(parents=True, exist_ok=True)
 	for table_id, records in (tables or TABLES).items():
 		(folder / f"{table_id}.json").write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
-	meta = {"dumped_at": dumped_at, "allow_list_version": F.VERSION, "tables": list(F.ALLOW)}
+	meta = {
+		"dumped_at": dumped_at,
+		"allow_list_version": F.VERSION,
+		"tables": list(F.ALLOW),
+		"ignored_fields": ignored_fields or {},
+	}
 	(folder / "_meta.json").write_text(json.dumps(meta), encoding="utf-8")
 	return folder

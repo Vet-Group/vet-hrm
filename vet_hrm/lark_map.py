@@ -64,7 +64,8 @@ EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
 def load_dump(path) -> dict:
-	"""The records of every allow-listed table by table id, `dumped_at` and the number of dropped fields."""
+	"""The records of every allow-listed table by table id, `dumped_at`, the number of dropped fields and the
+	allow-listed fields Lark did not know when the dump was made (`ignored_fields`, by table id)."""
 	root = Path(path)
 	meta_file = root / "_meta.json"
 	if not meta_file.is_file():
@@ -93,7 +94,10 @@ def load_dump(path) -> dict:
 				}
 			)
 		tables[table_id] = records
-	return {"dumped_at": dumped_at, "tables": tables, "dropped_fields": dropped}
+	ignored = {
+		table_id: sorted(names) for table_id, names in (meta.get("ignored_fields") or {}).items() if names
+	}
+	return {"dumped_at": dumped_at, "tables": tables, "dropped_fields": dropped, "ignored_fields": ignored}
 
 
 def write_private(path, text: str) -> None:
@@ -500,6 +504,7 @@ def plan(dump: dict, conf: dict) -> dict:
 			"dumped_at": dump["dumped_at"].isoformat(),
 			"year": conf["year"],
 			"dropped_fields": dump["dropped_fields"],
+			"ignored_fields": dump["ignored_fields"],  # field names of the allow-list, no values
 			"read": {table_id: len(records) for table_id, records in tables.items()},
 			"unmapped_companies": sorted(unmapped),  # Lark company names: organisations, not people
 			"leave_other_years": other_years,

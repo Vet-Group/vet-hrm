@@ -78,9 +78,12 @@ def _guarded(ctx: frappe._dict, step: str, key: str, work) -> str | None:
 	return result
 
 
-def _problems(conf: dict, confirm: str | None) -> list[str]:
+def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 	"""What an apply needs; a dry-run reports them and goes on."""
 	problems = []
+	if dump["ignored_fields"]:
+		# A field Lark no longer knows would empty its ERP field on every record: fix the allow-list and dump again.
+		problems.append("the dump lacks allow-listed fields (ignored_fields)")
 	if confirm != frappe.local.site:
 		problems.append("confirm must be the site name")
 	if not conf["company"]:
@@ -381,7 +384,7 @@ def run(
 	data = config if isinstance(config, dict) else json.loads(Path(config).read_text(encoding="utf-8"))
 	conf = lark_map.config(data, dump["dumped_at"].astimezone(lark_map.TZ).date())
 	plan = lark_map.plan(dump, conf)
-	problems = _problems(conf, confirm)
+	problems = _problems(conf, confirm, dump)
 	if apply and problems:
 		raise frappe.ValidationError("Lark HRM import refused: " + "; ".join(problems))
 	report = {

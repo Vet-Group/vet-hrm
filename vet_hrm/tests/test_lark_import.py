@@ -99,6 +99,15 @@ class TestDryRun(LarkImportCase):
 		self.assertNotIn("employees", summary["steps"])
 
 
+class TestDryRunReportsIgnoredFields(LarkImportCase):
+	def test_a_dry_run_reports_the_ignored_fields(self):
+		fake.write_dump(self.dump, ignored_fields={F.HISTORY: ["4M_LS Chi nhánh"]})
+		self.run_import()
+		report = json.loads(self.report.read_text(encoding="utf-8"))
+		self.assertEqual(report["ignored_fields"], {F.HISTORY: ["4M_LS Chi nhánh"]})
+		self.assertIn("the dump lacks allow-listed fields (ignored_fields)", report["apply_problems"])
+
+
 class TestApply(LarkImportCase):
 	def setUp(self):
 		super().setUp()
@@ -231,6 +240,13 @@ class TestApply(LarkImportCase):
 		self.assertNotIn(bad_phone, self.report.read_text(encoding="utf-8"))
 		self.assertEqual(frappe.local.message_log, [])
 		self.assert_report_has_no_personal_value()
+
+	def test_apply_is_refused_on_a_dump_with_ignored_fields(self):
+		fake.write_dump(self.dump, ignored_fields={F.HISTORY: ["4M_LS Chi nhánh"]})
+		before = counts()
+		with self.assertRaisesRegex(frappe.ValidationError, "ignored_fields"):
+			self.apply()
+		self.assertEqual(counts(), before)
 
 	def test_apply_is_refused_without_its_guards(self):
 		before = counts()
