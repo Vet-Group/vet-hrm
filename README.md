@@ -20,6 +20,31 @@ hrms can e-mail every employee about colleagues' birthdays and work anniversarie
 these three reminders off once (at install, and by a patch on a site that had the app before), because a birthday is
 personal data. HR can turn them back on in HR Settings; a later migrate leaves them as HR set them.
 
+## Who reads pay and personal data
+
+`vet_hrm/access.py` writes the walls listed in `vet_hrm/access_fields.py`, by a patch, at install and after every
+migrate (hrms re-syncs its standard records on migrate, its Employee Self Service rules among them):
+
+- Roles `VET HR Viewer` (reads pay amounts, level 8) and `VET Payroll Payer` (bank fields, level 9), given to nobody
+  until the owner decides who reads pay and who pays.
+- The full permission rules of the pay DocTypes (Salary Slip, Salary Structure Assignment, Additional Salary, Payroll
+  Entry, Employee Advance, Leave Encashment, Employee Incentive, Retention Bonus, Arrear, Payroll Correction, Salary
+  Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. The role Employee
+  and Employee Self Service read none of them (not even their own slip until the self-service pages), and no rule has
+  the e-mail, share or import right. A later migrate puts back what HR changed in Role Permissions Manager.
+- Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
+  (HR Manager). Amount fields leave list views and standard filters; Employee phone and personal e-mail leave global
+  search (rebuilt for Employee when that changes).
+- Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
+  viewer on pay); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every
+  level (Employee: HR Manager), so a share-key link or any other user gets the standard layout, which hides the levels
+  they do not read. Global search drops the rows of a DocType whose personal field leaves it.
+- Settings: no payslip e-mail, payroll accounting entries not split per employee, no leave notification, no
+  share-key link in desk e-mails (`attach_view_link`); views of Salary Slip and Salary Structure Assignment are logged.
+
+Rollback: `bench --site <site> execute vet_hrm.access.revert` before pinning a release without this code (roles and
+settings stay).
+
 ## hrms settings the payroll needs
 
 Found on a throwaway site with hrms v16.61.0; set them on each site before the first payroll:
@@ -119,6 +144,8 @@ then), and Lark companies beyond the three.
 
 ## Not covered yet
 
+- HR workspaces are not hidden from other users (Module Profile), there is no report of who viewed a payslip, and
+  Access Log rows of pay reports are not purged yet.
 - Cash lunch allowance before 2026-07-01: the old cap is not set in `vn_pit` (accounting to confirm), so the whole cash
   lunch of January to June is taxable in the formula.
 - Uniform, phone and other exempt allowances (company policy; the uniform cap for business expenses is 5 million VND

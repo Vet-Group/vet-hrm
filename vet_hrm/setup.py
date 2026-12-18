@@ -174,3 +174,7 @@ def install():
 				**extra,
 			}
 		).insert(ignore_permissions=True)
+	# The walls around pay and personal data; a fresh install marks their patch done without running it.
+	from vet_hrm.access import apply
+
+	apply()

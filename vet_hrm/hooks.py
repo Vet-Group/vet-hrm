@@ -21,3 +21,9 @@ required_apps = ["erpnext", "hrms", "vet_erp"]
 # A fresh install marks every patch done without running it, so the install runs the same setup as the patch.
 after_install = "vet_hrm.setup.install"
 # --- payroll setup (end) ---
+
+# --- access and secrecy: walls around pay and personal data (begin) ---
+# hrms re-syncs its standard records on migrate (its Employee Self Service rules among them), so the walls of
+# vet_hrm.access are written again after each one; it writes only what differs.
+after_migrate = "vet_hrm.access.apply"
+# --- access and secrecy (end) ---

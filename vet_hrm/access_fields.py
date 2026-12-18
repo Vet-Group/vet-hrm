@@ -1,0 +1,160 @@
+"""Who reads pay and personal data: the roles, the field levels and the settings that `vet_hrm.access` writes and its
+tests check. Pure data, no Frappe: one source for the Property Setters, the permission rules and the tests.
+
+Field levels are an explicit list, not a fieldtype rule: a test walks every field of the pay DocTypes (child tables
+included) and fails on a Currency or `*in_words*` field below `PAY`, or on a listed field that does not exist.
+"""
+
+PII, PAY, BANK = 7, 8, 9
+
+# Both are given to nobody until the owner decides who reads pay and who pays.
+VIEWER = "VET HR Viewer"  # read-only pay (level 8), no personal data or bank
+PAYER = "VET Payroll Payer"  # bank fields (level 9) for the payment file
+HR = ("HR Manager", "HR User")
+
+# The roles that read (HR roles also write) each level, on a DocType where they read level 0.
+LEVEL_ROLES = {PII: HR, PAY: (*HR, VIEWER), BANK: ("HR Manager", PAYER)}
+
+PAY_DOCTYPES = (
+	"Salary Slip",
+	"Salary Structure Assignment",
+	"Additional Salary",
+	"Payroll Entry",
+	"Employee Advance",
+	"Leave Encashment",
+	"Employee Incentive",
+	"Retention Bonus",
+	"Arrear",
+	"Payroll Correction",
+	"Salary Withholding",
+)
+GRIEVANCE = "Employee Grievance"
+# DocTypes whose permission rules vet_hrm writes in full: Custom DocPerm replaces every standard rule of a DocType, so
+# the role Employee (and Employee Self Service, which hrms re-adds on migrate) loses its read here.
+FULL_RULES = (*PAY_DOCTYPES, GRIEVANCE)
+
+FIELDS = {
+	"Employee": {
+		PII: (
+			"date_of_birth",
+			"cell_number",
+			"personal_email",
+			"permanent_address",
+			"current_address",
+			"person_to_be_contacted",
+			"emergency_phone_number",
+			"passport_number",
+			"health_details",
+			"blood_group",
+		),
+		PAY: ("ctc", "salary_mode"),
+		BANK: ("bank_name", "bank_ac_no", "iban"),
+	},
+	GRIEVANCE: {PII: ("description", "cause_of_grievance", "resolution_detail")},
+	"Salary Slip": {
+		PAY: (
+			"hour_rate",
+			"base_hour_rate",
+			"gross_pay",
+			"base_gross_pay",
+			"gross_year_to_date",
+			"base_gross_year_to_date",
+			"total_deduction",
+			"base_total_deduction",
+			"net_pay",
+			"base_net_pay",
+			"rounded_total",
+			"base_rounded_total",
+			"year_to_date",
+			"base_year_to_date",
+			"month_to_date",
+			"base_month_to_date",
+			# Data fields that spell out the net pay.
+			"total_in_words",
+			"base_total_in_words",
+			"ctc",
+			"income_from_other_sources",
+			"total_earnings",
+			"non_taxable_earnings",
+			"standard_tax_exemption_amount",
+			"tax_exemption_declaration",
+			"deductions_before_tax_calculation",
+			"annual_taxable_amount",
+			"income_tax_deducted_till_date",
+			"current_month_income_tax",
+			"future_income_tax_deductions",
+			"total_income_tax",
+		)
+	},
+	"Salary Detail": {
+		PAY: (
+			"amount",
+			"default_amount",
+			"additional_amount",
+			"year_to_date",
+			"tax_on_flexible_benefit",
+			"tax_on_additional_salary",
+		)
+	},
+	"Employee Benefit Detail": {PAY: ("amount",)},
+	"Salary Structure Assignment": {
+		PAY: (
+			"base",
+			"variable",
+			"annual_gross_earning",
+			"ctc",
+			"leave_encashment_amount_per_day",
+			"taxable_earnings_till_date",
+			"tax_deducted_till_date",
+			"max_benefits",
+		)
+	},
+	"Additional Salary": {PAY: ("amount",)},
+	"Employee Advance": {
+		PAY: (
+			"advance_amount",
+			"paid_amount",
+			"base_paid_amount",
+			"pending_amount",
+			"claimed_amount",
+			"return_amount",
+		)
+	},
+	"Leave Encashment": {PAY: ("encashment_amount", "paid_amount")},
+	"Employee Incentive": {PAY: ("incentive_amount",)},
+	"Retention Bonus": {PAY: ("bonus_amount",)},
+}
+
+# Report -> the roles that may run it (a Custom Role, which wins over the report's own roles that hrms re-syncs). Every
+# report over a DocType of FIELDS or FULL_RULES is listed (a test checks it).
+_PAY_READERS = (*HR, VIEWER)
+_BANK_READERS = ("HR Manager", PAYER)
+REPORT_ROLES = {
+	# Over Employee: they show personal data (birthdays, contacts) or every profile.
+	"Employee Analytics": HR,
+	"Employee Birthday": HR,
+	"Employee Information": HR,
+	"Employee Leave Balance": HR,
+	"Employee Leave Balance Summary": HR,
+	"Employee Advance Summary": _PAY_READERS,
+	"Salary Register": _PAY_READERS,
+	"Salary Payments Based On Payment Mode": _PAY_READERS,
+	"Income Tax Computation": _PAY_READERS,
+	"Income Tax Deductions": _PAY_READERS,
+	"Employee CTC Break-up": _PAY_READERS,
+	"Accrued Earnings Report": _PAY_READERS,
+	# These two list bank accounts.
+	"Bank Remittance": _BANK_READERS,
+	"Salary Payments via ECS": _BANK_READERS,
+}
+
+# (Single DocType, field) -> value, written again on every migrate.
+SETTINGS = {
+	("Payroll Settings", "email_salary_slip_to_employee"): 0,
+	("Payroll Settings", "process_payroll_accounting_entry_based_on_employee"): 0,
+	("HR Settings", "send_leave_notification"): 0,
+	# With it on, a desk e-mail carries a Document Share Key link that opens the print view without a login.
+	("System Settings", "attach_view_link"): 0,
+}
+
+TRACK_VIEWS = ("Salary Slip", "Salary Structure Assignment")
