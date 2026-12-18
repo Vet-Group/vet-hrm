@@ -114,10 +114,11 @@ def test_day_type():
 	assert R.day_type(D(2027, 1, 2), set()) == R.WORK_DAY
 
 
-def test_full_saturdays_keep_the_half_day():
-	assert R.full_saturdays(D(2027, 1, 2), D(2027, 1, 2), None) == [D(2027, 1, 2)]
-	assert R.full_saturdays(D(2027, 1, 2), D(2027, 1, 2), D(2027, 1, 2)) == []
-	assert R.full_saturdays(D(2027, 1, 4), D(2027, 1, 8), None) == []
+def test_saturdays_of_a_range_skip_holidays():
+	assert R.saturdays(D(2027, 1, 2), D(2027, 1, 2)) == [D(2027, 1, 2)]
+	assert R.saturdays(D(2027, 1, 4), D(2027, 1, 8)) == []
+	assert R.saturdays(D(2027, 1, 4), D(2027, 1, 16)) == [D(2027, 1, 9), D(2027, 1, 16)]
+	assert R.saturdays(D(2027, 1, 4), D(2027, 1, 16), {D(2027, 1, 9)}) == [D(2027, 1, 16)]
 
 
 # ---------------------------------------------------------------- Lark table 37
@@ -150,7 +151,11 @@ def test_lark_request_maps_one_record():
 	assert row["start_at"] == datetime(2027, 1, 4, 7, 30)
 	assert row["end_at"] == datetime(2027, 1, 8, 16, 30)
 	assert (row["uses_annual_leave"], row["override_cong"], row["sunday_cong"]) == (1, 0, 0)
-	assert R.in_month(row, "2027-01") and not R.in_month(row, "2026-12")
+	assert R.ends_on_or_after(row, D(2027, 1, 8)) and not R.ends_on_or_after(row, D(2027, 1, 9))
+
+
+def test_a_request_without_an_end_reaches_no_day():
+	assert not R.ends_on_or_after({"end_at": None}, D(2027, 1, 1))
 
 
 def test_table_37_carries_no_money_or_reason_field():

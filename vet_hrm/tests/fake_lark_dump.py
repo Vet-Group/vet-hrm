@@ -246,12 +246,14 @@ def write_dump(
 ) -> Path:
 	"""Write the dump (or `tables`) as `scripts/dump_lark_hrm.py` does and return the folder."""
 	folder.mkdir(parents=True, exist_ok=True)
-	for table_id, records in (tables or TABLES).items():
+	written = tables or TABLES
+	for table_id, records in written.items():
 		(folder / f"{table_id}.json").write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
 	meta = {
 		"dumped_at": dumped_at,
 		"allow_list_version": F.VERSION,
 		"tables": list(F.ALLOW),
+		"records": {table_id: len(records) for table_id, records in written.items()},
 		"ignored_fields": ignored_fields or {},
 	}
 	(folder / "_meta.json").write_text(json.dumps(meta), encoding="utf-8")

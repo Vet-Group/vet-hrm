@@ -20,11 +20,6 @@ def _holidays(employee: str, start, end) -> set:
 	return {getdate(d) for d in dates}
 
 
-def _type(label: str | None) -> frappe._dict:
-	fields = ["counts_as_workday", "voids_punch", "cong_per_shift", "is_overtime"]
-	return frappe._dict(frappe.db.get_value(TYPE, label, fields, as_dict=True) or {})
-
-
 def _row(day, session, label, counts, voids, annual, cong) -> dict:
 	return {
 		"date": day,
@@ -41,14 +36,14 @@ def month_requests(employee: str, month) -> list[dict]:
 	"""Approved request-days of the month, sorted by date: (date, session, type, counts_as_workday, voids_punch,
 	uses_annual_leave, cong), from VET HR Requests (overtime aside) and approved Leave Applications."""
 	first, last = R.month_bounds(month)
-	rows = []
-	for doc in frappe.get_all(
+	requests = frappe.get_all(
 		REQUEST,
 		filters={
 			"employee": employee,
 			"status": R.APPROVED,
 			"leave_application": ["is", "not set"],
 			"start_at": ["<=", f"{last} 23:59:59"],
+			"end_at": [">=", f"{first} 00:00:00"],
 		},
 		fields=[
 			"request_type",
@@ -59,34 +54,8 @@ def month_requests(employee: str, month) -> list[dict]:
 			"override_cong",
 			"sunday_cong",
 		],
-	):
-		start, end = getdate(doc.start_at), getdate(doc.end_at)
-		kind = _type(doc.request_type)
-		if end < first or kind.is_overtime:
-			continue
-		for day, cong in R.request_days(
-			start,
-			end,
-			first,
-			doc.session,
-			bool(kind.counts_as_workday or doc.uses_annual_leave),
-			kind.cong_per_shift,
-			_holidays(employee, start, end),
-			doc.override_cong,
-			doc.sunday_cong,
-		):
-			rows.append(
-				_row(
-					day,
-					doc.session,
-					doc.request_type,
-					cong > 0,
-					kind.voids_punch,
-					doc.uses_annual_leave,
-					cong,
-				)
-			)
-	for leave in frappe.get_all(
+	)
+	leaves = frappe.get_all(
 		"Leave Application",
 		filters={
 			"employee": employee,
@@ -104,11 +73,52 @@ def month_requests(employee: str, month) -> list[dict]:
 			"half_day",
 			"half_day_date",
 		],
-	):
+	)
+	if not (requests or leaves):
+		return []
+	# One read of the type table, of the leave without pay and of the holidays of the whole period.
+	kinds = {
+		kind.name: kind
+		for kind in frappe.get_all(
+			TYPE, fields=["name", "counts_as_workday", "voids_punch", "cong_per_shift", "is_overtime"]
+		)
+	}
+	unpaid = set(frappe.get_all("Leave Type", filters={"is_lwp": 1}, pluck="name"))
+	spans = [(getdate(doc.start_at), getdate(doc.end_at)) for doc in requests]
+	spans += [(getdate(leave.from_date), getdate(leave.to_date)) for leave in leaves]
+	holidays = _holidays(employee, min(start for start, _ in spans), max(end for _, end in spans))
+	rows = []
+	for doc in requests:
+		start, end = getdate(doc.start_at), getdate(doc.end_at)
+		kind = kinds.get(doc.request_type) or frappe._dict()
+		if kind.is_overtime:
+			continue
+		for day, cong in R.request_days(
+			start,
+			end,
+			first,
+			doc.session,
+			bool(kind.counts_as_workday or doc.uses_annual_leave),
+			kind.cong_per_shift,
+			holidays,
+			doc.override_cong,
+			doc.sunday_cong,
+		):
+			rows.append(
+				_row(
+					day,
+					doc.session,
+					doc.request_type,
+					cong > 0,
+					kind.voids_punch,
+					doc.uses_annual_leave,
+					cong,
+				)
+			)
+	for leave in leaves:
 		start, end = getdate(leave.from_date), getdate(leave.to_date)
-		paid = not frappe.db.get_value("Leave Type", leave.leave_type, "is_lwp")
+		paid = leave.leave_type not in unpaid
 		half = getdate(leave.half_day_date or leave.from_date) if leave.half_day else None
-		holidays = _holidays(employee, start, end)
 		for day in R.days(max(start, first), min(end, last)):
 			if day.weekday() == R.SUNDAY or day in holidays:
 				continue

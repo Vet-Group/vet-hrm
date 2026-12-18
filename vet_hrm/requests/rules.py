@@ -225,9 +225,9 @@ def day_type(day: date, holidays: set[date]) -> str:
 	return SUNDAY_DAY if day.weekday() == SUNDAY else WORK_DAY
 
 
-def full_saturdays(start: date, end: date, half_day_date: date | None) -> list[date]:
-	"""The Saturdays of a leave that it takes as a whole day: every Saturday but its half day."""
-	return [d for d in days(start, end) if d.weekday() == SATURDAY and d != half_day_date]
+def saturdays(start: date, end: date, holidays=()) -> list[date]:
+	"""The Saturdays of a leave range that are working days (a Saturday is a half workday: only its morning)."""
+	return [d for d in days(start, end) if d.weekday() == SATURDAY and d not in holidays]
 
 
 # ---------------------------------------------------------------- Lark requests of table 37
@@ -265,9 +265,6 @@ def lark_request(record: dict) -> dict:
 	}
 
 
-def in_month(row: dict, month) -> bool:
-	"""Whether a request covers a day of `month`."""
-	if not row["start_at"]:
-		return False
-	first, last = month_bounds(month)
-	return row["start_at"].date() <= last and row["end_at"].date() >= first
+def ends_on_or_after(row: dict, first: date) -> bool:
+	"""Whether a request still covers a day on or after `first`."""
+	return bool(row["end_at"]) and row["end_at"].date() >= first

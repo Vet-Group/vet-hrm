@@ -5,6 +5,7 @@ import json
 import re
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import frappe
 
@@ -146,6 +147,12 @@ class TestChain(ApprovalCase):
 		self.assertIsNone(doc.current_approver)
 		self.act(HR, approval.approve, REQUEST, doc.name)
 
+	def test_sending_a_request_of_a_type_with_a_broken_chain_says_why(self):
+		doc = self.request(kind="Đi trễ")
+		frappe.db.set_value("VET Request Type", "Đi trễ", "approval_chain", "Nobody")
+		with self.assertRaisesRegex(frappe.ValidationError, "no valid approval chain"):
+			self.act(REQUESTER, approval.send, REQUEST, doc.name)
+
 
 class TestAdvanceBell(ApprovalCase):
 	def test_an_advance_goes_to_hr_and_the_board_and_its_bell_holds_no_amount(self):
@@ -172,13 +179,12 @@ class TestAdvanceBell(ApprovalCase):
 
 
 class TestLeaveGuard(ApprovalCase):
-	def test_a_full_saturday_is_refused_and_a_half_one_accepted(self):
+	def test_a_whole_saturday_alone_is_refused_and_a_range_may_span_one(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "Thứ Bảy"):
-			self.leave().insert(ignore_permissions=True)
-		with self.assertRaisesRegex(frappe.ValidationError, "Thứ Bảy"):
-			self.leave(
-				from_date="2027-01-01", to_date="2027-01-04", half_day=1, half_day_date="2027-01-04"
-			).insert(ignore_permissions=True)
+			self.leave().insert(ignore_permissions=True)  # the Saturday 2027-01-02 as a full day
+		self.leave(
+			from_date="2027-01-01", to_date="2027-01-04", half_day=1, half_day_date="2027-01-04"
+		).insert(ignore_permissions=True)
 		self.leave(half_day=1, half_day_date="2027-01-02").insert(ignore_permissions=True)
 		self.leave(
 			leave_type="Không lương",
@@ -186,6 +192,14 @@ class TestLeaveGuard(ApprovalCase):
 			from_date="2027-01-16",
 			to_date="2027-01-19",
 		).insert(ignore_permissions=True)
+
+	def test_a_full_day_range_over_saturdays_deducts_the_half_day_it_names(self):
+		week = {"custom_request_type": rules.OVER_3_DAYS, "from_date": "2027-01-11", "to_date": "2027-01-16"}
+		whole = self.leave(**week).insert(ignore_permissions=True)
+		half = self.leave(
+			half_day=1, half_day_date="2027-01-16", custom_session=rules.MORNING, **week
+		).insert(ignore_permissions=True)
+		self.assertEqual((whole.total_leave_days, half.total_leave_days), (6, 5.5))
 
 
 class TestMonth(ApprovalCase):
@@ -324,6 +338,43 @@ class TestCarryOver(ApprovalCase):
 		third = run(str(dump), report, apply=1, confirm=frappe.local.site)
 		self.assertEqual((third["cancelled"], third["unchanged"]), (1, 1))
 
+	def test_a_request_for_february_is_carried_and_one_ended_in_december_is_not(self):
+		number = "VHRQ-T-LATER"
+		frappe.db.set_value("Employee", self.requester, "employee_number", number)
+		remote = "Làm việc từ xa / tại nhà"
+		report = self.carry(
+			[
+				fake.lark_request("recLater01", number, remote, "2027-02-03T07:30", "2027-02-05T16:30"),
+				fake.lark_request("recLater02", number, remote, "2026-12-30T07:30", "2026-12-31T16:30"),
+			]
+		)
+		self.assertEqual((report["created"], report["skipped"]), (1, {}))
+		self.assertTrue(frappe.db.exists(REQUEST, {"lark_legacy_key": f"{F.REQUESTS}:recLater01"}))
+		self.assertFalse(frappe.db.exists(REQUEST, {"lark_legacy_key": f"{F.REQUESTS}:recLater02"}))
+
+	def test_a_dump_without_a_carried_row_cancels_nothing_and_lists_it(self):
+		number = "VHRQ-T-MISSING"
+		frappe.db.set_value("Employee", self.requester, "employee_number", number)
+		remote = "Làm việc từ xa / tại nhà"
+		kept = fake.lark_request("recGone01", number, remote, "2027-01-05T07:30", "2027-01-05T16:30")
+		self.carry([kept])
+		report = self.carry([])
+		self.assertEqual((report["cancelled"], report["skipped"]), (0, {"missing_from_dump": ["recGone01"]}))
+		self.assertEqual(
+			frappe.db.get_value(REQUEST, {"lark_legacy_key": f"{F.REQUESTS}:recGone01"}, "status"),
+			rules.APPROVED,
+		)
+
+	def test_a_truncated_dump_is_refused_before_anything_is_written(self):
+		root = Path(tempfile.mkdtemp())
+		dump = fake_lark_dump.write_dump(root / "dump")
+		meta = json.loads((dump / "_meta.json").read_text(encoding="utf-8"))
+		meta["records"][F.REQUESTS] = 5
+		(dump / "_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+		with self.assertRaisesRegex(ValueError, "_meta.json says"):
+			lark_carry_over.run(str(dump), str(root / "report.json"))
+		self.assertFalse((root / "report.json").exists())
+
 
 class TestTransitionSafety(ApprovalCase):
 	def test_pending_chain_is_frozen_and_unknown_steps_fail_closed(self):
@@ -374,6 +425,37 @@ class TestTransitionSafety(ApprovalCase):
 		self.act(HR, approval.approve, REQUEST, doc.name)
 		with self.assertRaises(frappe.ValidationError):
 			self.act(HR, approval.approve, REQUEST, doc.name)
+
+	def test_a_step_the_requester_alone_could_decide_goes_to_an_hr_manager(self):
+		manager = fake.make_user("req-hrmanager@example.test", "HR Manager")
+		board = fake.make_employee("Test Board", BOARD)
+		own = self.request(as_user=HR, kind=RESIGN, session=rules.FULL_DAY, employee=board)
+		self.act(HR, approval.send, REQUEST, own.name)
+		self.decide(frappe.get_doc(REQUEST, own.name), waiting_on=rules.CEO)
+		self.assertEqual(approval.deciders(frappe.get_doc(REQUEST, own.name)), [manager])
+		with self.assertRaises(frappe.PermissionError):
+			self.act(BOARD, approval.approve, REQUEST, own.name)
+		self.assertEqual(self.act(manager, approval.approve, REQUEST, own.name), rules.APPROVED)
+
+	def test_a_decided_request_or_advance_is_cancelled_not_deleted(self):
+		request = self.decide(self.request(kind="Đi trễ"), status=rules.APPROVED)
+		frappe.set_user(REQUESTER)
+		advance = frappe.get_doc(
+			{
+				"doctype": ADVANCE,
+				"advance_date": "2027-01-10",
+				"kind": "Ứng lương",
+				"amount": fake.FAKE_AMOUNT,
+			}
+		).insert()
+		frappe.set_user("Administrator")
+		self.decide(advance, status=rules.APPROVED)
+		for doc in (request, advance):
+			with self.assertRaisesRegex(frappe.ValidationError, "instead of deleting"):
+				frappe.delete_doc(doc.doctype, doc.name, ignore_permissions=True)
+		draft = self.request(kind="Đi trễ")
+		frappe.delete_doc(REQUEST, draft.name, ignore_permissions=True)
+		self.assertFalse(frappe.db.exists(REQUEST, draft.name))
 
 
 class TestNativeLeaveSafety(ApprovalCase):
@@ -462,8 +544,20 @@ class TestLeaveInvariants(ApprovalCase):
 		self.assertEqual(half.total_leave_days, 0.5)
 		self.assertTrue(self.ask(half))
 
+	def test_a_forgotten_draft_does_not_count_against_the_limit_of_a_type(self):
+		self.leave(from_date="2027-02-01", to_date="2027-02-03").insert(ignore_permissions=True)
+		self.leave(from_date="2027-02-04", to_date="2027-02-05").insert(ignore_permissions=True)
+
+	def test_an_approver_can_reject_a_request_whose_leave_was_edited(self):
+		leave = self.leave(from_date="2027-02-08", to_date="2027-02-09").insert(ignore_permissions=True)
+		name = self.ask(leave)
+		leave.to_date = "2027-02-10"
+		leave.save(ignore_permissions=True)
+		self.assertEqual(self.act(MANAGER, approval.reject, REQUEST, name), rules.REJECTED)
+
 	def test_short_leaves_back_to_back_over_the_limit_need_the_long_type(self):
-		self.leave(from_date="2027-01-25", to_date="2027-01-27").insert(ignore_permissions=True)
+		first = self.leave(from_date="2027-01-25", to_date="2027-01-27").insert(ignore_permissions=True)
+		self.ask(first)
 		with self.assertRaisesRegex(frappe.ValidationError, "covers at most"):
 			self.leave(
 				from_date="2027-01-28",
@@ -674,19 +768,39 @@ class TestCarriedLeave(ApprovalCase):
 		self.assertEqual(frappe.db.get_value("Leave Application", new, "docstatus"), 1)
 		self.assertEqual(sum(self.ledger()), -3)
 
-	def test_a_withdrawn_or_deleted_lark_row_cancels_the_leave_and_the_request(self):
+	def test_a_withdrawn_lark_row_cancels_the_leave_and_the_request_but_a_missing_one_does_not(self):
 		kept = self.annual("recLeaveT04", "2027-01-25T07:30", "2027-01-25T16:30")
 		gone = self.annual("recLeaveT05", "2027-01-27T07:30", "2027-01-27T16:30")
 		self.carry([kept, gone])
 		kept["fields"]["2M_Status"] = "Rejected"
-		self.assertEqual(self.carry([kept])["cancelled"], 2)
-		for record_id in ("recLeaveT04", "recLeaveT05"):
-			carried = self.carried(record_id)
-			self.assertEqual(carried.status, rules.CANCELLED)
+		report = self.carry([kept])
+		self.assertEqual(
+			(report["cancelled"], report["skipped"]), (1, {"missing_from_dump": ["recLeaveT05"]})
+		)
+		carried = self.carried("recLeaveT04")
+		self.assertEqual(carried.status, rules.CANCELLED)
+		self.assertEqual(frappe.db.get_value("Leave Application", carried.leave_application, "docstatus"), 2)
+		self.assertEqual(self.carried("recLeaveT05").status, rules.APPROVED)
+		self.assertEqual(sum(self.ledger()), -1)
+
+	def test_a_leave_over_a_saturday_deducts_the_saturday_as_a_half_day(self):
+		week = self.annual("recLeaveT11", "2027-01-11T07:30", "2027-01-16T16:30", kind=rules.OVER_3_DAYS)
+		single = self.annual("recLeaveT12", "2027-01-23T07:30", "2027-01-23T16:30")
+		report = self.carry([week, single])
+		self.assertEqual((report["created"], report["skipped"]), (2, {}))
+		for record_id, days in (("recLeaveT11", 5.5), ("recLeaveT12", 0.5)):
+			leave = frappe.get_doc("Leave Application", self.carried(record_id).leave_application)
 			self.assertEqual(
-				frappe.db.get_value("Leave Application", carried.leave_application, "docstatus"), 2
+				(leave.half_day, leave.custom_session, leave.total_leave_days), (1, "Sáng", days)
 			)
-		self.assertEqual(sum(self.ledger()), 0)
+		self.assertEqual(sorted(self.ledger()), [-5.5, -0.5])
+
+	def test_a_half_day_of_a_leave_that_began_before_the_month_is_listed_for_hr(self):
+		afternoon = self.annual("recLeaveT13", "2026-12-31T13:30", "2027-01-04T16:30", kind=rules.OVER_3_DAYS)
+		afternoon["fields"]["4M_Ca làm việc"] = rules.AFTERNOON
+		report = self.carry([afternoon])
+		self.assertEqual((report["created"], report["skipped"]), (0, {"leave_refused": ["recLeaveT13"]}))
+		self.assertFalse(frappe.db.exists(REQUEST, {"lark_legacy_key": ["is", "set"]}))
 
 	def test_insufficient_balance_is_skipped_whole_and_listed(self):
 		frappe.db.set_value("Leave Type", rules.ANNUAL_LEAVE, "allow_negative", 0)
@@ -734,11 +848,11 @@ class TestCarriedLeave(ApprovalCase):
 			(["recLeaveT08"], {"leave_refused": ["recLeaveT08"]}),
 		)
 
-	def test_an_apply_failing_part_way_writes_nothing(self):
+	def test_a_refused_row_is_listed_and_the_others_are_carried_in_a_dry_run_too(self):
 		good = fake.lark_request(
 			"recLeaveT09", self.NUMBER, "Làm việc từ xa / tại nhà", "2027-01-04T07:30", "2027-01-04T16:30"
 		)
-		# This type may not use annual leave: its save fails after the first record was carried.
+		# This type may not use annual leave: its save is refused.
 		bad = fake.lark_request(
 			"recLeaveT10",
 			self.NUMBER,
@@ -747,6 +861,47 @@ class TestCarriedLeave(ApprovalCase):
 			"2027-01-05T16:30",
 			annual=True,
 		)
-		with self.assertRaises(frappe.ValidationError):
-			self.carry([good, bad])
+		# The end lies before the start.
+		backwards = fake.lark_request(
+			"recLeaveT14", self.NUMBER, "Làm việc từ xa / tại nhà", "2027-01-07T07:30", "2027-01-06T16:30"
+		)
+		undated = fake.lark_request(
+			"recLeaveT15", self.NUMBER, "Đi trễ", "2027-01-07T07:30", "2027-01-07T08:30"
+		)
+		undated["fields"].pop("4M_Ngày bắt đầu")
+		undated["fields"].pop("4M_Ngày kết thúc")
+		expected = {
+			"request_refused": ["recLeaveT10", "recLeaveT14"],
+			"missing_dates": ["recLeaveT15"],
+		}
+		dry = self.carry([good, bad, backwards, undated], apply=0)
+		self.assertEqual((dry["created"], dry["skipped"]), (1, expected))
+		self.assertFalse(frappe.db.exists(REQUEST, {"lark_legacy_key": ["is", "set"]}))
+		applied = self.carry([good, bad, backwards, undated])
+		self.assertEqual((applied["created"], applied["skipped"]), (1, expected))
+		self.assertEqual(frappe.db.count(REQUEST, {"lark_legacy_key": ["is", "set"]}), 1)
+
+	def test_an_unexpected_error_part_way_writes_nothing(self):
+		records = [
+			fake.lark_request(
+				f"recLeaveT{n}",
+				self.NUMBER,
+				"Làm việc từ xa / tại nhà",
+				f"2027-01-{n}T07:30",
+				f"2027-01-{n}T16:30",
+			)
+			for n in (18, 19)
+		]
+		real = lark_carry_over._save
+		calls = []
+
+		def second_one_fails(doc, values):
+			calls.append(doc)
+			if len(calls) == 2:
+				raise RuntimeError("boom")
+			real(doc, values)
+
+		with mock.patch.object(lark_carry_over, "_save", side_effect=second_one_fails):
+			with self.assertRaises(RuntimeError):
+				self.carry(records)
 		self.assertFalse(frappe.db.exists(REQUEST, {"lark_legacy_key": ["is", "set"]}))

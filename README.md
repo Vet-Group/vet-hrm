@@ -143,11 +143,15 @@ Masters are written at install and by the patch `requests_setup` (`requests/leav
 
 Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) accept POST only. The direct-manager
 step uses the Employee's leave approver or the nearest Department's first enabled leave approver, then falls back
-to HR. The board handles the CEO step (HR Manager if nobody holds the board role). Nobody approves their own request.
+to HR. The board handles the CEO step (HR Manager if nobody holds the board role). Nobody approves their own request:
+a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.
+A record that was decided (approved or rejected) is cancelled, never deleted.
 The next deciders and the requester receive Frappe bell notices without amounts or reasons. Department approvers
 come from table 53 and HR's reviewed list: `set_department_approvers(path, apply=0)` previews a local JSON mapping of
-Department names to ordered user lists; `apply=1` saves it. Ordinary Saturdays require half-day paid leave; leave
-without pay may span Saturdays.
+Department names to ordered user lists; `apply=1` saves it. A Saturday is a half workday and
+its afternoon is off: a paid leave may span Saturdays but is never a whole Saturday alone, and a Saturday half day is
+the morning. hrms deducts a whole day for every Saturday of a range except the one named as the half day, so name one
+as the half day (hrms keeps one half day per leave: each further Saturday of a range deducts a whole day).
 
 A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
 and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as hrms
@@ -167,9 +171,13 @@ Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
 - `month_advances(employee, month)`: approved advance names, never amounts.
 
 At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
-It previews approved table-37 requests overlapping January 2027, including December-to-January spans; it does not
-call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
-unchanged records; a carried record withdrawn in Lark becomes Cancelled. The report holds only counts and record IDs.
+It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
+February included; a request that ended before 2027-01-01 stays in the Base. It does not call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
+unchanged records; a carried record withdrawn or rejected in Lark (the same record, still in the dump) becomes
+Cancelled, while one missing from the dump is left as it is and listed as `missing_from_dump`. A dump is refused when a
+table holds another number of records than `_meta.json` says (a short copy) or no employee at all. A row ERP refuses
+is listed with its Lark record id under `skipped` (`request_refused`, `missing_dates`) and the rest is carried, in a
+dry-run too. The report holds only counts and record IDs.
 Run the confirmed carry-over on January 1 and reconcile it again on January 3, with HR checking unknown types and
 unmapped employee codes before payroll. The dump must use the current allow-list version and include table 37.
 ERP opens with the closing 2026 leave balance, so ERP deducts the carried January leave: a carried request of a leave
@@ -177,10 +185,11 @@ type gets a Leave Application from January 1 (same Leave Type, end and half day)
 submitted to the leave ledger. A rerun leaves it as it is; a date or type change in Lark cancels it (the ledger entry
 reverses) and submits a new one; a withdrawn, rejected or deleted Lark row cancels it and the carried request. A
 record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
-not go negative) or `leave_refused` (for example a full Saturday or an overlap; HR files it in ERP). Late arrival and
+not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
+overlap; HR files it in ERP). A full-day leave takes the first Saturday of its range as its morning half day. Late arrival and
 early leave using annual leave are carried as requests; the monthly leave close deducts 0.25 day for each, carried
 ones included. `overlaps_native_leave` lists carried records that overlap another Leave
-Application. An apply that fails part way writes nothing.
+Application. An apply that fails with an unexpected error part way writes nothing.
 
 ## Not covered yet
 

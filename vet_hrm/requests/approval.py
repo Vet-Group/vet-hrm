@@ -65,11 +65,16 @@ def _enabled_holders(role: str) -> list[str]:
 
 def waits_on(doc, user: str | None = None) -> bool:
 	"""Whether `user` decides the step request `doc` waits on: the named direct manager (HR when none is named), HR,
-	or the board for the CEO step (HR Manager while nobody holds the board role). Never the requester."""
+	or the board for the CEO step (HR Manager while nobody holds the board role). Never the requester: a step the
+	requester alone could decide goes to the other HR Managers (`deciders`)."""
 	user = user or frappe.session.user
 	if doc.status != R.PENDING or is_requester(doc, user):
 		return False
 	roles = set(frappe.get_roles(user))
+	return _decides(doc, user, roles) or ("HR Manager" in roles and user in deciders(doc))
+
+
+def _decides(doc, user: str, roles: set) -> bool:
 	if doc.waiting_on == R.QLTT:
 		named = doc.current_approver
 		if named and frappe.db.get_value("User", named, "enabled"):
@@ -164,6 +169,13 @@ def check_save(doc) -> None:
 			frappe.throw(_("{0} change only through the approval actions.").format(", ".join(changed)))
 
 
+def check_delete(doc) -> None:
+	"""Only a draft or a cancelled record is deleted: a decided one is the audit trail of a leave or an advance, and a
+	deleted advance would keep its amount in Deleted Document. Cancel it instead."""
+	if doc.status not in (R.DRAFT, R.CANCELLED):
+		frappe.throw(_("Cancel the record instead of deleting it."))
+
+
 def _changed(doc, before, fields) -> list[str]:
 	# A form sends dates as text and the stored copy holds date objects: compare what they print.
 	return [f for f in fields if str(doc.get(f) or "") != str(before.get(f) or "")]
@@ -203,7 +215,9 @@ def first_approver(employee: str) -> str | None:
 
 
 def deciders(doc) -> list[str]:
-	"""Who decides what `doc` waits on now."""
+	"""Who decides what `doc` waits on now. Nobody decides their own request: when the requester is the only one a
+	step names (the only holder of the board role at the CEO step, the only HR user at the HR step), the other enabled
+	HR Managers decide it (nobody does while the requester is the only HR Manager: grant the role to a second person)."""
 	if doc.status != R.PENDING:
 		return []
 	if doc.doctype == ADVANCE:
@@ -213,10 +227,15 @@ def deciders(doc) -> list[str]:
 		and doc.current_approver
 		and frappe.db.get_value("User", doc.current_approver, "enabled")
 	):
-		return [doc.current_approver]
-	if doc.waiting_on == R.CEO:
-		return _enabled_holders(R.VIEWER) or _enabled_holders("HR Manager")
-	return _hr_users()
+		users = [doc.current_approver]
+	elif doc.waiting_on == R.CEO:
+		users = _enabled_holders(R.VIEWER) or _enabled_holders("HR Manager")
+	else:
+		users = _hr_users()
+	own = requester_user(doc)
+	if set(users) - {own}:
+		return users
+	return [user for user in _enabled_holders("HR Manager") if user != own]
 
 
 def may_decide(doc, user: str | None = None) -> bool:
@@ -309,13 +328,19 @@ def send(doctype: str, name: str) -> str:
 	values = {"status": R.PENDING}
 	if doctype == REQUEST:
 		chain = frappe.db.get_value("VET Request Type", doc.request_type, "approval_chain")
-		values |= _enter(doc, R.steps(chain)[0])
+		try:
+			step = R.steps(chain)[0]
+		except ValueError:
+			frappe.throw(_("The request type {0} has no valid approval chain.").format(doc.request_type))
+		values |= _enter(doc, step)
 		values["approval_chain"] = chain
 	_save(doc, **values)
 	bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
 	return doc.status
 
 
+# TODO: nothing stops one person from deciding two steps in a row (a direct manager who is also HR, an HR Manager who
+# also holds the board role). Whether a chain must refuse that is the owner's decision; until then the rule stays as is.
 @frappe.whitelist(methods=["POST"])
 def approve(doctype: str, name: str) -> str:
 	"""The decider of the current step approves: the request moves to the next step of its chain, or is approved."""
@@ -486,16 +511,28 @@ def leave_awaiting_submit() -> list[dict]:
 		frappe.qb.from_(leave)
 		.join(request)
 		.on(request.leave_application == leave.name)
-		.select(leave.name, request.leave_fingerprint)
+		.select(
+			leave.name,
+			leave.employee,
+			leave.leave_type,
+			leave.custom_request_type,
+			leave.from_date,
+			leave.to_date,
+			leave.half_day,
+			leave.half_day_date,
+			leave.custom_session,
+			leave.total_leave_days,
+			request.leave_fingerprint,
+		)
 		.where((request.status == R.APPROVED) & (leave.docstatus == 0))
 		.orderby(leave.from_date)
 		.orderby(leave.name)
 		.limit(500)
 		.run(as_dict=True)
 	)
-	listed = []
-	for row in rows:
-		doc = frappe.get_doc("Leave Application", row.name)
-		if leave_fingerprint(doc) == row.leave_fingerprint:  # an edited leave needs a new approval first
-			listed.append({"name": doc.name, "from_date": doc.from_date, "to_date": doc.to_date})
-	return listed
+	# An edited leave needs a new approval first: only a leave that still has the approved fingerprint is listed.
+	return [
+		{"name": row.name, "from_date": row.from_date, "to_date": row.to_date}
+		for row in rows
+		if leave_fingerprint(row) == row.leave_fingerprint
+	]

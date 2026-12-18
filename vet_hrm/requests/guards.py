@@ -9,39 +9,36 @@ from vet_erp.contract.guards import locked_read, save_guard
 from vet_hrm.requests import rules as R
 
 
+def work_saturdays(employee: str, leave_type: str, start, end) -> list:
+	"""The Saturdays of a leave range that hrms deducts: not the public holidays of the employee (a Leave Type that
+	counts holidays deducts them all), none for leave without pay (it counts no day)."""
+	if frappe.db.get_value("Leave Type", leave_type, "is_lwp"):
+		return []
+	holiday_dates = set()
+	if not frappe.db.get_value("Leave Type", leave_type, "include_holiday"):
+		holiday_dates = {getdate(d) for d in get_holiday_dates_between_range(employee, start, end)}
+	return R.saturdays(getdate(start), getdate(end), holiday_dates)
+
+
 @save_guard
 def saturday_half_day(doc, method=None):
-	"""A Saturday is a half workday: a paid leave takes it only as its half day (hrms would count a whole day).
-	Leave without pay counts no day, so it may span Saturdays."""
+	"""A Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a
+	whole Saturday alone (hrms would deduct a whole day for it), and a Saturday half day is the morning. hrms deducts
+	a whole day for every other Saturday of a range: name one as the half day to take half of it."""
 	if not (doc.leave_type and doc.from_date and doc.to_date):
 		return
-	if frappe.db.get_value("Leave Type", doc.leave_type, "is_lwp"):
-		return
 	half = getdate(doc.half_day_date or doc.from_date) if doc.half_day else None
-	holiday_dates = set()
-	if not frappe.db.get_value("Leave Type", doc.leave_type, "include_holiday"):
-		holiday_dates = {
-			getdate(d) for d in get_holiday_dates_between_range(doc.employee, doc.from_date, doc.to_date)
-		}
-	saturdays = [
-		d
-		for d in R.full_saturdays(getdate(doc.from_date), getdate(doc.to_date), half)
-		if d not in holiday_dates
-	]
-	if saturdays:
+	saturdays = work_saturdays(doc.employee, doc.leave_type, doc.from_date, doc.to_date)
+	whole = [d for d in saturdays if d != half]
+	if whole and flt(doc.total_leave_days) <= 1:
 		frappe.throw(
 			_("Thứ Bảy là nửa ngày công: chọn nghỉ nửa ngày cho ngày {0}.").format(
-				frappe.utils.formatdate(saturdays[0])
+				frappe.utils.formatdate(whole[0])
 			),
 			title=_("Nghỉ cả ngày thứ Bảy"),
 		)
 	# The Saturday afternoon is no workday, yet hrms would still deduct its half day.
-	if (
-		half
-		and half.weekday() == R.SATURDAY
-		and doc.custom_session == R.AFTERNOON
-		and half not in holiday_dates
-	):
+	if half in saturdays and doc.custom_session == R.AFTERNOON:
 		frappe.throw(
 			_("Chiều thứ Bảy không phải giờ làm: nghỉ nửa ngày thứ Bảy là buổi sáng."),
 			title=_("Nghỉ chiều thứ Bảy"),
@@ -70,7 +67,8 @@ def leave_kind(doc):
 
 def _run_days(doc) -> float:
 	"""The leave days of `doc` plus those of the live Leave Applications of the same Leave Type that run on from it:
-	they touch it, or only Sundays and holidays lie between."""
+	they touch it, or only Sundays and holidays lie between. A draft counts once it has a live approval, so a forgotten
+	draft cannot push a new leave over the limit of its type."""
 	start, end, total = getdate(doc.from_date), getdate(doc.to_date), flt(doc.total_leave_days)
 	window = (add_days(start, -45), add_days(end, 45))
 	others = frappe.get_all(
@@ -84,8 +82,22 @@ def _run_days(doc) -> float:
 			"from_date": ["<=", window[1]],
 			"to_date": [">=", window[0]],
 		},
-		fields=["from_date", "to_date", "total_leave_days"],
+		fields=["name", "docstatus", "from_date", "to_date", "total_leave_days"],
 	)
+	drafts = [other.name for other in others if other.docstatus == 0]
+	asked = set()
+	if drafts:
+		asked = set(
+			frappe.get_all(
+				"VET HR Request",
+				filters={
+					"leave_application": ["in", drafts],
+					"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
+				},
+				pluck="leave_application",
+			)
+		)
+	others = [other for other in others if other.docstatus == 1 or other.name in asked]
 	if not others:
 		return total
 	off = {getdate(d) for d in get_holiday_dates_between_range(doc.employee, *window)}

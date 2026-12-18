@@ -17,7 +17,7 @@ class VETHRRequest(Document):
 			and (kind.target_doctype != rules.HR_REQUEST or (kind.disabled and self.is_new()))
 		):
 			frappe.throw(_("{0} is not filed as a VET HR Request.").format(self.request_type))
-		if self.leave_application and self.status != rules.CANCELLED:
+		if self.leave_application and self.status not in (rules.CANCELLED, rules.REJECTED):
 			from vet_hrm.requests.guards import leave_fingerprint, leave_kind
 
 			leave = frappe.get_doc("Leave Application", self.leave_application)
@@ -32,3 +32,6 @@ class VETHRRequest(Document):
 			frappe.throw(_("A health request carries no reason: leave the reason empty."))
 		if get_datetime(self.end_at) < get_datetime(self.start_at):
 			frappe.throw(_("The end is before the start."))
+
+	def on_trash(self):
+		approval.check_delete(self)

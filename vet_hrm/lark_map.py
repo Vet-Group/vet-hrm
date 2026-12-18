@@ -58,6 +58,8 @@ CONTRACT_ACTIVE, CONTRACT_EXPIRED = "Còn hiệu lực", "Hết hạn"
 REQUIRED = ("employee_number", "first_name", "gender", "date_of_birth", "date_of_joining", "company")
 # A holiday on a Saturday counts half a day from this date (Base rule of table 2.2).
 HALF_SATURDAY_FROM = date(2026, 11, 1)
+# A dump holding fewer records of a table than this is empty or cut: the Base has staff.
+MIN_RECORDS = {F.EMPLOYEES: 1}
 EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")  # only shapes ERPNext accepts
 
 
@@ -66,7 +68,8 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")  # only 
 
 def load_dump(path) -> dict:
 	"""The records of every allow-listed table by table id, `dumped_at`, the number of dropped fields and the
-	allow-listed fields Lark did not know when the dump was made (`ignored_fields`, by table id)."""
+	allow-listed fields Lark did not know when the dump was made (`ignored_fields`, by table id). A dump whose record
+	counts differ from `_meta.json`, or that holds fewer than `MIN_RECORDS`, is refused."""
 	root = Path(path)
 	meta_file = root / "_meta.json"
 	if not meta_file.is_file():
@@ -79,13 +82,21 @@ def load_dump(path) -> dict:
 	dumped_at = moment(meta.get("dumped_at"))
 	if not dumped_at:
 		raise ValueError("_meta.json has no dumped_at")
+	counts = meta.get("records")
+	if not isinstance(counts, dict):
+		raise ValueError("_meta.json has no record counts: dump again")
 	tables, dropped = {}, 0
 	for table_id, allowed in F.ALLOW.items():
 		file = root / f"{table_id}.json"
 		if not file.is_file():
 			raise ValueError(f"the dump has no {table_id}.json")
+		rows = json.loads(file.read_text(encoding="utf-8"))
+		if counts.get(table_id) != len(rows):
+			raise ValueError(
+				f"{table_id}.json holds {len(rows)} records, _meta.json says {counts.get(table_id)}"
+			)
 		records = []
-		for record in json.loads(file.read_text(encoding="utf-8")):
+		for record in rows:
 			fields = record.get("fields") or {}
 			dropped += sum(1 for name in fields if name not in allowed)
 			records.append(
@@ -95,6 +106,10 @@ def load_dump(path) -> dict:
 				}
 			)
 		tables[table_id] = records
+		if len(records) < MIN_RECORDS.get(table_id, 0):
+			raise ValueError(
+				f"{table_id}.json holds fewer than {MIN_RECORDS[table_id]} records: the dump is cut"
+			)
 	ignored = {
 		table_id: sorted(names) for table_id, names in (meta.get("ignored_fields") or {}).items() if names
 	}
