@@ -132,35 +132,46 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
   (every Saturday whole before 2026-11), public holidays inside.
 - `VET HR Settings` (HR edits): the dated schedule (`VET Schedule Rule`) and score matrix (`VET Score Rule`), seeded
   once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap and
-  its start date, the check-in radius (200 m), and `missed_time_rule`.
+  its start date, and `missed_time_rule`.
 - `VET Monthly Workday` (one per employee and month, child `VET Workday Day`): `month_total` and `locked` are what
-  payroll and leave read. HR Manager and HR User read and edit every record (extra công, override); an employee
+  payroll and leave read. HR Manager and HR User read every record; only HR Manager writes the extra công or the
+  override, each between 0 and the standard days of the month and with a reason (`adjustment_reason`). An employee
   reads only their own (`has_permission` and `permission_query_conditions` of the app). A change of the total clears
   the employee's confirmation.
 - Jobs: every night the current month is recomputed, and the previous one while it has records and is not locked
   (queue `resolve`, one job per month). HR queues a recompute with the POST method
-  `vet_hrm.attendance.workday.recompute_month`; HR Manager locks a month with `vet_hrm.attendance.workday.lock`, after
-  which recompute and edits are refused. A recompute keeps HR's extra and override and saves nothing that did not
-  change.
+  `vet_hrm.attendance.workday.recompute_month`; HR Manager locks a month with `vet_hrm.attendance.workday.lock`, which
+  recomputes it from today's data and locks it in one transaction, after which recompute and edits are refused. Each
+  lock is journaled as a Comment on the record, and `vet_hrm.attendance.workday.unlock(month, reason)` (HR Manager)
+  reopens a month and records the reason the same way. A recompute keeps HR's extra and override and saves nothing
+  that did not change. Calculation is refused unless System Settings has the time zone Asia/Ho_Chi_Minh.
 - Requests come from `vet_hrm.requests.api.month_requests(employee, month)`: approved request days with `date`,
   `session` (Sáng, Chiều, Cả ngày), `type`, `counts_as_workday`, `voids_punch`, `uses_annual_leave` and `cong`. The
-  types "Đi trễ" and "Về sớm" excuse lateness and early leave.
+  types "Đi trễ" and "Về sớm" excuse lateness and early leave. That module is its own pull request (the requests
+  module, #13): merge it before this one, otherwise a calculation is refused with a message that says so.
 
 Where the app differs from the Base on purpose:
 
 - `missed_time_rule` = Proportional (default): a matrix row flagged `deducts_beyond_missed_time` (late or early without
   excuse, a forgotten punch on a worked day, an arrival in the 08:01-09:30 or 13:31-15:00 window) takes more công than
   the time missed, which the Labour Code (Article 127) does not allow in place of discipline. Such a session is paid
-  for the time between arrival and leave inside it; a missing punch counts as on time; with an annual-leave excuse the
-  missed time is paid as leave. "Base matrix" restores the Base scores and is set only once HR and the owner sign the
+  for the time between its earliest and its latest valid punch inside it, and a schedule boundary never stands in for a
+  missing punch; a session with one punch gets the Base forgotten-punch score for the first `forgot_out_tolerance`
+  such sessions of the month and nothing beyond them, unless an approved explanation request (it voids the punches of
+  the session and pays its own công) covers it; with an annual-leave excuse the missed time is paid as leave. "Base matrix" restores the Base scores and is set only once HR and the owner sign the
   matrix.
 - A punch on a public holiday earns nothing (the Base needed HR to tick it). Holiday credit counts each holiday date in
   its own month, never a Sunday (a Sunday holiday gets a compensatory day in the Holiday List), and only dates the
   person was employed; a Saturday holiday counts 0.5 from 2026-11-01.
 - Request công comes per day, so a request over several days no longer adds its whole công to each day.
+- Only a check-in the employee made themselves (`custom_vet_source` = self) at a certified location earns công; a
+  punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
+  Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch
+  outside the employment dates.
 - Check-ins must have trusted server provenance. The check-in module owns `custom_vet_source` (self/hr/import),
-  `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks recomputation instead
-  of turning into unpaid absence. Off-site punches retain class 0. Coordinates are not read.
+  `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks only that employee's
+  month (the record is marked blocked with the count of such check-ins, and a month with a blocked record cannot be
+  locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
 - Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. Its current implementation intentionally
   refuses: asynchronous GPS cleanup is not trusted ingress. Until the synchronous check-in route and legacy audit
   land, these operations are blocked even if the custom fields exist. There is no setting bypass.

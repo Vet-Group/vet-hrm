@@ -43,27 +43,27 @@ def morning(month: E.Month, day: date = MON) -> float:
 # leave from 11:30). Columns: punches, excuse request, forgotten check-outs earlier in the month, Base công, lawful công.
 MATRIX_CASES = {
 	"on time both": (["07:20", "11:35"], None, 0, 0.5, 0.5),
-	"forgot out, 1st": (["07:20"], None, 0, 0.4, 0.5),
-	"forgot out, 2nd": (["07:20"], None, 1, 0.4, 0.5),
-	"forgot out, 3rd": (["07:20"], None, 2, 0.25, 0.5),
-	"forgot in": (["11:35"], None, 0, 0.25, 0.5),
+	"forgot out, 1st": (["07:20"], None, 0, 0.4, 0.4),
+	"forgot out, 2nd": (["07:20"], None, 1, 0.4, 0.4),
+	"forgot out, 3rd": (["07:20"], None, 2, 0.25, 0.0),
+	"forgot in": (["11:35"], None, 0, 0.25, 0.25),
 	"early leave": (["07:20", "10:30"], None, 0, 0.25, 0.375),
 	"late arrival": (["07:45", "11:35"], None, 0, 0.25, 0.469),
 	"late and early": (["07:45", "10:30"], None, 0, 0.0, 0.344),
-	"late, forgot out 1st": (["07:45"], None, 0, 0.15, 0.469),
-	"late, forgot out 2nd": (["07:45"], None, 1, 0.15, 0.469),
-	"late, forgot out 3rd": (["07:45"], None, 2, 0.0, 0.469),
-	"early, forgot in": (["10:30"], None, 0, 0.0, 0.375),
+	"late, forgot out 1st": (["07:45"], None, 0, 0.15, 0.15),
+	"late, forgot out 2nd": (["07:45"], None, 1, 0.15, 0.15),
+	"late, forgot out 3rd": (["07:45"], None, 2, 0.0, 0.0),
+	"early, forgot in": (["10:30"], None, 0, 0.0, 0.0),
 	"excused late": (["07:45", "11:35"], "late", 0, 0.25, 0.469),
-	"excused, forgot out 1st": (["07:45"], "late", 0, 0.15, 0.469),
-	"excused, forgot out 2nd": (["07:45"], "late", 1, 0.15, 0.469),
-	"excused, forgot out 3rd": (["07:45"], "late", 2, 0.0, 0.469),
-	"excused, forgot in": (["11:35"], "late", 0, 0.0, 0.5),
+	"excused, forgot out 1st": (["07:45"], "late", 0, 0.15, 0.15),
+	"excused, forgot out 2nd": (["07:45"], "late", 1, 0.15, 0.15),
+	"excused, forgot out 3rd": (["07:45"], "late", 2, 0.0, 0.0),
+	"excused, forgot in": (["11:35"], "late", 0, 0.0, 0.0),
 	"leave-excused late": (["07:45", "11:35"], "leave", 0, 0.5, 0.5),
-	"leave-excused, forgot out 1st": (["07:45"], "leave", 0, 0.4, 0.5),
-	"leave-excused, forgot out 2nd": (["07:45"], "leave", 1, 0.4, 0.5),
-	"leave-excused, forgot out 3rd": (["07:45"], "leave", 2, 0.25, 0.5),
-	"leave-excused, forgot in": (["11:35"], "leave", 0, 0.25, 0.5),
+	"leave-excused, forgot out 1st": (["07:45"], "leave", 0, 0.4, 0.4),
+	"leave-excused, forgot out 2nd": (["07:45"], "leave", 1, 0.4, 0.4),
+	"leave-excused, forgot out 3rd": (["07:45"], "leave", 2, 0.25, 0.0),
+	"leave-excused, forgot in": (["11:35"], "leave", 0, 0.25, 0.25),
 }
 
 
@@ -74,6 +74,77 @@ def test_score_matrix_row(case):
 	requests = [late(MON, leave=excuse == "leave")] if excuse else []
 	assert morning(run(punches, requests)) == base
 	assert morning(run(punches, requests, settings=LAWFUL)) == lawful
+
+
+# A Thursday of schedule V2 after 2026-11-25 (the morning runs 07:30-11:30, the afternoon 13:00-16:30), under the lawful
+# rule. Each case lists the day's punches and what the morning and the afternoon earn.
+THU = date(2026, 12, 3)
+GOLDEN = {
+	"four punches on time": (["07:30", "11:31", "13:00", "16:31"], 0.5, 0.5),
+	"arrivals only": (["07:30", "13:00"], 0.4, 0.4),  # the 1st and 2nd forgotten check-out
+	"leave punched at 10:05": (["07:30", "10:05"], 0.323, 0),
+	"leave punched at 09:00": (["07:30", "09:00"], 0.188, 0),
+	"arrive 09:45, leave 11:31": (["09:45", "11:31"], 0.219, 0),
+	"lone punch at 00:10": (["00:10"], 0.4, 0),
+	"lone punch at 23:55": (["23:55"], 0, 0.25),  # a forgotten arrival, never a whole afternoon
+	"lone check-out at 11:31": (["11:31"], 0.25, 0),
+}
+
+
+@pytest.mark.parametrize("case", GOLDEN)
+def test_golden_day_under_the_lawful_rule(case):
+	clocks, morning_cong, afternoon_cong = GOLDEN[case]
+	day = run([at(THU, clock) for clock in clocks], settings=LAWFUL).days[0]
+	assert (day.morning, day.afternoon) == (morning_cong, afternoon_cong)
+
+
+def test_arrivals_only_beyond_the_tolerance_earn_nothing():
+	days = [date(2026, 12, d) for d in (1, 2, 3, 4, 7, 8, 9, 10, 11, 14)]
+	month = run([at(day, "07:30") for day in days], settings=LAWFUL)
+	assert [d.morning for d in month.days] == [0.4, 0.4] + [0.0] * 8
+
+
+def test_an_approved_explanation_pays_a_forgotten_session_beyond_the_tolerance():
+	days = [date(2026, 12, d) for d in (1, 2, 3, 4)]
+	explanation = E.RequestDay(days[3], E.MORNING, "Giải trình công", True, True, cong=0.5)
+	month = run([at(day, "07:30") for day in days], [explanation], settings=LAWFUL)
+	assert [(d.morning, d.request_cong) for d in month.days] == [(0.4, 0), (0.4, 0), (0, 0), (0, 0.5)]
+
+
+def test_an_hr_or_imported_punch_earns_nothing_and_does_not_disturb_the_employees_own():
+	own = [at(THU, "07:30"), at(THU, "11:31")]
+	typed = [at(THU, "07:00", no_credit=True), at(THU, "11:50", no_credit=True)]
+	month = run(typed + own, settings=LAWFUL)
+	assert month.days[0].morning == 0.5
+	assert [p.score for p in month.punches if p.punch.no_credit] == [0, 0]
+	assert run(typed, settings=LAWFUL).days[0].morning == 0
+	row = {"time": datetime(2026, 12, 3, 7, 30), "location_valid": 1}
+	assert [E.punch_from({**row, "source": s}).no_credit for s in ("self", "hr", "import")] == [
+		False,
+		True,
+		True,
+	]
+
+
+def test_a_sunday_punch_earns_nothing_unless_an_approved_request_covers_the_day():
+	punches = [at(SUN, "07:30"), at(SUN, "11:31")]
+	day = run(punches, settings=LAWFUL).days[0]
+	assert (day.morning, day.final, day.no_credit) == (0, 0, True)
+	trip = E.RequestDay(SUN, E.MORNING, "Công tác", True, cong=0.5)
+	assert run(punches, [trip], settings=LAWFUL).days[0].morning == 0.5
+
+
+def test_punches_outside_the_employment_dates_earn_nothing():
+	punches = [
+		at(MON, "07:30"),
+		at(MON, "11:31"),
+		at(MON + timedelta(days=1), "07:30"),
+		at(MON + timedelta(days=1), "11:31"),
+	]
+	month = run(punches, settings=LAWFUL, employed_from=MON + timedelta(days=1))
+	assert [d.morning for d in month.days] == [0, 0.5]
+	month = run(punches, settings=LAWFUL, employed_to=MON)
+	assert [d.morning for d in month.days] == [0.5, 0]
 
 
 def test_every_matrix_row_is_seeded_and_flags_rows_that_take_more_than_the_missed_time():
@@ -269,9 +340,10 @@ def test_only_check_ins_from_the_guard_count_and_location_comes_from_its_verdict
 	row = {"time": moment, "creation": moment, "source": "self", "location_valid": 1}
 	assert E.punch_from(row) == E.Punch(moment, moment, location_ok=True)
 	assert E.punch_from({**row, "source": "hr", "location_valid": 0}).location_ok is False
+	assert E.punch_from({**row, "source": "hr"}).no_credit is True
 	assert E.punch_from({**row, "source": "import"}) is not None
 	for source in (None, "", "other"):
-		with pytest.raises(ValueError, match="Unverified"):
+		with pytest.raises(E.UnverifiedCheckin, match="Unverified"):
 			E.punch_from({**row, "source": source})
 	# Coordinates are never evidence of verification; missing verdict blocks instead of becoming absence.
 	with pytest.raises(ValueError, match="Unverified"):

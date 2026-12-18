@@ -1,6 +1,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import flt
 
 from vet_hrm.attendance import calendar, engine, workday
 
@@ -23,6 +24,17 @@ class VETMonthlyWorkday(Document):
 			frappe.throw(_("Calculated workdays can only be changed by recomputing the month."))
 		if before and before.locked:
 			frappe.throw(_("The workdays of {0} are locked.").format(self.month))
+		limit = calendar.standard_days(self.month)
+		if not 0 <= flt(self.manual_extra) <= limit or (
+			self.override and not 0 <= flt(self.override_total) <= limit
+		):
+			frappe.throw(
+				_(
+					"HR's extra credit and total must lie between 0 and the standard days of the month ({0})."
+				).format(limit)
+			)
+		if (flt(self.manual_extra) or self.override) and not (self.adjustment_reason or "").strip():
+			frappe.throw(_("A reason is required for HR's extra credit or total."))
 		self.month_total = engine.month_total(
 			self.day_total,
 			self.holiday_credit,

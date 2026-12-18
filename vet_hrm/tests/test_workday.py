@@ -83,6 +83,7 @@ class TestWorkday(IntegrationTestCase):
 			patch.object(workday, "assert_trusted_ingress"),
 			patch.object(workday, "_month_requests", lambda employee, month: self.requests.get(employee, [])),
 			patch.object(workday, "_holidays", lambda employee, start, end: [NEW_YEAR]),
+			patch.object(workday, "get_system_timezone", lambda: workday.TIMEZONE),
 		)
 		for stub in stubs:
 			stub.start()
@@ -98,7 +99,6 @@ class TestWorkday(IntegrationTestCase):
 		self.assertEqual(rules.scores, base_rules.SCORES)
 		self.assertEqual(rules.missed_time_rule, engine.PROPORTIONAL)
 		self.assertEqual((rules.forgot_out_tolerance, rules.saturday_day_cap), (2, 0.5))
-		self.assertEqual(frappe.db.get_single_value(workday.SETTINGS, "checkin_radius_m"), 200)
 
 	def test_recompute_builds_the_month_and_a_second_run_changes_nothing(self):
 		for moment in (
@@ -124,9 +124,9 @@ class TestWorkday(IntegrationTestCase):
 		doc = self.record(self.own)
 		self.assertEqual(
 			[(str(d.date), d.day_final) for d in doc.days],
-			[("2027-01-01", 0), ("2027-01-04", 1.0), ("2027-01-05", 0.5), ("2027-01-06", 1.0)],
+			[("2027-01-01", 0), ("2027-01-04", 1.0), ("2027-01-05", 0.4), ("2027-01-06", 1.0)],
 		)
-		self.assertEqual((doc.day_total, doc.holiday_credit, doc.month_total), (2.5, 1.0, 3.5))
+		self.assertEqual((doc.day_total, doc.holiday_credit, doc.month_total), (2.4, 1.0, 3.4))
 		modified = doc.modified
 
 		counts = workday.recompute(MONTH)
@@ -136,7 +136,7 @@ class TestWorkday(IntegrationTestCase):
 	def test_hr_extra_and_override_survive_a_recompute(self):
 		workday.recompute(MONTH)
 		doc = self.record(self.own)
-		doc.manual_extra = 0.5
+		doc.manual_extra, doc.adjustment_reason = 0.5, "Worked a public event"
 		doc.save()
 		self.assertEqual(doc.month_total, 1.5)
 		punch(self.own, "2027-01-04 07:20:00")
@@ -147,6 +147,27 @@ class TestWorkday(IntegrationTestCase):
 		doc.override, doc.override_total = 1, 20
 		doc.save()
 		self.assertEqual(doc.month_total, 20)
+
+	def test_hr_adjustments_need_a_reason_and_stay_within_the_standard_days(self):
+		workday.recompute(MONTH)
+		for values in (
+			{"manual_extra": 0.5},  # no reason
+			{"manual_extra": -1, "adjustment_reason": "x"},
+			{"manual_extra": 24, "adjustment_reason": "x"},  # 23.5 standard days in the month
+			{"override": 1, "override_total": 30, "adjustment_reason": "x"},
+			{"override": 1, "override_total": -1, "adjustment_reason": "x"},
+		):
+			doc = self.record(self.own)
+			doc.update(values)
+			with self.assertRaises(frappe.ValidationError):
+				doc.save()
+
+	def test_only_hr_manager_writes_the_adjustment_fields(self):
+		meta = frappe.get_meta(workday.DOCTYPE)
+		for field in ("manual_extra", "override", "override_total", "adjustment_reason"):
+			self.assertEqual(meta.get_field(field).permlevel, 1)
+		writers = {p.role for p in meta.permissions if p.permlevel == 1 and p.write}
+		self.assertEqual(writers, {"HR Manager"})
 
 	def test_a_changed_total_clears_the_employee_confirmation(self):
 		workday.recompute(MONTH)
@@ -183,6 +204,42 @@ class TestWorkday(IntegrationTestCase):
 			workday.recompute_month(MONTH)
 		with self.assertRaises(frappe.PermissionError):
 			workday.lock(MONTH)
+
+	def test_lock_recomputes_from_todays_punches_and_journals_the_lock(self):
+		workday.recompute(MONTH)
+		punch(self.own, "2027-01-04 07:20:00")
+		punch(self.own, "2027-01-04 11:35:00")
+		workday.lock(MONTH)
+		self.assertEqual(self.record(self.own).day_total, 0.5)
+		self.assertTrue(
+			frappe.db.exists(
+				"Comment", {"reference_name": self.record(self.own).name, "content": ("like", "Locked by%")}
+			)
+		)
+
+	def test_hr_manager_unlocks_a_month_with_a_recorded_reason(self):
+		workday.recompute(MONTH)
+		workday.lock(MONTH)
+		with self.assertRaises(frappe.ValidationError):
+			workday.unlock(MONTH, "  ")
+		self.assertGreaterEqual(workday.unlock(MONTH, "Payroll found a late request"), 2)
+		self.assertFalse(workday.is_locked(MONTH))
+		self.assertTrue(
+			frappe.db.exists(
+				"Comment",
+				{
+					"reference_name": self.record(self.own).name,
+					"content": ("like", "%Payroll found a late request%"),
+				},
+			)
+		)
+
+	def test_a_wrong_system_time_zone_blocks_recompute_and_lock(self):
+		with patch.object(workday, "get_system_timezone", lambda: "UTC"):
+			with self.assertRaisesRegex(frappe.ValidationError, "time zone"):
+				workday.recompute(MONTH)
+			with self.assertRaisesRegex(frappe.ValidationError, "time zone"):
+				workday.lock(MONTH)
 
 	def test_a_bad_month_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):
@@ -222,12 +279,27 @@ class TestWorkday(IntegrationTestCase):
 		employee = frappe._dict(name=self.own, date_of_joining="2026-06-01", relieving_date=None)
 		result = workday.compute_for(employee, MONTH, workday.settings())
 		self.assertEqual([(p.punch.time.minute, p.klass) for p in result.punches], [(30, 0), (35, 1)])
+		self.assertEqual(
+			[p.no_credit for p in result.punches], [False, True]
+		)  # an HR-typed punch earns nothing
 		self.assertTrue(result.days[1].wrong_location)
 
-	def test_unverified_checkin_blocks_month_instead_of_becoming_absence(self):
+	def test_unverified_checkin_blocks_only_that_employees_month(self):
 		punch(self.own, "2027-01-04 07:20:00", source=None)
-		with self.assertRaisesRegex(ValueError, "Unverified"):
-			workday.recompute(MONTH)
+		punch(self.own, "2027-01-04 11:35:00", location_valid=0, source="")
+		punch(self.other, "2027-01-04 07:20:00")
+		punch(self.other, "2027-01-04 11:35:00")
+		counts = workday.recompute(MONTH)
+		self.assertEqual(counts["blocked"], 1)
+		blocked = self.record(self.own)
+		self.assertEqual((blocked.blocked, blocked.unverified_checkins, blocked.month_total), (1, 2, 0))
+		self.assertEqual(self.record(self.other).day_total, 0.5)
+		self.assertEqual(
+			workday.recompute(MONTH)["unchanged"], counts["created"]
+		)  # a second run changes nothing
+		with self.assertRaisesRegex(frappe.ValidationError, "blocked"):
+			workday.lock(MONTH)
+		self.assertFalse(workday.is_locked(MONTH))
 
 	def test_untrusted_ingress_blocks_recompute_and_lock(self):
 		with patch.object(

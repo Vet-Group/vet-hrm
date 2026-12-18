@@ -6,9 +6,13 @@ and 39.3), with these changes decided for the move to the ERP:
 
 - Rows of the score matrix flagged `deducts_beyond_missed_time` (late or early without excuse, a forgotten punch, an
   arrival in the "no credit" window) take more công than the time missed, which the Labour Code (Article 127) does not
-  allow in place of discipline. Under `PROPORTIONAL` (the default) such a session is paid for the time between arrival
-  and leave inside the session, a missing punch counting as on time; `BASE_MATRIX` keeps the Base scores and is chosen
-  only once HR and the owner sign the matrix.
+  allow in place of discipline. Under `PROPORTIONAL` (the default) a session with two or more valid punches is paid
+  for the time between its earliest and its latest punch inside the session, and a session with one punch gets the Base
+  forgotten-punch score within the monthly tolerance and nothing beyond it: a schedule boundary never stands in for a
+  missing punch. `BASE_MATRIX` keeps the Base scores and is chosen only once HR and the owner sign the matrix.
+- Only check-ins the employee made themselves at a certified location earn công; HR-typed and imported ones earn
+  nothing (HR corrects through an approved request, which adds its own công). A punch on a Sunday earns nothing unless
+  an approved request covers the day, nor does one outside the employment dates.
 - Request công comes per day from the requests module, so a request spanning several days no longer adds its whole
   công to each day.
 - A punch on a public holiday earns nothing (HR ticked those by hand in the Base); holiday credit is counted per date
@@ -88,12 +92,22 @@ class Punch:
 SOURCES = frozenset({"self", "hr", "import"})
 
 
+class UnverifiedCheckin(ValueError):
+	"""A check-in without a known source or location verdict."""
+
+
 def punch_from(row) -> Punch:
 	"""A stored check-in as a punch; unverified provenance blocks the calculation instead of becoming absence.
-	The location verdict is the check-in guard's; it is never derived from coordinates here."""
+	The location verdict is the check-in guard's; it is never derived from coordinates here. Only a check-in the
+	employee made themselves counts; a punch of HR or of an import is kept but earns nothing."""
 	if row.get("source") not in SOURCES or row.get("location_valid") not in (0, 1):
-		raise ValueError("Unverified check-in provenance or location; HR review is required.")
-	return Punch(row["time"], row.get("creation") or 0, location_ok=bool(row["location_valid"]))
+		raise UnverifiedCheckin("Unverified check-in provenance or location; HR review is required.")
+	return Punch(
+		row["time"],
+		row.get("creation") or 0,
+		location_ok=bool(row["location_valid"]),
+		no_credit=row["source"] != "self",
+	)
 
 
 @dataclass(frozen=True)
@@ -280,6 +294,10 @@ def compute(
 	"""
 	validate_settings(settings)
 	holiday_set = set(holidays)
+
+	def employed(day: date) -> bool:
+		return (employed_from is None or day >= employed_from) and (employed_to is None or day <= employed_to)
+
 	by_day: dict[date, list[RequestDay]] = {}
 	for request in requests:
 		by_day.setdefault(request.date, []).append(request)
@@ -288,6 +306,7 @@ def compute(
 	for punch in punches:
 		day, hour, session, kind, klass = _classify(punch, settings)
 		voided = any(r.voids_punch and _covers(r, session) for r in by_day.get(day, ()))
+		sunday = day.weekday() == SUNDAY and not any(_covers(r, session) for r in by_day.get(day, ()))
 		rows.append(
 			{
 				"punch": punch,
@@ -297,7 +316,7 @@ def compute(
 				"kind": kind,
 				"klass": klass,
 				"rank": None,
-				"no_credit": punch.no_credit or voided or day in holiday_set,
+				"no_credit": punch.no_credit or voided or sunday or day in holiday_set or not employed(day),
 				"forgot_out": None,
 				"score": 0.0,
 			}
@@ -308,7 +327,10 @@ def compute(
 		sessions.setdefault((row["date"], row["session"]), []).append(row)
 	facts = {}
 	for key, group in sessions.items():
-		valid = sorted((r for r in group if r["klass"]), key=lambda r: (r["punch"].time, r["punch"].seq))
+		valid = sorted(
+			(r for r in group if r["klass"] and not r["punch"].no_credit),
+			key=lambda r: (r["punch"].time, r["punch"].seq),
+		)
 		for rank, row in enumerate(valid, 1):
 			row["rank"] = rank
 		day, session = key
@@ -320,6 +342,7 @@ def compute(
 		early = bool(outs and outs[-1]["klass"] == 2 and not excuses)
 		facts[key] = {
 			"first": first,
+			"valid": valid,
 			"ins": ins,
 			"outs": outs,
 			"late": late,
@@ -328,11 +351,18 @@ def compute(
 			"annual": any(r.uses_annual_leave for r in excuses),
 		}
 
-	# The month's forgotten check-outs, in order: a session whose first valid punch is an arrival and that has no valid
-	# check-out. Only the first ones up to the tolerance carry an ordinal.
+	lawful = settings.missed_time_rule == PROPORTIONAL
+
+	def short(f: dict) -> bool:
+		"""A session with a punch missing: under the Base matrix an arrival without a check-out, under the lawful rule
+		any session with one valid punch."""
+		if f["first"] is None:
+			return False
+		return len(f["valid"]) == 1 if lawful else f["first"]["kind"] == IN and not f["outs"]
+
+	# The month's forgotten punches, in order. Only the first ones up to the tolerance carry an ordinal.
 	forgotten = sorted(
-		(f["first"] for f in facts.values() if f["first"] and f["first"]["kind"] == IN and not f["outs"]),
-		key=lambda r: (r["punch"].time, r["punch"].seq),
+		(f["first"] for f in facts.values() if short(f)), key=lambda r: (r["punch"].time, r["punch"].seq)
 	)
 	for ordinal, row in enumerate((r for r in forgotten if not r["no_credit"]), 1):
 		if ordinal <= settings.forgot_out_tolerance:
@@ -344,25 +374,31 @@ def compute(
 			continue
 		in_factor = 0.0 if not f["ins"] else 0.5 if f["late"] else 1.0
 		out_factor = 0.0 if not f["outs"] else 0.5 if f["early"] else 1.0
-		key = (in_factor, out_factor, f["excused"], first["forgot_out"], f["annual"], False)
+		key = (
+			in_factor,
+			out_factor,
+			f["excused"],
+			first["forgot_out"] if first["kind"] == IN else None,
+			f["annual"],
+			False,
+		)
 		rule = _matrix(day, settings, key)
 		if rule is None:
 			if settings.missed_time_rule == PROPORTIONAL:
 				raise ValueError("Missing workday score rule; HR must repair the matrix before calculation.")
 			continue
 		score = rule.cong
-		if rule.deducts_beyond_missed_time and settings.missed_time_rule == PROPORTIONAL:
+		if lawful and len(f["valid"]) == 1:
+			score = rule.cong if first["forgot_out"] else 0.0
+		elif lawful and rule.deducts_beyond_missed_time:
 			rows_on = schedule_on(day, settings)
 			rule_in, rule_out = rows_on[(session, IN)], rows_on[(session, OUT)]
-			arrive = f["ins"][0]["hour"] if in_factor else required_hour(rule_in.work_start)
-			leave = f["outs"][-1]["hour"] if out_factor else required_hour(rule_out.work_end)
-			score = _proportional(rule_in, rule_out, arrive, leave, f["annual"])
+			score = _proportional(
+				rule_in, rule_out, f["valid"][0]["hour"], f["valid"][-1]["hour"], f["annual"]
+			)
 		if day.weekday() == SATURDAY:
 			score *= schedule_on(day, settings)[(session, IN)].saturday_factor
 		first["score"] = _round(score)
-
-	def employed(day: date) -> bool:
-		return (employed_from is None or day >= employed_from) and (employed_to is None or day <= employed_to)
 
 	days = []
 	for day in sorted({r["date"] for r in rows} | set(by_day) | {h for h in holiday_set if employed(h)}):
@@ -387,8 +423,7 @@ def compute(
 				late=any(f["late"] for f in day_facts),
 				early=any(f["early"] for f in day_facts),
 				forgot_out=any(
-					f["first"] and f["first"]["kind"] == IN and not f["outs"] and not f["first"]["no_credit"]
-					for f in day_facts
+					short(f) and f["first"]["kind"] == IN and not f["first"]["no_credit"] for f in day_facts
 				),
 				wrong_location=any(r["klass"] == 0 for r in on_day),
 				no_credit=any(r["no_credit"] or r["kind"] == KTC for r in on_day),

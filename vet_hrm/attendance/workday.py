@@ -5,7 +5,7 @@ and who reads the records (HR every record, an employee their own).
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_months, cint, flt, getdate, nowdate
+from frappe.utils import add_days, add_months, cint, flt, get_system_timezone, getdate, nowdate
 
 from vet_hrm.attendance import base_rules, calendar, engine
 
@@ -15,6 +15,9 @@ HR_ROLES = frozenset({"HR Manager", "HR User"})
 DAY_FLOATS = ("morning", "afternoon", "punch_total", "request_cong", "day_cap", "day_final")
 DAY_FLAGS = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
 TOTALS = ("punch_total", "day_total", "holiday_credit")
+# A month with check-ins of unknown provenance is blocked for that employee, with the count of those rows.
+BLOCK = ("blocked", "unverified_checkins")
+TIMEZONE = "Asia/Ho_Chi_Minh"
 # Employee Checkin fields owned by the check-in module (its save guard sets them server-side).
 CHECKIN_SOURCE, CHECKIN_LOCATION_VALID = "custom_vet_source", "custom_vet_location_ok"
 
@@ -61,7 +64,6 @@ def install() -> None:
 	doc.forgot_out_tolerance = doc.forgot_out_tolerance or defaults.forgot_out_tolerance
 	doc.saturday_day_cap = doc.saturday_day_cap or defaults.saturday_day_cap
 	doc.saturday_cap_from = doc.saturday_cap_from or defaults.saturday_cap_from
-	doc.checkin_radius_m = doc.checkin_radius_m or 200
 	doc.save(ignore_permissions=True)
 
 
@@ -107,8 +109,11 @@ def settings(doc=None) -> engine.Settings:
 
 
 def _month_requests(employee: str, month: str) -> list:
-	from vet_hrm.requests.api import month_requests
-
+	# The requests module is its own pull request: merge it before this one.
+	try:
+		from vet_hrm.requests.api import month_requests
+	except ImportError:
+		frappe.throw(_("The requests module is not installed; workday calculation is blocked."))
 	return month_requests(employee, month)
 
 
@@ -160,6 +165,17 @@ def assert_trusted_ingress() -> None:
 	check()
 
 
+def assert_timezone() -> None:
+	"""Punch times are stored in the site's time zone, which the schedule hours assume."""
+	if get_system_timezone() != TIMEZONE:
+		frappe.throw(_("The system time zone must be {0}; workday calculation is blocked.").format(TIMEZONE))
+
+
+def assert_ready() -> None:
+	assert_trusted_ingress()
+	assert_timezone()
+
+
 def serialize_month_write() -> None:
 	# One installed, app-owned row serializes recompute, lock and manual edits until the transaction commits.
 	if not frappe.db.get_value(
@@ -172,8 +188,17 @@ def serialize_month_write() -> None:
 		frappe.throw(_("Workday schedule is not installed."))
 
 
+class BlockedMonth(Exception):
+	"""An employee's month holds `count` check-ins of unknown provenance or location."""
+
+	def __init__(self, count: int):
+		super().__init__(count)
+		self.count = count
+
+
 def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
-	"""The engine's result for one employee (a row of `_employees`) and month."""
+	"""The engine's result for one employee (a row of `_employees`) and month; raises BlockedMonth when a check-in
+	lacks the fields the check-in guard sets."""
 	start, end = calendar.month_bounds(month)
 	rows = frappe.get_all(
 		"Employee Checkin",
@@ -186,21 +211,23 @@ def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
 		fields=["time", "creation", CHECKIN_SOURCE, CHECKIN_LOCATION_VALID],
 		order_by="time asc, creation asc",
 	)
-	punches = [
-		punch
-		for punch in (
-			engine.punch_from(
-				{
-					"time": r.time,
-					"creation": r.creation,
-					"source": r.get(CHECKIN_SOURCE),
-					"location_valid": r.get(CHECKIN_LOCATION_VALID),
-				}
+	punches, unverified = [], 0
+	for r in rows:
+		try:
+			punches.append(
+				engine.punch_from(
+					{
+						"time": r.time,
+						"creation": r.creation,
+						"source": r.get(CHECKIN_SOURCE),
+						"location_valid": r.get(CHECKIN_LOCATION_VALID),
+					}
+				)
 			)
-			for r in rows
-		)
-		if punch
-	]
+		except engine.UnverifiedCheckin:
+			unverified += 1
+	if unverified:
+		raise BlockedMonth(unverified)
 	return engine.compute(
 		punches,
 		[_request(r) for r in _month_requests(employee.name, month)],
@@ -212,7 +239,7 @@ def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
 
 
 def _values(result: engine.Month) -> tuple[dict, list[dict]]:
-	totals = {name: getattr(result, name) for name in TOTALS}
+	totals = {name: getattr(result, name) for name in TOTALS} | {"blocked": 0, "unverified_checkins": 0}
 	days = [
 		{
 			"date": day.date,
@@ -230,7 +257,9 @@ def _values(result: engine.Month) -> tuple[dict, list[dict]]:
 
 
 def _stored(doc) -> tuple[dict, list[dict]]:
-	totals = {name: flt(doc.get(name), engine.PLACES) for name in TOTALS}
+	totals = {name: flt(doc.get(name), engine.PLACES) for name in TOTALS} | {
+		name: cint(doc.get(name)) for name in BLOCK
+	}
 	days = [
 		{
 			"date": getdate(row.date),
@@ -246,18 +275,18 @@ def is_locked(month: str) -> bool:
 	return bool(frappe.db.exists(DOCTYPE, {"month": month, "locked": 1}))
 
 
-def recompute(month: str) -> dict:
-	"""Recompute every employee's record of `month` from today's data; a record whose result did not change is not
-	saved. HR's extra công and override stay. Refused once the month is locked."""
+def _recompute(month: str) -> dict:
+	"""The body of `recompute`, for a caller that already holds the month write lock."""
 	start, end = calendar.month_bounds(month)
-	assert_trusted_ingress()
-	serialize_month_write()
-	if is_locked(month):
-		frappe.throw(_("The workdays of {0} are locked.").format(month))
 	rules = settings()
-	counts = {"created": 0, "updated": 0, "unchanged": 0}
+	counts = {"created": 0, "updated": 0, "unchanged": 0, "blocked": 0}
 	for employee in _employees(start, end):
-		totals, days = _values(compute_for(employee, month, rules))
+		try:
+			totals, days = _values(compute_for(employee, month, rules))
+		except BlockedMonth as blocked:
+			totals = dict.fromkeys(TOTALS, 0.0) | {"blocked": 1, "unverified_checkins": blocked.count}
+			days = []
+			counts["blocked"] += 1
 		name = frappe.db.get_value(DOCTYPE, {"employee": employee.name, "month": month})
 		if not name:
 			doc = frappe.get_doc(
@@ -277,6 +306,18 @@ def recompute(month: str) -> dict:
 		doc.save(ignore_permissions=True)
 		counts["updated"] += 1
 	return counts
+
+
+def recompute(month: str) -> dict:
+	"""Recompute every employee's record of `month` from today's data; a record whose result did not change is not
+	saved. HR's extra công and override stay. An employee with unverified check-ins gets a blocked record and the
+	others go on. Refused once the month is locked."""
+	calendar.month_bounds(month)
+	assert_ready()
+	serialize_month_write()
+	if is_locked(month):
+		frappe.throw(_("The workdays of {0} are locked.").format(month))
+	return _recompute(month)
 
 
 def enqueue_recompute(month: str) -> None:
@@ -311,7 +352,7 @@ def _month(month: str) -> str:
 def recompute_month(month: str) -> None:
 	"""HR: queue the recompute of a month that is not locked."""
 	frappe.only_for(("HR Manager", "HR User"))
-	assert_trusted_ingress()
+	assert_ready()
 	if is_locked(_month(month)):
 		frappe.throw(_("The workdays of {0} are locked.").format(month))
 	enqueue_recompute(month)
@@ -319,16 +360,42 @@ def recompute_month(month: str) -> None:
 
 @frappe.whitelist(methods=["POST"])
 def lock(month: str) -> int:
-	"""HR Manager: lock every record of a month (payroll reads it from then on); returns how many were locked."""
+	"""HR Manager: recompute the month from today's data and lock every record of it in one transaction (payroll reads
+	it from then on); returns how many were locked. Refused while an employee's month is blocked."""
 	frappe.only_for("HR Manager")
-	assert_trusted_ingress()
+	assert_ready()
 	serialize_month_write()
-	names = frappe.get_all(DOCTYPE, filters={"month": _month(month), "locked": 0}, pluck="name")
-	if not names and not is_locked(month):
+	if is_locked(_month(month)):
+		return 0
+	if not frappe.db.exists(DOCTYPE, {"month": month}):
 		frappe.throw(_("Recompute the month before locking it."))
+	_recompute(month)
+	if blocked := frappe.db.count(DOCTYPE, {"month": month, "blocked": 1}):
+		frappe.throw(
+			_("{0} workday records of {1} are blocked by unverified check-ins.").format(blocked, month)
+		)
+	names = frappe.get_all(DOCTYPE, filters={"month": month, "locked": 0}, pluck="name")
 	for name in names:
 		# Not a save: a locked record refuses saves, this is the one way in.
 		frappe.db.set_value(DOCTYPE, name, "locked", 1)
+		frappe.get_doc(DOCTYPE, name).add_comment("Info", _("Locked by {0}.").format(frappe.session.user))
+	return len(names)
+
+
+@frappe.whitelist(methods=["POST"])
+def unlock(month: str, reason: str) -> int:
+	"""HR Manager: reopen a locked month, with the reason recorded on every record; returns how many were opened."""
+	frappe.only_for("HR Manager")
+	reason = (reason or "").strip()
+	if not reason:
+		frappe.throw(_("A reason is required to unlock a month."))
+	serialize_month_write()
+	names = frappe.get_all(DOCTYPE, filters={"month": _month(month), "locked": 1}, pluck="name")
+	for name in names:
+		frappe.db.set_value(DOCTYPE, name, "locked", 0)
+		frappe.get_doc(DOCTYPE, name).add_comment(
+			"Info", _("Unlocked by {0}: {1}").format(frappe.session.user, reason)
+		)
 	return len(names)
 
 

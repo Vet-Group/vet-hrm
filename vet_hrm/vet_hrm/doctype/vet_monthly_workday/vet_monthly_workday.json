@@ -9,6 +9,8 @@
   "employee_name",
   "month",
   "locked",
+  "blocked",
+  "unverified_checkins",
   "column_break_totals",
   "punch_total",
   "day_total",
@@ -16,6 +18,7 @@
   "manual_extra",
   "override",
   "override_total",
+  "adjustment_reason",
   "month_total",
   "employee_confirmed_on",
   "days_section",
@@ -60,6 +63,20 @@
    "read_only": 1
   },
   {
+   "fieldname": "blocked",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Bị chặn do chấm công chưa xác thực",
+   "read_only": 1
+  },
+  {
+   "depends_on": "blocked",
+   "fieldname": "unverified_checkins",
+   "fieldtype": "Int",
+   "label": "Số lần chấm công chưa xác thực",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_totals",
    "fieldtype": "Column Break"
   },
@@ -88,12 +105,14 @@
    "fieldname": "manual_extra",
    "fieldtype": "Float",
    "label": "Công cộng thêm (HR)",
+   "permlevel": 1,
    "precision": "3"
   },
   {
    "fieldname": "override",
    "fieldtype": "Check",
-   "label": "HR nhập tổng công"
+   "label": "HR nhập tổng công",
+   "permlevel": 1
   },
   {
    "depends_on": "override",
@@ -101,7 +120,15 @@
    "fieldtype": "Float",
    "label": "Tổng công HR nhập",
    "mandatory_depends_on": "override",
+   "permlevel": 1,
    "precision": "3"
+  },
+  {
+   "description": "Bắt buộc khi có công cộng thêm hoặc HR nhập tổng công.",
+   "fieldname": "adjustment_reason",
+   "fieldtype": "Small Text",
+   "label": "Lý do điều chỉnh",
+   "permlevel": 1
   },
   {
    "bold": 1,
@@ -132,7 +159,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-18 20:00:00.000000",
+ "modified": "2026-12-19 00:30:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET Monthly Workday",
@@ -158,6 +185,17 @@
   {
    "read": 1,
    "role": "Employee"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "HR User"
   }
  ],
  "row_format": "Dynamic",
