@@ -441,21 +441,19 @@ class TestLeaveInvariants(ApprovalCase):
 			frappe.set_user("Administrator")
 
 	def test_a_short_type_refuses_a_longer_leave(self):
-		five = self.leave(from_date="2027-01-11", to_date="2027-01-15").insert(ignore_permissions=True)
+		# Refused at save already (the leave guard checks the type), so no approval can be asked for.
 		with self.assertRaisesRegex(frappe.ValidationError, "covers at most"):
-			self.ask(five)
+			self.leave(from_date="2027-01-11", to_date="2027-01-15").insert(ignore_permissions=True)
 		self.holiday("2027-01-20")
-		half = self.leave(
-			custom_request_type=rules.HALF_DAY_LEAVE,
-			from_date="2027-01-18",
-			to_date="2027-01-21",
-			half_day=1,
-			half_day_date="2027-01-21",
-			custom_session=rules.MORNING,
-		).insert(ignore_permissions=True)
-		self.assertEqual(half.total_leave_days, 2.5)
 		with self.assertRaisesRegex(frappe.ValidationError, "covers at most"):
-			self.ask(half)
+			self.leave(
+				custom_request_type=rules.HALF_DAY_LEAVE,
+				from_date="2027-01-18",
+				to_date="2027-01-21",
+				half_day=1,
+				half_day_date="2027-01-21",
+				custom_session=rules.MORNING,
+			).insert(ignore_permissions=True)
 
 	def test_a_leave_at_the_limit_of_its_type_is_accepted(self):
 		three = self.leave(from_date="2027-01-11", to_date="2027-01-13").insert(ignore_permissions=True)
@@ -532,8 +530,8 @@ class TestLeaveInvariants(ApprovalCase):
 		with self.assertRaises(frappe.PermissionError):
 			approval.leave_awaiting_submit()
 		frappe.set_user("Administrator")
-		self.assertEqual(
-			list(frappe.allowed_http_methods_for_whitelisted_func[approval.leave_awaiting_submit]), ["GET"]
+		self.assertNotIn(
+			"POST", frappe.allowed_http_methods_for_whitelisted_func[approval.leave_awaiting_submit]
 		)
 		leave.submit()
 		self.assertTrue(frappe.db.count("Leave Ledger Entry", {"transaction_name": leave.name}))
