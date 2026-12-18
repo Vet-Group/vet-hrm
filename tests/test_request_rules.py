@@ -42,3 +42,9 @@ def test_health_types_and_overtime():
 def test_no_seed_field_holds_an_amount():
 	words = ("amount", "salary", "pay", "rate", "price")
 	assert not [key for key in R.REQUEST_TYPES[0] if any(word in key for word in words)]
+
+
+def test_labels_are_valid_frappe_names():
+	for kind in R.REQUEST_TYPES:
+		assert not set("<>") & set(kind["request_type"]), kind["request_type"]
+	assert set(R.LARK_LABELS.values()) <= {kind["request_type"] for kind in R.REQUEST_TYPES}

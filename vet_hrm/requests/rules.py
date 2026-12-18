@@ -70,6 +70,10 @@ _LEAVE = {"target": LEAVE_APPLICATION, "voids_punch": 1}
 # (type and dates only: no reason at level 0) and the công of one session when it is not the schedule's. Types the
 # Base never used (Nghỉ Lễ Tết: holidays come from the Holiday List; Nghỉ Hằng năm: annual leave is a flag) are left
 # out. A carried Lark request of a leave type is filed on VET HR Request: the Base already deducted its leave.
+# Frappe refuses "<" and ">" in a name: the Base's label of the long leave is kept in `LARK_LABELS` for the carry-over.
+OVER_3_DAYS = "Nghỉ phép (trên 3 ngày)"
+LARK_LABELS = {"Nghỉ phép (> 3 ngày)": OVER_3_DAYS}
+
 REQUEST_TYPES = (
 	_type("Tăng ca", GROUP_5, QLTT, is_overtime=1),
 	_type("Giải trình công", GROUP_5, _QH, counts_as_workday=1, voids_punch=1),
@@ -91,7 +95,7 @@ REQUEST_TYPES = (
 		**_LEAVE,
 	),
 	_type("Nghỉ phép (≤ 3 ngày)", GROUP_4, QLTT, may_use_annual_leave=1, leave_type=ANNUAL_LEAVE, **_LEAVE),
-	_type("Nghỉ phép (> 3 ngày)", GROUP_4, _QHC, may_use_annual_leave=1, leave_type=ANNUAL_LEAVE, **_LEAVE),
+	_type(OVER_3_DAYS, GROUP_4, _QHC, may_use_annual_leave=1, leave_type=ANNUAL_LEAVE, **_LEAVE),
 	_type(
 		"Nghỉ việc riêng có hưởng lương",
 		GROUP_2,

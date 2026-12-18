@@ -83,7 +83,7 @@ class TestMasters(RequestsCase):
 		self.assertLessEqual(seeded, set(frappe.get_all("VET Request Type", pluck="name")))
 		self.assertEqual(frappe.db.get_value("VET Request Type", "Tăng ca", "is_overtime"), 1)
 		self.assertEqual(
-			frappe.db.get_value("VET Request Type", "Nghỉ phép (> 3 ngày)", "approval_chain"), rules.CHAINS[2]
+			frappe.db.get_value("VET Request Type", rules.OVER_3_DAYS, "approval_chain"), rules.CHAINS[2]
 		)
 		self.assertEqual(frappe.db.get_value("Leave Type", rules.ANNUAL_LEAVE, "allow_negative"), 1)
 		self.assertEqual(frappe.db.get_value("Leave Type", rules.UNPAID, "is_lwp"), 1)
