@@ -67,7 +67,10 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    `vet_hrm_import_allowed` is set (every site, `vet_env` "test" too: a restore drill holds production data;
    only the test runner goes without it). A dump of the real Base goes
    to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same
-   dump changes nothing; a later dump updates what changed in Lark and never deletes.
+   dump changes nothing; a later dump updates what changed in Lark and never deletes. An apply also refuses a dump
+   older than 48 hours, and any dump from 2027-01-01 (the cutover: ERP becomes the master) unless site config
+   `vet_hrm_import_after_cutover` is set. An Employee update writes a Version row; an empty education cell in Lark
+   never clears the education rows of ERP.
 
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
@@ -140,12 +143,17 @@ active Employees once, after an import:
     bench --site <site> execute vet_hrm.identity.provision --kwargs '{"dump_dir": "<dir>", "report_path": "<report.json>"}'
 
 then the same with `"apply": 1, "confirm": "<site>"` (site config `vet_hrm_import_allowed` as for the import). The
-identity e-mail is the Lark user's e-mail when the dump carries one, else `company_email`; staff log in with the Lark
-button, which links by that e-mail. A new User has no role and gets no welcome mail; `user_id` comes with a User
-Permission on the Employee. Refused and listed by employee id: two e-mails that disagree (`email_mismatch`), no e-mail,
-an e-mail on two Employees, a disabled User, a User bound to another Employee. A bound `user_id` is never changed:
-a differing e-mail is listed as `drift` for HR. HR binds a joiner with the POST method
-`vet_hrm.identity.provision_employee` (HR Manager).
+dry-run lists in `planned` the employee ids it would bind, give a new User, permit and confirm: read it before the
+apply. The identity e-mail is the Lark user's e-mail when the dump carries one, else `company_email` (no domain list:
+staff use personal mailboxes); staff log in with the Lark button, which links by that e-mail. A new User gets no
+welcome mail and ERPNext may add the Employee role on bind; `user_id` comes with a User Permission on the Employee.
+Refused and listed by employee id: two e-mails that disagree (`email_mismatch`), no e-mail, an e-mail on two
+Employees, a disabled User, a User bound to another Employee, a User holding Administrator, System Manager, HR Manager
+or HR User (`user_privileged`). A bound `user_id` is never changed: a differing e-mail is listed as `drift` for HR. A
+`user_id` set by hand is listed in `needs_confirm` and confirmed only when its employee id is in `"confirm_manual":
+[...]`. The confirmation fields are at permlevel 8, which no role has a rule on. HR binds a joiner with the POST method
+`vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the
+same site flag as the import.
 
 ## Not covered yet
 

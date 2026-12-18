@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -98,6 +99,10 @@ class LarkImportCase(IntegrationTestCase):
 		self.addCleanup(shutil.rmtree, folder, True)
 		self.dump = fake.write_dump(folder / "dump")
 		self.report = folder / "report.json"
+		# The fake dump is from a fixed day: an hour after it, so it is fresh and before the cutover.
+		fresh = patch.object(lark_import, "_now", return_value=M.moment(fake.DUMPED_AT) + timedelta(hours=1))
+		fresh.start()
+		self.addCleanup(fresh.stop)
 
 	def run_import(self, config: dict | None = None, **kwargs) -> dict:
 		conf = {"company": COMPANY} if config is None else config
@@ -336,6 +341,7 @@ class TestApply(LarkImportCase):
 			summary = self.apply()
 		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
 		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "cell_number"), "0000000009")
+		self.assertTrue(frappe.db.exists("Version", {"ref_doctype": "Employee", "docname": "NV-T001"}))
 		# The report names the field that changed, never its value.
 		report = json.loads(self.report.read_text(encoding="utf-8"))
 		self.assertEqual(
@@ -485,6 +491,20 @@ class TestApply(LarkImportCase):
 		self.assertEqual(a.department, department)
 		self.assertEqual(str(a.custom_vn_dependant_details[0].registered_to), "2026-10-01")
 
+	def test_an_empty_lark_education_never_clears_the_rows_of_erp(self):
+		self.apply()
+		tables = json.loads(json.dumps(fake.TABLES))
+		for column in (
+			"4M_CN-Trình độ",
+			"4M_CN-Trường Đại học",
+			"4M_CN-Chuyên ngành",
+			"4M_CN-Bằng cấp - chứng chỉ khác (nếu có)",
+		):
+			del tables[F.EMPLOYEES][0]["fields"][column]
+		fake.write_dump(self.dump, tables)
+		self.assertEqual(self.apply()["errors"], 0)
+		self.assertEqual(len(frappe.get_doc("Employee", "NV-T001").education), 2)
+
 	def test_an_email_erp_refuses_keeps_the_known_one(self):
 		self.apply()
 		before = frappe.db.get_value("Employee", "NV-T001", "personal_email")
@@ -552,6 +572,21 @@ class TestApply(LarkImportCase):
 		before = counts()
 		with self.assertRaisesRegex(frappe.ValidationError, "ignored_fields"):
 			self.apply()
+		self.assertEqual(counts(), before)
+
+	def test_apply_is_refused_on_a_stale_dump_and_after_the_cutover(self):
+		before = counts()
+		dumped = M.moment(fake.DUMPED_AT)
+		with patch.object(lark_import, "_now", return_value=dumped + timedelta(hours=49)):
+			with self.assertRaisesRegex(frappe.ValidationError, "older than 48 hours"):
+				self.apply()
+		with patch.object(lark_import, "_now", return_value=M.moment("2027-01-01T08:00:00+07:00")):
+			with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
+				self.apply()
+			with patch.dict(frappe.local.conf, {M.CUTOVER_FLAG: 1}):
+				with self.assertRaises(frappe.ValidationError) as refused:
+					self.apply()
+			self.assertNotIn("cutover", str(refused.exception))
 		self.assertEqual(counts(), before)
 
 	def test_a_dump_without_an_employee_lists_it_and_changes_nothing(self):

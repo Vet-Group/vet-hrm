@@ -1,7 +1,7 @@
 import copy
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -643,3 +643,14 @@ def test_dump_record_fields_must_be_objects(tmp_path):
 def test_holiday_without_start_date_is_ignored():
 	dump = {"tables": {F.HOLIDAYS: [{"record_id": "recNoDate", "fields": {"Tên ngày lễ": "Fake"}}]}}
 	assert M.holidays(dump, 2026) == []
+
+
+def test_a_dump_is_refused_when_stale_or_past_the_cutover():
+	dumped = M.moment("2026-12-18T09:00:00+07:00")
+	assert M.dump_problems(dumped, dumped + timedelta(hours=48), False) == []
+	assert "older than 48 hours" in M.dump_problems(dumped, dumped + timedelta(hours=49), False)[0]
+	fresh = M.moment("2026-12-31T20:00:00+07:00")
+	assert M.dump_problems(fresh, M.moment("2026-12-31T23:59:00+07:00"), False) == []
+	after = M.moment("2027-01-01T00:30:00+07:00")
+	assert "cutover" in M.dump_problems(fresh, after, False)[0]
+	assert M.dump_problems(fresh, after, True) == []

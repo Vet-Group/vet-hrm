@@ -6,16 +6,20 @@ self-service through `employee_of`.
 - The identity e-mail of an active Employee is its Lark user's e-mail from table 19 when the dump carries one, else
   `company_email`. Both set and different: refused (`email_mismatch`), HR decides.
 - `provision` binds every active, unbound Employee with an identity e-mail: it creates the ERP User when missing
-  (enabled, no role, no welcome mail; staff log in with the Lark button, which links by e-mail), sets `user_id` with
+  (enabled, no welcome mail; staff log in with the Lark button, which links by e-mail), sets `user_id` with
   `create_user_permission` (a User Permission limits the user to their own Employee) and stamps
-  `custom_vn_user_confirmed_on`. It refuses an e-mail on two Employees, a disabled User and a User bound to another
-  Employee, and lists them by employee id.
+  `custom_vn_user_confirmed_on`. It refuses an e-mail on two Employees, a disabled User, a User bound to another
+  Employee and a User holding Administrator, System Manager, HR Manager or HR User, and lists them by employee id.
 - A bound `user_id` is never changed here: an identity e-mail that differs from it is listed as `drift`. A bound
   Employee missing its User Permission gets it (the Lark import refuses to run while an Employee-role user reads every
-  profile), and a `user_id` HR set by hand is confirmed once an identity e-mail agrees with it.
-- A dry-run (the default) writes nothing. `apply=1` needs `confirm` equal to the site name and the site config flag of
-  the Lark import. It takes the import's lock: the two never run at once.
-- HR provisions one joiner with the POST method `provision_employee` (HR Manager).
+  profile). A `user_id` HR set by hand is listed in `needs_confirm` by employee id and confirmed only when the
+  operator names that id in `confirm_manual`.
+- A dry-run (the default) writes nothing and lists in `planned` the employee ids it would bind, give a new User,
+  permit and confirm. `apply=1` needs `confirm` equal to the site name and the site config flag of the Lark import,
+  and a dump (when given) that is fresh and before the cutover. It takes the import's lock: the two never run at once.
+- HR provisions one joiner with the POST method `provision_employee` (HR Manager): a dry-run unless `apply=1`, with the
+  same guards.
+- The confirmation fields sit at a permlevel no role has a rule on: only this code writes them.
 - The report holds counts and employee ids, never a name or an e-mail.
 """
 
@@ -28,9 +32,11 @@ from frappe.utils import cint, now_datetime
 from frappe.utils.synchronization import filelock
 
 from vet_hrm import lark_map
-from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER, FLAG, KEY, LOCK
+from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER, FLAG, KEY, LOCK, dump_problems
 
 ROW = "vet_hrm_identity_row"
+# An Employee is never bound to an account that can see or change everyone's data.
+PRIVILEGED = {"Administrator", "System Manager", "HR Manager", "HR User"}
 
 
 def employee_of(user: str | None) -> str | None:
@@ -38,7 +44,10 @@ def employee_of(user: str | None) -> str | None:
 	if not user or user == "Guest":
 		return None
 	names = frappe.get_all(
-		"Employee", {"user_id": user, CONFIRMED_USER: user, CONFIRMED: ["is", "set"]}, pluck="name", limit=2
+		"Employee",
+		{"user_id": user, CONFIRMED_USER: user, CONFIRMED: ["is", "set"], "status": ["!=", "Left"]},
+		pluck="name",
+		limit=2,
 	)
 	return names[0] if len(names) == 1 else None
 
@@ -49,46 +58,58 @@ def provision(
 	apply: int = 0,
 	confirm: str | None = None,
 	employee: str | None = None,
+	confirm_manual: list[str] | None = None,
 ) -> dict:
 	"""Bind the active Employees (or only `employee`) to their ERP Users; the e-mails of table 19 come from the dump at
-	`dump_dir` when given. Returns the report, also written to `report_path` (0600) when given. A dry-run unless
-	`apply`."""
+	`dump_dir` when given. `confirm_manual` names the Employees whose hand-set `user_id` the operator reviewed (see
+	`needs_confirm`). Returns the report, also written to `report_path` (0600) when given. A dry-run unless `apply`."""
 	apply = bool(cint(apply))
-	if apply:
-		problems = []
-		if confirm != frappe.local.site:
-			problems.append("confirm must be the site name")
-		if not frappe.conf.get(FLAG) and not frappe.in_test:
-			problems.append(f"site config {FLAG} is not set")
-		if problems:
-			raise frappe.ValidationError("Identity provisioning refused: " + "; ".join(problems))
+	problems = _apply_problems(confirm) if apply else []
 	lark_emails = {}
 	if dump_dir:
-		users, _problems = lark_map.lark_users(lark_map.load_dump(dump_dir))
+		dump = lark_map.load_dump(dump_dir)
+		problems += dump_problems(dump) if apply else []
+		users, _problems = lark_map.lark_users(dump)
 		lark_emails = {
 			lark_map.legacy_key(lark_map.F.EMPLOYEES, record_id): user["email"]
 			for record_id, user in users.items()
 			if user["email"]
 		}
-	report = _provision(lark_emails, apply, employee)
+	if problems:
+		raise frappe.ValidationError("Identity provisioning refused: " + "; ".join(problems))
+	report = _provision(lark_emails, apply, employee, frozenset(confirm_manual or ()))
 	if report_path:
 		lark_map.write_private(report_path, json.dumps(report, indent=1, default=str))
 	return report
 
 
 @frappe.whitelist(methods=["POST"])
-def provision_employee(employee: str) -> dict:
-	"""HR binds one active Employee (a joiner) to its ERP User by its company e-mail."""
+def provision_employee(employee: str, apply: int = 0, confirm: str | None = None) -> dict:
+	"""HR binds one active Employee (a joiner) to its ERP User by its company e-mail: a dry-run unless `apply`."""
 	frappe.only_for("HR Manager")
 	if not isinstance(employee, str) or not employee.strip():
 		raise frappe.ValidationError("employee must be a nonempty Employee identifier")
-	return _provision({}, True, employee)
+	apply = bool(cint(apply))
+	if apply and (problems := _apply_problems(confirm)):
+		raise frappe.ValidationError("Identity provisioning refused: " + "; ".join(problems))
+	return _provision({}, apply, employee)
 
 
-def _provision(lark_emails: dict[str, str], apply: bool, only: str | None) -> dict:
+def _apply_problems(confirm: str | None) -> list[str]:
+	problems = []
+	if confirm != frappe.local.site:
+		problems.append("confirm must be the site name")
+	if not frappe.conf.get(FLAG) and not frappe.in_test:
+		problems.append(f"site config {FLAG} is not set")
+	return problems
+
+
+def _provision(
+	lark_emails: dict[str, str], apply: bool, only: str | None, confirm_manual: frozenset[str] = frozenset()
+) -> dict:
 	"""The counts are what the run planned; `errors` lists the employees whose writes failed and were rolled back."""
 	with filelock(LOCK, timeout=0):
-		report = _bind_all(lark_emails, only)
+		report = _bind_all(lark_emails, only, confirm_manual)
 		to_bind, to_fix = report.pop("to_bind"), report.pop("to_fix")
 		report["mode"] = "apply" if apply else "dry-run"
 		if apply:
@@ -108,13 +129,18 @@ def _commit() -> None:
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- finish the standalone operation before releasing its lock
 
 
-def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
+def _privileged(user: str) -> bool:
+	return user == "Administrator" or bool(PRIVILEGED & set(frappe.get_roles(user)))
+
+
+def _bind_all(lark_emails: dict[str, str], only: str | None, confirm_manual: frozenset[str]) -> dict:
 	"""What to do for each active Employee, from reads only."""
 	report = {
 		"site": frappe.local.site,
 		"counts": collections.Counter(),
 		"refused": collections.defaultdict(list),
 		"drift": [],
+		"needs_confirm": [],
 		"errors": [],
 		"to_bind": {},
 		"to_fix": {},
@@ -125,12 +151,11 @@ def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
 		["name", "company_email", "user_id", KEY, CONFIRMED, CONFIRMED_USER],
 		order_by="name",
 	)
-	bound_to = {  # Employees of any status
-		user.lower(): name
-		for user, name in frappe.get_all(
-			"Employee", {"user_id": ["is", "set"]}, ["user_id", "name"], as_list=True
-		)
-	}
+	bound_to = collections.defaultdict(list)  # Employees of any status
+	for user, name in frappe.get_all(
+		"Employee", {"user_id": ["is", "set"]}, ["user_id", "name"], as_list=True
+	):
+		bound_to[user.lower()].append(name)
 	identity, known = {}, {}
 	for row in active:
 		lark, company = lark_emails.get(row.get(KEY)), lark_map.email(row.company_email)
@@ -151,18 +176,28 @@ def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
 			if known[row.name] - {row.user_id.lower()}:
 				report["drift"].append(row.name)
 				continue
-			# A user_id HR set by hand: confirmed once an identity e-mail agrees with it.
+			# A user_id HR set by hand: confirmed once an identity e-mail agrees with it and the operator names it.
 			fix = {
 				"permit": not _permitted(row.name, row.user_id),
 				"confirm": bool(known[row.name])
 				and (not row[CONFIRMED] or row[CONFIRMED_USER] != row.user_id),
 			}
+			if not any(fix.values()):
+				report["counts"]["already_bound"] += 1
+				continue
+			if _privileged(row.user_id):
+				report["refused"]["user_privileged"].append(row.name)
+				continue
+			if len(bound_to[row.user_id.lower()]) > 1:
+				report["refused"]["user_bound_elsewhere"].append(row.name)
+				continue
+			if fix["confirm"] and row.name not in confirm_manual:
+				report["needs_confirm"].append(row.name)
+				fix["confirm"] = False
 			if any(fix.values()):
 				report["to_fix"][row.name] = fix
 				report["counts"]["permission_added"] += fix["permit"]
 				report["counts"]["confirmed"] += fix["confirm"]
-			else:
-				report["counts"]["already_bound"] += 1
 			continue
 		if "@" not in address:
 			reason = address
@@ -172,6 +207,8 @@ def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
 			reason = "user_bound_elsewhere"
 		elif (enabled := frappe.db.get_value("User", address, "enabled")) is not None and not enabled:
 			reason = "user_disabled"
+		elif enabled is not None and _privileged(address):
+			reason = "user_privileged"
 		else:
 			create = enabled is None
 			report["to_bind"][row.name] = (address, create)
@@ -179,6 +216,12 @@ def _bind_all(lark_emails: dict[str, str], only: str | None) -> dict:
 			report["counts"]["user_created"] += create
 			continue
 		report["refused"][reason].append(row.name)
+	report["planned"] = {  # employee ids only: what an apply would do, for the operator to review
+		"bind": sorted(report["to_bind"]),
+		"create_user": sorted(name for name, (_, create) in report["to_bind"].items() if create),
+		"permit": sorted(name for name, fix in report["to_fix"].items() if fix["permit"]),
+		"confirm": sorted(name for name, fix in report["to_fix"].items() if fix["confirm"]),
+	}
 	report["counts"], report["refused"] = dict(report["counts"]), dict(report["refused"])
 	return report
 
@@ -227,7 +270,7 @@ def _bind(employee: str, address: str, create: bool) -> None:
 	doc.create_user_permission = 1
 	doc.set(CONFIRMED, now_datetime())
 	doc.set(CONFIRMED_USER, address)
-	doc.save(ignore_permissions=True, ignore_version=True)
+	doc.save(ignore_permissions=True)
 	# ERPNext adds it only for an editor allowed to write User Permissions.
 	if not _permitted(employee, address):
 		_fix(employee, permit=True, confirm=False)

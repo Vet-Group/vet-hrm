@@ -19,6 +19,10 @@ from vet_hrm import lark_fields as F
 
 # Asia/Bangkok has had no daylight saving since 1920: a fixed offset needs no tz database (Windows has none).
 TZ = timezone(timedelta(hours=7), "Asia/Bangkok")
+MAX_DUMP_AGE = timedelta(hours=48)
+# ERP becomes the master of HR data: Lark imports stop, unless this site config flag says otherwise.
+CUTOVER = date(2027, 1, 1)
+CUTOVER_FLAG = "vet_hrm_import_after_cutover"
 
 # Form of address (table 1.3) or the gender lookup → ERPNext Gender. "Bác" is used for both, so it falls back on the
 # gender lookup.
@@ -125,6 +129,18 @@ def write_private(path, text: str) -> None:
 	with os.fdopen(fd, "w", encoding="utf-8") as file:
 		file.write(text)
 	os.chmod(path, 0o600)  # a file that existed keeps its old mode through os.open
+
+
+def dump_problems(dumped_at: datetime, now: datetime, after_cutover_allowed: bool) -> list[str]:
+	"""Why an apply must not use this dump now: too old, or past the cutover."""
+	problems = []
+	if now - dumped_at > MAX_DUMP_AGE:
+		problems.append("the dump is older than 48 hours, dump again")
+	if now.astimezone(TZ).date() >= CUTOVER and not after_cutover_allowed:
+		problems.append(
+			f"Lark imports stopped at the cutover on {CUTOVER}: ERP is the master (site config {CUTOVER_FLAG})"
+		)
+	return problems
 
 
 def config(data: dict, as_of: date) -> dict:

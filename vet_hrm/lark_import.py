@@ -19,15 +19,17 @@ hrms/ERPNext with a JSON report.
   second run on the same dump changes nothing. Nothing is deleted: what ERP holds and the dump no longer does is listed
   in `missing_from_dump`. `Employee.user_id` is never written here (`vet_hrm.identity` binds it).
 - A record that fails is rolled back alone and reported by record id and error type.
-- No Version row of imported values: every save passes `ignore_version` and submitted records are inserted submitted.
-  A cancel (the import's own adjustment, or an allocation whose period moved) does write a Version row, which holds
-  only the docstatus change.
+- An Employee update writes a Version row, so what the import changed is traced. The other records are saved with
+  `ignore_version` and submitted records are inserted submitted. A cancel (the import's own adjustment, or an
+  allocation whose period moved) does write a Version row, which holds only the docstatus change.
+- An apply refuses a dump older than 48 hours and, from 2027-01-01 (ERP is the master), any dump unless the site
+  config `vet_hrm_import_after_cutover` is set. A Lark row with no education leaves the education rows of ERP alone.
 - The report holds counts, record ids and Lark company names; never a person's name, e-mail, phone or number.
 """
 
 import json
 import time
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import frappe
@@ -47,6 +49,8 @@ LOCK = "vet_hrm_lark_import"
 CONFIRMED = "custom_vn_user_confirmed_on"
 CONFIRMED_USER = "custom_vn_confirmed_user"
 PII = DEPENDANT_PERMLEVEL  # personal data: HR Manager and HR User only
+# The identity confirmation: a level no role has a rule on, so only code (`ignore_permissions`) writes it, never an API call.
+BINDING_PERMLEVEL = 8
 
 
 def _pii(fieldname: str, label: str, fieldtype: str = "Data", **extra) -> dict:
@@ -61,6 +65,7 @@ FIELDS = {
 			"label": "Tình trạng làm việc",
 			"fieldtype": "Select",
 			"options": "\n" + "\n".join(lark_map.WORK_STATUSES),
+			"permlevel": PII,  # "Nghỉ thai sản" is maternity leave
 			"insert_after": "status",
 		},
 		{
@@ -95,6 +100,7 @@ FIELDS = {
 			"label": "Tài khoản xác nhận lúc",
 			"fieldtype": "Datetime",
 			"read_only": 1,
+			"permlevel": BINDING_PERMLEVEL,
 			"no_copy": 1,
 			"insert_after": "custom_lark_user_id",
 		},
@@ -104,6 +110,7 @@ FIELDS = {
 			"fieldtype": "Link",
 			"options": "User",
 			"read_only": 1,
+			"permlevel": BINDING_PERMLEVEL,
 			"no_copy": 1,
 			"insert_after": CONFIRMED,
 		},
@@ -317,9 +324,18 @@ def _unrestricted_employee_readers() -> int:
 	return len(users - limited)
 
 
+def _now() -> datetime:
+	return datetime.now(lark_map.TZ)
+
+
+def dump_problems(dump: dict) -> list[str]:
+	"""Why an apply must not use `dump` now (too old, or past the cutover); shared with `vet_hrm.identity`."""
+	return lark_map.dump_problems(dump["dumped_at"], _now(), bool(frappe.conf.get(lark_map.CUTOVER_FLAG)))
+
+
 def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 	"""What an apply needs; a dry-run reports them and goes on."""
-	problems = []
+	problems = dump_problems(dump)
 	if dump["ignored_fields"]:
 		# A field Lark no longer knows would empty its ERP field on every record: fix the allow-list and dump again.
 		problems.append("the dump lacks allow-listed fields (ignored_fields)")
@@ -502,7 +518,8 @@ def employees(ctx: frappe._dict) -> None:
 				return "created"
 			doc = frappe.get_doc("Employee", name)
 			values.pop("employee_number")  # the Employee id: never renamed by an import
-			changed = _set(doc, values) + _rows(doc, "education", education)
+			# An empty Lark cell never clears the education HR keeps in ERP.
+			changed = _set(doc, values) + (_rows(doc, "education", education) if education else [])
 			changed += _rows(doc, "internal_work_history", history)
 			have = {r.lark_legacy_key: r for r in doc.get(DEPENDANT_TABLE) if r.lark_legacy_key}
 			for dependant in rows:
@@ -513,7 +530,7 @@ def employees(ctx: frappe._dict) -> None:
 					changed.append(DEPENDANT_TABLE)
 			if not changed:
 				return "unchanged"
-			doc.save(ignore_permissions=True, ignore_version=True)
+			doc.save(ignore_permissions=True)
 			_changed(ctx, "employees", values[KEY], changed)
 			return "updated"
 

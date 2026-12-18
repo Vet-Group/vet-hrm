@@ -4,16 +4,18 @@ apps can hold other active Employees, which `provision` sees too."""
 import json
 import shutil
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 import frappe
 from frappe.permissions import add_user_permission
 from frappe.tests import IntegrationTestCase
+from frappe.utils import now_datetime
 from frappe.utils.file_lock import LockTimeoutError
 from frappe.utils.synchronization import filelock
 
-from vet_hrm import identity, lark_import
+from vet_hrm import identity, lark_import, lark_map
 from vet_hrm.tests import fake_lark_dump as fake
 from vet_hrm.tests.test_lark_import import COMPANY, ensure_company, make_user
 
@@ -57,6 +59,12 @@ class TestIdentity(IntegrationTestCase):
 		commit = patch.object(identity, "_commit")
 		self.commit = commit.start()
 		self.addCleanup(commit.stop)
+		# The fake dump is from a fixed day: an hour after it, so it is fresh and before the cutover.
+		fresh = patch.object(
+			lark_import, "_now", return_value=lark_map.moment(fake.DUMPED_AT) + timedelta(hours=1)
+		)
+		fresh.start()
+		self.addCleanup(fresh.stop)
 		frappe.db.savepoint("identity_test")
 		self.addCleanup(frappe.db.rollback, save_point="identity_test")
 		self.addCleanup(frappe.set_user, "Administrator")
@@ -82,6 +90,8 @@ class TestIdentity(IntegrationTestCase):
 		users = frappe.db.count("User")
 		dry = identity.provision()
 		self.assertEqual(dry["mode"], "dry-run")
+		self.assertEqual(mine(dry["planned"]["bind"]), sorted([new, existing]))
+		self.assertEqual(mine(dry["planned"]["create_user"]), [new])
 		self.assertEqual(frappe.db.count("User"), users)
 		self.assertIsNone(frappe.db.get_value("Employee", new, "user_id"))
 		refused = {reason: mine(names) for reason, names in dry["refused"].items()}
@@ -142,12 +152,17 @@ class TestIdentity(IntegrationTestCase):
 		)
 		self.assertFalse(frappe.db.exists("User Permission", {"allow": "Employee", "for_value": name}))
 		self.assertIsNone(identity.employee_of("id-t21@example.test"))  # bound by hand, not confirmed
-		self.assertEqual(self.apply()["errors"], [])
+		report = self.apply()
+		self.assertEqual((report["errors"], mine(report["needs_confirm"])), ([], [name]))
 		self.assertTrue(
 			frappe.db.exists(
 				"User Permission", {"allow": "Employee", "for_value": name, "user": "id-t21@example.test"}
 			)
 		)
+		# A user_id set by hand is never confirmed unless the operator names its Employee.
+		self.assertIsNone(identity.employee_of("id-t21@example.test"))
+		self.assertEqual(mine(identity.provision()["planned"]["confirm"]), [])
+		self.assertEqual(self.apply(confirm_manual=[name])["errors"], [])
 		self.assertEqual(identity.employee_of("id-t21@example.test"), name)
 
 	def test_mismatched_employee_claims_still_block_duplicate_binding(self):
@@ -184,7 +199,7 @@ class TestIdentity(IntegrationTestCase):
 			"Employee", name, user, applicable_for="Leave Application", ignore_permissions=True
 		)
 		self.assertFalse(identity._permitted(name, user))
-		self.assertEqual(self.apply(employee=name)["errors"], [])
+		self.assertEqual(self.apply(employee=name, confirm_manual=[name])["errors"], [])
 		self.assertTrue(identity._permitted(name, user))
 		self.assertEqual(identity.employee_of(user), name)
 
@@ -227,7 +242,17 @@ class TestIdentity(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		make_user("id-hr@example.test", "HR Manager")
 		frappe.set_user("id-hr@example.test")
-		report = identity.provision_employee(joiner)
+		dry = identity.provision_employee(joiner)
+		self.assertEqual((dry["mode"], dry["planned"]["create_user"]), ("dry-run", [joiner]))
+		self.assertFalse(frappe.db.exists("User", "id-t31@example.test"))
+		with self.assertRaisesRegex(frappe.ValidationError, "confirm must be the site name"):
+			identity.provision_employee(joiner, apply=1)
+		with patch.object(frappe, "in_test", False), patch.dict(frappe.local.conf, {}, clear=False):
+			frappe.local.conf.pop(lark_import.FLAG, None)
+			with self.assertRaisesRegex(frappe.ValidationError, lark_import.FLAG):
+				identity.provision_employee(joiner, apply=1, confirm=frappe.local.site)
+		self.assertFalse(frappe.db.exists("User", "id-t31@example.test"))
+		report = identity.provision_employee(joiner, apply=1, confirm=frappe.local.site)
 		frappe.set_user("Administrator")
 		self.assertEqual((report["mode"], report["errors"]), ("apply", []))
 		self.assertEqual(frappe.db.get_value("Employee", joiner, "user_id"), "id-t31@example.test")
@@ -237,6 +262,60 @@ class TestIdentity(IntegrationTestCase):
 				"User Permission", {"allow": "Employee", "for_value": joiner, "user": "id-t31@example.test"}
 			)
 		)
+
+	def test_a_privileged_account_is_never_bound(self):
+		wanted = {}
+		for number, role in (("ID-T71", "System Manager"), ("ID-T72", "HR Manager"), ("ID-T73", "HR User")):
+			user = make_user(f"id-priv{number[-2:]}@example.test", role)
+			wanted[make_employee(number, user)] = user
+		boss = make_user("id-boss@example.test", "System Manager")  # an owner-style account bound by hand
+		by_hand = make_employee("ID-T74", boss, user_id=boss, create_user_permission=0)
+		report = self.apply(confirm_manual=[by_hand])
+		self.assertEqual(mine(report["refused"]["user_privileged"]), sorted([*wanted, by_hand]))
+		for name, user in {**wanted, by_hand: boss}.items():
+			self.assertFalse(frappe.db.exists("User Permission", {"allow": "Employee", "user": user}), name)
+			self.assertIsNone(identity.employee_of(user))
+		for name in wanted:
+			self.assertIsNone(frappe.db.get_value("Employee", name, "user_id"))
+		self.assertTrue(identity._privileged("Administrator"))
+
+	def test_a_user_linked_to_two_employees_is_never_confirmed(self):
+		user = make_user("id-t75@example.test")
+		names = [make_employee(n, user, create_user_permission=0) for n in ("ID-T75", "ID-T76")]
+		for name in names:  # the Employee form refuses a second link: set it as a bad import would
+			frappe.db.set_value("Employee", name, "user_id", user)
+		report = self.apply(confirm_manual=names)
+		self.assertEqual(mine(report["refused"]["user_bound_elsewhere"]), sorted(names))
+		self.assertIsNone(identity.employee_of(user))
+
+	def test_the_confirmation_is_out_of_reach_of_hr_roles(self):
+		meta = frappe.get_meta("Employee")
+		for field in (lark_import.CONFIRMED, lark_import.CONFIRMED_USER):
+			df = meta.get_field(field)
+			self.assertEqual((df.read_only, df.permlevel), (1, lark_import.BINDING_PERMLEVEL), field)
+			rules = [
+				frappe.get_all(table, {"parent": "Employee", "permlevel": df.permlevel}, pluck="role")
+				for table in ("DocPerm", "Custom DocPerm")
+			]
+			self.assertEqual(rules, [[], []], field)
+		self.assertEqual(meta.get_field("custom_vn_work_status").permlevel, lark_import.PII)
+		hr = make_user("id-hr-user@example.test", "HR User")
+		name = make_employee("ID-T77", "id-t77@example.test")
+		frappe.set_user(hr)
+		doc = frappe.get_doc("Employee", name)
+		doc.set(lark_import.CONFIRMED_USER, hr)
+		doc.set(lark_import.CONFIRMED, now_datetime())
+		doc.save()
+		frappe.set_user("Administrator")
+		self.assertIsNone(frappe.db.get_value("Employee", name, lark_import.CONFIRMED_USER))
+		self.assertIsNone(frappe.db.get_value("Employee", name, lark_import.CONFIRMED))
+
+	def test_a_leaver_is_not_resolved(self):
+		name = make_employee("ID-T78", "id-t78@example.test")
+		self.apply(employee=name)
+		self.assertEqual(identity.employee_of("id-t78@example.test"), name)
+		frappe.db.set_value("Employee", name, {"status": "Left", "relieving_date": "2026-12-01"})
+		self.assertIsNone(identity.employee_of("id-t78@example.test"))
 
 	def test_apply_needs_its_guards_and_the_lock(self):
 		name = make_employee("ID-T41", "id-t41@example.test")
