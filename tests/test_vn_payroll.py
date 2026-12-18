@@ -14,6 +14,33 @@ DEC = date(2026, 12, 31)
 JAN = date(2027, 1, 31)
 
 
+@pytest.fixture(autouse=True)
+def synthetic_policy(monkeypatch):
+	monkeypatch.setattr(P, "VERIFIED_POLICIES", fake.policies())
+
+
+def test_candidate_rules_never_authorize_payroll(monkeypatch):
+	monkeypatch.setattr(P, "VERIFIED_POLICIES", ())
+	for day in (JUNE, DEC, JAN):
+		with pytest.raises(P.UnverifiedPayrollPolicy):
+			P.formulas(day, region=1)
+		with pytest.raises(P.UnverifiedPayrollPolicy):
+			P.evaluate("progressive", day, {}, region=1)
+		with pytest.raises(P.UnverifiedPayrollPolicy):
+			P.contribution(1, "BHXH", day, region=1)
+
+
+@pytest.mark.parametrize("region", [None, 0, 5, "1", True])
+def test_region_cannot_be_assumed(region):
+	with pytest.raises(P.UnverifiedPayrollPolicy):
+		P.formulas(JAN, region=region)
+
+
+def test_policy_cannot_roll_forward_past_its_reviewed_end():
+	with pytest.raises(P.UnverifiedPayrollPolicy):
+		P.formulas(date(2027, 2, 1), region=1)
+
+
 def test_no_rules_before_2026():
 	with pytest.raises(ValueError):
 		P.rules_on(date(2025, 12, 31))
@@ -31,7 +58,7 @@ def test_no_rules_before_2026():
 	],
 )
 def test_caps_by_period(day, si_hi, ui):
-	assert P.caps(day) == {"BHXH": si_hi, "BHYT": si_hi, "BHTN": ui}
+	assert P.caps(day, region=1) == {"BHXH": si_hi, "BHYT": si_hi, "BHTN": ui}
 
 
 def test_a_region_without_a_known_minimum_wage_refuses():
@@ -50,20 +77,20 @@ def test_rule_periods_and_structure_names():
 
 @pytest.mark.parametrize("abbr", [*P.EMPLOYEE_INSURANCE, *P.EMPLOYER_MEMO])
 def test_each_fund_is_capped_on_its_own_cap(abbr):
-	cap = P.caps(JAN)[P.CAP_OF[abbr]]
-	rate = P.rates(JAN)[abbr]
+	cap = P.caps(JAN, region=1)[P.CAP_OF[abbr]]
+	rate = P.rates(JAN, region=1)[abbr]
 	for si in (cap - 1000, cap, cap + 1000, 2 * cap):
-		assert P.contribution(si, abbr, JAN) == round(min(si, cap) * rate)
-	assert P.contribution(2 * cap, abbr, JAN) == P.contribution(cap, abbr, JAN)
+		assert P.contribution(si, abbr, JAN, region=1) == round(min(si, cap) * rate)
+	assert P.contribution(2 * cap, abbr, JAN, region=1) == P.contribution(cap, abbr, JAN, region=1)
 
 
 def test_employee_rates_add_up_to_the_base_total():
 	# Base 41 `4F_NLD4` takes 10.5 % of the insurance salary in one rounding; per fund, each is rounded on its own.
 	rng = random.Random(1)
-	cap = min(P.caps(JAN).values())
+	cap = min(P.caps(JAN, region=1).values())
 	for _ in range(2000):
 		si = rng.randrange(0, cap)
-		per_fund = sum(P.contribution(si, abbr, JAN) for abbr in P.EMPLOYEE_INSURANCE)
+		per_fund = sum(P.contribution(si, abbr, JAN, region=1) for abbr in P.EMPLOYEE_INSURANCE)
 		assert abs(per_fund - round(si * 0.105)) <= 1
 
 
@@ -72,21 +99,23 @@ def test_formulas_equal_the_contribution_function():
 	for _ in range(500):
 		si = rng.randrange(0, 150_000_000)
 		insured = rng.choice((0, 1))
-		out = P.evaluate("progressive", JAN, {"custom_vn_si_base": si, "custom_vn_insured": insured})
+		out = P.evaluate(
+			"progressive", JAN, {"custom_vn_si_base": si, "custom_vn_insured": insured}, region=1
+		)
 		for abbr in (*P.EMPLOYEE_INSURANCE, *P.EMPLOYER_MEMO):
-			assert out[abbr] == (P.contribution(si, abbr, JAN) if insured else 0), abbr
+			assert out[abbr] == (P.contribution(si, abbr, JAN, region=1) if insured else 0), abbr
 
 
 def test_an_empty_slip_gives_zero_without_failing():
 	for regime in P.STRUCTURES:
-		assert set(P.evaluate(regime, JAN, {}).values()) == {0}
+		assert set(P.evaluate(regime, JAN, {}, region=1).values()) == {0}
 
 
 def test_earnings_follow_the_base_table_40():
 	rng = random.Random(3)
 	for _ in range(300):
 		ssa, d = fake.assignment(rng), fake.days(rng)
-		out = P.evaluate("progressive", JAN, ssa | d)
+		out = P.evaluate("progressive", JAN, ssa | d, region=1)
 		paid, standard, month = (
 			d["custom_vn_paid_days"],
 			d["custom_vn_standard_days"],
@@ -106,7 +135,7 @@ def test_taxable_income_and_tax_on_a_slip():
 		ssa, d = fake.assignment(rng), fake.days(rng)
 		values = ssa | d | {"custom_vn_insured": 1, "custom_vn_dependants": rng.randrange(0, 3)}
 		extra = {"TC": fake.amount(rng), "TCTK": fake.amount(rng), "PCAN_LSC": fake.amount(rng)}
-		out = P.evaluate("progressive", JAN, values, extra)
+		out = P.evaluate("progressive", JAN, values, extra, region=1)
 		gross = sum(out[a] for a in P.EARNINGS) + sum(extra.values())
 		lunch = min(out["PCAN"] + extra["PCAN_LSC"], vn_pit.rules_on(JAN)["lunch_exempt"])
 		insurance = sum(out[a] for a in P.EMPLOYEE_INSURANCE)
@@ -128,7 +157,7 @@ def test_the_10_percent_regime():
 		ssa, d = fake.assignment(rng), fake.days(rng)
 		extra = {"TC": fake.amount(rng)}
 		commitment = rng.choice((0, 1))
-		out = P.evaluate("flat10", JAN, ssa | d | {"custom_vn_pit_commitment": commitment}, extra)
+		out = P.evaluate("flat10", JAN, ssa | d | {"custom_vn_pit_commitment": commitment}, extra, region=1)
 		gross = sum(out[a] for a in P.EARNINGS) + extra["TC"]
 		assert out["TNCN10"] == vn_pit.withholding_10(gross - extra["TC"], bool(commitment))
 		assert not {"TNTT", "TNCN"} & set(out)
@@ -178,7 +207,7 @@ def test_amount_fields_sit_at_the_pay_level_out_of_lists():
 def test_every_field_a_formula_reads_exists():
 	names = {
 		node.id
-		for formula in P.formulas(JAN).values()
+		for formula in P.formulas(JAN, region=1).values()
 		for node in ast.walk(ast.parse(formula, mode="eval"))
 		if isinstance(node, ast.Name) and node.id.startswith("custom_")
 	}

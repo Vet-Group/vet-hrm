@@ -45,10 +45,26 @@ SI_CAP_MULTIPLE = 20
 HI_CAP_MULTIPLE = 20  # TODO-verify: 20 x base salary, health insurance law not read
 UI_CAP_MULTIPLE = 20  # TODO-verify: 20 x regional minimum wage, employment law not read
 
-# The region (vung) of the office, for the unemployment insurance cap. TODO-verify: region I per the HRM design; check
-# the office address against the region list of the minimum wage decree.
-REGION = 1
+# No office region is assumed. The payroll run must supply the reviewed region for every slip.
+# No policy is approved yet. Add a bounded, source-reviewed policy only after every required statutory input and
+# the resident/contract, uniform and union requirements are resolved; never promote a candidate just to unblock pay.
+VERIFIED_POLICIES = ()
 
+
+class UnverifiedPayrollPolicy(ValueError):
+	"""No reviewed payroll policy covers the period and region; safe to display without pay values."""
+
+
+def require_policy(day: date, region: int | None) -> dict:
+	if type(region) is not int or region not in (1, 2, 3, 4):
+		raise UnverifiedPayrollPolicy("Payroll region requires explicit review.")
+	for policy in VERIFIED_POLICIES:
+		if policy["from"] <= day <= policy["through"] and region in policy["caps"]:
+			return policy
+	raise UnverifiedPayrollPolicy("Payroll statutory policy is not verified for this period and region.")
+
+
+# Reference candidates only: these rows never authorize payroll or generate live formulas.
 RULES = (
 	{
 		"from": date(2026, 1, 1),
@@ -124,25 +140,17 @@ def latest() -> date:
 	return max(RULES[-1]["from"], vn_pit.latest())
 
 
-def caps(day: date, region: int = REGION) -> dict:
-	r = rules_on(day)
-	if region not in r["regional_minimum"]:
-		raise ValueError(f"no regional minimum wage of region {region} from {r['from']}")
-	return {
-		"BHXH": SI_CAP_MULTIPLE * r["base_salary"],
-		"BHYT": HI_CAP_MULTIPLE * r["base_salary"],
-		"BHTN": UI_CAP_MULTIPLE * r["regional_minimum"][region],
-	}
+def caps(day: date, region: int | None = None) -> dict:
+	return require_policy(day, region)["caps"][region]
 
 
-def rates(day: date) -> dict:
-	r = rules_on(day)
-	return {**r["employee"], **r["employer"]}
+def rates(day: date, region: int | None = None) -> dict:
+	return require_policy(day, region)["rates"]
 
 
-def contribution(si_base: float, abbr: str, day: date, region: int = REGION) -> int:
-	"""One fund's contribution, capped and rounded to the dong per fund."""
-	return round(min(si_base, caps(day, region)[CAP_OF[abbr]]) * rates(day)[abbr])
+def contribution(si_base: float, abbr: str, day: date, region: int | None = None) -> int:
+	"""One reviewed fund's contribution, capped and rounded to the dong per fund."""
+	return round(min(si_base, caps(day, region)[CAP_OF[abbr]]) * rates(day, region)[abbr])
 
 
 def standard_days(month_days: float, stage_code: str | None) -> float:
@@ -187,10 +195,18 @@ def structure_name(regime: str, day: date, company_abbr: str) -> str:
 
 def _contribution_formula(abbr: str, day: date, region: int) -> str:
 	cap = caps(day, region)[CAP_OF[abbr]]
-	return f"round(min(custom_vn_si_base, {cap}) * {rates(day)[abbr]:g}) if custom_vn_insured else 0"
+	return f"round(min(custom_vn_si_base, {cap}) * {rates(day, region)[abbr]:g}) if custom_vn_insured else 0"
 
 
-def formulas(day: date, region: int = REGION) -> dict:
+def formulas(day: date, region: int | None = None) -> dict:
+	require_policy(day, region)
+	return {
+		**common_formulas(day),
+		**{abbr: _contribution_formula(abbr, day, region) for abbr in (*EMPLOYEE_INSURANCE, *EMPLOYER_MEMO)},
+	}
+
+
+def common_formulas(day: date) -> dict:
 	"""abbr -> Salary Component formula for the rule period of `day`. Every division is guarded, so a slip made
 	without the `payroll.fields` slip fields (all 0) gives 0 instead of failing the whole batch."""
 	return {
@@ -202,7 +218,6 @@ def formulas(day: date, region: int = REGION) -> dict:
 		"PCTN": "custom_vn_responsibility",
 		"PCNO": "custom_vn_housing if custom_vn_paid_days else 0",
 		"PCK": "custom_vn_other_allowance if custom_vn_paid_days else 0",
-		**{abbr: _contribution_formula(abbr, day, region) for abbr in (*EMPLOYEE_INSURANCE, *EMPLOYER_MEMO)},
 		"TNTT": vn_pit.taxable_formula(day),
 		"TNCN": vn_pit.pit_formula(day),
 		"TNCN10": vn_pit.withholding_formula(),
@@ -210,7 +225,7 @@ def formulas(day: date, region: int = REGION) -> dict:
 
 
 def evaluate(
-	regime: str, day: date, values: dict, additional: dict | None = None, region: int = REGION
+	regime: str, day: date, values: dict, additional: dict | None = None, region: int | None = None
 ) -> dict:
 	"""The amounts of one slip of `regime`, computed the way hrms computes them: structure earnings in order, then
 	`gross_pay` (with the additional earnings), then the deductions in order. `values` holds the assignment and slip

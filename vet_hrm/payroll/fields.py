@@ -11,6 +11,14 @@ PAY = 8  # the field level of pay amounts (HR roles and the pay viewer read it)
 # them by name. A slip made without them (all 0) gets 0 from every guarded formula.
 SLIP_FIELDS = [
 	{
+		"fieldname": "custom_vn_payroll_region",
+		"label": "Vùng lương đã xác minh",
+		"fieldtype": "Int",
+		"read_only": 1,
+		"no_copy": 1,
+		"insert_after": "payment_days",
+	},
+	{
 		"fieldname": "custom_vn_payroll_month",
 		"label": "Kỳ lương VET",
 		"fieldtype": "Data",

@@ -21,3 +21,8 @@ required_apps = ["erpnext", "hrms", "vet_erp"]
 # A fresh install marks every patch done without running it, so the install runs the same setup as the patch.
 after_install = "vet_hrm.setup.install"
 # --- payroll setup (end) ---
+
+# Payroll policy: check and refuse only; no writes during another app's save.
+doc_events = {
+	"Salary Slip": {"validate": "vet_hrm.patches.payroll_structure.refuse_unverified_payroll"},
+}

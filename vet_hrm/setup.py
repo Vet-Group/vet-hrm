@@ -1,9 +1,8 @@
 """Install-time setup: the Employee fields and the salary components the Vietnamese payroll needs, and the fields the
 Lark profile import (`lark_import`) matches and fills.
 
-Safe to run again: it creates what is missing and leaves what exists, except the formulas and flags of the salary
-components below, which the payroll rules own (`patches.payroll_structure`). The accounts of the components stay per
-company and are set by accounting, not here.
+Safe to run again: create missing components without overwriting existing formulas or flags. Reviewed policies gate
+structure creation and payroll. Component accounts stay per company and are set by accounting, not here.
 """
 
 import frappe

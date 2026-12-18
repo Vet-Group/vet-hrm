@@ -5,3 +5,7 @@ Pure data, read by vet_erp and by erp's `scripts/child_app_contract.py` without 
 """
 
 CONTRACT = "1.17"
+
+SAVE_GUARDS = {
+	"Salary Slip": {"validate": ("vet_hrm.patches.payroll_structure.refuse_unverified_payroll",)},
+}

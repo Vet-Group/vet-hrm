@@ -38,22 +38,45 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 
 ## Payroll structure
 
-- `vet_hrm/vn_payroll.py`: compulsory insurance with dated rates and caps (each fund capped and rounded on its own),
-  the 14-day insurance rule, standard days less the stage deduction, paid days, the formulas of every structure line
-  and `evaluate`, the same formulas run in pure Python (the bench tests compare hrms slips with it). Figures read only
-  in a secondary source carry `TODO-verify`; check them in the signed text before they change real pay.
-- `vet_hrm/payroll/fields.py`: `SLIP_FIELDS`, the Salary Slip fields the payroll run sets **before** `insert()` (month
-  and position standard days, paid days, days on a new salary row, insured, confirmation); the pay values of a Salary
-  Structure Assignment (amounts at level 8, never in a list); `custom_vn_stage_code` on Employment Type.
-- Patch `payroll_structure` (also run by the install): the fields, the components of `setup.SALARY_COMPONENTS` with the
-  formulas of the latest rule period, Payroll Settings `payroll_based_on` = Leave and
-  `include_holidays_in_total_working_days` = 0, and for every company with an active employee two submitted structures
-  named `VET Chinh thuc <period> - <abbr>` (insurance, progressive PIT) and `VET Khong HD 10% <period> - <abbr>`
-  (insurance when flagged, 10% withholding); `vn_payroll.regime_of_stage` picks one from the stage code.
-- Every formula divides only when its divisor is set, so a slip hrms makes without the slip fields gets 0, not a
-  failed batch. Employer insurance and the union levy are memo lines like TNTT (out of the totals and the ledger).
-- A company without employees at deploy: `bench --site <site> execute
-  vet_hrm.patches.payroll_structure.make_structures --args '["<company>"]'`. Component accounts are set by accounting.
+**Not production-ready.** Candidate statutory figures are not authorization to calculate pay. No reviewed payroll
+policy ships yet: `vn_payroll.VERIFIED_POLICIES` is empty. Structure creation and VET Salary Slip validation fail
+closed for an unverified period or a missing/unverified region, including slips using previously stored formulas.
+There is no production region default, test-mode bypass, or user-settable approval flag. The tests explicitly inject
+bounded synthetic policies; green arithmetic tests do not verify law.
+
+- `vet_hrm/vn_payroll.py` separates reference candidates (with source/TODO comments) from reviewed, date-bounded
+  policies. `formulas`, `caps`, `contribution` and `evaluate` require a reviewed period and explicit region.
+- `vet_hrm/payroll/fields.py` defines `SLIP_FIELDS`, including `custom_vn_payroll_region`, and SSA amount fields at
+  level 8 without list/search exposure. `custom_vn_stage_code` supports attendance and insurance, not proof of the
+  legal tax regime: contract duration and residency must determine that regime before production use.
+- `payroll_structure` runs once as a patch and at install, not on every migrate. Repeating it preserves existing
+  component formulas and flags. It creates missing components without unverified insurance formulas and does not
+  create structures automatically. Submitted structures are left untouched.
+- After statutory and business-policy review, `payroll_structure.make_structures(company, day, region)` creates the
+  two dated structures. It currently refuses because no policy is approved. Component accounts remain accounting's.
+- Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
+  Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
+  region must also reach every draft before validation**. Native queued creation does not supply this custom field;
+  production integration must address that, not use the synthetic field default from the tests.
+- Employer contributions and TNTT are memo lines, excluded from both totals and accounts.
+
+### Outstanding payroll requirements (release blockers, not dropped scope)
+
+- Verify secondary-source insurance rates/caps and the 2027 regional minimum wage; map the actual work location to a
+  region. The supplied reference labels the base-salary figure from Decree 161/2026 Article 3(2) original-source;
+  this PR does not independently verify that text or treat an unknown later change as a verified rule.
+- Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
+  insufficient; non-resident withholding must not silently use resident rules.
+- The member union fee and SSA exemption flag are still missing. Current waived rows do not justify removing this
+  requirement. Employer union levy memo lines are separate and remain subject to legal verification.
+- Qualified cash-uniform exemption with the annual cap/pro-rata allowance is still missing. PCK must not be presumed
+  all uniform, but taxing the whole allowance is not an accepted replacement either; explicit qualifying inputs and
+  tracking are needed.
+- PIT memo/withheld/employer-borne treatment remains an accounting decision. Current fixture deductions do not settle
+  it. The access baseline integration and production queued-run orchestration are also pending.
+
+Historical parallel-run overrides, automatic mid-month splitting, filing and payment orchestration are outside this
+structure patch under the cutover plan; the requirements above are not.
 
 ## Lark profile import
 

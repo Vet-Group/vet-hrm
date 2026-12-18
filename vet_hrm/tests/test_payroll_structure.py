@@ -95,10 +95,16 @@ class TestPayrollStructure(IntegrationTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		ensure_company()
+		cls.policy_patch = patch.object(vn_payroll, "VERIFIED_POLICIES", fake.policies())
+		cls.policy_patch.start()
+		cls.addClassCleanup(cls.policy_patch.stop)
+		# Explicit synthetic region for native queued slip creation, not a production field default.
+		frappe.db.set_value("Custom Field", "Salary Slip-custom_vn_payroll_region", "default", "1")
+		frappe.clear_cache(doctype="Salary Slip")
 		frappe.db.set_single_value("Payroll Settings", "email_salary_slip_to_employee", 0)
 		cls.company = frappe.get_doc("Company", COMPANY)
 		cls.structures = dict(
-			zip(vn_payroll.STRUCTURES, payroll_structure.make_structures(COMPANY), strict=True)
+			zip(vn_payroll.STRUCTURES, payroll_structure.make_structures(COMPANY, region=1), strict=True)
 		)
 		cls.payable = cls.company.default_payroll_payable_account
 		frappe.db.set_value("Account", cls.payable, "account_type", "Payable")
@@ -139,7 +145,7 @@ class TestPayrollStructure(IntegrationTestCase):
 				self.assertEqual(field.fieldtype, df["fieldtype"], (doctype, df["fieldname"]))
 				if df["fieldtype"] == "Currency":
 					self.assertEqual((field.permlevel, field.in_list_view), (PAY, 0), df["fieldname"])
-		formulas = vn_payroll.formulas(vn_payroll.latest())
+		formulas = vn_payroll.common_formulas(vn_payroll.latest())
 		for name, abbr, _kind, extra in SALARY_COMPONENTS:
 			component = frappe.get_doc("Salary Component", name)
 			self.assertEqual(component.salary_component_abbr, abbr)
@@ -153,17 +159,70 @@ class TestPayrollStructure(IntegrationTestCase):
 		self.assertEqual(settings.include_holidays_in_total_working_days, 0)
 		self.assertEqual(settings.process_payroll_accounting_entry_based_on_employee, 0)
 
-	def test_a_component_formula_hr_changed_is_put_back(self):
-		frappe.db.set_value("Salary Component", "Luong theo cong", "formula", "base")
-		payroll_structure.execute()
-		self.assertEqual(
-			frappe.db.get_value("Salary Component", "Luong theo cong", "formula"),
-			vn_payroll.formulas(vn_payroll.latest())["LTC"],
+	def test_component_formulas_and_flags_survive_repeated_setup(self):
+		from vet_hrm.setup import install
+
+		frappe.db.set_value(
+			"Salary Component", "Luong theo cong", {"formula": "base", "depends_on_payment_days": 1}
 		)
+		for setup in (payroll_structure.execute, install):
+			setup()
+			self.assertEqual(
+				tuple(
+					frappe.db.get_value(
+						"Salary Component", "Luong theo cong", ["formula", "depends_on_payment_days"]
+					)
+				),
+				("base", 1),
+			)
+
+	def test_structure_creation_requires_a_verified_policy_before_any_write(self):
+		before = frappe.db.count("Salary Structure")
+		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
+			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+				payroll_structure.make_structures(COMPANY, region=1)
+		self.assertEqual(frappe.db.count("Salary Structure"), before)
+		with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			payroll_structure.make_structures(COMPANY)
+
+	def test_stored_structure_cannot_bypass_the_policy_guard(self):
+		person = self._person(0, random.Random(10))
+		slip = frappe.get_doc(
+			{
+				"doctype": "Salary Slip",
+				"employee": person.employee,
+				"company": COMPANY,
+				"salary_structure": self.structures[person.regime],
+				"currency": "VND",
+				"exchange_rate": 1,
+				"payroll_frequency": "Monthly",
+				"start_date": START,
+				"end_date": END,
+				"posting_date": END,
+				"custom_vn_payroll_region": 1,
+				**person.days,
+			}
+		)
+		before = frappe.db.count("Salary Slip")
+		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
+			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+				slip.insert()
+		self.assertEqual(frappe.db.count("Salary Slip"), before)
+		slip.custom_vn_payroll_region = 0
+		with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			slip.insert()
+		slip.custom_vn_payroll_region = 1
+		slip.insert()
+		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
+			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+				slip.save()
+			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+				slip.submit()
+		self.assertEqual(frappe.db.get_value("Salary Slip", slip.name, "docstatus"), 0)
 
 	def test_structures_are_made_once_with_the_period_formulas(self):
-		self.assertEqual(payroll_structure.make_structures(COMPANY), list(self.structures.values()))
-		formulas = vn_payroll.formulas(START)
+		self.assertEqual(payroll_structure.make_structures(COMPANY, region=1), list(self.structures.values()))
+		formulas = vn_payroll.formulas(START, region=1)
 		for regime, name in self.structures.items():
 			doc = frappe.get_doc("Salary Structure", name)
 			self.assertEqual((doc.docstatus, doc.company), (1, COMPANY))
@@ -229,6 +288,7 @@ class TestPayrollStructure(IntegrationTestCase):
 					| person.days
 					| {"custom_vn_insured": person.insured, "custom_vn_dependants": person.dependants},
 					person.earnings,
+					region=1,
 				)
 				| person.earnings
 				| person.deductions
