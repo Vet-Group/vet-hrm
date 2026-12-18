@@ -163,6 +163,13 @@ FIELDS = {
 			"taxable_earnings_till_date",
 			"tax_deducted_till_date",
 			"max_benefits",
+			# vet_hrm's own custom fields (`vet_hrm.payroll.fields`): the insured wage and the allowances.
+			"custom_vn_si_base",
+			"custom_vn_lunch",
+			"custom_vn_childcare",
+			"custom_vn_housing",
+			"custom_vn_other_allowance",
+			"custom_vn_responsibility",
 		)
 	},
 	"Additional Salary": {PAY: ("amount",)},
@@ -179,6 +186,13 @@ FIELDS = {
 	"Leave Encashment": {PAY: ("encashment_amount", "paid_amount")},
 	"Employee Incentive": {PAY: ("incentive_amount",)},
 	"Retention Bonus": {PAY: ("bonus_amount",)},
+	# Salary-derived cost rates: an employee's hourly cost reveals their pay. The billing fields of the same DocTypes are
+	# prices charged to customers, not pay, and stay open.
+	"Activity Cost": {PAY: ("costing_rate",)},
+	"Timesheet": {PAY: ("total_costing_amount", "base_total_costing_amount")},
+	"Timesheet Detail": {PAY: ("costing_rate", "costing_amount", "base_costing_rate", "base_costing_amount")},
+	# The amount of an advance on pay (vet_hrm's own DocType: the field is at level 8 in its definition).
+	"VET Salary Advance": {PAY: ("amount",)},
 }
 
 # Employee keeps no pay or bank value: any reader of an Employee record reads its Version rows, which have no field
@@ -203,6 +217,11 @@ REPORT_ROLES = {
 	"Employee Advance Summary": _PAY_READERS,
 	# Joins Salary Slip despite declaring Timesheet as its reference DocType.
 	"Project Profitability": HR,
+	# Over Timesheet, which now holds cost fields at level 8: these two show hours and billing, never the cost, so they
+	# keep the roles they come with, less the employee roles (no report listed here is open to them).
+	"Daily Timesheet Summary": ("Projects User", "HR User", "Manufacturing User", "Accounts User"),
+	"Timesheet Billing Summary": ("Projects User", "Accounts User", "Manufacturing User", "HR User"),
+	"Employee Hours Utilization Based On Timesheet": HR,
 	"Salary Register": _PAY_READERS,
 	"Salary Payments Based On Payment Mode": _PAY_READERS,
 	"Income Tax Computation": _PAY_READERS,

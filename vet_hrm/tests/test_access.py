@@ -86,7 +86,8 @@ PUBLIC_EMPLOYEE_FIELDS = {
 	"salary_currency",
 }
 # Currency fields of a DocType with an Employee link that are not an employee's pay: company costs and expenses, assets,
-# recruitment ranges. The cost rates (Activity Cost, Timesheet) reveal pay and wait for the owner's decision.
+# recruitment ranges, and the billing fields of Activity Cost and Timesheet (prices charged to customers). The cost
+# rates of those DocTypes reveal pay: they are listed at the pay level in `access_fields`, not exempt here.
 NOT_PAY_MONEY = {
 	"Activity Cost",
 	"Asset",
@@ -311,7 +312,8 @@ class TestAccess(IntegrationTestCase):
 				frappe.get_all("Custom DocPerm", {"parent": doctype, "permlevel": level}, pluck="role")
 			)
 			self.assertIn("HR Manager", roles, f"{doctype} level {level}")
-			self.assertNotIn(A.VIEWER, roles, f"{doctype} level {level}")
+			if A.VIEWER not in A.LEVEL_ROLES[level]:  # the viewer reads pay (level 8) and nothing else
+				self.assertNotIn(A.VIEWER, roles, f"{doctype} level {level}")
 
 	def test_employee_users_read_no_slip_assignment_or_grievance(self):
 		for user in (LIMITED, OPEN, SELF_SERVICE):
