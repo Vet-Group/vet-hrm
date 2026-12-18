@@ -1,0 +1,226 @@
+import copy
+import json
+import re
+from datetime import date
+
+import pytest
+
+from vet_hrm import lark_fields as F
+from vet_hrm import lark_map as M
+from vet_hrm.tests import fake_lark_dump as fake
+
+CONFIG = {"company": "ERP Test Co"}
+
+
+@pytest.fixture
+def planned(tmp_path):
+	dump = M.load_dump(fake.write_dump(tmp_path))
+	return M.plan(dump, M.config(CONFIG, date(2026, 12, 18)))
+
+
+def by_key(rows, key="custom_lark_legacy_key"):
+	return {row[key]: row for row in rows}
+
+
+def test_load_drops_fields_outside_the_allow_list(tmp_path):
+	dump = M.load_dump(fake.write_dump(tmp_path))
+	assert dump["dropped_fields"] == 1
+	for table_id, records in dump["tables"].items():
+		for record in records:
+			assert set(record["fields"]) <= set(F.ALLOW[table_id])
+
+
+def test_load_refuses_a_dump_without_meta_another_version_or_a_table(tmp_path):
+	folder = fake.write_dump(tmp_path / "a")
+	(folder / "_meta.json").unlink()
+	with pytest.raises(ValueError, match=r"no _meta\.json"):
+		M.load_dump(folder)
+	folder = fake.write_dump(tmp_path / "b")
+	(folder / "_meta.json").write_text(json.dumps({"dumped_at": fake.DUMPED_AT, "allow_list_version": 0}))
+	with pytest.raises(ValueError, match="allow-list version"):
+		M.load_dump(folder)
+	folder = fake.write_dump(tmp_path / "c")
+	(folder / f"{F.LEAVE}.json").unlink()
+	with pytest.raises(ValueError, match=F.LEAVE):
+		M.load_dump(folder)
+
+
+@pytest.mark.parametrize(
+	("value", "expected"),
+	[
+		("2026-01-05", date(2026, 1, 5)),
+		("2026/01/05", date(2026, 1, 5)),
+		("2026-01-05 23:30:00", date(2026, 1, 5)),
+		("2026-01-05T18:00:00Z", date(2026, 1, 6)),  # 01:00 the next day in Asia/Bangkok
+		(1767546000000, date(2026, 1, 5)),  # epoch ms of 2026-01-05 00:00 +07:00
+		("1767546000000", date(2026, 1, 5)),
+		([{"type": "text", "text": "2026-01-05"}], date(2026, 1, 5)),
+		("", None),
+		(None, None),
+		("not a date", None),
+	],
+)
+def test_day(value, expected):
+	assert M.day(value) == expected
+
+
+def test_cells():
+	assert M.text([{"type": "text", "text": "Phòng "}, {"type": "text", "text": "A"}]) == "Phòng A"
+	assert M.text(["A", "B"]) == "A, B"
+	assert M.text({"text": "x"}) == "x"
+	assert M.text(3.0) == "3"
+	assert M.number("1,5") == 15.0 and M.number("") is None and M.number("x") is None
+	assert M.link_ids([{"id": "recA"}, "recB", {"record_id": "recC"}]) == ["recA", "recB", "recC"]
+	assert M.link_ids({"link_record_ids": ["recD"]}) == ["recD"]
+	assert M.link_ids("NV-T001") == []
+	assert M.email(" A@B.test ") == "a@b.test" and M.email("no mail") is None
+
+
+def test_config_defaults_and_checks():
+	conf = M.config({}, date(2026, 12, 18))
+	assert conf == {
+		"company": None,
+		"companies": {},
+		"transfer_status": "Active",
+		"leave_type": "Phép năm",
+		"year": 2026,
+		"holiday_list_name": "VET 2026",
+	}
+	assert M.config({"company": "C"}, date(2026, 12, 18))["companies"] == dict.fromkeys(M.LARK_COMPANIES, "C")
+	assert M.config({"company": "C", "companies": {"X": "D"}}, date(2026, 12, 18))["companies"] == {"X": "D"}
+	with pytest.raises(ValueError, match="transfer_status"):
+		M.config({"transfer_status": "Gone"}, date(2026, 12, 18))
+	with pytest.raises(ValueError, match="companies"):
+		M.config({"companies": ["x"]}, date(2026, 12, 18))
+
+
+def test_employees(planned):
+	employees = by_key(planned["employees"])
+	a = employees[f"{F.EMPLOYEES}:recEmpTA"]
+	assert a["employee_number"] == "NV-T001"
+	assert (a["gender"], a["date_of_birth"], a["date_of_joining"]) == ("Female", "1990-02-03", "2020-01-06")
+	assert (a["company"], a["custom_lark_company"], a["status"], a["relieving_date"]) == (
+		"ERP Test Co",
+		fake.LARK_COMPANY,
+		"Active",
+		None,
+	)
+	# Position from the latest table 21 row.
+	assert (a["department_name"], a["designation"], a["branch"], a["employment_type"]) == (
+		fake.DEPARTMENT,
+		fake.DESIGNATION,
+		fake.BRANCH,
+		"Chính thức",
+	)
+	assert (a["marital_status"], a["personal_email"], a["custom_vn_dependants"]) == (
+		"Married",
+		"test.a@example.test",
+		1,
+	)
+	b = employees[f"{F.EMPLOYEES}:recEmpTB"]
+	# "Bác" falls back on the gender lookup; the joining date on the first signing date of table 21.
+	assert (b["gender"], b["date_of_joining"], b["status"], b["relieving_date"]) == (
+		"Male",
+		"2024-05-01",
+		"Left",
+		"2026-06-30",
+	)
+	assert b["marital_status"] == "Single"
+	assert planned["report"]["skipped"]["employees"] == [
+		{"record": f"{F.EMPLOYEES}:recEmpTC", "reasons": ["date_of_birth", "company"]}
+	]
+	assert planned["report"]["unmapped_companies"] == [fake.UNKNOWN_COMPANY]
+
+
+def test_a_left_employee_without_relieving_date_and_a_transfer():
+	conf = M.config({**CONFIG, "transfer_status": "Left"}, date(2026, 12, 18))
+	record = copy.deepcopy(fake.TABLES[F.EMPLOYEES][2])
+	record["fields"].update({"4M_Ngày sinh": "1990-01-01"})
+	rows = [{"company": fake.LARK_COMPANY, "signed": date(2025, 6, 1)}]
+	values, reasons = M.employee(record, rows, conf)
+	assert values["status"] == "Left" and reasons == ["relieving_date"]
+	record["fields"]["4M_Tình trạng LV hiện tại"] = "Không rõ"
+	assert M.employee(record, rows, conf)[1] == ["status"]
+
+
+def test_masters(planned):
+	assert planned["departments"] == [(fake.DEPARTMENT, "ERP Test Co")]
+	assert planned["designations"] == [fake.DESIGNATION]
+	assert planned["branches"] == [fake.BRANCH]
+	assert planned["employment_types"] == ["Chính thức"]
+
+
+def test_dependants_and_contracts(planned):
+	assert planned["dependants"] == {
+		f"{F.EMPLOYEES}:recEmpTA": [
+			{
+				"lark_legacy_key": f"{F.DEPENDANTS}:recDepTA1",
+				"full_name": "Test Dependant A1",
+				"relation": "Con trai",
+				"birth_date": "2015-05-05",
+				"tax_id": "TAXFAKE0001",
+				"registered_from": "2024-01-01",
+				"registered_to": None,
+			}
+		]
+	}
+	contracts = by_key(planned["contracts"], "lark_legacy_key")
+	first = contracts[f"{F.CONTRACTS}:recConTA1"]
+	assert first["employee_key"] == f"{F.EMPLOYEES}:recEmpTA"
+	assert (first["contract_number"], first["contract_type"], first["status"]) == (
+		"VB11",
+		"Thử việc",
+		M.CONTRACT_EXPIRED,
+	)
+	assert contracts[f"{F.CONTRACTS}:recConTA2"]["status"] == M.CONTRACT_ACTIVE
+	skipped = planned["report"]["skipped"]
+	assert skipped["contracts"] == [{"record": f"{F.CONTRACTS}:recConTB1", "reasons": ["contract_type"]}]
+	assert skipped["dependants"] == [{"record": f"{F.DEPENDANTS}:recDepTX", "reasons": ["employee"]}]
+
+
+def test_holidays(planned):
+	assert planned["holidays"] == [
+		{"holiday_date": "2026-01-01", "description": "Tết Dương lịch", "is_half_day": 0},
+		{"holiday_date": "2026-12-25", "description": "Ngày thử (7/11)", "is_half_day": 0},
+		{"holiday_date": "2026-12-26", "description": "Ngày thử (7/11)", "is_half_day": 1},  # a Saturday
+	]
+
+
+def test_leave(planned):
+	leave = by_key(planned["leave"])
+	a = leave[f"{F.LEAVE}:recLeaveTA"]
+	# 12 months since the official contract of 2025-03-01, one for more than five years, two extra days.
+	assert (a["new_leaves_allocated"], a["used"], a["from_date"], a["to_date"]) == (
+		15,
+		1,
+		"2026-01-01",
+		"2026-12-31",
+	)
+	assert leave[f"{F.LEAVE}:recLeaveTB"]["new_leaves_allocated"] == 12
+	assert planned["report"]["leave_other_years"] == 1
+	assert planned["report"]["leave_accrual_differs_from_lark"] == 1
+
+
+def test_accrued_days():
+	as_of = date(2026, 6, 15)
+	assert M.accrued_days(2026, None, date(2025, 1, 1), as_of) == 0
+	assert M.accrued_days(2026, date(2026, 4, 20), date(2026, 3, 1), as_of) == 3  # April to June
+	assert (
+		M.accrued_days(2026, date(2019, 1, 1), date(2021, 6, 15), as_of) == 6
+	)  # exactly five years: no bonus
+	assert M.accrued_days(2026, date(2019, 1, 1), date(2021, 6, 14), as_of) == 7
+
+
+def test_the_report_holds_no_personal_value(planned):
+	text = json.dumps(planned["report"], ensure_ascii=False, default=str)
+	assert not [value for value in fake.PEOPLE if value.casefold() in text.casefold()]
+	assert "@" not in text
+	assert not re.search(r"\d{9,}", text)
+	assert "NV-T00" not in text
+
+
+def test_without_a_company_every_employee_is_skipped(tmp_path):
+	dump = M.load_dump(fake.write_dump(tmp_path))
+	planned = M.plan(dump, M.config({}, date(2026, 12, 18)))
+	assert planned["employees"] == []
+	assert all("company" in row["reasons"] for row in planned["report"]["skipped"]["employees"])
