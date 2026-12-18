@@ -22,4 +22,5 @@ SAVE_GUARDS = {
 		"validate": ("vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"),
 		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
 	},
+	"Salary Slip": {"validate": ("vet_hrm.patches.payroll_structure.refuse_unverified_payroll",)},
 }

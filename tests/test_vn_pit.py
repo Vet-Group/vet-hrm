@@ -1,3 +1,4 @@
+import math
 import random
 from datetime import date
 
@@ -13,9 +14,19 @@ def run(formula, **data):
 	# Our own formula strings, evaluated the way hrms evaluates a Salary Component formula (component abbreviations
 	# and slip fields as names; a component missing from the structure reads as 0).
 	names = dict.fromkeys(
-		("TC", "PCAN", "BHXH", "BHYT", "BHTN", "custom_vn_dependants", "custom_vn_pit_commitment"), 0
+		(
+			"TC",
+			"PCAN",
+			"PCAN_LSC",
+			"BHXH",
+			"BHYT",
+			"BHTN",
+			"custom_vn_dependants",
+			"custom_vn_pit_commitment",
+		),
+		0,
 	)
-	return eval(formula, {"round": round, "max": max, "min": min}, names | data)
+	return eval(formula, {"floor": math.floor, "max": max, "min": min}, names | data)
 
 
 @pytest.mark.parametrize(

@@ -14,6 +14,9 @@ vet_hrm.patches.lark_import_setup
 # --- hr reminders off (begin) ---
 vet_hrm.patches.turn_off_hr_reminders
 # --- hr reminders off (end) ---
+# --- payroll structure (begin) ---
+vet_hrm.patches.payroll_structure
+# --- payroll structure (end) ---
 # --- requests (begin) ---
 vet_hrm.patches.requests_setup
 # --- requests (end) ---

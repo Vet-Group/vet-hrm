@@ -98,6 +98,73 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   picked. When `vn_pit.RULES` gets a new entry, ship a patch that updates the components and make a new structure and
   assignment from that date.
 
+## Payroll structure
+
+**Not production-ready.** Candidate statutory figures are not authorization to calculate pay. No reviewed payroll
+policy ships yet: `vn_payroll.VERIFIED_POLICIES` is empty. Structure creation and VET Salary Slip validation fail
+closed for an unverified period or a cleared/unverified region, including slips using previously stored formulas.
+The server-owned `vet_hrm_payroll_companies` site-config list defines covered companies; every slip in that scope
+is checked even if all structure/component labels change. Structure creation requires enrollment. Unrelated-company
+slips without VET components are unaffected. There is no test-mode bypass or user-settable approval flag. The tests
+explicitly inject bounded synthetic policies; green arithmetic tests do not verify law.
+
+- `vet_hrm/vn_payroll.py` separates reference candidates (with source/TODO comments) from reviewed, date-bounded
+  policies. `formulas`, `caps`, `contribution` and `evaluate` require a reviewed period and explicit region.
+- Region: `vn_payroll.PAYROLL_REGION` is the one setting: provisional region II, accounting to confirm (owner
+  decision 2026-12-18; the only workplace is in Nha Trang, region II under Decree 293/2025 Annex item 24, and the
+  owner wants the lowest lawful contribution; unchanged from 2027-01-01 under Decree 399/2026/ND-CP, whose Article 3.1
+  minimum wages are in `RULES`). It is the default of the slip field `custom_vn_payroll_region`, so queued Payroll Entry
+  slips get it, and of `make_structures`. The field default is written by the one-time patch: changing the region
+  later needs a patch that updates the field and new structures for the new region.
+- `vet_hrm/payroll/fields.py` defines `SLIP_FIELDS`, including `custom_vn_payroll_region`, and SSA amount fields at
+  level 8 without list/search exposure. `custom_vn_stage_code` supports attendance and insurance, not proof of the
+  legal tax regime: contract duration and residency must determine that regime before production use.
+- `payroll_structure` runs once as a patch and at install, not on every migrate. Repeating it preserves existing
+  component formulas and flags. It creates missing components without unverified insurance formulas and does not
+  create structures automatically. Submitted structures are left untouched.
+- After statutory and business-policy review, `payroll_structure.make_structures(company, day, region)` creates the
+  two date-and-region-specific structures. Existing structure formulas must match that period and region, and
+  incompatible component flags cause refusal rather than silently changing HR configuration. It currently works for January 2027 and region II only (the one entry of `VERIFIED_POLICIES`). Component accounts remain accounting's.
+- Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
+  Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
+  region must also reach every draft before validation**. The field default `PAYROLL_REGION` supplies it.
+- `vn_payroll.insured(...)`: official staff only, uninsured when 14 or more standard days are unpaid. The days of a
+  salary row that starts in the month count only with `joiner=True` (a new joiner); a later row, such as a raise, never
+  shortens the month. HR's flag wins either way.
+- Employer contributions, TNTT and PIT (TNCN, TNCN10) are memo lines, excluded from both totals and accounts. PIT is
+  for reference only (owner decision 2026-12-18): accounting withholds and files it in MISA AMIS, and the slip's net
+  pay never deducts it. The validation still recomputes and checks its amount.
+- One validation boundary runs on every covered slip save and submit (`refuse_unverified_payroll`): reviewed policy
+  for the period and region; structure company, exact earning and deduction order, component identity, empty
+  conditions, period formulas and flags; live Salary Component metadata; then the saved lines. Statutory deductions
+  (insurance, TNTT, TNCN, TNCN10, employer memo) are recomputed from the final earnings with the same context hrms
+  uses, so an Additional Salary that replaces one is refused. Approved earning, advance and clawback Additional
+  Salary stays allowed. A covered slip takes only VET components, one row each: hrms evaluates formulas against only
+  the last row of a repeated component.
+
+### Outstanding payroll requirements (release blockers, not dropped scope)
+
+- Insurance rates, caps, base salary and the regional minimum wages are read in primary sources for January 2027,
+  region II, and that one policy is verified (`vn_payroll.policy(date(2027, 1, 1), date(2027, 1, 31), (2,))`). From
+  2027-02-01 the occupational accident fund is 0.3 % (Decree 424/2026/ND-CP, until 2027-12-31, then 0.5 % again); that
+  period has its own `RULES` row and is **not** promoted, and a policy cannot span two rule rows. Laws 52/2026/QH16 and
+  53/2026/QH16 amend the social insurance and employment laws from 2027-03-01: re-check them before approving any month
+  from then. The 2028 base salary and minimum wages are unknown. Map the actual work location to a region.
+- Union member fee is not deducted (owner decision). If it is enabled later it is 0.5 % of the social insurance
+  salary, at most 10 % of the base salary (Decision 61/QD-TLD, from 2025-07-01, trade-union members of private companies).
+- Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
+  insufficient; non-resident withholding must not silently use resident rules.
+- Qualified cash-uniform exemption with the annual cap/pro-rata allowance is still missing. PCK must not be presumed
+  all uniform, but taxing the whole allowance is not an accepted replacement either; explicit qualifying inputs and
+  tracking are needed.
+- The access baseline integration and production queued-run orchestration are pending.
+
+Closed by owner decision (2026-12-18, accounting to reconfirm): no employee union fee is collected, so the app has no
+union-fee deduction. The employer union levy memo line (`KPCD_DN`) is separate and its rate stays TODO-verify.
+
+Historical parallel-run overrides, automatic mid-month splitting, filing and payment orchestration are outside this
+structure patch under the cutover plan; the requirements above are not.
+
 ## Lark profile import
 
 HR profiles come from the Lark Base HRM until the cutover: departments, designations, employees with their current

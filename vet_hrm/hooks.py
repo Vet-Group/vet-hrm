@@ -55,5 +55,9 @@ doc_events = {
 		"validate": ["vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"],
 		"before_submit": "vet_hrm.requests.guards.approved_leave",
 	},  # requests
+	# Payroll policy: check and refuse only; no writes during another app's save.
+	"Salary Slip": {
+		"validate": "vet_hrm.patches.payroll_structure.refuse_unverified_payroll"
+	},  # payroll structure
 }
 # --- save guards (end) ---
