@@ -9,7 +9,7 @@ import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.permissions import add_permission, update_permission_property
 
-from vet_hrm import vn_pit
+from vet_hrm import checkin, vn_pit
 
 EMPLOYEE_FIELDS = {
 	"Employee": [
@@ -174,3 +174,4 @@ def install():
 				**extra,
 			}
 		).insert(ignore_permissions=True)
+	checkin.install()  # check-in

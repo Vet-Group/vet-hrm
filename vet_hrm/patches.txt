@@ -14,3 +14,6 @@ vet_hrm.patches.lark_import_setup
 # --- hr reminders off (begin) ---
 vet_hrm.patches.turn_off_hr_reminders
 # --- hr reminders off (end) ---
+# --- check-in (begin) ---
+vet_hrm.patches.checkin_setup
+# --- check-in (end) ---
