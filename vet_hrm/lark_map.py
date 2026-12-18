@@ -7,6 +7,7 @@ table of `lark_fields.ALLOW`. Any field outside the allow-list is dropped on loa
 The plan's report holds counts and record ids only: never a person's name, e-mail, phone or number.
 """
 
+import collections
 import json
 import os
 import re
@@ -219,8 +220,12 @@ def iso(value: date | None) -> str | None:
 	return value.isoformat() if value else None
 
 
+MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
 def email(value) -> str | None:
-	address = text(value).lower()
+	# lark-cli renders an email cell as a markdown link, "[a@b.c](mailto://a@b.c)": keep the link text.
+	address = MARKDOWN_LINK.sub(r"\1", text(value)).lower()
 	return address if EMAIL.fullmatch(address) else None
 
 
@@ -450,6 +455,9 @@ def leave(
 # ---------------------------------------------------------------- plan
 
 
+NOT_BLOCKING = {"personal_email_invalid", "company_email_invalid"}
+
+
 def plan(dump: dict, conf: dict) -> dict:
 	"""Everything the import writes, as plain values, with the skipped records and their reasons."""
 	as_of = dump["dumped_at"].astimezone(TZ).date()
@@ -472,7 +480,7 @@ def plan(dump: dict, conf: dict) -> dict:
 				unmapped.add(lark_company)
 
 	rows_of, employee_of = history(dump)
-	employees, joined_of, relieved_of = [], {}, {}
+	employees, joined_of, relieved_of, emptied = [], {}, {}, collections.Counter()
 	for record in tables[F.EMPLOYEES]:
 		rows = rows_of.get(record["record_id"], [])
 		values, reasons = employee(record, rows, conf, as_of)
@@ -484,8 +492,10 @@ def plan(dump: dict, conf: dict) -> dict:
 		relieved_of[record["record_id"]] = (
 			date.fromisoformat(values["relieving_date"]) if values["relieving_date"] else None
 		)
-		if reasons:
-			skip("employees", F.EMPLOYEES, record["record_id"], reasons)
+		# A bad e-mail address is left empty (and counted), it does not keep the employee out.
+		emptied.update(r for r in reasons if r in NOT_BLOCKING)
+		if blocking := [r for r in reasons if r not in NOT_BLOCKING]:
+			skip("employees", F.EMPLOYEES, record["record_id"], blocking)
 		else:
 			employees.append(values)
 
@@ -545,6 +555,7 @@ def plan(dump: dict, conf: dict) -> dict:
 			"read": {table_id: len(records) for table_id, records in tables.items()},
 			"unmapped_companies": sorted(unmapped),  # Lark company names: organisations, not people
 			"dropped_departments": dropped_departments,  # no name, or a company not mapped
+			"employee_values_emptied": dict(emptied),  # imported without the value Lark holds
 			"leave_other_years": other_years,
 			"leave_accrual_differs_from_lark": differs,
 			"leave_used_exceeds_allocation": capped,  # record ids and day counts only
