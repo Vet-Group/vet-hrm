@@ -1,0 +1,46 @@
+[project]
+name = "vet_hrm"
+authors = [
+    { name = "VET Group" }
+]
+description = "HRM and payroll of VET Group on frappe/hrms, with Vietnamese payroll rules"
+requires-python = ">=3.14"
+readme = "README.md"
+dynamic = ["version"]
+dependencies = [
+    # "frappe~=16.0.0" # Installed and managed by bench.
+]
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+# Read by bench: the Frappe and ERPNext versions of infra/versions.env in erp (FRAPPE_REF, ERPNEXT_REF), up to the
+# next major, and the hrms release tried with them (plans/261218-1140-hrms-vn-pit-spike of erp). What this app needs of
+# vet_erp is the contract version that vet_hrm/vet_contract.py declares (CONTRACT); .github/erp-ref names the erp
+# release tag this app is tested against.
+[tool.bench.frappe-dependencies]
+frappe = ">=16.63.1,<17.0.0"
+erpnext = ">=16.62.0,<17.0.0"
+hrms = ">=16.61.0,<17.0.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "I", "UP", "B", "RUF"]
+ignore = [
+    "E501", # line too long
+    "W191", # indentation contains tabs
+]
+typing-modules = ["frappe.types.DF"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "tab"
+docstring-code-format = true

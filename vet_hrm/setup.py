@@ -1,0 +1,110 @@
+"""Install-time payroll setup: the Employee fields and the salary components the Vietnamese payroll needs.
+
+Safe to run again: it creates what is missing and leaves what exists. Accounts and salary structures stay per company
+and are set up by HR, not here.
+"""
+
+import frappe
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+from vet_hrm import vn_pit
+
+EMPLOYEE_FIELDS = {
+	"Employee": [
+		{
+			"fieldname": "custom_vn_dependants",
+			"label": "Số người phụ thuộc",
+			"fieldtype": "Int",
+			"insert_after": "marital_status",
+			"non_negative": 1,
+			"description": "Người phụ thuộc đã đăng ký giảm trừ gia cảnh",
+		},
+		{
+			"fieldname": "custom_vn_pit_commitment",
+			"label": "Đã nộp cam kết (không khấu trừ 10%)",
+			"fieldtype": "Check",
+			"insert_after": "custom_vn_dependants",
+		},
+	]
+}
+
+_LATEST = vn_pit.latest()
+
+# name, abbr, type, extra fields. Insurance depends on the company's caps, so its formulas live in the salary
+# structure; the taxable income and tax formulas come from vn_pit. A structure uses either TNCN (contract of 3 months
+# or more) or TNCN10 (no contract or under 3 months), never both.
+SALARY_COMPONENTS = (
+	("BHXH NLD", "BHXH", "Deduction", {}),
+	("BHYT NLD", "BHYT", "Deduction", {}),
+	("BHTN NLD", "BHTN", "Deduction", {}),
+	# A memo line: shown on the slip, out of the totals and out of the ledger. It must come before TNCN.
+	(
+		"Thu nhap tinh thue",
+		"TNTT",
+		"Deduction",
+		{
+			"do_not_include_in_total": 1,
+			"do_not_include_in_accounts": 1,
+			"amount_based_on_formula": 1,
+			"formula": vn_pit.taxable_formula(_LATEST),
+			"description": "Thu nhập tính thuế tháng, chỉ để xem; không cộng vào tổng, không hạch toán.",
+		},
+	),
+	(
+		"Thue TNCN",
+		"TNCN",
+		"Deduction",
+		{
+			"amount_based_on_formula": 1,
+			"formula": vn_pit.pit_formula(_LATEST),
+			"description": "Thuế TNCN theo biểu lũy tiến tháng, cho hợp đồng từ 3 tháng.",
+		},
+	),
+	(
+		"Thue TNCN 10%",
+		"TNCN10",
+		"Deduction",
+		{
+			"amount_based_on_formula": 1,
+			"formula": vn_pit.withholding_formula(),
+			"description": "Khấu trừ 10% cho người không ký hợp đồng hoặc hợp đồng dưới 3 tháng.",
+		},
+	),
+	("Phu cap an trua", "PCAN", "Earning", {"description": "Tiền ăn giữa ca trả bằng tiền."}),
+	# Overtime and night work within the labour-law limits are exempt from 2026 (Law 109 Article 4 clause 8); only a
+	# part above the legal limit is taxable (Decree 253 Article 26 clause 3), so it is paid on its own component.
+	(
+		"Tang ca",
+		"TC",
+		"Earning",
+		{"description": "Tăng ca, làm đêm trong giới hạn luật lao động: miễn thuế."},
+	),
+	(
+		"Tang ca vuot gioi han",
+		"TCVG",
+		"Earning",
+		{"description": "Phần tăng ca vượt mức luật cho phép: chịu thuế."},
+	),
+)
+
+
+def install():
+	# update=True puts the labels back if HR edited them.
+	create_custom_fields(EMPLOYEE_FIELDS, update=True)
+	for name, abbr, kind, extra in SALARY_COMPONENTS:
+		if frappe.db.exists("Salary Component", name):
+			continue
+		if frappe.db.exists("Salary Component", {"salary_component_abbr": abbr}):
+			# HR already uses this abbreviation for another component: leave theirs, the formulas need a rename.
+			frappe.log_error(f"vet_hrm: abbreviation {abbr} is taken, {name} not created", "vet_hrm setup")
+			continue
+		frappe.get_doc(
+			{
+				"doctype": "Salary Component",
+				"salary_component": name,
+				"salary_component_abbr": abbr,
+				"type": kind,
+				"depends_on_payment_days": 0,
+				**extra,
+			}
+		).insert(ignore_permissions=True)
