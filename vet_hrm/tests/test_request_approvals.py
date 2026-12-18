@@ -185,7 +185,9 @@ class TestLeaveGuard(ApprovalCase):
 		self.leave(
 			from_date="2027-01-01", to_date="2027-01-04", half_day=1, half_day_date="2027-01-04"
 		).insert(ignore_permissions=True)
-		self.leave(half_day=1, half_day_date="2027-01-02").insert(ignore_permissions=True)
+		self.leave(
+			from_date="2027-01-09", to_date="2027-01-09", half_day=1, half_day_date="2027-01-09"
+		).insert(ignore_permissions=True)
 		self.leave(
 			leave_type="Không lương",
 			custom_request_type="Nghỉ việc riêng không hưởng lương",
@@ -194,10 +196,17 @@ class TestLeaveGuard(ApprovalCase):
 		).insert(ignore_permissions=True)
 
 	def test_a_full_day_range_over_saturdays_deducts_the_half_day_it_names(self):
-		week = {"custom_request_type": rules.OVER_3_DAYS, "from_date": "2027-01-11", "to_date": "2027-01-16"}
-		whole = self.leave(**week).insert(ignore_permissions=True)
+		kind = rules.OVER_3_DAYS
+		whole = self.leave(custom_request_type=kind, from_date="2027-01-11", to_date="2027-01-16").insert(
+			ignore_permissions=True
+		)
 		half = self.leave(
-			half_day=1, half_day_date="2027-01-16", custom_session=rules.MORNING, **week
+			custom_request_type=kind,
+			from_date="2027-01-18",
+			to_date="2027-01-23",
+			half_day=1,
+			half_day_date="2027-01-23",
+			custom_session=rules.MORNING,
 		).insert(ignore_permissions=True)
 		self.assertEqual((whole.total_leave_days, half.total_leave_days), (6, 5.5))
 
@@ -432,7 +441,9 @@ class TestTransitionSafety(ApprovalCase):
 		own = self.request(as_user=HR, kind=RESIGN, session=rules.FULL_DAY, employee=board)
 		self.act(HR, approval.send, REQUEST, own.name)
 		self.decide(frappe.get_doc(REQUEST, own.name), waiting_on=rules.CEO)
-		self.assertEqual(approval.deciders(frappe.get_doc(REQUEST, own.name)), [manager])
+		deciders = approval.deciders(frappe.get_doc(REQUEST, own.name))
+		self.assertIn(manager, deciders)
+		self.assertNotIn(BOARD, deciders)
 		with self.assertRaises(frappe.PermissionError):
 			self.act(BOARD, approval.approve, REQUEST, own.name)
 		self.assertEqual(self.act(manager, approval.approve, REQUEST, own.name), rules.APPROVED)

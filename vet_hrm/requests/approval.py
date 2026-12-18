@@ -217,7 +217,7 @@ def first_approver(employee: str) -> str | None:
 def deciders(doc) -> list[str]:
 	"""Who decides what `doc` waits on now. Nobody decides their own request: when the requester is the only one a
 	step names (the only holder of the board role at the CEO step, the only HR user at the HR step), the other enabled
-	HR Managers decide it (nobody does while the requester is the only HR Manager: grant the role to a second person)."""
+	HR Managers decide it (Administrator holds that role too, so a step never has nobody)."""
 	if doc.status != R.PENDING:
 		return []
 	if doc.doctype == ADVANCE:
