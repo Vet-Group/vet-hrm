@@ -9,7 +9,7 @@ hrms/ERPNext with a JSON report.
   Naming By" = "Employee Number" (the Employee id is the Lark staff code), site config `vet_hrm_import_allowed` on
   every site but a test run, and no user outside HR who reads every Employee (a User Permission on Employee limits
   one). Each step commits.
-- Steps: masters (departments, designations, branches, employment types, the leave type), employees with their
+- Steps: masters (departments, designations, branches, genders, employment types, the leave type), employees with their
   dependants, contracts, the holiday list of the year with its Holiday List Assignment to config `company`, leave
   allocations with one Leave Adjustment for the days used.
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
@@ -182,6 +182,9 @@ def masters(ctx: frappe._dict) -> None:
 		)
 	for name in plan["branches"]:
 		_master(ctx, "branches", "Branch", {"branch": name})
+	# A site set up without Frappe's setup wizard has no Gender records, and every Employee links one.
+	for name in sorted(set(lark_map.GENDER.values())):
+		_master(ctx, "genders", "Gender", {"gender": name})
 	for name in plan["employment_types"]:
 		_master(ctx, "employment_types", "Employment Type", {"employee_type_name": name})
 	if not frappe.db.exists("Leave Type", ctx.conf["leave_type"]):

@@ -240,6 +240,14 @@ class TestApply(LarkImportCase):
 		for step, result in again["steps"].items():
 			self.assertEqual(set(result) - {"unchanged"}, set(), step)
 
+	def test_a_site_without_genders_gets_them(self):
+		# A site set up without Frappe's setup wizard (staging, production) has no Gender records.
+		frappe.db.delete("Gender", {"name": ("in", ("Male", "Female"))})
+		summary = self.apply()
+		self.assertEqual(summary["errors"], 0, self.report.read_text(encoding="utf-8"))
+		self.assertEqual(summary["steps"]["genders"], {"created": 2})
+		self.assertEqual(summary["steps"]["employees"], {"created": 2})
+
 	def test_a_holiday_assignment_of_hr_for_the_year_is_left_alone(self):
 		other = frappe.get_doc(
 			{
