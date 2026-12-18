@@ -200,7 +200,7 @@ class TestPayrollStructure(IntegrationTestCase):
 		original = frappe.db.get_value("Salary Component", name, "depends_on_payment_days")
 		self.addCleanup(frappe.db.set_value, "Salary Component", name, "depends_on_payment_days", original)
 		frappe.db.set_value("Salary Component", name, "depends_on_payment_days", 1)
-		with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+		with self.assertRaises(frappe.ValidationError):
 			payroll_structure.make_structures(COMPANY, region=1)
 		self.assertEqual(frappe.db.get_value("Salary Component", name, "depends_on_payment_days"), 1)
 
@@ -247,7 +247,7 @@ class TestPayrollStructure(IntegrationTestCase):
 			}
 		)
 		# An uninsured slip must have zero SI, even if Additional Salary replaced it after formula evaluation.
-		with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+		with self.assertRaises(frappe.ValidationError):
 			slip.insert()
 
 	def test_regions_have_distinct_structures_and_stale_formulas_are_refused(self):
@@ -265,12 +265,51 @@ class TestPayrollStructure(IntegrationTestCase):
 	def test_structure_creation_requires_a_verified_policy_before_any_write(self):
 		before = frappe.db.count("Salary Structure")
 		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
-			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			with self.assertRaises(frappe.ValidationError):
 				payroll_structure.make_structures(COMPANY, region=1)
 		self.assertEqual(frappe.db.count("Salary Structure"), before)
 		# The default region II has no January 2027 minimum wage, even among the synthetic fixtures.
-		with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+		with self.assertRaises(frappe.ValidationError):
 			payroll_structure.make_structures(COMPANY)
+
+	def test_a_refusal_is_a_validation_message_not_a_server_error(self):
+		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				payroll_structure.make_structures(COMPANY, region=1)
+		self.assertNotIsInstance(caught.exception, vn_payroll.UnverifiedPayrollPolicy)
+		self.assertIn("not verified", str(caught.exception))
+
+	def test_pit_components_of_the_first_install_become_memo_lines(self):
+		legacy = {}
+		for abbr in payroll_structure.PIT_COMPONENTS:
+			name = next(n for n, a, _kind, _extra in SALARY_COMPONENTS if a == abbr)
+			formula = vn_payroll.common_formulas(vn_payroll.latest())[abbr]
+			legacy[name] = payroll_structure._legacy_formula(formula)
+			self.assertNotEqual(legacy[name], formula)
+		fields = [
+			"formula",
+			"do_not_include_in_total",
+			"do_not_include_in_accounts",
+			"is_income_tax_component",
+		]
+		original = {
+			name: frappe.db.get_value("Salary Component", name, fields, as_dict=True) for name in legacy
+		}
+		for name in original:
+			self.addCleanup(frappe.db.set_value, "Salary Component", name, original[name])
+		self.addCleanup(frappe.clear_cache, doctype="Salary Component")
+		first, second = legacy
+		for name, formula in legacy.items():
+			frappe.db.set_value(
+				"Salary Component",
+				name,
+				{"formula": formula, "do_not_include_in_total": 0, "do_not_include_in_accounts": 0},
+			)
+		frappe.db.set_value("Salary Component", second, "formula", "gross_pay * 0.1")  # HR's own change
+		payroll_structure.sync_components()
+		memo = ["do_not_include_in_total", "do_not_include_in_accounts", "is_income_tax_component"]
+		self.assertEqual([frappe.db.get_value("Salary Component", first, f) for f in memo], [1, 1, 1])
+		self.assertEqual([frappe.db.get_value("Salary Component", second, f) for f in memo[:2]], [0, 0])
 
 	def test_company_scope_survives_renamed_structures_and_components(self):
 		# Same formula, all display names changed: the old name-based guard returned before checking policy.
@@ -291,14 +330,14 @@ class TestPayrollStructure(IntegrationTestCase):
 			}
 		)
 		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
-			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			with self.assertRaises(frappe.ValidationError):
 				payroll_structure.refuse_unverified_payroll(doc)
 			doc.company = "Unrelated test company"
 			payroll_structure.refuse_unverified_payroll(doc)
 
 	def test_structure_creation_requires_server_owned_company_enrollment(self):
 		with patch.dict(frappe.conf, {"vet_hrm_payroll_companies": []}):
-			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			with self.assertRaises(frappe.ValidationError):
 				payroll_structure.make_structures(COMPANY, region=1)
 
 	def test_stored_structure_cannot_bypass_the_policy_guard(self):
@@ -321,19 +360,19 @@ class TestPayrollStructure(IntegrationTestCase):
 		)
 		before = frappe.db.count("Salary Slip")
 		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
-			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			with self.assertRaises(frappe.ValidationError):
 				slip.insert()
 		self.assertEqual(frappe.db.count("Salary Slip"), before)
 		slip.custom_vn_payroll_region = 0
-		with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+		with self.assertRaises(frappe.ValidationError):
 			slip.insert()
 		slip.custom_vn_payroll_region = 1
 		slip.insert()
 		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
-			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			with self.assertRaises(frappe.ValidationError):
 				slip.save()
 			slip.reload()
-			with self.assertRaises(vn_payroll.UnverifiedPayrollPolicy):
+			with self.assertRaises(frappe.ValidationError):
 				slip.submit()
 		self.assertEqual(frappe.db.get_value("Salary Slip", slip.name, "docstatus"), 0)
 

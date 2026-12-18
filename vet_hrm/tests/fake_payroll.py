@@ -41,18 +41,6 @@ def policies() -> tuple:
 
 	ends = (date(2026, 6, 30), date(2026, 12, 31), date(2027, 1, 31))
 	return tuple(
-		{
-			"from": candidate["from"],
-			"through": end,
-			"rates": {**candidate["employee"], **candidate["employer"]},
-			"caps": {
-				region: {
-					"BHXH": 20 * candidate["base_salary"],
-					"BHYT": 20 * candidate["base_salary"],
-					"BHTN": 20 * wage,
-				}
-				for region, wage in candidate["regional_minimum"].items()
-			},
-		}
+		payroll.policy(candidate["from"], end, tuple(candidate["regional_minimum"]))
 		for candidate, end in zip(payroll.RULES, ends, strict=True)
 	)

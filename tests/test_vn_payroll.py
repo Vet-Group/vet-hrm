@@ -1,4 +1,5 @@
 import ast
+import math
 import random
 from datetime import date
 
@@ -12,6 +13,7 @@ from vet_hrm.tests import fake_payroll as fake
 JUNE = date(2026, 6, 30)
 DEC = date(2026, 12, 31)
 JAN = date(2027, 1, 31)
+REVIEWED = P.VERIFIED_POLICIES  # before the fixture below replaces it
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +63,28 @@ def test_caps_by_period(day, si_hi, ui):
 	assert P.caps(day, region=1) == {"BHXH": si_hi, "BHYT": si_hi, "BHTN": ui}
 
 
+def test_every_reviewed_policy_is_built_from_the_labelled_rules():
+	# Passes with none approved yet; the first entry must be a `policy(...)` call, never typed figures.
+	for entry in REVIEWED:
+		assert entry == P.policy(entry["from"], entry["through"], tuple(entry["caps"]))
+
+
+def test_a_policy_cannot_name_a_region_without_a_minimum_wage():
+	with pytest.raises(KeyError):
+		P.policy(date(2027, 1, 1), JAN, (1, 2))
+
+
+def test_a_policy_missing_a_fund_refuses_instead_of_crashing(monkeypatch):
+	(entry,) = [e for e in fake.policies() if e["from"] == date(2027, 1, 1)]
+	for broken in (
+		{**entry, "rates": {k: v for k, v in entry["rates"].items() if k != "KPCD_DN"}},
+		{**entry, "caps": {1: {"BHXH": 1, "BHYT": 1}}},
+	):
+		monkeypatch.setattr(P, "VERIFIED_POLICIES", (broken,))
+		with pytest.raises(P.UnverifiedPayrollPolicy):
+			P.formulas(JAN, region=1)
+
+
 def test_a_region_without_a_known_minimum_wage_refuses():
 	assert P.caps(DEC, region=2)["BHTN"] == 94_600_000
 	with pytest.raises(ValueError):
@@ -80,7 +104,7 @@ def test_each_fund_is_capped_on_its_own_cap(abbr):
 	cap = P.caps(JAN, region=1)[P.CAP_OF[abbr]]
 	rate = P.rates(JAN, region=1)[abbr]
 	for si in (cap - 1000, cap, cap + 1000, 2 * cap):
-		assert P.contribution(si, abbr, JAN, region=1) == round(min(si, cap) * rate)
+		assert P.contribution(si, abbr, JAN, region=1) == math.floor(min(si, cap) * rate + 0.5)
 	assert P.contribution(2 * cap, abbr, JAN, region=1) == P.contribution(cap, abbr, JAN, region=1)
 
 
@@ -106,6 +130,14 @@ def test_formulas_equal_the_contribution_function():
 			assert out[abbr] == (P.contribution(si, abbr, JAN, region=1) if insured else 0), abbr
 
 
+def test_money_rounds_halves_up_in_the_formulas_and_the_functions():
+	# Python's round() gives 50,000 and 2 for these halves.
+	assert vn_pit.monthly_pit(1_000_010, DEC) == 50_001 == vn_pit.half_up(50_000.5)
+	insurance = {"custom_vn_si_base": 250, "custom_vn_insured": 1}  # 1 % of 250 is 2.5
+	assert P.evaluate("progressive", JAN, insurance, region=1)["BHTN"] == 3
+	assert P.contribution(250, "BHTN", JAN, region=1) == 3
+
+
 def test_an_empty_slip_gives_zero_without_failing():
 	for regime in P.STRUCTURES:
 		assert set(P.evaluate(regime, JAN, {}, region=1).values()) == {0}
@@ -121,8 +153,10 @@ def test_earnings_follow_the_base_table_40():
 			d["custom_vn_standard_days"],
 			d["custom_vn_month_days"],
 		)
-		assert out["LTC"] == round(ssa["base"] * paid / standard)
-		assert out["PCAN"] == round(ssa["custom_vn_lunch"] * paid / month)  # over the month, not the position
+		assert out["LTC"] == math.floor(ssa["base"] * paid / standard + 0.5)
+		assert out["PCAN"] == math.floor(
+			ssa["custom_vn_lunch"] * paid / month + 0.5
+		)  # over the month, not the position
 		assert out["PCNC"] == ssa["custom_vn_childcare"]
 		assert out["PCTN"] == ssa["custom_vn_responsibility"]
 		assert out["PCNO"] == (ssa["custom_vn_housing"] if paid else 0)
@@ -175,20 +209,21 @@ def test_stage_deduction_and_paid_days():
 
 
 @pytest.mark.parametrize(
-	("official", "paid", "new_ls_days", "hr_flag", "insured"),
+	("official", "paid", "new_ls_days", "hr_flag", "joiner", "insured"),
 	[
-		(True, 24, 0, None, True),
-		(True, 11, 0, None, True),  # 13 unpaid days of 24
-		(True, 10, 0, None, False),  # 14 unpaid days
-		(True, 24, 10, None, False),  # a new salary row with 10 days: 14 days off it
-		(True, 24, 11, None, True),
-		(False, 24, 0, None, False),
-		(False, 24, 0, True, True),  # HR opts in
-		(True, 24, 0, False, False),  # HR opts out
+		(True, 24, 0, None, False, True),
+		(True, 11, 0, None, False, True),  # 13 unpaid days of 24
+		(True, 10, 0, None, False, False),  # 14 unpaid days
+		(True, 24, 10, None, True, False),  # a joiner whose row has 10 days: 14 days off it
+		(True, 24, 11, None, True, True),
+		(True, 24, 5, None, False, True),  # a raise on the 20th: every day paid, still insured
+		(False, 24, 0, None, False, False),
+		(False, 24, 0, True, False, True),  # HR opts in
+		(True, 24, 0, False, False, False),  # HR opts out
 	],
 )
-def test_fourteen_day_rule(official, paid, new_ls_days, hr_flag, insured):
-	assert P.insured(official, paid, 24, new_ls_days, hr_flag) is insured
+def test_fourteen_day_rule(official, paid, new_ls_days, hr_flag, joiner, insured):
+	assert P.insured(official, paid, 24, new_ls_days, hr_flag, joiner=joiner) is insured
 
 
 def test_stages_are_the_select_options():

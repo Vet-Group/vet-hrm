@@ -7,6 +7,7 @@ also needs a patch that updates the components and a new salary structure from t
 """
 
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 
 # Tax periods from 2026 (Law 109 Articles 9 and 10, Article 29 clause 2): monthly brackets in VND, upper bound
 # inclusive, and the family deductions. Cash lunch allowance is exempt up to a cap from 2026-07-01 (Decree 253
@@ -50,6 +51,13 @@ EXEMPT_EARNINGS = ("TC",)  # overtime and night work within the legal limit (Law
 LUNCH = ("PCAN", "PCAN_LSC")
 
 
+def half_up(amount: float) -> int:
+	"""Round money to the dong, halves away from zero as in MISA AMIS (Python's `round` rounds halves to even).
+
+	The formulas do the same with `floor(x + 0.5)`; amounts here are never negative."""
+	return int(Decimal(repr(amount)).quantize(Decimal(1), ROUND_HALF_UP))
+
+
 def rules_on(day: date) -> dict:
 	"""The rules in force on `day` (the end date of the salary period)."""
 	found = [r for r in RULES if r["from"] <= day]
@@ -78,7 +86,7 @@ def monthly_pit(taxable: float, day: date) -> int:
 	Same arithmetic as `pit_formula`, so the slip and this function agree to the dong."""
 	for high, rate, quick in _quick_table(day):
 		if high is None or taxable <= high:
-			return round(max(0, taxable * rate - quick))
+			return half_up(max(0, taxable * rate - quick))
 	raise AssertionError("the last bracket has no upper bound")
 
 
@@ -88,7 +96,7 @@ def pit_formula(day: date, taxable: str = "TNTT") -> str:
 	for high, rate, quick in _quick_table(day):
 		term = f"{taxable} * {rate:g}" + (f" - {quick}" if quick else "")
 		parts.append(term if high is None else f"{term} if {taxable} <= {high}")
-	return f"round(max(0, {' else '.join(parts)}))"
+	return f"floor(max(0, {' else '.join(parts)}) + 0.5)"
 
 
 def family_deduction(dependants: int, day: date) -> int:
@@ -114,7 +122,7 @@ def withholding_10(payment: float, commitment: bool) -> int:
 	"""Tax withheld on one payment to a person without a contract or with a contract under 3 months."""
 	if commitment or payment < WITHHOLDING_FROM:
 		return 0
-	return round(payment * WITHHOLDING_RATE)
+	return half_up(payment * WITHHOLDING_RATE)
 
 
 def withholding_formula() -> str:
@@ -122,5 +130,5 @@ def withholding_formula() -> str:
 	base = f"(gross_pay - {' - '.join(EXEMPT_EARNINGS)})"
 	return (
 		f"0 if custom_vn_pit_commitment else "
-		f"(round({base} * {WITHHOLDING_RATE:g}) if {base} >= {WITHHOLDING_FROM} else 0)"
+		f"(floor({base} * {WITHHOLDING_RATE:g} + 0.5) if {base} >= {WITHHOLDING_FROM} else 0)"
 	)

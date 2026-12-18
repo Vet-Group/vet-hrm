@@ -10,6 +10,7 @@ Every legal figure names its source. A figure read only in a secondary source (o
 """
 
 import ast
+import math
 from datetime import date
 
 from vet_hrm import vn_pit
@@ -40,7 +41,7 @@ CAP_OF = {
 	"KPCD_DN": "BHXH",
 }
 # Caps as multiples of a dated figure. Social insurance: 20 x the reference level, which is the base salary while a
-# base salary exists (Law 41/2024/QH15 Article 31 clause 1 point d and Article 141 clause 13).
+# base salary exists (Law 41/2024/QH15 Article 31 clause 1 point đ and Article 141 clause 13).
 SI_CAP_MULTIPLE = 20
 HI_CAP_MULTIPLE = 20  # TODO-verify: 20 x base salary, health insurance law not read
 UI_CAP_MULTIPLE = 20  # TODO-verify: 20 x regional minimum wage, employment law not read
@@ -51,9 +52,6 @@ UI_CAP_MULTIPLE = 20  # TODO-verify: 20 x regional minimum wage, employment law 
 # No 2027 region II minimum wage is known, so January 2027 stays refused until one is verified. A slip whose region
 # is cleared still refuses.
 PAYROLL_REGION = 2
-# No policy is approved yet. Add a bounded, source-reviewed policy only after every required statutory input and
-# the resident/contract and uniform requirements are resolved; never promote a candidate just to unblock pay.
-VERIFIED_POLICIES = ()
 
 
 class UnverifiedPayrollPolicy(ValueError):
@@ -63,9 +61,14 @@ class UnverifiedPayrollPolicy(ValueError):
 def require_policy(day: date, region: int | None) -> dict:
 	if type(region) is not int or region not in (1, 2, 3, 4):
 		raise UnverifiedPayrollPolicy("Payroll region requires explicit review.")
-	for policy in VERIFIED_POLICIES:
-		if policy["from"] <= day <= policy["through"] and region in policy["caps"]:
-			return policy
+	for entry in VERIFIED_POLICIES:
+		if entry["from"] <= day <= entry["through"] and region in entry["caps"]:
+			if (
+				not CAP_OF.keys() <= entry["rates"].keys()
+				or not {*CAP_OF.values()} <= entry["caps"][region].keys()
+			):
+				raise UnverifiedPayrollPolicy("Payroll statutory policy is incomplete.")
+			return entry
 	raise UnverifiedPayrollPolicy("Payroll statutory policy is not verified for this period and region.")
 
 
@@ -100,6 +103,31 @@ RULES = (
 	},
 )
 
+
+def policy(rule_from: date, through: date, regions: tuple[int, ...]) -> dict:
+	"""The policy of the `RULES` row starting `rule_from`, valid through `through`, for `regions`: the rates and the
+	caps from the row's dated figures and the cap multiples, so a reviewed policy is a call and never typed figures."""
+	rule = next(r for r in RULES if r["from"] == rule_from)
+	return {
+		"from": rule_from,
+		"through": through,
+		"rates": {**rule["employee"], **rule["employer"]},
+		"caps": {
+			region: {
+				"BHXH": SI_CAP_MULTIPLE * rule["base_salary"],
+				"BHYT": HI_CAP_MULTIPLE * rule["base_salary"],
+				"BHTN": UI_CAP_MULTIPLE * rule["regional_minimum"][region],
+			}
+			for region in regions
+		},
+	}
+
+
+# No policy is approved yet. Add a bounded, source-reviewed policy only after every required statutory input and
+# the resident/contract and uniform requirements are resolved; never promote a candidate just to unblock pay. An entry
+# is a `policy(...)` call, so its figures are the labelled ones above.
+VERIFIED_POLICIES = ()
+
 # Stage of an Employment Type (`custom_vn_stage_code`, from the Base stage table): days taken off the month's standard
 # days, and whether the stage is official staff. Company rules of the Base, not law.
 STAGES = {
@@ -124,7 +152,7 @@ STRUCTURES = {
 }
 
 # What hrms gives a formula, of the names our formulas use. `evaluate` runs only this module's own formula strings.
-_GLOBALS = {"__builtins__": {}, "round": round, "min": min, "max": max}
+_GLOBALS = {"__builtins__": {}, "floor": math.floor, "min": min, "max": max}
 
 
 def rules_on(day: date) -> dict:
@@ -155,7 +183,7 @@ def rates(day: date, region: int | None = None) -> dict:
 
 def contribution(si_base: float, abbr: str, day: date, region: int | None = None) -> int:
 	"""One reviewed fund's contribution, capped and rounded to the dong per fund."""
-	return round(min(si_base, caps(day, region)[CAP_OF[abbr]]) * rates(day, region)[abbr])
+	return vn_pit.half_up(min(si_base, caps(day, region)[CAP_OF[abbr]]) * rates(day, region)[abbr])
 
 
 def standard_days(month_days: float, stage_code: str | None) -> float:
@@ -178,17 +206,22 @@ def paid_days(month_total: float, standard: float, full_cong: bool) -> float:
 
 
 def insured(
-	official: bool, paid: float, standard: float, new_ls_days: float = 0, hr_flag: bool | None = None
+	official: bool,
+	paid: float,
+	standard: float,
+	new_ls_days: float = 0,
+	hr_flag: bool | None = None,
+	joiner: bool = False,
 ) -> bool:
 	"""Whether the month carries insurance: HR's flag wins (True opts in, False opts out); otherwise official staff
-	only, and not when 14 or more standard days are unpaid (for a salary row starting in the month, counted on the
-	days of the new row)."""
+	only, and not when 14 or more standard days are unpaid (for a joiner, whose first salary row starts in the month,
+	counted on the days of that row; a later row, such as a raise, does not shorten the month)."""
 	if hr_flag is not None:
 		return hr_flag
 	if not official:
 		return False
 	limit = standard - UNINSURED_FROM_DAYS
-	if 0 < new_ls_days <= limit:
+	if joiner and 0 < new_ls_days <= limit:
 		return False
 	return paid > limit
 
@@ -200,7 +233,7 @@ def structure_name(regime: str, day: date, company_abbr: str, region: int) -> st
 
 def _contribution_formula(abbr: str, day: date, region: int) -> str:
 	cap = caps(day, region)[CAP_OF[abbr]]
-	return f"round(min(custom_vn_si_base, {cap}) * {rates(day, region)[abbr]:g}) if custom_vn_insured else 0"
+	return f"floor(min(custom_vn_si_base, {cap}) * {rates(day, region)[abbr]:g} + 0.5) if custom_vn_insured else 0"
 
 
 def formulas(day: date, region: int | None = None) -> dict:
@@ -216,9 +249,9 @@ def common_formulas(day: date) -> dict:
 	without the `payroll.fields` slip fields (all 0) gives 0 instead of failing the whole batch."""
 	return {
 		# Salary by workdays (Base 40: gross / standard days of the position x paid days).
-		"LTC": "round(base * custom_vn_paid_days / custom_vn_standard_days) if custom_vn_standard_days else 0",
+		"LTC": "floor(base * custom_vn_paid_days / custom_vn_standard_days + 0.5) if custom_vn_standard_days else 0",
 		# Lunch over the month's standard days (Base 40 rule).
-		"PCAN": "round(custom_vn_lunch * custom_vn_paid_days / custom_vn_month_days) if custom_vn_month_days else 0",
+		"PCAN": "floor(custom_vn_lunch * custom_vn_paid_days / custom_vn_month_days + 0.5) if custom_vn_month_days else 0",
 		"PCNC": "custom_vn_childcare",
 		"PCTN": "custom_vn_responsibility",
 		"PCNO": "custom_vn_housing if custom_vn_paid_days else 0",

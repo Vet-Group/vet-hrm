@@ -1,3 +1,4 @@
+import math
 import random
 from datetime import date
 
@@ -25,7 +26,7 @@ def run(formula, **data):
 		),
 		0,
 	)
-	return eval(formula, {"round": round, "max": max, "min": min}, names | data)
+	return eval(formula, {"floor": math.floor, "max": max, "min": min}, names | data)
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,8 @@ Structure creation is explicit and refuses an unverified period or region. A sub
 new reviewed rules need a new structure and assignment, not an automatic rewrite of HR's formulas.
 """
 
+import functools
+
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.utils import flt, getdate
@@ -17,6 +19,9 @@ from vet_hrm.setup import SALARY_COMPONENTS
 # The month's days come from the slip fields, never from hrms payment days; holidays stay out of hrms working days so
 # its hourly rate (overtime) follows Decree 145/2020 Article 55.
 PAYROLL_SETTINGS = {"payroll_based_on": "Leave", "include_holidays_in_total_working_days": 0}
+# The PIT components: a real deduction in the first install, a memo line now.
+PIT_COMPONENTS = ("TNCN", "TNCN10")
+MEMO_FLAGS = ("do_not_include_in_total", "do_not_include_in_accounts")
 # Defaults for new components and structure rows only; never overwrite an existing component.
 _OWNED = {
 	"depends_on_payment_days": 0,
@@ -48,6 +53,8 @@ def sync_components() -> None:
 	for name, abbr, kind, extra in SALARY_COMPONENTS:
 		values = _owned(abbr, extra, formulas)
 		if frappe.db.exists("Salary Component", name):
+			if abbr in PIT_COMPONENTS:
+				_mark_legacy_pit_memo(name, formulas[abbr])
 			continue
 		if frappe.db.exists("Salary Component", {"salary_component_abbr": abbr}):
 			# HR already uses this abbreviation for another component: leave theirs, the formulas need a rename.
@@ -64,6 +71,36 @@ def sync_components() -> None:
 		).insert(ignore_permissions=True)
 
 
+def _legacy_formula(formula: str) -> str:
+	"""A formula as the first install wrote it, with Python `round` instead of `floor(x + 0.5)`."""
+	return formula.replace("floor(", "round(").replace(" + 0.5)", ")")
+
+
+def _mark_legacy_pit_memo(name: str, formula: str) -> None:
+	"""The first install made PIT a real deduction; make it a memo line again while it is still exactly that
+	definition (HR's own changes stay and payroll refuses them)."""
+	stored = frappe.db.get_value("Salary Component", name, [*MEMO_FLAGS, "formula"], as_dict=True)
+	if stored and stored.formula == _legacy_formula(formula) and not any(stored[flag] for flag in MEMO_FLAGS):
+		frappe.db.set_value(
+			"Salary Component", name, {**dict.fromkeys(MEMO_FLAGS, 1), "is_income_tax_component": 1}
+		)
+		frappe.logger("vet_hrm").info(f"{name} marked as a memo line")
+
+
+def _as_validation_message(function):
+	"""`vn_payroll` stays Frappe-free, so a refusal becomes a validation message here, not a server error."""
+
+	@functools.wraps(function)
+	def wrapper(*args, **kwargs):
+		try:
+			return function(*args, **kwargs)
+		except vn_payroll.UnverifiedPayrollPolicy as refusal:
+			frappe.throw(str(refusal), title="Payroll not verified")
+
+	return wrapper
+
+
+@_as_validation_message
 def make_structures(company: str, day=None, region: int = vn_payroll.PAYROLL_REGION) -> list[str]:
 	"""The structures of both regimes for the rule period of `day` (default: the latest), submitted; an existing one
 	is left as it is. Returns their names."""
@@ -127,6 +164,11 @@ def covered_companies() -> tuple[str, ...]:
 @save_guard
 def refuse_unverified_payroll(doc, method=None):
 	"""Stored structure formulas cannot bypass the reviewed period/region gate on a VET slip."""
+	_refuse_unverified_payroll(doc)
+
+
+@_as_validation_message
+def _refuse_unverified_payroll(doc):
 	structure = doc.get("salary_structure") or ""
 	components = {
 		row.get("salary_component") for row in (doc.get("earnings") or []) + (doc.get("deductions") or [])
