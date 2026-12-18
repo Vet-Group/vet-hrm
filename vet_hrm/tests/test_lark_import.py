@@ -189,3 +189,84 @@ class TestApply(LarkImportCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Employee Number"):
 			self.apply()
 		self.assertEqual(counts(), before)
+
+
+class TestAccess(LarkImportCase):
+	"""Dependants and contracts hold personal data: only HR Manager and HR User read them, not an employee who reads
+	their own Employee record."""
+
+	EMPLOYEE_USER = "lark-import-employee@example.test"
+	HR_USER = "lark-import-hr@example.test"
+
+	def setUp(self):
+		super().setUp()
+		commit = patch.object(lark_import, "_commit")
+		commit.start()
+		self.addCleanup(commit.stop)
+		frappe.db.savepoint("lark_access_test")
+		self.addCleanup(frappe.db.rollback, save_point="lark_access_test")
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.db.set_single_value("HR Settings", "emp_created_by", "Employee Number")
+		self.run_import(apply=1, confirm=frappe.local.site)
+		for user, role in ((self.EMPLOYEE_USER, "Employee"), (self.HR_USER, "HR User")):
+			if not frappe.db.exists("User", user):
+				frappe.get_doc(
+					{
+						"doctype": "User",
+						"email": user,
+						"first_name": "Lark Import Test",
+						"send_welcome_email": 0,
+						"roles": [{"role": role}],
+					}
+				).insert(ignore_permissions=True)
+		employee = frappe.get_doc("Employee", "NV-T001")
+		employee.user_id = self.EMPLOYEE_USER
+		employee.create_user_permission = 1
+		employee.save(ignore_permissions=True)
+
+	def dependants_via_list(self) -> str:
+		try:
+			rows = frappe.get_list(
+				"VET Employee Dependant",
+				parent_doctype="Employee",
+				filters={"parent": "NV-T001"},
+				fields=["full_name", "tax_id", "birth_date", "relation", "registered_from", "registered_to"],
+			)
+		except frappe.PermissionError:
+			return ""
+		return json.dumps(rows, default=str)
+
+	def employee_as_read(self) -> dict:
+		doc = frappe.get_doc("Employee", "NV-T001")
+		doc.check_permission("read")
+		doc.apply_fieldlevel_read_permissions()
+		return doc.as_dict()
+
+	def test_an_employee_reads_their_record_but_no_dependant_or_contract(self):
+		frappe.set_user(self.EMPLOYEE_USER)
+		self.assertTrue(frappe.has_permission("Employee", "read", doc="NV-T001"))
+		listed = self.dependants_via_list()
+		self.assertNotIn("Test Dependant A1", listed)
+		self.assertNotIn("TAXFAKE0001", listed)
+		record = self.employee_as_read()
+		self.assertEqual(record.get("first_name"), "Test Employee A")
+		text = json.dumps(record.get("custom_vn_dependant_details") or [], default=str)
+		self.assertNotIn("Test Dependant A1", text)
+		self.assertNotIn("TAXFAKE0001", text)
+		try:
+			contracts = frappe.get_list("VET Employment Contract", fields=["name", "contract_number"])
+		except frappe.PermissionError:
+			contracts = []
+		self.assertEqual(contracts, [])
+		name = frappe.db.get_value("VET Employment Contract", {"employee": "NV-T001"})
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc("VET Employment Contract", name).check_permission("read")
+
+	def test_hr_user_reads_dependants_and_contracts(self):
+		frappe.set_user(self.HR_USER)
+		self.assertIn("TAXFAKE0001", self.dependants_via_list())
+		rows = self.employee_as_read()["custom_vn_dependant_details"]
+		self.assertEqual(
+			[(r["full_name"], r["tax_id"]) for r in rows], [("Test Dependant A1", "TAXFAKE0001")]
+		)
+		self.assertEqual(len(frappe.get_list("VET Employment Contract", filters={"employee": "NV-T001"})), 2)
