@@ -64,6 +64,16 @@ FIELDS = {
 			"passport_number",
 			"health_details",
 			"blood_group",
+			"marital_status",
+			"family_background",
+			"date_of_issue",  # passport
+			"valid_upto",
+			"place_of_issue",
+			"relation",  # of the person to be contacted
+			"permanent_accommodation_type",
+			"current_accommodation_type",
+			"feedback",
+			"new_workplace",
 		),
 		PAY: ("ctc", "salary_mode"),
 		BANK: ("bank_name", "bank_ac_no", "iban"),
