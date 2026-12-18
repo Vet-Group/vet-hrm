@@ -594,6 +594,9 @@ def leave(
 	ids = link_ids(f.get("NV-ID"))
 	if not ids:
 		return None, None, ["employee"]
+	if ids[0] not in joined_of:
+		# Days earned need the employee's dates: without its record the allocation in ERP stays as it is.
+		return ids[0], None, ["employee_not_in_dump"]
 	rows = rows_of.get(ids[0], [])
 	official = min((row["date"] for row in rows if row["stage"] == OFFICIAL and row["date"]), default=None)
 	joined = joined_of.get(ids[0])

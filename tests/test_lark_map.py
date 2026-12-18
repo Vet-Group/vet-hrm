@@ -532,6 +532,16 @@ def test_leave_days_beyond_a_year_skip_the_row(tmp_path, cell):
 	]["leave"]
 
 
+def test_a_leave_row_of_an_employee_missing_from_the_dump_is_skipped(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	tables[F.EMPLOYEES] = [r for r in tables[F.EMPLOYEES] if r["record_id"] != "recEmpTA"]
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), M.config(CONFIG, date(2026, 12, 18)))
+	assert f"{F.LEAVE}:recLeaveTA" not in by_key(planned["leave"])
+	assert {"record": f"{F.LEAVE}:recLeaveTA", "reasons": ["employee_not_in_dump"]} in planned["report"][
+		"skipped"
+	]["leave"]
+
+
 def test_leave_days_are_rounded_to_the_float_precision(tmp_path):
 	tables = copy.deepcopy(fake.TABLES)
 	leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")

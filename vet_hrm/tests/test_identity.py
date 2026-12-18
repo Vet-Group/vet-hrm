@@ -132,7 +132,9 @@ class TestIdentity(IntegrationTestCase):
 
 	def test_a_bound_employee_without_its_user_permission_gets_it(self):
 		make_user("id-t21@example.test")
-		name = make_employee("ID-T21", "id-t21@example.test", user_id="id-t21@example.test")
+		name = make_employee(
+			"ID-T21", "id-t21@example.test", user_id="id-t21@example.test", create_user_permission=0
+		)
 		self.assertFalse(frappe.db.exists("User Permission", {"allow": "Employee", "for_value": name}))
 		self.assertIsNone(identity.employee_of("id-t21@example.test"))  # bound by hand, not confirmed
 		self.assertEqual(self.apply()["errors"], [])

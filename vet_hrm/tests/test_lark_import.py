@@ -262,7 +262,7 @@ class TestApply(LarkImportCase):
 		)
 		self.assertEqual(
 			sorted((c.contract_number, c.status, c.document_kind) for c in contracts),
-			[("VB11", M.CONTRACT_EXPIRED, "Hợp đồng lao động"), ("VB12", M.CONTRACT_ACTIVE, None)],
+			[("VB11", M.CONTRACT_EXPIRED, "Hợp đồng lao động"), ("VB12", M.CONTRACT_ACTIVE, "")],
 		)
 
 		holidays = frappe.get_doc("Holiday List", "VET 2026").holidays
