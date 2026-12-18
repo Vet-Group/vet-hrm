@@ -72,7 +72,7 @@ class RequestsCase(IntegrationTestCase):
 		doc.reload()
 		doc.update(values)
 		doc.flags[approval.DECISION_FLAG] = True
-		doc.save(ignore_permissions=True)
+		doc.save(ignore_permissions=True, ignore_version=False)
 		return doc
 
 
@@ -164,7 +164,7 @@ class TestFiling(RequestsCase):
 		frappe.set_user(HR)
 		hr_copy = frappe.get_doc(REQUEST, doc.name)
 		hr_copy.override_cong = 0.5
-		hr_copy.save()
+		hr_copy.save(ignore_version=False)
 		versions = frappe.get_all("Version", {"ref_doctype": REQUEST, "docname": doc.name}, pluck="data")
 		self.assertTrue([v for v in versions if "override_cong" in v])
 		self.assertTrue([v for v in versions if "current_approver" in v])
@@ -282,6 +282,12 @@ class TestAdvance(RequestsCase):
 		self.addCleanup(frappe.db.rollback, save_point="requests_test")
 		add_permission(ADVANCE, LEVEL_0_ROLE, 0)
 		employee = fake.make_employee("Test Level Zero", LEVEL_0)
+		# Employee creation grants Employee: remove it to exercise a genuinely level-0 reader.
+		user = frappe.get_doc("User", LEVEL_0)
+		user.set("roles", [{"role": LEVEL_0_ROLE}])
+		user.save(ignore_permissions=True)
+		self.assertNotIn("Employee", frappe.get_roles(LEVEL_0))
+		self.assertFalse(set(frappe.get_roles(LEVEL_0)) & {*rules.HR_ROLES, rules.VIEWER})
 		doc = self.advance(as_user=HR, employee=employee)
 		frappe.set_user(LEVEL_0)
 		text = self.read_back(ADVANCE, doc.name)
