@@ -1,0 +1,148 @@
+"""What the requests hand to attendance and payroll for one employee and one month. Approved records only; no amount.
+
+`month` is "YYYY-MM" or a date inside the month.
+"""
+
+import frappe
+from frappe.utils import get_datetime, getdate
+from hrms.utils.holiday_list import get_holiday_dates_between_range
+
+from vet_hrm.requests import rules as R
+
+REQUEST, ADVANCE, TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
+
+
+def _holidays(employee: str, start, end) -> set:
+	"""Public holidays (not the weekly offs) of the employee's holiday list between two dates."""
+	dates = get_holiday_dates_between_range(
+		employee, start, end, skip_weekly_offs=True, raise_exception_for_holiday_list=False
+	)
+	return {getdate(d) for d in dates}
+
+
+def _type(label: str | None) -> frappe._dict:
+	fields = ["counts_as_workday", "voids_punch", "cong_per_shift", "is_overtime"]
+	return frappe._dict(frappe.db.get_value(TYPE, label, fields, as_dict=True) or {})
+
+
+def _row(day, session, label, counts, voids, annual, cong) -> dict:
+	return {
+		"date": day,
+		"session": session,
+		"type": label,
+		"counts_as_workday": int(bool(counts)),
+		"voids_punch": int(bool(voids)),
+		"uses_annual_leave": int(bool(annual)),
+		"cong": cong,
+	}
+
+
+def month_requests(employee: str, month) -> list[dict]:
+	"""Approved request-days of the month, sorted by date: (date, session, type, counts_as_workday, voids_punch,
+	uses_annual_leave, cong), from VET HR Requests (overtime aside) and approved Leave Applications."""
+	first, last = R.month_bounds(month)
+	rows = []
+	for doc in frappe.get_all(
+		REQUEST,
+		filters={"employee": employee, "status": R.APPROVED, "start_at": ["<=", f"{last} 23:59:59"]},
+		fields=[
+			"request_type",
+			"session",
+			"start_at",
+			"end_at",
+			"uses_annual_leave",
+			"override_cong",
+			"sunday_cong",
+		],
+	):
+		start, end = getdate(doc.start_at), getdate(doc.end_at)
+		kind = _type(doc.request_type)
+		if end < first or kind.is_overtime:
+			continue
+		for day, cong in R.request_days(
+			start,
+			end,
+			first,
+			doc.session,
+			kind.counts_as_workday,
+			kind.cong_per_shift,
+			_holidays(employee, start, end),
+			doc.override_cong,
+			doc.sunday_cong,
+		):
+			rows.append(
+				_row(
+					day,
+					doc.session,
+					doc.request_type,
+					cong > 0,
+					kind.voids_punch,
+					doc.uses_annual_leave,
+					cong,
+				)
+			)
+	for leave in frappe.get_all(
+		"Leave Application",
+		filters={
+			"employee": employee,
+			"status": "Approved",
+			"docstatus": 1,
+			"from_date": ["<=", last],
+			"to_date": [">=", first],
+		},
+		fields=[
+			"leave_type",
+			"custom_request_type",
+			"custom_session",
+			"from_date",
+			"to_date",
+			"half_day",
+			"half_day_date",
+		],
+	):
+		start, end = getdate(leave.from_date), getdate(leave.to_date)
+		paid = not frappe.db.get_value("Leave Type", leave.leave_type, "is_lwp")
+		half = getdate(leave.half_day_date or leave.from_date) if leave.half_day else None
+		holidays = _holidays(employee, start, end)
+		for day in R.days(max(start, first), min(end, last)):
+			if day.weekday() == R.SUNDAY or day in holidays:
+				continue
+			session = (leave.custom_session or R.MORNING) if day == half else R.FULL_DAY
+			cong = R.session_cong(session, None, day) if paid else 0.0
+			label = leave.custom_request_type or leave.leave_type
+			rows.append(_row(day, session, label, paid, True, leave.leave_type == "Phép năm", cong))
+	return sorted(rows, key=lambda row: row["date"])
+
+
+def month_overtime(employee: str, month) -> list[tuple]:
+	"""Approved overtime of the month, dated by its start: (date, day minutes, night minutes, day type NL/CN/NT)."""
+	first, last = R.month_bounds(month)
+	overtime_types = frappe.get_all(TYPE, filters={"is_overtime": 1}, pluck="name")
+	rows = []
+	for doc in frappe.get_all(
+		REQUEST,
+		filters={
+			"employee": employee,
+			"status": R.APPROVED,
+			"request_type": ["in", overtime_types or [""]],
+			"start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
+		},
+		fields=["start_at", "end_at"],
+		order_by="start_at asc",
+	):
+		start, end = get_datetime(doc.start_at), get_datetime(doc.end_at)
+		if minutes := R.overtime_minutes(start, end):
+			day = start.date()
+			rows.append((day, *minutes, R.day_type(day, _holidays(employee, day, day))))
+	return rows
+
+
+def month_advances(employee: str, month) -> list[str]:
+	"""Names of the approved salary advances dated in the month (the amount stays with the record)."""
+	first, last = R.month_bounds(month)
+	return frappe.get_all(
+		ADVANCE,
+		filters={"employee": employee, "status": R.APPROVED, "advance_date": ["between", [first, last]]},
+		order_by="advance_date asc, name asc",
+		pluck="name",
+	)

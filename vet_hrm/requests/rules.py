@@ -5,6 +5,11 @@ chains and the statuses. No frappe here, so the rules are tested without a site;
 Labels are the Base's own (Vietnamese) so a carried Lark request finds its type by label. No amount anywhere.
 """
 
+from datetime import date, datetime, time, timedelta
+
+from vet_hrm import lark_fields as F
+from vet_hrm import lark_map
+
 # Statuses of `VET HR Request` and `VET Salary Advance`.
 DRAFT, PENDING, APPROVED, REJECTED, CANCELLED = "Draft", "Pending", "Approved", "Rejected", "Cancelled"
 OPEN = (DRAFT, PENDING)
@@ -119,3 +124,137 @@ def steps(chain: str) -> tuple[str, ...]:
 	if not found or any(step not in (QLTT, HCNS, CEO) for step in found):
 		raise ValueError(f"unknown approval chain {chain!r}")
 	return found
+
+
+# ---------------------------------------------------------------- days, workday credit and overtime
+
+SATURDAY, SUNDAY = 5, 6
+HALF = 0.5
+# Night work under the Labour Code 2019 (Article 106): 22:00 to 06:00.
+NIGHT_START, NIGHT_END = time(22), time(6)
+# 37 `4F_Số phút OT  2 (Theo đơn)`: overtime counts from a span of 29.9 minutes, on the requested time.
+OVERTIME_MIN_MINUTES = 29.9
+# Day types of overtime (37 `1F_Mã loại ngày tăng ca`): holiday, Sunday, any other day (Saturday included).
+HOLIDAY_DAY, SUNDAY_DAY, WORK_DAY = "NL", "CN", "NT"
+
+
+def month_bounds(month) -> tuple[date, date]:
+	"""First and last day of `month`: "YYYY-MM" (or a longer ISO date text) or a date inside it."""
+	if isinstance(month, datetime):
+		month = month.date()
+	if isinstance(month, date):
+		first = month.replace(day=1)
+	else:
+		year, number = str(month)[:7].split("-")
+		first = date(int(year), int(number), 1)
+	return first, (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+
+
+def days(start: date, end: date) -> list[date]:
+	return [start + timedelta(days=n) for n in range((end - start).days + 1)]
+
+
+def session_cong(session: str | None, cong_per_shift: float | None, day: date) -> float:
+	"""Workday credit of one day of a request: the type's credit of a session, else half a day for a morning or an
+	afternoon and a whole day otherwise; a Saturday is a half day."""
+	credit = cong_per_shift or (HALF if session in (MORNING, AFTERNOON) else 1.0)
+	return min(credit, HALF) if day.weekday() == SATURDAY else credit
+
+
+def request_days(
+	start: date,
+	end: date,
+	month,
+	session: str | None,
+	counts: bool,
+	cong_per_shift: float | None,
+	holidays: set[date],
+	override_cong: float | None = None,
+	sunday_cong: float | None = None,
+) -> list[tuple[date, float]]:
+	"""(day, workday credit) of each day of a request inside `month`. Sundays and `holidays` carry none, except the
+	Sunday credit HR typed for a business trip (spread over the request's Sundays). HR's credit for the whole request
+	(`override_cong`) is spread over its other days; a request that does not count gets 0 on each."""
+	span = days(start, end)
+	sundays = [d for d in span if d.weekday() == SUNDAY]
+	workdays = [d for d in span if d.weekday() != SUNDAY and d not in holidays]
+	first, last = month_bounds(month)
+	rows = []
+	for day in workdays:
+		if first <= day <= last:
+			if override_cong:
+				credit = override_cong / len(workdays)
+			else:
+				credit = session_cong(session, cong_per_shift, day) if counts else 0.0
+			rows.append((day, round(credit, 3)))
+	if sunday_cong and sundays:
+		rows += [(d, round(sunday_cong / len(sundays), 3)) for d in sundays if first <= d <= last]
+	return sorted(rows)
+
+
+def overtime_minutes(start: datetime, end: datetime) -> tuple[int, int] | None:
+	"""(day minutes, night minutes) of an overtime span, or None below the minimum."""
+	total = (end - start).total_seconds() / 60
+	if total < OVERTIME_MIN_MINUTES:
+		return None
+	night = 0.0
+	for day in days(start.date() - timedelta(days=1), end.date()):
+		window_start = datetime.combine(day, NIGHT_START)
+		window_end = datetime.combine(day + timedelta(days=1), NIGHT_END)
+		overlap = (min(end, window_end) - max(start, window_start)).total_seconds() / 60
+		night += max(overlap, 0)
+	return round(total) - round(night), round(night)
+
+
+def day_type(day: date, holidays: set[date]) -> str:
+	if day in holidays:
+		return HOLIDAY_DAY
+	return SUNDAY_DAY if day.weekday() == SUNDAY else WORK_DAY
+
+
+def full_saturdays(start: date, end: date, half_day_date: date | None) -> list[date]:
+	"""The Saturdays of a leave that it takes as a whole day: every Saturday but its half day."""
+	return [d for d in days(start, end) if d.weekday() == SATURDAY and d != half_day_date]
+
+
+# ---------------------------------------------------------------- Lark requests of table 37
+
+LARK_APPROVED = "Approved"
+LARK_YES = "Có"
+
+
+def _local(moment: datetime | None) -> datetime | None:
+	"""A Lark time as the naive Asia/Bangkok datetime Frappe stores."""
+	return moment.astimezone(lark_map.TZ).replace(tzinfo=None) if moment else None
+
+
+def lark_request(record: dict) -> dict:
+	"""The values of a carried `VET HR Request` from one record of table 37, plus its Lark status and staff code."""
+	cells = record["fields"]
+	start = lark_map.moment(cells.get("4M_Ngày bắt đầu")) or lark_map.moment(cells.get("4M_Ngày kết thúc"))
+	end = lark_map.moment(cells.get("4M_Ngày kết thúc")) or start
+	number = lark_map.text(cells.get("4M_Request No"))
+	link = lark_map.MARKDOWN_LINK.fullmatch(number)
+	session = lark_map.text(cells.get("4M_Ca làm việc"))
+	label = lark_map.text(cells.get("4M_Loại đơn từ"))
+	return {
+		"lark_legacy_key": lark_map.legacy_key(F.REQUESTS, record["record_id"]),
+		"lark_request_no": (link.group(1) if link else number) or None,
+		"employee_number": lark_map.text(cells.get("4L_NV-ID")),
+		"lark_status": lark_map.text(cells.get("2M_Status")),
+		"request_type": LARK_LABELS.get(label, label),
+		"session": session if session in (MORNING, AFTERNOON, FULL_DAY) else None,
+		"start_at": _local(start),
+		"end_at": _local(end),
+		"uses_annual_leave": int(lark_map.text(cells.get("4M_Sử dụng phép năm")) == LARK_YES),
+		"override_cong": lark_map.number(cells.get("2M_Công được tính 2 (manual)")) or 0,
+		"sunday_cong": lark_map.number(cells.get("4F_Công công tác CN (manual)")) or 0,
+	}
+
+
+def in_month(row: dict, month) -> bool:
+	"""Whether a request covers a day of `month`."""
+	if not row["start_at"]:
+		return False
+	first, last = month_bounds(month)
+	return row["start_at"].date() <= last and row["end_at"].date() >= first

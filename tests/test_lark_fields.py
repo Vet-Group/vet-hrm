@@ -68,6 +68,20 @@ SNAPSHOT = {
 		"1F_Số phép từ đầu năm 3 (final)",
 		"1F_2. Thâm niên trên 5 năm",
 	),
+	# --- requests carry-over (begin) ---
+	"tblUTFSk5wyqm8AJ": (
+		"4M_Request No",
+		"4L_NV-ID",
+		"4M_Loại đơn từ",
+		"4M_Ca làm việc",
+		"4M_Ngày bắt đầu",
+		"4M_Ngày kết thúc",
+		"4M_Sử dụng phép năm",
+		"2M_Status",
+		"2M_Công được tính 2 (manual)",
+		"4F_Công công tác CN (manual)",
+	),
+	# --- requests carry-over (end) ---
 }
 
 

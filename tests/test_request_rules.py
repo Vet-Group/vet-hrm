@@ -1,5 +1,9 @@
+from datetime import date, datetime
+
 import pytest
 
+from vet_hrm import lark_fields as F
+from vet_hrm import lark_map
 from vet_hrm.requests import rules as R
 
 
@@ -48,3 +52,107 @@ def test_labels_are_valid_frappe_names():
 	for kind in R.REQUEST_TYPES:
 		assert not set("<>") & set(kind["request_type"]), kind["request_type"]
 	assert set(R.LARK_LABELS.values()) <= {kind["request_type"] for kind in R.REQUEST_TYPES}
+
+
+# ---------------------------------------------------------------- days, credit and overtime
+
+D = date
+
+
+def test_month_bounds_accept_text_and_dates():
+	assert R.month_bounds("2027-02") == (D(2027, 2, 1), D(2027, 2, 28))
+	assert R.month_bounds(D(2028, 2, 15)) == (D(2028, 2, 1), D(2028, 2, 29))
+	assert R.month_bounds("2027-12-31") == (D(2027, 12, 1), D(2027, 12, 31))
+
+
+def test_request_days_skip_sundays_and_holidays_and_cap_saturday():
+	# Fri 2027-01-01 holiday, Sat 01-02, Sun 01-03, Mon 01-04.
+	rows = R.request_days(D(2027, 1, 1), D(2027, 1, 4), "2027-01", R.FULL_DAY, True, None, {D(2027, 1, 1)})
+	assert rows == [(D(2027, 1, 2), 0.5), (D(2027, 1, 4), 1.0)]
+
+
+def test_request_days_half_session_type_credit_and_not_counted():
+	assert R.request_days(D(2027, 1, 4), D(2027, 1, 4), "2027-01", R.MORNING, True, None, set()) == [
+		(D(2027, 1, 4), 0.5)
+	]
+	assert R.request_days(D(2027, 1, 4), D(2027, 1, 5), "2027-01", None, True, 0.5, set()) == [
+		(D(2027, 1, 4), 0.5),
+		(D(2027, 1, 5), 0.5),
+	]
+	assert R.request_days(D(2027, 1, 4), D(2027, 1, 4), "2027-01", None, False, None, set()) == [
+		(D(2027, 1, 4), 0.0)
+	]
+
+
+def test_request_days_overrides_and_month_clip():
+	# Thu 2027-01-28 to Tue 02-02: workdays 28, 29, 30, Feb 1, 2 (Sunday 31 aside); HR typed 4 for all and 1 Sunday.
+	rows = R.request_days(D(2027, 1, 28), D(2027, 2, 2), "2027-01", None, True, None, set(), 4, 1)
+	assert rows == [
+		(D(2027, 1, 28), 0.8),
+		(D(2027, 1, 29), 0.8),
+		(D(2027, 1, 30), 0.8),
+		(D(2027, 1, 31), 1.0),
+	]
+	assert [
+		d for d, _ in R.request_days(D(2027, 1, 28), D(2027, 2, 2), "2027-02", None, True, None, set())
+	] == [
+		D(2027, 2, 1),
+		D(2027, 2, 2),
+	]
+
+
+def test_overtime_minutes_split_day_and_night_and_drop_short_spans():
+	assert R.overtime_minutes(datetime(2027, 1, 4, 17), datetime(2027, 1, 4, 17, 29)) is None
+	assert R.overtime_minutes(datetime(2027, 1, 4, 17), datetime(2027, 1, 4, 17, 30)) == (30, 0)
+	assert R.overtime_minutes(datetime(2027, 1, 4, 20), datetime(2027, 1, 5, 7)) == (180, 480)
+	assert R.overtime_minutes(datetime(2027, 1, 5, 4), datetime(2027, 1, 5, 8)) == (120, 120)
+
+
+def test_day_type():
+	assert R.day_type(D(2027, 1, 1), {D(2027, 1, 1)}) == R.HOLIDAY_DAY
+	assert R.day_type(D(2027, 1, 3), set()) == R.SUNDAY_DAY
+	assert R.day_type(D(2027, 1, 2), set()) == R.WORK_DAY
+
+
+def test_full_saturdays_keep_the_half_day():
+	assert R.full_saturdays(D(2027, 1, 2), D(2027, 1, 2), None) == [D(2027, 1, 2)]
+	assert R.full_saturdays(D(2027, 1, 2), D(2027, 1, 2), D(2027, 1, 2)) == []
+	assert R.full_saturdays(D(2027, 1, 4), D(2027, 1, 8), None) == []
+
+
+# ---------------------------------------------------------------- Lark table 37
+
+
+def _ms(text):
+	return int(datetime.fromisoformat(text).replace(tzinfo=lark_map.TZ).timestamp() * 1000)
+
+
+def test_lark_request_maps_one_record():
+	row = R.lark_request(
+		{
+			"record_id": "recReqT1",
+			"fields": {
+				"4M_Request No": "[202612300001](https://example.invalid/approval)",
+				"4L_NV-ID": [{"type": "text", "text": "VET9001"}],
+				"4M_Loại đơn từ": "Nghỉ phép (> 3 ngày)",
+				"4M_Ca làm việc": R.FULL_DAY,
+				"4M_Ngày bắt đầu": _ms("2027-01-04T07:30:00"),
+				"4M_Ngày kết thúc": _ms("2027-01-08T16:30:00"),
+				"4M_Sử dụng phép năm": "Có",
+				"2M_Status": "Approved",
+			},
+		}
+	)
+	assert row["lark_legacy_key"] == f"{F.REQUESTS}:recReqT1"
+	assert row["lark_request_no"] == "202612300001"
+	assert row["employee_number"] == "VET9001"
+	assert row["request_type"] == R.OVER_3_DAYS
+	assert row["start_at"] == datetime(2027, 1, 4, 7, 30)
+	assert row["end_at"] == datetime(2027, 1, 8, 16, 30)
+	assert (row["uses_annual_leave"], row["override_cong"], row["sunday_cong"]) == (1, 0, 0)
+	assert R.in_month(row, "2027-01") and not R.in_month(row, "2026-12")
+
+
+def test_table_37_carries_no_money_or_reason_field():
+	assert not any(word in name for name in F.ALLOW[F.REQUESTS] for word in ("Lương", "Lý do"))
+	assert set(F.ALLOW[F.REQUESTS]).isdisjoint(F.EXCLUDED[F.REQUESTS])

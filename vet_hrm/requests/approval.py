@@ -10,6 +10,9 @@ The permission hooks only deny (Frappe's rule), each ends with `return True`, an
 `frappe.db.escape`.
 """
 
+import json
+from pathlib import Path
+
 import frappe
 from frappe import _
 
@@ -22,6 +25,7 @@ DECISION_FIELDS = {
 	REQUEST: (
 		"status",
 		"waiting_on",
+		"current_approver",
 		"decided_by",
 		"decided_on",
 		"decision_note",
@@ -125,7 +129,7 @@ def advance_query(user=None):
 def check_save(doc) -> None:
 	"""The rules every save of a request or an advance keeps, whoever saves it."""
 	user = frappe.session.user
-	if not is_hr(user) and user != "Administrator":
+	if not is_hr(user) and user != "Administrator" and not doc.flags.get(DECISION_FLAG):
 		own = employee_of(user)
 		if not own:
 			frappe.throw(_("Your login is not linked to an active Employee."), frappe.PermissionError)
@@ -151,3 +155,212 @@ def check_save(doc) -> None:
 def _changed(doc, before, fields) -> list[str]:
 	# A form sends dates as text and the stored copy holds date objects: compare what they print.
 	return [f for f in fields if str(doc.get(f) or "") != str(before.get(f) or "")]
+
+
+# ---------------------------------------------------------------- deciders
+
+
+def _hr_users() -> list[str]:
+	return sorted({user for role in R.HR_ROLES for user in _enabled_holders(role)})
+
+
+def first_approver(employee: str) -> str | None:
+	"""The direct manager of the first step: the Employee's own leave approver, else the first leave approver of the
+	nearest department up the tree that has one (hrms's order), never the requester; None leaves the step to HR."""
+	own_user, leave_approver, department = frappe.db.get_value(
+		"Employee", employee, ["user_id", "leave_approver", "department"]
+	)
+	candidates = [leave_approver] if leave_approver else []
+	if department and (bounds := frappe.db.get_value("Department", department, ["lft", "rgt"])):
+		for parent in frappe.get_all(
+			"Department",
+			filters={"lft": ["<=", bounds[0]], "rgt": [">=", bounds[1]]},
+			order_by="lft desc",
+			pluck="name",
+		):
+			candidates += frappe.get_all(
+				"Department Approver",
+				filters={"parent": parent, "parenttype": "Department", "parentfield": "leave_approvers"},
+				order_by="idx asc",
+				pluck="approver",
+			)
+	enabled = set(
+		frappe.get_all("User", filters={"name": ["in", candidates or [""]], "enabled": 1}, pluck="name")
+	)
+	return next((user for user in candidates if user in enabled and user != own_user), None)
+
+
+def deciders(doc) -> list[str]:
+	"""Who decides what `doc` waits on now."""
+	if doc.status != R.PENDING:
+		return []
+	if doc.doctype == ADVANCE:
+		return sorted({*_hr_users(), *_enabled_holders(R.VIEWER)})
+	if doc.waiting_on == R.QLTT and doc.current_approver:
+		return [doc.current_approver]
+	if doc.waiting_on == R.CEO:
+		return _enabled_holders(R.VIEWER) or _enabled_holders("HR Manager")
+	return _hr_users()
+
+
+def may_decide(doc, user: str | None = None) -> bool:
+	user = user or frappe.session.user
+	if doc.doctype == REQUEST:
+		return waits_on(doc, user)
+	own = doc.employee and doc.employee == employee_of(user)
+	return doc.status == R.PENDING and not own and reads_all_advances(user)
+
+
+# ---------------------------------------------------------------- bell
+
+
+def requester_user(doc) -> str | None:
+	return frappe.db.get_value("Employee", doc.employee, "user_id")
+
+
+def subject(doc, event: str) -> str:
+	"""The bell's sentence: the kind of record, its state and the requester's name; never an amount or a reason."""
+	what = _("Đề nghị tạm ứng") if doc.doctype == ADVANCE else doc.request_type
+	return f"{what} — {doc.employee_name or doc.employee}: {event}"
+
+
+def bell(doc, users, text: str) -> None:
+	"""An in-app notice (Notification Log) about `doc` to each of `users` who may read it, never to oneself."""
+	for user in sorted(set(filter(None, users)) - {frappe.session.user}):
+		if frappe.has_permission(doc.doctype, "read", doc=doc, user=user):
+			frappe.get_doc(
+				{
+					"doctype": "Notification Log",
+					"type": "Alert",
+					"for_user": user,
+					"from_user": frappe.session.user,
+					"document_type": doc.doctype,
+					"document_name": doc.name,
+					"subject": text,
+				}
+			).insert(ignore_permissions=True)
+
+
+# ---------------------------------------------------------------- actions
+
+
+def _load(doctype: str, name: str):
+	if doctype not in (REQUEST, ADVANCE):
+		frappe.throw(_("Not a request DocType."), frappe.PermissionError)
+	return frappe.get_doc(doctype, name)
+
+
+def _save(doc, **values) -> None:
+	doc.update(values)
+	doc.flags[DECISION_FLAG] = True
+	doc.save(ignore_permissions=True)
+
+
+def _enter(doc, step: str | None) -> dict:
+	"""The fields of a request that waits on `step` (none: decided)."""
+	return {
+		"waiting_on": step,
+		"current_approver": first_approver(doc.employee) if step == R.QLTT else None,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def send(doctype: str, name: str) -> str:
+	"""The requester (or HR) sends a draft for approval."""
+	doc = _load(doctype, name)
+	doc.check_permission("write")
+	if doc.status != R.DRAFT:
+		frappe.throw(_("Only a draft is sent."))
+	values = {"status": R.PENDING}
+	if doctype == REQUEST:
+		chain = frappe.db.get_value("VET Request Type", doc.request_type, "approval_chain")
+		values |= _enter(doc, R.steps(chain)[0])
+	_save(doc, **values)
+	bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
+	return doc.status
+
+
+@frappe.whitelist(methods=["POST"])
+def approve(doctype: str, name: str) -> str:
+	"""The decider of the current step approves: the request moves to the next step of its chain, or is approved."""
+	doc = _load(doctype, name)
+	if not may_decide(doc):
+		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
+	values = {"decided_by": frappe.session.user, "decided_on": frappe.utils.now_datetime()}
+	following = ()
+	if doctype == REQUEST:
+		chain = R.steps(frappe.db.get_value("VET Request Type", doc.request_type, "approval_chain"))
+		following = chain[chain.index(doc.waiting_on) + 1 :] if doc.waiting_on in chain else ()
+		values |= _enter(doc, following[0] if following else None)
+	if not following:
+		values["status"] = R.APPROVED
+	_save(doc, **values)
+	if following:
+		bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
+	else:
+		bell(doc, [requester_user(doc)], subject(doc, _("đã được duyệt")))
+	return doc.status
+
+
+@frappe.whitelist(methods=["POST"])
+def reject(doctype: str, name: str, note: str | None = None) -> str:
+	"""The decider of the current step rejects; the requester is told."""
+	doc = _load(doctype, name)
+	if not may_decide(doc):
+		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
+	values = {
+		"status": R.REJECTED,
+		"decided_by": frappe.session.user,
+		"decided_on": frappe.utils.now_datetime(),
+		"decision_note": note,
+	}
+	if doctype == REQUEST:
+		values |= _enter(doc, None)
+	_save(doc, **values)
+	bell(doc, [requester_user(doc)], subject(doc, _("bị từ chối")))
+	return doc.status
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel(doctype: str, name: str) -> str:
+	"""The requester cancels a draft or a pending request; HR cancels any that is not cancelled yet."""
+	doc = _load(doctype, name)
+	doc.check_permission("read")
+	own = doc.employee and doc.employee == employee_of(frappe.session.user)
+	if doc.status == R.CANCELLED or not (is_hr() or (own and doc.status in R.OPEN)):
+		frappe.throw(_("You cannot cancel this request."), frappe.PermissionError)
+	values = {"status": R.CANCELLED}
+	if doctype == REQUEST:
+		values |= _enter(doc, None)
+	_save(doc, **values)
+	return doc.status
+
+
+# ---------------------------------------------------------------- department approvers
+
+
+def set_department_approvers(path: str, apply: int = 0) -> dict:
+	"""Leave approvers of Departments from a JSON file `{department name: [user, ...]}` (the Base's `Người duyệt` of
+	table 53 plus HR's list), in order; the first is the direct manager of a request and hrms's default leave
+	approver. A dry-run (the default) only counts; `apply=1` replaces each listed department's leave approvers.
+
+		bench --site <site> execute vet_hrm.requests.approval.set_department_approvers --kwargs '{"path": ...}'
+
+	The report holds counts and department names only."""
+	wanted = json.loads(Path(path).read_text(encoding="utf-8"))
+	report = {"apply": bool(apply), "unchanged": 0, "changed": 0, "missing_department": [], "missing_user": 0}
+	for department, users in sorted(wanted.items()):
+		if not frappe.db.exists("Department", department):
+			report["missing_department"].append(department)
+			continue
+		known = [u for u in users if frappe.db.exists("User", {"name": u, "enabled": 1})]
+		report["missing_user"] += len(users) - len(known)
+		doc = frappe.get_doc("Department", department)
+		if [row.approver for row in doc.leave_approvers] == known:
+			report["unchanged"] += 1
+			continue
+		report["changed"] += 1
+		if apply:
+			doc.set("leave_approvers", [{"approver": user} for user in known])
+			doc.save(ignore_permissions=True)
+	return report

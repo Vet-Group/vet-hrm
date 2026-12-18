@@ -237,6 +237,7 @@ TABLES = {
 			},
 		},
 	],
+	F.REQUESTS: [],  # requests carry-over: its rows are built in fake_requests
 }
 
 

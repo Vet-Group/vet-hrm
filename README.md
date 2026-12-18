@@ -141,6 +141,29 @@ Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 202
 
 Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).
 
+Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) accept POST only. The direct-manager
+step uses the Employee's leave approver or the nearest Department's first enabled leave approver, then falls back
+to HR. The board handles the CEO step (HR Manager if nobody holds the board role). Nobody approves their own request.
+The next deciders and the requester receive Frappe bell notices without amounts or reasons. Department approvers
+come from table 53 and HR's reviewed list: `set_department_approvers(path, apply=0)` previews a local JSON mapping of
+Department names to ordered user lists; `apply=1` saves it. Ordinary Saturdays require half-day paid leave; leave
+without pay may span Saturdays.
+
+Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
+
+- `month_requests(employee, month)`: dictionaries with `date`, `session`, `type`, `counts_as_workday`, `voids_punch`,
+  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime.
+- `month_overtime(employee, month)`: tuples `(date, day_minutes, night_minutes, day_type)`; night is 22:00–06:00,
+  day types are `NL` (public holiday), `CN` (Sunday), `NT` (other). The start date owns an overnight span.
+- `month_advances(employee, month)`: approved advance names, never amounts.
+
+At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
+It previews approved table-37 requests overlapping January 2027, including December-to-January spans; it does not
+call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
+unchanged records; a carried record withdrawn in Lark becomes Cancelled. The report holds only counts and record IDs.
+Run the confirmed carry-over on January 1 and reconcile it again on January 3, with HR checking unknown types and
+unmapped employee codes before payroll. The dump must use the current allow-list version and include table 37.
+
 ## Not covered yet
 
 - Cash lunch allowance before 2026-07-01: the old cap is not set in `vn_pit` (accounting to confirm), so the whole cash

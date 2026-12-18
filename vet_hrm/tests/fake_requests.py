@@ -3,6 +3,8 @@
 Builders only (no test case here); the bench tests of requests call them inside their class transaction.
 """
 
+from datetime import datetime, timedelta, timezone
+
 import frappe
 
 COMPANY = "VET HRM Requests Test Company"
@@ -104,3 +106,27 @@ def make_employee(first_name: str, user: str | None = None, **values) -> str:
 		.insert(ignore_permissions=True)
 		.name
 	)
+
+
+def lark_ms(moment: str) -> int:
+	"""Epoch milliseconds of an Asia/Bangkok time, as Lark gives a date cell."""
+	return int(datetime.fromisoformat(moment).replace(tzinfo=timezone(timedelta(hours=7))).timestamp() * 1000)
+
+
+def lark_request(
+	record_id: str, employee_number: str, kind: str, start: str, end: str, status: str = "Approved"
+):
+	"""One made-up record of Lark table 37 (the carried fields only)."""
+	return {
+		"record_id": record_id,
+		"fields": {
+			"4M_Request No": f"9999{record_id[-4:]}",
+			"4L_NV-ID": [{"type": "text", "text": employee_number}],
+			"4M_Loại đơn từ": kind,
+			"4M_Ca làm việc": "Cả ngày",
+			"4M_Ngày bắt đầu": lark_ms(start),
+			"4M_Ngày kết thúc": lark_ms(end),
+			"4M_Sử dụng phép năm": "Không",
+			"2M_Status": status,
+		},
+	}
