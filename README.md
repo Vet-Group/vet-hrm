@@ -20,6 +20,68 @@ hrms can e-mail every employee about colleagues' birthdays and work anniversarie
 these three reminders off once (at install, and by a patch on a site that had the app before), because a birthday is
 personal data. HR can turn them back on in HR Settings; a later migrate leaves them as HR set them.
 
+## Who reads pay and personal data
+
+`vet_hrm/access.py` writes the walls listed in `vet_hrm/access_fields.py`, by a patch, at install and after every
+migrate (hrms re-syncs its standard records on migrate, its Employee Self Service rules among them):
+
+- Roles `VET HR Viewer` (reads pay amounts, level 8) and `VET Payroll Payer` (bank fields, level 9), given to nobody
+  until the owner decides who reads pay and who pays.
+- The full permission rules of the pay DocTypes (Salary Slip, Salary Structure Assignment, Additional Salary, Payroll
+  Entry, Employee Advance, Leave Encashment, Employee Incentive, Retention Bonus, Arrear, Payroll Correction, Salary
+  Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. The same HR-only
+  rules cover the other DocTypes that hold pay or bank values: Employee Promotion, Employee Benefit Application, Claim
+  and Ledger, Employee Other Income, Job Offer, Full and Final Statement, Gratuity, the tax exemption declaration and proof
+  submission, and Bank Details Change Request. Travel Request, Appointment Letter and the external work history keep
+  the personal and pay values they copy or hold at levels 7 and 8. A test fails closed when an Employee field or a money
+  field of a DocType with an Employee link is neither listed nor declared public. The role Employee and Employee Self Service read
+  none of them (not even their own slip, benefit claim or bank change request until the self-service pages: employees
+  can no longer raise those requests in the desk), and no rule has the e-mail, share or import right. A later migrate puts back what HR changed in Role Permissions Manager.
+- Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
+  (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Level 7 also covers the preferred
+  e-mail (it copies the personal one), bio, reason for leaving and the education table. Amount fields leave list views
+  and standard filters; Employee phone and personal e-mail leave global search (rebuilt for Employee when that changes).
+- Release blockers outside this app (the contract allows no fix here): form history stays on and Frappe returns raw
+  Version data without field levels (https://github.com/Vet-Group/erp/issues/1421; an asynchronous scrub is not a
+  secrecy boundary and is not implemented); Employee copies the date of birth, phone and bio to `User.birth_date`,
+  `User.phone` and `User.bio` (level 0, User keeps its history), and ERPNext `get_contact_details` returns the phone and
+  e-mails of any Employee its caller may read at level 0, so the User Permission on Employee is part of the boundary; the hrms birthday and profile responses and the heatmap do not apply field levels.
+- Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
+  viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
+  reads Salary Slip although it is filed under Timesheet); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every
+  level (Employee: HR Manager), so a share-key link or any other user gets the standard layout, which hides the levels
+  they do not read. Global search drops the rows of a DocType whose personal field leaves it.
+- Settings: no payslip e-mail, payroll accounting entries not split per employee, no leave notification, no
+  share-key link in desk e-mails (`attach_view_link`); views of Salary Slip and Salary Structure Assignment are logged.
+- Guards: a Data Import is refused for the pay and bank DocTypes and Employee Grievance (its file would be kept in R2
+  and B2). An Employee Data Import is HR Manager only when it can carry a personal, pay or bank column (level 7 to 9,
+  child tables included): a Google Sheets URL always, a file when it has such a column, and again row by row while the
+  import runs (the file could be swapped after the check); a file with a `ctc` or bank column is refused for HR Manager
+  too, as every row would be. Employee keeps no pay or
+  bank value (`ctc`, bank fields): pay lives on the Salary Structure Assignment, and Employee is read by many roles, by
+  any code that loads it whole and through Version rows with no field levels.
+  hrms' Employee Promotion with a revised CTC and its Bank Details Change Request are refused for that reason.
+
+Check a site (read-only; prints counts, flags and role names, never a user):
+`bench --site <site> execute vet_hrm.access.inventory`. When nothing is wrong it records the day as the clean marker
+(`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager reads everything in
+Frappe: review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
+level 7, 8 or 9 beyond the roles listed for that level, and `version_history_open` for each holder DocType whose form
+history shows a level-0 reader values it cannot read (Employee): that keeps every site unclean, and the release blocked,
+until Vet-Group/erp#1421. It also reports `developer_mode_on` (an unexpected error then stores request bodies and local variables in Error Log)
+and `journal_signature_invalid` (the rollback journal fails its signature, e.g. after a restore with another site key:
+`apply` carries on and `revert` is refused), both as problems.
+
+Rollback: `bench --site <site> execute vet_hrm.access.revert` before pinning a release without this code (roles and
+settings stay). Before `apply` first changes a permission rule set, Property Setter, report role or print-format role,
+it keeps the previous rows (configuration only, no record values) in the app's Single
+`VET Access Journal` (System Manager read-only), signed with the site's encryption key. `revert` puts exactly those back, only in scopes the baseline manages and only
+where nobody changed the configuration since the last `apply` (it lists the ones it skips), and refuses the whole
+journal when its signature, a scope or a row does not check; it refuses when nothing was kept.
+
+Errors raised by the app are `vet_hrm.errors.VetHrmError`, whose message names DocTypes, record ids and field names
+only; `safe_error` turns any exception into one without its message.
+
 ## hrms settings the payroll needs
 
 Found on a throwaway site with hrms v16.61.0; set them on each site before the first payroll:
@@ -119,6 +181,8 @@ then), and Lark companies beyond the three.
 
 ## Not covered yet
 
+- HR workspaces are not hidden from other users (Module Profile), there is no report of who viewed a payslip, and
+  Access Log rows of pay reports are not purged yet.
 - Cash lunch allowance before 2026-07-01: the old cap is not set in `vn_pit` (accounting to confirm), so the whole cash
   lunch of January to June is taxable in the formula.
 - Uniform, phone and other exempt allowances (company policy; the uniform cap for business expenses is 5 million VND

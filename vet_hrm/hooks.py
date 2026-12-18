@@ -21,3 +21,21 @@ required_apps = ["erpnext", "hrms", "vet_erp"]
 # A fresh install marks every patch done without running it, so the install runs the same setup as the patch.
 after_install = "vet_hrm.setup.install"
 # --- payroll setup (end) ---
+
+# --- access and secrecy: walls around pay and personal data (begin) ---
+# hrms re-syncs its standard records on migrate (its Employee Self Service rules among them), so the walls of
+# vet_hrm.access are written again after each one; it writes only what differs. Guards declared in SAVE_GUARDS.
+after_migrate = "vet_hrm.access.apply"
+doc_events = {
+	"Data Import": {
+		"before_insert": "vet_hrm.guards.refuse_pay_import",
+		"before_validate": "vet_hrm.guards.refuse_personal_employee_import",
+	},
+	"Employee": {
+		"validate": [
+			"vet_hrm.guards.refuse_money_on_employee",
+			"vet_hrm.guards.refuse_personal_values_from_import",
+		]
+	},
+}
+# --- access and secrecy (end) ---

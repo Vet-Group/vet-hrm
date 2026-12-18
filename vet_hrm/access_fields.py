@@ -1,0 +1,227 @@
+"""Who reads pay and personal data: the roles, the field levels and the settings that `vet_hrm.access` writes and its
+tests check. Pure data, no Frappe: one source for the Property Setters, the permission rules and the tests.
+
+Field levels are an explicit list, not a fieldtype rule: a test walks every field of the pay DocTypes (child tables
+included) and fails on a Currency or `*in_words*` field below `PAY`, or on a listed field that does not exist.
+"""
+
+PII, PAY, BANK = 7, 8, 9
+
+# Both are given to nobody until the owner decides who reads pay and who pays.
+VIEWER = "VET HR Viewer"  # read-only pay (level 8), no personal data or bank
+PAYER = "VET Payroll Payer"  # bank fields (level 9) for the payment file
+HR = ("HR Manager", "HR User")
+
+# The roles that read (HR roles also write) each level, on a DocType where they read level 0.
+LEVEL_ROLES = {PII: HR, PAY: (*HR, VIEWER), BANK: ("HR Manager", PAYER)}
+
+PAY_DOCTYPES = (
+	"Salary Slip",
+	"Salary Structure Assignment",
+	"Additional Salary",
+	"Payroll Entry",
+	"Employee Advance",
+	"Leave Encashment",
+	"Employee Incentive",
+	"Retention Bonus",
+	"Arrear",
+	"Payroll Correction",
+	"Salary Withholding",
+)
+GRIEVANCE = "Employee Grievance"
+# DocTypes whose permission rules vet_hrm writes in full: Custom DocPerm replaces every standard rule of a DocType, so
+# the role Employee (and Employee Self Service, which hrms re-adds on migrate) loses its read here.
+EXTRA_PAY_DOCTYPES = (
+	"Employee Promotion",
+	"Employee Benefit Application",
+	"Employee Benefit Claim",
+	"Employee Benefit Ledger",
+	"Employee Other Income",
+	# Per-person pay figures that the role Employee or System Manager would still read after the rules above.
+	"Job Offer",
+	"Full and Final Statement",
+	"Gratuity",
+	"Employee Tax Exemption Declaration",
+	"Employee Tax Exemption Proof Submission",
+)
+BANK_REQUEST = "Bank Details Change Request"
+FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE)
+
+FIELDS = {
+	"Employee": {
+		PII: (
+			"date_of_birth",
+			"cell_number",
+			"personal_email",
+			"prefered_email",
+			"bio",
+			"reason_for_leaving",
+			"education",
+			"permanent_address",
+			"current_address",
+			"person_to_be_contacted",
+			"emergency_phone_number",
+			"passport_number",
+			"health_details",
+			"blood_group",
+			"marital_status",
+			"family_background",
+			"date_of_issue",  # passport
+			"valid_upto",
+			"place_of_issue",
+			"relation",  # of the person to be contacted
+			"permanent_accommodation_type",
+			"current_accommodation_type",
+			"feedback",
+			"new_workplace",
+		),
+		PAY: ("ctc", "salary_mode"),
+		BANK: ("bank_name", "bank_ac_no", "iban"),
+	},
+	"Employee Education": {
+		PII: ("school_univ", "qualification", "level", "year_of_passing", "class_per", "maj_opt_subj")
+	},
+	# Copied from the Employee by fetch_from, so the copy needs the level of the original.
+	"Travel Request": {PII: ("cell_number", "prefered_email", "date_of_birth", "passport_number")},
+	"Appointment Letter": {PII: ("address",)},
+	"Employee External Work History": {PII: ("address", "contact"), PAY: ("salary",)},
+	"Employee Promotion": {PAY: ("current_ctc", "revised_ctc")},
+	"Job Offer": {PAY: ("base", "variable", "ctc", "gross")},
+	"Job Offer Component": {PAY: ("per_cycle", "yearly")},
+	"Full and Final Statement": {
+		PAY: ("total_payable_amount", "total_receivable_amount", "total_asset_recovery_cost")
+	},
+	"Full and Final Outstanding Statement": {PAY: ("amount",)},
+	"Full and Final Asset": {PAY: ("cost", "actual_cost")},
+	"Gratuity": {PAY: ("amount", "paid_amount")},
+	"Employee Tax Exemption Declaration": {PAY: ("total_declared_amount", "total_exemption_amount")},
+	"Employee Tax Exemption Declaration Category": {PAY: ("max_amount", "amount")},
+	"Employee Tax Exemption Proof Submission": {PAY: ("total_actual_amount", "exemption_amount")},
+	"Employee Tax Exemption Proof Submission Detail": {PAY: ("max_amount", "amount")},
+	BANK_REQUEST: {BANK: ("bank_name", "bank_ac_no", "iban")},
+	"Employee Benefit Application": {PAY: ("max_benefits", "remaining_benefit", "total_amount")},
+	"Employee Benefit Application Detail": {PAY: ("max_benefit_amount", "amount")},
+	"Employee Benefit Claim": {PAY: ("max_amount_eligible", "claimed_amount", "yearly_benefit")},
+	"Employee Benefit Ledger": {PAY: ("yearly_benefit", "amount")},
+	"Employee Other Income": {PAY: ("amount",)},
+	GRIEVANCE: {PII: ("description", "cause_of_grievance", "resolution_detail")},
+	"Salary Slip": {
+		PAY: (
+			"hour_rate",
+			"base_hour_rate",
+			"gross_pay",
+			"base_gross_pay",
+			"gross_year_to_date",
+			"base_gross_year_to_date",
+			"total_deduction",
+			"base_total_deduction",
+			"net_pay",
+			"base_net_pay",
+			"rounded_total",
+			"base_rounded_total",
+			"year_to_date",
+			"base_year_to_date",
+			"month_to_date",
+			"base_month_to_date",
+			# Data fields that spell out the net pay.
+			"total_in_words",
+			"base_total_in_words",
+			"ctc",
+			"income_from_other_sources",
+			"total_earnings",
+			"non_taxable_earnings",
+			"standard_tax_exemption_amount",
+			"tax_exemption_declaration",
+			"deductions_before_tax_calculation",
+			"annual_taxable_amount",
+			"income_tax_deducted_till_date",
+			"current_month_income_tax",
+			"future_income_tax_deductions",
+			"total_income_tax",
+		),
+		# Copied from the Employee when the slip is made.
+		BANK: ("bank_name", "bank_account_no"),
+	},
+	"Salary Detail": {
+		PAY: (
+			"amount",
+			"default_amount",
+			"additional_amount",
+			"year_to_date",
+			"tax_on_flexible_benefit",
+			"tax_on_additional_salary",
+		)
+	},
+	"Employee Benefit Detail": {PAY: ("amount",)},
+	"Salary Structure Assignment": {
+		PAY: (
+			"base",
+			"variable",
+			"annual_gross_earning",
+			"ctc",
+			"leave_encashment_amount_per_day",
+			"taxable_earnings_till_date",
+			"tax_deducted_till_date",
+			"max_benefits",
+		)
+	},
+	"Additional Salary": {PAY: ("amount",)},
+	"Employee Advance": {
+		PAY: (
+			"advance_amount",
+			"paid_amount",
+			"base_paid_amount",
+			"pending_amount",
+			"claimed_amount",
+			"return_amount",
+		)
+	},
+	"Leave Encashment": {PAY: ("encashment_amount", "paid_amount")},
+	"Employee Incentive": {PAY: ("incentive_amount",)},
+	"Retention Bonus": {PAY: ("bonus_amount",)},
+}
+
+# Employee keeps no pay or bank value: any reader of an Employee record reads its Version rows, which have no field
+# levels (`desk/form/load.get_versions`).
+# DocTypes whose Data Import is refused: the file of an import is kept (R2, then the B2 backups).
+IMPORT_REFUSED = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE)
+# An Employee import file may carry personal, pay or bank columns (these levels) only for this role.
+EMPLOYEE_IMPORT_ROLE = "HR Manager"
+EMPLOYEE_NO_VALUE = ("ctc", *FIELDS["Employee"][BANK])
+
+# Report -> the roles that may run it (a Custom Role, which wins over the report's own roles that hrms re-syncs). Every
+# report over a DocType of FIELDS or FULL_RULES is listed (a test checks it).
+_PAY_READERS = (*HR, VIEWER)
+_BANK_READERS = ("HR Manager", PAYER)
+REPORT_ROLES = {
+	# Over Employee: they show personal data (birthdays, contacts) or every profile.
+	"Employee Analytics": HR,
+	"Employee Birthday": HR,
+	"Employee Information": HR,
+	"Employee Leave Balance": HR,
+	"Employee Leave Balance Summary": HR,
+	"Employee Advance Summary": _PAY_READERS,
+	# Joins Salary Slip despite declaring Timesheet as its reference DocType.
+	"Project Profitability": HR,
+	"Salary Register": _PAY_READERS,
+	"Salary Payments Based On Payment Mode": _PAY_READERS,
+	"Income Tax Computation": _PAY_READERS,
+	"Income Tax Deductions": _PAY_READERS,
+	"Employee CTC Break-up": _PAY_READERS,
+	# Over Employee Benefit Ledger, which the viewer does not read.
+	"Accrued Earnings Report": HR,
+	# These two list bank accounts.
+	"Bank Remittance": _BANK_READERS,
+	"Salary Payments via ECS": _BANK_READERS,
+}
+
+# (Single DocType, field) -> value, written again on every migrate.
+SETTINGS = {
+	("Payroll Settings", "email_salary_slip_to_employee"): 0,
+	("Payroll Settings", "process_payroll_accounting_entry_based_on_employee"): 0,
+	("HR Settings", "send_leave_notification"): 0,
+	# With it on, a desk e-mail carries a Document Share Key link that opens the print view without a login.
+	("System Settings", "attach_view_link"): 0,
+}
+
+TRACK_VIEWS = ("Salary Slip", "Salary Structure Assignment")
