@@ -132,4 +132,13 @@ MONEY_WORDS = (
 	"qr",
 	"mức",
 	"đơn giá",
+	"thu nhập",
+	"trợ cấp",
+	"gross",
+	"net",
+	"phí",
+	"thuế",
 )
+# Allow-listed names a money word hits that are not money: the dependant's personal tax id (a person's number, not an
+# amount).
+MONEY_WORD_EXCEPTIONS = {DEPENDANTS: ("4M_Mã số thuế TNCN",)}
