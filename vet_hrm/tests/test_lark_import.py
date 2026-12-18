@@ -433,6 +433,14 @@ class TestApply(LarkImportCase):
 		).insert(ignore_permissions=True)
 		self.assertEqual(self.apply()["errors"], 0)
 
+	def test_apply_is_refused_when_the_config_company_is_missing(self):
+		# Every Lark company mapped to an existing Company, but `company` itself is not on the site.
+		config = {"company": "VET HRM No Such Company", "companies": {fake.LARK_COMPANY: COMPANY}}
+		with self.assertRaisesRegex(
+			frappe.ValidationError, "Companies not on this site: VET HRM No Such Company"
+		):
+			self.apply(config=config)
+
 	def test_apply_is_refused_on_a_dump_with_ignored_fields(self):
 		fake.write_dump(self.dump, ignored_fields={F.HISTORY: ["4M_LS Chi nhánh"]})
 		before = counts()

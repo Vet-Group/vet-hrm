@@ -131,7 +131,8 @@ def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
 		problems.append("confirm must be the site name")
 	if not conf["company"]:
 		problems.append("config.company is not set")
-	missing = sorted({c for c in conf["companies"].values() if not frappe.db.exists("Company", c)})
+	wanted = {conf["company"], *conf["companies"].values()} - {None, ""}
+	missing = sorted(c for c in wanted if not frappe.db.exists("Company", c))
 	if missing:
 		problems.append(f"Companies not on this site: {', '.join(missing)}")
 	if "Guest" in _employee_read_roles():
