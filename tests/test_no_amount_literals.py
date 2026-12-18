@@ -12,6 +12,11 @@ EXEMPT = {"vn_pit.py", "vn_payroll.py", "test_vn_pit.py", "test_vn_payroll.py"}
 ALLOWED = {
 	("tests/test_lark_map.py", "1767546000000"): "a Lark date cell, epoch milliseconds",
 	("tests/test_lark_map.py", "1234567.0"): "the parsed value of a Lark number cell",
+	(
+		"tests/test_attendance_calendar.py",
+		"202701",
+	): "a month written as a number: the calendar must refuse it",
+	("vet_hrm/attendance/engine.py", "1000000.0"): "microseconds in a second",
 }
 
 

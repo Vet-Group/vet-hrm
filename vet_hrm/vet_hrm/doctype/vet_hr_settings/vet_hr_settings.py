@@ -1,0 +1,20 @@
+import frappe
+from frappe import _
+from frappe.model.document import Document
+from frappe.utils import cint, flt
+
+from vet_hrm.attendance import engine, workday
+
+
+class VETHRSettings(Document):
+	def validate(self):
+		if not 0 <= cint(self.forgot_out_tolerance) <= 2:
+			frappe.throw(_("Forgotten check-out tolerance must be between zero and two."))
+		if not 0 <= flt(self.saturday_day_cap) <= 1:
+			frappe.throw(_("Saturday credit cap must be between zero and one."))
+		if self.missed_time_rule not in (engine.PROPORTIONAL, engine.BASE_MATRIX):
+			frappe.throw(_("Select a supported missed-time policy."))
+		try:
+			engine.validate_settings(workday.settings(self))
+		except ValueError as exc:
+			frappe.throw(str(exc))

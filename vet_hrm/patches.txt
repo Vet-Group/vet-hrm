@@ -23,6 +23,9 @@ vet_hrm.patches.requests_setup
 # --- check-in (begin) ---
 vet_hrm.patches.checkin_setup
 # --- check-in (end) ---
+# --- workday engine (begin) ---
+vet_hrm.patches.attendance_setup
+# --- workday engine (end) ---
 # --- lark import and identity (begin) ---
 vet_hrm.patches.lark_profile_v2
 # --- lark import and identity (end) ---

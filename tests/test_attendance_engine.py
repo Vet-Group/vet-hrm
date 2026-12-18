@@ -1,0 +1,422 @@
+"""Golden tests of the công engine, written from the Lark Base rules (schedule 1.8, score matrix 1.9, punch table 35,
+day and month totals 39.1 and 39.3). Made-up punches only: no person, no real record."""
+
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from vet_hrm.attendance import base_rules
+from vet_hrm.attendance import engine as E
+
+BASE = E.Settings(base_rules.SCHEDULE, base_rules.SCORES, missed_time_rule=E.BASE_MATRIX)
+LAWFUL = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+
+MON = date(2027, 1, 18)
+SAT = date(2027, 1, 2)
+SUN = date(2027, 1, 3)
+V1_SAT = date(2026, 10, 3)
+
+
+def at(day: date, clock: str, seq: int = 0, **kwargs) -> E.Punch:
+	hour, minute, *second = (int(part) for part in clock.split(":"))
+	return E.Punch(datetime(day.year, day.month, day.day, hour, minute, *second), seq=seq, **kwargs)
+
+
+def late(day: date, session: str = E.MORNING, leave: bool = False) -> E.RequestDay:
+	return E.RequestDay(day, session, "Đi trễ", uses_annual_leave=leave, cong=0.25)
+
+
+def forgotten_before(day: date, count: int) -> list[E.Punch]:
+	"""`count` earlier days of the month whose morning has an arrival and no check-out."""
+	return [at(day - timedelta(days=7 * (n + 1)), "07:20") for n in range(count)] if count else []
+
+
+def run(punches, requests=(), holidays=(), settings=BASE, **kwargs) -> E.Month:
+	return E.compute(list(punches), list(requests), list(holidays), settings, **kwargs)
+
+
+def morning(month: E.Month, day: date = MON) -> float:
+	return next(d.morning for d in month.days if d.date == day)
+
+
+# Each reachable row of the score matrix, on a Monday morning of schedule V2 (on time before 07:31, late until 08:01,
+# leave from 11:30). Columns: punches, excuse request, forgotten check-outs earlier in the month, Base công, lawful công.
+MATRIX_CASES = {
+	"on time both": (["07:20", "11:35"], None, 0, 0.5, 0.5),
+	"forgot out, 1st": (["07:20"], None, 0, 0.4, 0.4),
+	"forgot out, 2nd": (["07:20"], None, 1, 0.4, 0.4),
+	"forgot out, 3rd": (["07:20"], None, 2, 0.25, 0.0),
+	"forgot in": (["11:35"], None, 0, 0.25, 0.25),
+	"early leave": (["07:20", "10:30"], None, 0, 0.25, 0.375),
+	"late arrival": (["07:45", "11:35"], None, 0, 0.25, 0.469),
+	"late and early": (["07:45", "10:30"], None, 0, 0.0, 0.344),
+	"late, forgot out 1st": (["07:45"], None, 0, 0.15, 0.15),
+	"late, forgot out 2nd": (["07:45"], None, 1, 0.15, 0.15),
+	"late, forgot out 3rd": (["07:45"], None, 2, 0.0, 0.0),
+	"early, forgot in": (["10:30"], None, 0, 0.0, 0.0),
+	"excused late": (["07:45", "11:35"], "late", 0, 0.25, 0.469),
+	"excused, forgot out 1st": (["07:45"], "late", 0, 0.15, 0.15),
+	"excused, forgot out 2nd": (["07:45"], "late", 1, 0.15, 0.15),
+	"excused, forgot out 3rd": (["07:45"], "late", 2, 0.0, 0.0),
+	"excused, forgot in": (["11:35"], "late", 0, 0.0, 0.0),
+	"leave-excused late": (["07:45", "11:35"], "leave", 0, 0.5, 0.5),
+	"leave-excused, forgot out 1st": (["07:45"], "leave", 0, 0.4, 0.4),
+	"leave-excused, forgot out 2nd": (["07:45"], "leave", 1, 0.4, 0.4),
+	"leave-excused, forgot out 3rd": (["07:45"], "leave", 2, 0.25, 0.0),
+	"leave-excused, forgot in": (["11:35"], "leave", 0, 0.25, 0.25),
+}
+
+
+@pytest.mark.parametrize("case", MATRIX_CASES)
+def test_score_matrix_row(case):
+	clocks, excuse, earlier, base, lawful = MATRIX_CASES[case]
+	punches = [at(MON, clock) for clock in clocks] + forgotten_before(MON, earlier)
+	requests = [late(MON, leave=excuse == "leave")] if excuse else []
+	assert morning(run(punches, requests)) == base
+	assert morning(run(punches, requests, settings=LAWFUL)) == lawful
+
+
+# A Thursday of schedule V2 after 2026-11-25 (the morning runs 07:30-11:30, the afternoon 13:00-16:30), under the lawful
+# rule. Each case lists the day's punches and what the morning and the afternoon earn.
+THU = date(2026, 12, 3)
+GOLDEN = {
+	"four punches on time": (["07:30", "11:31", "13:00", "16:31"], 0.5, 0.5),
+	"arrivals only": (["07:30", "13:00"], 0.4, 0.4),  # the 1st and 2nd forgotten check-out
+	"leave punched at 10:05": (["07:30", "10:05"], 0.323, 0),
+	"leave punched at 09:00": (["07:30", "09:00"], 0.188, 0),
+	"arrive 09:45, leave 11:31": (["09:45", "11:31"], 0.219, 0),
+	"lone punch at 00:10": (["00:10"], 0.4, 0),
+	"lone punch at 23:55": (["23:55"], 0, 0.25),  # a forgotten arrival, never a whole afternoon
+	"lone check-out at 11:31": (["11:31"], 0.25, 0),
+}
+
+
+@pytest.mark.parametrize("case", GOLDEN)
+def test_golden_day_under_the_lawful_rule(case):
+	clocks, morning_cong, afternoon_cong = GOLDEN[case]
+	day = run([at(THU, clock) for clock in clocks], settings=LAWFUL).days[0]
+	assert (day.morning, day.afternoon) == (morning_cong, afternoon_cong)
+
+
+def test_arrivals_only_beyond_the_tolerance_earn_nothing():
+	days = [date(2026, 12, d) for d in (1, 2, 3, 4, 7, 8, 9, 10, 11, 14)]
+	month = run([at(day, "07:30") for day in days], settings=LAWFUL)
+	assert [d.morning for d in month.days] == [0.4, 0.4] + [0.0] * 8
+
+
+def test_an_approved_explanation_pays_a_forgotten_session_beyond_the_tolerance():
+	days = [date(2026, 12, d) for d in (1, 2, 3, 4)]
+	explanation = E.RequestDay(days[3], E.MORNING, "Giải trình công", True, True, cong=0.5)
+	month = run([at(day, "07:30") for day in days], [explanation], settings=LAWFUL)
+	assert [(d.morning, d.request_cong) for d in month.days] == [(0.4, 0), (0.4, 0), (0, 0), (0, 0.5)]
+
+
+def test_an_hr_or_imported_punch_earns_nothing_and_does_not_disturb_the_employees_own():
+	own = [at(THU, "07:30"), at(THU, "11:31")]
+	typed = [at(THU, "07:00", no_credit=True), at(THU, "11:50", no_credit=True)]
+	month = run(typed + own, settings=LAWFUL)
+	assert month.days[0].morning == 0.5
+	assert [p.score for p in month.punches if p.punch.no_credit] == [0, 0]
+	assert run(typed, settings=LAWFUL).days[0].morning == 0
+	row = {"time": datetime(2026, 12, 3, 7, 30), "location_valid": 1}
+	assert [E.punch_from({**row, "source": s}).no_credit for s in ("self", "hr", "import")] == [
+		False,
+		True,
+		True,
+	]
+
+
+def test_a_sunday_punch_earns_nothing_unless_an_approved_request_covers_the_day():
+	punches = [at(SUN, "07:30"), at(SUN, "11:31")]
+	day = run(punches, settings=LAWFUL).days[0]
+	assert (day.morning, day.final, day.no_credit) == (0, 0, True)
+	trip = E.RequestDay(SUN, E.MORNING, "Công tác", True, cong=0.5)
+	assert run(punches, [trip], settings=LAWFUL).days[0].morning == 0.5
+
+
+def test_punches_outside_the_employment_dates_earn_nothing():
+	punches = [
+		at(MON, "07:30"),
+		at(MON, "11:31"),
+		at(MON + timedelta(days=1), "07:30"),
+		at(MON + timedelta(days=1), "11:31"),
+	]
+	month = run(punches, settings=LAWFUL, employed_from=MON + timedelta(days=1))
+	assert [d.morning for d in month.days] == [0, 0.5]
+	month = run(punches, settings=LAWFUL, employed_to=MON)
+	assert [d.morning for d in month.days] == [0.5, 0]
+
+
+def test_every_matrix_row_is_seeded_and_flags_rows_that_take_more_than_the_missed_time():
+	assert len(base_rules.SCORES) == 33
+	flagged = {
+		(r.in_factor, r.out_factor, r.late_early_request, r.forgot_out, r.annual_leave)
+		for r in base_rules.SCORES
+		if r.deducts_beyond_missed_time
+	}
+	assert (1, 0, False, 1, False) in flagged  # forgotten check-out on a worked day
+	assert (0.5, 1, False, None, False) in flagged  # late arrival priced at half the session
+	assert (1, 1, False, None, False) not in flagged
+	assert all(r.cong == 0 for r in base_rules.SCORES if r.no_credit)
+
+
+def test_the_lawful_rule_is_the_default():
+	assert E.Settings(base_rules.SCHEDULE, base_rules.SCORES).missed_time_rule == E.PROPORTIONAL
+
+
+@pytest.mark.parametrize(
+	("clock", "kind", "klass"),
+	[
+		("07:31:00", E.IN, 1),  # one minute of grace
+		("07:31:01", E.IN, 2),  # late
+		("08:00:59", E.IN, 2),  # still late, not yet the no-credit window
+		("08:01:00", E.KTC, 2),  # the no-credit window opens
+		("09:29:59", E.KTC, 2),
+		("09:30:00", E.OUT, 2),  # from here a check-out, early until 11:30
+		("11:29:59", E.OUT, 2),
+		("11:30:00", E.OUT, 1),
+		("12:29:59", E.OUT, 1),  # still the morning
+		("12:30:00", E.IN, 1),  # the afternoon starts at the morning's out-max
+		("13:31:00", E.KTC, 2),
+		("15:00:00", E.OUT, 2),
+		("16:30:00", E.OUT, 1),
+	],
+)
+def test_session_type_and_class_by_time(clock, kind, klass):
+	scored = run([at(MON, clock)]).punches[0]
+	assert (scored.kind, scored.klass) == (kind, klass)
+	assert scored.session == (E.MORNING if clock < "12:30" else E.AFTERNOON)
+
+
+def test_a_first_punch_in_the_no_credit_window_loses_the_session_under_the_base_matrix():
+	punches = [at(MON, "08:30"), at(MON, "11:35")]
+	assert morning(run(punches)) == 0
+	day = run(punches).days[0]
+	assert day.no_credit
+	# Lawful rule: a late arrival paid from 08:30.
+	assert morning(run(punches, settings=LAWFUL)) == 0.375
+
+
+def test_a_no_credit_window_tap_after_an_on_time_arrival_does_not_cancel_it():
+	assert morning(run([at(MON, "07:20"), at(MON, "08:30"), at(MON, "11:35")])) == 0.5
+
+
+def test_only_the_first_valid_punch_of_a_session_carries_the_score():
+	month = run([at(MON, "07:20"), at(MON, "07:21"), at(MON, "11:35"), at(MON, "11:40")])
+	assert [p.score for p in month.punches] == [0.5, 0, 0, 0]
+	assert [p.rank for p in month.punches] == [1, 2, 3, 4]
+	assert month.days[0].punch_total == 0.5
+
+
+def test_the_last_check_out_decides_early_leave():
+	assert morning(run([at(MON, "07:20"), at(MON, "10:30"), at(MON, "11:40")])) == 0.5
+	assert morning(run([at(MON, "07:20"), at(MON, "11:40"), at(MON, "10:30")])) == 0.5
+
+
+def test_same_second_tie_goes_to_the_punch_recorded_first():
+	month = run([at(MON, "07:20", seq=7), at(MON, "07:20", seq=3), at(MON, "11:35", seq=9)])
+	ranks = {p.punch.seq: (p.rank, p.score) for p in month.punches}
+	assert ranks == {3: (1, 0.5), 7: (2, 0), 9: (3, 0)}
+
+
+def test_a_wrong_location_punch_has_no_rank_and_scores_nothing():
+	month = run([at(MON, "07:20", location_ok=False), at(MON, "11:35")])
+	assert [(p.klass, p.rank) for p in month.punches] == [(0, None), (1, 1)]
+	assert morning(month) == 0.25  # the session counts as a forgotten arrival
+	assert month.days[0].wrong_location
+
+
+def test_forgotten_check_outs_count_in_order_across_the_month():
+	days = [date(2027, 1, 4), date(2027, 1, 5), date(2027, 1, 6)]
+	month = run([at(day, "07:20") for day in days])
+	assert [d.morning for d in month.days] == [0.4, 0.4, 0.25]
+	assert [p.forgot_out for p in month.punches] == [1, 2, None]
+	assert all(d.forgot_out for d in month.days)
+	# The afternoon counts too, in time order.
+	month = run([at(days[0], "13:00"), at(days[0], "07:20"), at(days[1], "07:20")])
+	assert [p.forgot_out for p in month.punches] == [2, 1, None]
+
+
+def test_a_voided_session_does_not_use_up_a_forgotten_check_out():
+	days = [date(2027, 1, 4), date(2027, 1, 5), date(2027, 1, 6)]
+	explanation = E.RequestDay(days[0], E.MORNING, "Giải trình công", True, True, cong=0.5)
+	month = run([at(day, "07:20") for day in days], [explanation])
+	assert [(d.morning, d.request_cong, d.final) for d in month.days] == [
+		(0, 0.5, 0.5),
+		(0.4, 0, 0.4),
+		(0.4, 0, 0.4),
+	]
+
+
+def test_saturday_v2_is_a_morning_capped_at_half_a_day():
+	month = run([at(SAT, "07:20"), at(SAT, "16:00")])
+	assert [p.session for p in month.punches] == [E.MORNING, E.MORNING]
+	day = month.days[0]
+	assert (day.morning, day.afternoon, day.cap, day.final) == (0.5, 0, 0.5, 0.5)
+	leave = E.RequestDay(SAT, E.FULL_DAY, "Phép năm", True, True, True, cong=1.0)
+	day = run([], [leave]).days[0]
+	assert (day.request_cong, day.final) == (1.0, 0.5)
+
+
+def test_saturday_v1_is_a_whole_day():
+	month = run([at(V1_SAT, "07:20"), at(V1_SAT, "11:05"), at(V1_SAT, "12:45"), at(V1_SAT, "16:35")])
+	day = month.days[0]
+	assert (day.morning, day.afternoon, day.cap, day.final) == (0.5, 0.5, 1.0, 1.0)
+
+
+def test_the_v2_afternoon_factor_zeroes_a_saturday_afternoon_when_the_morning_ends_early():
+	early_end = tuple(
+		r
+		if not (r.effective_from >= base_rules.V2 and r.check == E.OUT and r.session == E.MORNING)
+		else E.ScheduleRule(
+			r.effective_from, r.session, r.check, r.on_time, r.grace, 12.5, 12.5, work_end=r.work_end
+		)
+		for r in base_rules.SCHEDULE
+	)
+	settings = E.Settings(early_end, base_rules.SCORES, missed_time_rule=E.BASE_MATRIX)
+	month = run([at(SAT, "12:50"), at(SAT, "16:35")], settings=settings)
+	assert month.days[0].afternoon == 0
+
+
+def test_sunday_gets_no_request_cong():
+	trip = E.RequestDay(SUN, E.FULL_DAY, "Công tác", True, cong=1.0)
+	assert run([], [trip]).days[0].final == 0
+
+
+def test_request_overlap():
+	# A voiding request replaces the session's punches with its own công.
+	leave = E.RequestDay(MON, E.MORNING, "Phép năm", True, True, True, cong=0.5)
+	day = run([at(MON, "07:45"), at(MON, "11:35"), at(MON, "13:00"), at(MON, "16:35")], [leave]).days[0]
+	assert (day.morning, day.afternoon, day.request_cong, day.final) == (0, 0.5, 0.5, 1.0)
+	# A request that does not void adds to the punches, capped at one day.
+	errand = E.RequestDay(MON, E.AFTERNOON, "Ra ngoài", True, cong=0.5)
+	day = run([at(MON, "07:20"), at(MON, "11:35"), at(MON, "13:00"), at(MON, "16:35")], [errand]).days[0]
+	assert (day.punch_total, day.request_cong, day.final) == (1.0, 0.5, 1.0)
+	# A full-day request voids both sessions.
+	full = E.RequestDay(MON, E.FULL_DAY, "Phép năm", True, True, True, cong=1.0)
+	day = run([at(MON, "07:20"), at(MON, "16:35")], [full]).days[0]
+	assert (day.punch_total, day.final) == (0, 1.0)
+	# A late request of the other session does not excuse this one.
+	day = run([at(MON, "07:45"), at(MON, "11:35")], [late(MON, E.AFTERNOON)]).days[0]
+	assert (day.morning, day.late) == (0.25, True)
+	# A request that does not count as a workday adds nothing.
+	assert run([], [late(MON)]).days[0].final == 0
+
+
+def test_a_request_spanning_days_adds_only_its_cong_of_each_day():
+	days = [
+		E.RequestDay(MON + timedelta(days=n), E.AFTERNOON, "Phép năm", True, True, True, 0.5)
+		for n in range(3)
+	]
+	month = run([], days)
+	assert [d.final for d in month.days] == [0.5, 0.5, 0.5]
+	assert month.day_total == 1.5
+
+
+def test_holidays():
+	new_year = date(2027, 1, 1)
+	month = run([at(new_year, "07:20"), at(new_year, "11:35")], holidays=[new_year])
+	assert (month.days[0].punch_total, month.days[0].holiday, month.holiday_credit) == (0, True, 1.0)
+	assert run([], holidays=[SAT]).holiday_credit == 0.5
+	assert run([], holidays=[SUN]).holiday_credit == 0
+	assert run([], holidays=[new_year], employed_from=MON).holiday_credit == 0
+	assert run([], holidays=[V1_SAT]).holiday_credit == 1.0
+
+
+def test_month_totals():
+	month = run([at(MON, "07:20"), at(MON, "11:35"), at(MON, "13:00"), at(SAT, "07:20"), at(SAT, "11:35")])
+	assert (month.punch_total, month.day_total) == (1.4, 1.4)
+	assert E.month_total(month.day_total, 1.0, 0.5) == 2.9
+	assert E.month_total(month.day_total, 1.0, 0.5, override=20.0) == 20.0
+
+
+def test_no_schedule_in_force_raises():
+	with pytest.raises(ValueError):
+		run([at(date(2024, 12, 31), "07:20")])
+
+
+def test_only_check_ins_from_the_guard_count_and_location_comes_from_its_verdict():
+	moment = datetime(2027, 1, 4, 7, 20)
+	row = {"time": moment, "creation": moment, "source": "self", "location_valid": 1}
+	assert E.punch_from(row) == E.Punch(moment, moment, location_ok=True)
+	assert E.punch_from({**row, "source": "hr", "location_valid": 0}).location_ok is False
+	assert E.punch_from({**row, "source": "hr"}).no_credit is True
+	assert E.punch_from({**row, "source": "import"}) is not None
+	for source in (None, "", "other"):
+		with pytest.raises(E.UnverifiedCheckin, match="Unverified"):
+			E.punch_from({**row, "source": source})
+	# Coordinates are never evidence of verification; missing verdict blocks instead of becoming absence.
+	with pytest.raises(ValueError, match="Unverified"):
+		E.punch_from({"time": moment, "source": "self", "latitude": 10.0, "longitude": 106.0})
+
+
+@pytest.mark.parametrize("value", [None, -1, 24, float("nan"), float("inf")])
+def test_invalid_schedule_hours_raise_before_arithmetic(value):
+	with pytest.raises(ValueError, match="Schedule hours"):
+		E.required_hour(value)
+
+
+def test_no_punch_is_distinct_from_an_unverified_punch():
+	assert run([]).day_total == 0
+	assert run([], holidays=[MON]).holiday_credit == 1
+	with pytest.raises(ValueError, match="Unverified"):
+		E.punch_from({"time": datetime(2027, 1, 4, 7, 20)})
+
+
+def test_holiday_and_paid_request_do_not_credit_the_same_day_twice():
+	leave = E.RequestDay(MON, E.FULL_DAY, "Phép năm", True, True, True, 1)
+	result = run([], [leave], holidays=[MON])
+	assert result.day_total == 0
+	assert E.month_total(result.day_total, result.holiday_credit) == 1
+
+
+def test_morning_early_leave_change_applies_from_its_actual_date():
+	assert run([at(date(2026, 11, 24), "09:45")]).punches[0].kind == E.KTC
+	assert run([at(date(2026, 11, 25), "09:45")]).punches[0].kind == E.OUT
+
+
+@pytest.mark.parametrize("row", base_rules.SCORES)
+def test_matrix_key_matches_each_of_the_33_rows_including_zero_credit(row):
+	key = (
+		row.in_factor,
+		row.out_factor,
+		row.late_early_request,
+		row.forgot_out,
+		row.annual_leave,
+		row.no_credit,
+	)
+	assert E._matrix(MON, BASE, key) == row
+
+
+def test_unmatched_matrix_key_returns_no_credit():
+	assert E._matrix(MON, BASE, (0.5, 0.5, True, None, True, False)) is None
+
+
+def test_unsupported_forgotten_tolerance_blocks_instead_of_losing_worked_time():
+	from dataclasses import replace
+
+	with pytest.raises(ValueError, match="tolerance"):
+		run([at(MON, "07:20")], settings=replace(LAWFUL, forgot_out_tolerance=3))
+
+
+def test_missing_score_rule_blocks_proportional_calculation():
+	from dataclasses import replace
+
+	incomplete = tuple(r for r in base_rules.SCORES if not (r.in_factor == r.out_factor == 1))
+	with pytest.raises(ValueError, match="Missing workday score rule"):
+		run([at(MON, "07:20"), at(MON, "11:35")], settings=replace(LAWFUL, scores=incomplete))
+
+
+@pytest.mark.parametrize("cap", [-0.5, 1.1, float("nan")])
+def test_invalid_saturday_cap_cannot_make_negative_workdays(cap):
+	from dataclasses import replace
+
+	with pytest.raises(ValueError, match="Saturday"):
+		run([at(SAT, "07:20"), at(SAT, "11:35")], settings=replace(LAWFUL, saturday_day_cap=cap))
+
+
+def test_incomplete_schedule_is_rejected_even_without_punches():
+	from dataclasses import replace
+
+	with pytest.raises(ValueError, match="Each schedule"):
+		run([], settings=replace(LAWFUL, schedule=base_rules.SCHEDULE[:-2]))

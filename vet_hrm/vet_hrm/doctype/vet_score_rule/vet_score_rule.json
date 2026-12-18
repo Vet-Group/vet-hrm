@@ -1,0 +1,91 @@
+{
+ "actions": [],
+ "creation": "2026-12-18 20:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "effective_from",
+  "in_factor",
+  "out_factor",
+  "late_early_request",
+  "forgot_out_ordinal",
+  "annual_leave",
+  "no_credit",
+  "cong",
+  "deducts_beyond_missed_time"
+ ],
+ "fields": [
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Hiệu lực từ",
+   "reqd": 1
+  },
+  {
+   "fieldname": "in_factor",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Hệ số IN",
+   "precision": "3"
+  },
+  {
+   "fieldname": "out_factor",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Hệ số OUT",
+   "precision": "3"
+  },
+  {
+   "fieldname": "late_early_request",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Có đơn đi trễ/về sớm"
+  },
+  {
+   "description": "0 là không quên hoặc đã quá số lần du di",
+   "fieldname": "forgot_out_ordinal",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Lần quên OUT"
+  },
+  {
+   "fieldname": "annual_leave",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Có phép năm"
+  },
+  {
+   "fieldname": "no_credit",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Không tính công"
+  },
+  {
+   "fieldname": "cong",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Công",
+   "precision": "3"
+  },
+  {
+   "description": "Dòng trừ công nhiều hơn thời gian thực thiếu. Khi cài đặt chọn Proportional, buổi này tính theo thời gian làm thực tế.",
+   "fieldname": "deducts_beyond_missed_time",
+   "fieldtype": "Check",
+   "label": "Trừ quá thời gian thiếu"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-18 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Score Rule",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

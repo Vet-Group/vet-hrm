@@ -1,0 +1,418 @@
+"""Monthly workday records (`VET Monthly Workday`): the engine run on each employee's punches, approved requests and
+holidays of a month, the nightly recompute of the open months, the month lock, the rules seeded into `VET HR Settings`,
+and who reads the records (HR every record, an employee their own).
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import add_days, add_months, cint, flt, get_system_timezone, getdate, nowdate
+
+from vet_hrm.attendance import base_rules, calendar, engine
+
+DOCTYPE = "VET Monthly Workday"
+SETTINGS = "VET HR Settings"
+HR_ROLES = frozenset({"HR Manager", "HR User"})
+DAY_FLOATS = ("morning", "afternoon", "punch_total", "request_cong", "day_cap", "day_final")
+DAY_FLAGS = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
+TOTALS = ("punch_total", "day_total", "holiday_credit")
+# A month with check-ins of unknown provenance is blocked for that employee, with the count of those rows.
+BLOCK = ("blocked", "unverified_checkins")
+TIMEZONE = "Asia/Ho_Chi_Minh"
+# Employee Checkin fields owned by the check-in module (its save guard sets them server-side).
+CHECKIN_SOURCE, CHECKIN_LOCATION_VALID = "custom_vet_source", "custom_vet_location_ok"
+
+
+def install() -> None:
+	"""Seed the schedule and the score matrix of the Lark Base once; rules HR has since edited are left alone."""
+	doc = frappe.get_single(SETTINGS)
+	if doc.schedule_rules or doc.score_rules:
+		return
+	for rule in base_rules.SCHEDULE:
+		doc.append(
+			"schedule_rules",
+			{
+				"effective_from": rule.effective_from,
+				"session": rule.session,
+				"check_type": rule.check,
+				"on_time_hour": rule.on_time,
+				"work_start_hour": rule.work_start,
+				"work_end_hour": rule.work_end,
+				"grace_hour": rule.grace,
+				"out_max_hour": rule.out_max,
+				"saturday_out_max_hour": rule.saturday_out_max,
+				"session_cong": rule.session_cong,
+				"saturday_factor": rule.saturday_factor,
+			},
+		)
+	for rule in base_rules.SCORES:
+		doc.append(
+			"score_rules",
+			{
+				"effective_from": rule.effective_from,
+				"in_factor": rule.in_factor,
+				"out_factor": rule.out_factor,
+				"late_early_request": rule.late_early_request,
+				"forgot_out_ordinal": rule.forgot_out or 0,
+				"annual_leave": rule.annual_leave,
+				"no_credit": rule.no_credit,
+				"cong": rule.cong,
+				"deducts_beyond_missed_time": rule.deducts_beyond_missed_time,
+			},
+		)
+	defaults = engine.Settings((), ())
+	doc.missed_time_rule = doc.missed_time_rule or defaults.missed_time_rule
+	doc.forgot_out_tolerance = doc.forgot_out_tolerance or defaults.forgot_out_tolerance
+	doc.saturday_day_cap = doc.saturday_day_cap or defaults.saturday_day_cap
+	doc.saturday_cap_from = doc.saturday_cap_from or defaults.saturday_cap_from
+	doc.save(ignore_permissions=True)
+
+
+def settings(doc=None) -> engine.Settings:
+	doc = doc or frappe.get_single(SETTINGS)
+	return engine.Settings(
+		schedule=tuple(
+			engine.ScheduleRule(
+				getdate(r.effective_from),
+				r.session,
+				r.check_type or "",
+				# An empty Float reads 0: an unset hour must stay unset (a 0 out-max would move every punch).
+				r.on_time_hour or None,
+				r.grace_hour or None,
+				r.out_max_hour or None,
+				r.saturday_out_max_hour or None,
+				flt(r.session_cong),
+				flt(r.saturday_factor),
+				r.work_start_hour if r.check_type == engine.IN else None,
+				r.work_end_hour if r.check_type == engine.OUT else None,
+			)
+			for r in doc.schedule_rules
+		),
+		scores=tuple(
+			engine.ScoreRule(
+				getdate(r.effective_from),
+				flt(r.in_factor),
+				flt(r.out_factor),
+				bool(r.late_early_request),
+				cint(r.forgot_out_ordinal) or None,
+				bool(r.annual_leave),
+				bool(r.no_credit),
+				flt(r.cong),
+				bool(r.deducts_beyond_missed_time),
+			)
+			for r in doc.score_rules
+		),
+		forgot_out_tolerance=cint(doc.forgot_out_tolerance),
+		saturday_day_cap=flt(doc.saturday_day_cap),
+		saturday_cap_from=getdate(doc.saturday_cap_from),
+		missed_time_rule=doc.missed_time_rule,
+	)
+
+
+def _month_requests(employee: str, month: str) -> list:
+	# The requests module is its own pull request: merge it before this one.
+	try:
+		from vet_hrm.requests.api import month_requests
+	except ImportError:
+		frappe.throw(_("The requests module is not installed; workday calculation is blocked."))
+	return month_requests(employee, month)
+
+
+def _holidays(employee: str, start, end) -> list:
+	from hrms.utils.holiday_list import get_holiday_dates_between_range
+
+	return [
+		getdate(day)
+		for day in get_holiday_dates_between_range(
+			employee, start, end, skip_weekly_offs=True, raise_exception_for_holiday_list=False
+		)
+	]
+
+
+def _request(row) -> engine.RequestDay:
+	get = row.get if isinstance(row, dict) else lambda name: getattr(row, name, None)
+	return engine.RequestDay(
+		date=getdate(get("date")),
+		session=get("session"),
+		type=get("type"),
+		counts_as_workday=bool(get("counts_as_workday")),
+		voids_punch=bool(get("voids_punch")),
+		uses_annual_leave=bool(get("uses_annual_leave")),
+		cong=flt(get("cong")),
+	)
+
+
+def _employees(start, end) -> list:
+	"""Everyone employed on a day of the month."""
+	rows = frappe.get_all(
+		"Employee",
+		filters={"date_of_joining": ["<=", end]},
+		fields=["name", "status", "date_of_joining", "relieving_date"],
+		order_by="name",
+	)
+	return [
+		r
+		for r in rows
+		if (r.relieving_date and getdate(r.relieving_date) >= start)
+		or (not r.relieving_date and r.status == "Active")
+	]
+
+
+def assert_trusted_ingress() -> None:
+	try:
+		from vet_hrm.checkin import assert_trusted_ingress as check
+	except ImportError:
+		frappe.throw(_("Trusted check-in ingress is not installed; workday calculation is blocked."))
+	check()
+
+
+def assert_timezone() -> None:
+	"""Punch times are stored in the site's time zone, which the schedule hours assume."""
+	if get_system_timezone() != TIMEZONE:
+		frappe.throw(_("The system time zone must be {0}; workday calculation is blocked.").format(TIMEZONE))
+
+
+def assert_ready() -> None:
+	assert_trusted_ingress()
+	assert_timezone()
+
+
+def serialize_month_write() -> None:
+	# One installed, app-owned row serializes recompute, lock and manual edits until the transaction commits.
+	if not frappe.db.get_value(
+		"VET Schedule Rule",
+		{"parent": SETTINGS, "parenttype": SETTINGS},
+		"name",
+		order_by="idx asc",
+		for_update=True,
+	):
+		frappe.throw(_("Workday schedule is not installed."))
+
+
+class BlockedMonth(Exception):
+	"""An employee's month holds `count` check-ins of unknown provenance or location."""
+
+	def __init__(self, count: int):
+		super().__init__(count)
+		self.count = count
+
+
+def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
+	"""The engine's result for one employee (a row of `_employees`) and month; raises BlockedMonth when a check-in
+	lacks the fields the check-in guard sets."""
+	start, end = calendar.month_bounds(month)
+	rows = frappe.get_all(
+		"Employee Checkin",
+		filters=[
+			["employee", "=", employee.name],
+			["time", ">=", start],
+			["time", "<", add_days(end, 1)],
+		],
+		# Fields the check-in guard sets on every check-in; a check-in without them does not count.
+		fields=["time", "creation", CHECKIN_SOURCE, CHECKIN_LOCATION_VALID],
+		order_by="time asc, creation asc",
+	)
+	punches, unverified = [], 0
+	for r in rows:
+		try:
+			punches.append(
+				engine.punch_from(
+					{
+						"time": r.time,
+						"creation": r.creation,
+						"source": r.get(CHECKIN_SOURCE),
+						"location_valid": r.get(CHECKIN_LOCATION_VALID),
+					}
+				)
+			)
+		except engine.UnverifiedCheckin:
+			unverified += 1
+	if unverified:
+		raise BlockedMonth(unverified)
+	return engine.compute(
+		punches,
+		[_request(r) for r in _month_requests(employee.name, month)],
+		_holidays(employee.name, start, end),
+		rules,
+		getdate(employee.date_of_joining),
+		getdate(employee.relieving_date) if employee.relieving_date else None,
+	)
+
+
+def _values(result: engine.Month) -> tuple[dict, list[dict]]:
+	totals = {name: getattr(result, name) for name in TOTALS} | {"blocked": 0, "unverified_checkins": 0}
+	days = [
+		{
+			"date": day.date,
+			"morning": day.morning,
+			"afternoon": day.afternoon,
+			"punch_total": day.punch_total,
+			"request_cong": day.request_cong,
+			"day_cap": day.cap,
+			"day_final": day.final,
+			**{flag: int(getattr(day, flag)) for flag in DAY_FLAGS},
+		}
+		for day in result.days
+	]
+	return totals, days
+
+
+def _stored(doc) -> tuple[dict, list[dict]]:
+	totals = {name: flt(doc.get(name), engine.PLACES) for name in TOTALS} | {
+		name: cint(doc.get(name)) for name in BLOCK
+	}
+	days = [
+		{
+			"date": getdate(row.date),
+			**{name: flt(row.get(name), engine.PLACES) for name in DAY_FLOATS},
+			**{flag: cint(row.get(flag)) for flag in DAY_FLAGS},
+		}
+		for row in doc.days
+	]
+	return totals, days
+
+
+def is_locked(month: str) -> bool:
+	return bool(frappe.db.exists(DOCTYPE, {"month": month, "locked": 1}))
+
+
+def _recompute(month: str) -> dict:
+	"""The body of `recompute`, for a caller that already holds the month write lock."""
+	start, end = calendar.month_bounds(month)
+	rules = settings()
+	counts = {"created": 0, "updated": 0, "unchanged": 0, "blocked": 0}
+	for employee in _employees(start, end):
+		try:
+			totals, days = _values(compute_for(employee, month, rules))
+		except BlockedMonth as blocked:
+			totals = dict.fromkeys(TOTALS, 0.0) | {"blocked": 1, "unverified_checkins": blocked.count}
+			days = []
+			counts["blocked"] += 1
+		name = frappe.db.get_value(DOCTYPE, {"employee": employee.name, "month": month})
+		if not name:
+			doc = frappe.get_doc(
+				{"doctype": DOCTYPE, "employee": employee.name, "month": month, **totals, "days": days}
+			)
+			doc.flags.workday_calculation = True
+			doc.insert(ignore_permissions=True)
+			counts["created"] += 1
+			continue
+		doc = frappe.get_doc(DOCTYPE, name)
+		if _stored(doc) == (totals, days):
+			counts["unchanged"] += 1
+			continue
+		doc.flags.workday_calculation = True
+		doc.update(totals)
+		doc.set("days", days)
+		doc.save(ignore_permissions=True)
+		counts["updated"] += 1
+	return counts
+
+
+def recompute(month: str) -> dict:
+	"""Recompute every employee's record of `month` from today's data; a record whose result did not change is not
+	saved. HR's extra công and override stay. An employee with unverified check-ins gets a blocked record and the
+	others go on. Refused once the month is locked."""
+	calendar.month_bounds(month)
+	assert_ready()
+	serialize_month_write()
+	if is_locked(month):
+		frappe.throw(_("The workdays of {0} are locked.").format(month))
+	return _recompute(month)
+
+
+def enqueue_recompute(month: str) -> None:
+	frappe.enqueue(
+		"vet_hrm.attendance.workday.recompute",
+		queue="resolve",
+		job_id=f"vet_hrm:workday:{month}",
+		deduplicate=True,
+		month=month,
+	)
+
+
+def nightly() -> None:
+	"""Queue the recompute of the current month, and of the previous one while it has records and is not locked."""
+	today = getdate(nowdate())
+	current, previous = calendar.month_of(today), calendar.month_of(getdate(add_months(today, -1)))
+	if frappe.db.exists(DOCTYPE, {"month": previous}) and not is_locked(previous):
+		enqueue_recompute(previous)
+	if not is_locked(current):
+		enqueue_recompute(current)
+
+
+def _month(month: str) -> str:
+	try:
+		calendar.month_bounds(month)
+	except ValueError:
+		frappe.throw(_("The month is written YYYY-MM."))
+	return month
+
+
+@frappe.whitelist(methods=["POST"])
+def recompute_month(month: str) -> None:
+	"""HR: queue the recompute of a month that is not locked."""
+	frappe.only_for(("HR Manager", "HR User"))
+	assert_ready()
+	if is_locked(_month(month)):
+		frappe.throw(_("The workdays of {0} are locked.").format(month))
+	enqueue_recompute(month)
+
+
+@frappe.whitelist(methods=["POST"])
+def lock(month: str) -> int:
+	"""HR Manager: recompute the month from today's data and lock every record of it in one transaction (payroll reads
+	it from then on); returns how many were locked. Refused while an employee's month is blocked."""
+	frappe.only_for("HR Manager")
+	assert_ready()
+	serialize_month_write()
+	if is_locked(_month(month)):
+		return 0
+	if not frappe.db.exists(DOCTYPE, {"month": month}):
+		frappe.throw(_("Recompute the month before locking it."))
+	_recompute(month)
+	if blocked := frappe.db.count(DOCTYPE, {"month": month, "blocked": 1}):
+		frappe.throw(
+			_("{0} workday records of {1} are blocked by unverified check-ins.").format(blocked, month)
+		)
+	names = frappe.get_all(DOCTYPE, filters={"month": month, "locked": 0}, pluck="name")
+	for name in names:
+		# Not a save: a locked record refuses saves, this is the one way in.
+		frappe.db.set_value(DOCTYPE, name, "locked", 1)
+		frappe.get_doc(DOCTYPE, name).add_comment("Info", _("Locked by {0}.").format(frappe.session.user))
+	return len(names)
+
+
+@frappe.whitelist(methods=["POST"])
+def unlock(month: str, reason: str) -> int:
+	"""HR Manager: reopen a locked month, with the reason recorded on every record; returns how many were opened."""
+	frappe.only_for("HR Manager")
+	reason = (reason or "").strip()
+	if not reason:
+		frappe.throw(_("A reason is required to unlock a month."))
+	serialize_month_write()
+	names = frappe.get_all(DOCTYPE, filters={"month": _month(month), "locked": 1}, pluck="name")
+	for name in names:
+		frappe.db.set_value(DOCTYPE, name, "locked", 0)
+		frappe.get_doc(DOCTYPE, name).add_comment(
+			"Info", _("Unlocked by {0}: {1}").format(frappe.session.user, reason)
+		)
+	return len(names)
+
+
+def _is_hr(user: str) -> bool:
+	return user == "Administrator" or bool(HR_ROLES & set(frappe.get_roles(user)))
+
+
+def has_permission(doc, ptype=None, user=None) -> bool:
+	"""HR: every record. Anyone else: only the record of the Employee whose user they are."""
+	user = user or frappe.session.user
+	if not _is_hr(user) and frappe.db.get_value("Employee", doc.get("employee"), "user_id") != user:
+		return False
+	return True
+
+
+def query_conditions(user=None) -> str:
+	user = user or frappe.session.user
+	if _is_hr(user):
+		return ""
+	return f"`tab{DOCTYPE}`.employee in (select name from `tabEmployee` where user_id = {frappe.db.escape(user)})"

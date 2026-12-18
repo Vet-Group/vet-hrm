@@ -27,18 +27,28 @@ after_install = "vet_hrm.setup.install"
 # vet_hrm.access are written again after each one; it writes only what differs. Guards declared in SAVE_GUARDS.
 after_migrate = "vet_hrm.access.apply"
 # --- access and secrecy (end) ---
-# --- requests: who reads requests and salary advances (begin) ---
-# Own records, the approver of the step a request waits on, HR; an advance only its requester, HR and the board.
+# --- record read rules: requests and the workday engine share these two hooks (begin) ---
+# Requests: own records, the approver of the step a request waits on, HR; an advance only its requester, HR and the
+# board. Workday engine: own-record access to the monthly workdays.
 has_permission = {
-	"VET HR Request": "vet_hrm.requests.approval.request_permission",
-	"VET Salary Advance": "vet_hrm.requests.approval.advance_permission",
+	"VET HR Request": "vet_hrm.requests.approval.request_permission",  # requests
+	"VET Salary Advance": "vet_hrm.requests.approval.advance_permission",  # requests
+	"VET Monthly Workday": "vet_hrm.attendance.workday.has_permission",  # workday engine
 }
 permission_query_conditions = {
-	"VET HR Request": "vet_hrm.requests.approval.request_query",
-	"VET Salary Advance": "vet_hrm.requests.approval.advance_query",
+	"VET HR Request": "vet_hrm.requests.approval.request_query",  # requests
+	"VET Salary Advance": "vet_hrm.requests.approval.advance_query",  # requests
+	"VET Monthly Workday": "vet_hrm.attendance.workday.query_conditions",  # workday engine
 }
-# --- requests (end) ---
-# --- save guards: access and requests share the one doc_events (begin) ---
+# --- record read rules (end) ---
+# --- workday engine: nightly recompute of the open months (begin) ---
+scheduler_events = {
+	"daily": [
+		"vet_hrm.attendance.workday.nightly",  # workday engine
+	],
+}
+# --- workday engine (end) ---
+# --- save guards: access, requests, payroll and check-in share the one doc_events (begin) ---
 # Every entry is declared in SAVE_GUARDS of vet_contract.py.
 doc_events = {
 	"Data Import": {
