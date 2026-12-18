@@ -26,3 +26,22 @@ class TestInstall(IntegrationTestCase):
 		)
 		self.assertEqual(tuple(memo), (1, 1))
 		self.assertIn("TNTT <= 10000000", frappe.db.get_value("Salary Component", "Thue TNCN", "formula"))
+
+	def test_lark_import_fields_and_hr_only_permlevel(self):
+		install()
+		for doctype in ("Employee", "Department", "Designation", "Holiday List", "Leave Allocation"):
+			field = frappe.get_meta(doctype).get_field("custom_lark_legacy_key")
+			self.assertEqual((field.unique, field.read_only, field.permlevel), (1, 1, 0), doctype)
+		table = frappe.get_meta("Employee").get_field("custom_vn_dependant_details")
+		self.assertEqual((table.options, table.permlevel), ("VET Employee Dependant", 1))
+		self.assertEqual(frappe.get_meta("Employee").get_field("custom_lark_company").read_only, 1)
+		rules = frappe.get_all(
+			"Custom DocPerm",
+			filters={"parent": "Employee", "permlevel": 1},
+			fields=["role", "read", "write"],
+		)
+		self.assertEqual(
+			sorted((r.role, r.read, r.write) for r in rules), [("HR Manager", 1, 1), ("HR User", 1, 1)]
+		)
+		contract = {p.role for p in frappe.get_meta("VET Employment Contract").permissions}
+		self.assertEqual(contract, {"HR Manager", "HR User"})
