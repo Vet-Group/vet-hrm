@@ -41,7 +41,9 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 **Not production-ready.** Candidate statutory figures are not authorization to calculate pay. No reviewed payroll
 policy ships yet: `vn_payroll.VERIFIED_POLICIES` is empty. Structure creation and VET Salary Slip validation fail
 closed for an unverified period or a missing/unverified region, including slips using previously stored formulas.
-There is no production region default, test-mode bypass, or user-settable approval flag. The tests explicitly inject
+The server-owned `vet_hrm_payroll_companies` site-config list defines covered companies; every slip in that scope
+is checked even if all structure/component labels change. Structure creation requires enrollment. Unrelated-company
+slips without VET components are unaffected. There is no production region default, test-mode bypass, or user-settable approval flag. The tests explicitly inject
 bounded synthetic policies; green arithmetic tests do not verify law.
 
 - `vet_hrm/vn_payroll.py` separates reference candidates (with source/TODO comments) from reviewed, date-bounded
@@ -53,7 +55,8 @@ bounded synthetic policies; green arithmetic tests do not verify law.
   component formulas and flags. It creates missing components without unverified insurance formulas and does not
   create structures automatically. Submitted structures are left untouched.
 - After statutory and business-policy review, `payroll_structure.make_structures(company, day, region)` creates the
-  two dated structures. It currently refuses because no policy is approved. Component accounts remain accounting's.
+  two date-and-region-specific structures. Existing structure formulas must match that period and region, and
+  incompatible component flags cause refusal rather than silently changing HR configuration. It currently refuses because no policy is approved. Component accounts remain accounting's.
 - Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
   Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
   region must also reach every draft before validation**. Native queued creation does not supply this custom field;

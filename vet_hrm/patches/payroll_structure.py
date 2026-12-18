@@ -66,10 +66,23 @@ def sync_components() -> None:
 def make_structures(company: str, day=None, region: int | None = None) -> list[str]:
 	"""The structures of both regimes for the rule period of `day` (default: the latest), submitted; an existing one
 	is left as it is. Returns their names."""
+	if company not in covered_companies():
+		raise vn_payroll.UnverifiedPayrollPolicy("Company is not enrolled in reviewed payroll scope.")
 	day = getdate(day) if day else vn_payroll.latest()
 	formulas = vn_payroll.formulas(day, region)
 	abbr, currency = frappe.db.get_value("Company", company, ["abbr", "default_currency"])
 	components = {a: (name, extra) for name, a, _kind, extra in SALARY_COMPONENTS}
+	for component_abbr in formulas:
+		component_name = components[component_abbr][0]
+		flags = frappe.db.get_value(
+			"Salary Component",
+			component_name,
+			["depends_on_payment_days", "variable_based_on_taxable_salary", "statistical_component"],
+		)
+		if flags is None or any(flags):
+			raise vn_payroll.UnverifiedPayrollPolicy(
+				"Existing component flags are incompatible with reviewed payroll."
+			)
 
 	def row(a: str) -> dict:
 		name, extra = components[a]
@@ -78,9 +91,10 @@ def make_structures(company: str, day=None, region: int | None = None) -> list[s
 
 	names = []
 	for regime, (_label, deductions) in vn_payroll.STRUCTURES.items():
-		name = vn_payroll.structure_name(regime, day, abbr)
+		name = vn_payroll.structure_name(regime, day, abbr, region)
 		names.append(name)
 		if frappe.db.exists("Salary Structure", name):
+			check_structure(frappe.get_doc("Salary Structure", name), day, region)
 			continue
 		doc = frappe.get_doc(
 			{
@@ -99,6 +113,16 @@ def make_structures(company: str, day=None, region: int | None = None) -> list[s
 	return names
 
 
+def covered_companies() -> tuple[str, ...]:
+	"""Server-owned site configuration, not editable slip or structure labels."""
+	companies = frappe.conf.get("vet_hrm_payroll_companies", [])
+	if not isinstance(companies, list) or any(
+		not isinstance(company, str) or not company for company in companies
+	):
+		raise vn_payroll.UnverifiedPayrollPolicy("Payroll company scope requires server configuration.")
+	return tuple(companies)
+
+
 @save_guard
 def refuse_unverified_payroll(doc, method=None):
 	"""Stored structure formulas cannot bypass the reviewed period/region gate on a VET slip."""
@@ -106,8 +130,10 @@ def refuse_unverified_payroll(doc, method=None):
 	components = {
 		row.get("salary_component") for row in (doc.get("earnings") or []) + (doc.get("deductions") or [])
 	}
-	if not structure.startswith(("VET Chinh thuc ", "VET Khong HD 10% ")) and not components.intersection(
-		name for name, _abbr, _kind, _extra in SALARY_COMPONENTS
+	if (
+		doc.get("company") not in covered_companies()
+		and not structure.startswith(("VET Chinh thuc ", "VET Khong HD 10% "))
+		and not components.intersection(name for name, _abbr, _kind, _extra in SALARY_COMPONENTS)
 	):
 		return
 	if not doc.get("start_date") or not doc.get("end_date"):
@@ -118,3 +144,34 @@ def refuse_unverified_payroll(doc, method=None):
 	if end < start or end > policy["through"]:
 		raise vn_payroll.UnverifiedPayrollPolicy("Payroll period crosses a policy boundary.")
 	vn_payroll.require_policy(end, region)
+	check_structure(frappe.get_doc("Salary Structure", structure), end, region)
+
+
+def check_structure(structure, day, region):
+	"""Check actual stored formulas, not labels or an editable approval flag."""
+	expected = vn_payroll.formulas(day, region)
+	rows = (structure.get("earnings") or []) + (structure.get("deductions") or [])
+	seen = set()
+	for row in rows:
+		abbr = row.get("abbr")
+		if abbr not in expected or abbr in seen:
+			raise vn_payroll.UnverifiedPayrollPolicy("Salary structure requires policy review.")
+		seen.add(abbr)
+		memo = abbr in ("TNTT", *vn_payroll.EMPLOYER_MEMO)
+		if (
+			row.get("formula") != expected[abbr]
+			or not row.get("amount_based_on_formula")
+			or row.get("depends_on_payment_days")
+			or row.get("variable_based_on_taxable_salary")
+			or row.get("statistical_component")
+			or bool(row.get("do_not_include_in_total")) != memo
+			or bool(row.get("do_not_include_in_accounts")) != memo
+		):
+			raise vn_payroll.UnverifiedPayrollPolicy(
+				"Stored salary formula does not match the reviewed policy."
+			)
+	if not any(
+		seen == set(vn_payroll.EARNINGS) | set(deductions)
+		for _label, deductions in vn_payroll.STRUCTURES.values()
+	):
+		raise vn_payroll.UnverifiedPayrollPolicy("Salary structure components require policy review.")

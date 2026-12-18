@@ -188,9 +188,9 @@ def insured(
 	return paid > limit
 
 
-def structure_name(regime: str, day: date, company_abbr: str) -> str:
+def structure_name(regime: str, day: date, company_abbr: str, region: int) -> str:
 	"""The salary structure of a regime for the rule period of `day`, one per company."""
-	return f"{STRUCTURES[regime][0]} {period_start(day):%Y-%m} - {company_abbr}"
+	return f"{STRUCTURES[regime][0]} {period_start(day):%Y-%m} R{region} - {company_abbr}"
 
 
 def _contribution_formula(abbr: str, day: date, region: int) -> str:

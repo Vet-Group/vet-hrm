@@ -71,8 +71,8 @@ def test_rule_periods_and_structure_names():
 	assert P.period_start(JUNE) == date(2026, 1, 1)
 	assert P.period_start(DEC) == date(2026, 7, 1)
 	assert P.period_start(JAN) == date(2027, 1, 1) == P.latest()
-	assert P.structure_name("progressive", JAN, "VET") == "VET Chinh thuc 2027-01 - VET"
-	assert P.structure_name("flat10", DEC, "VET") == "VET Khong HD 10% 2026-07 - VET"
+	assert P.structure_name("progressive", JAN, "VET", region=1) == "VET Chinh thuc 2027-01 R1 - VET"
+	assert P.structure_name("flat10", DEC, "VET", region=1) == "VET Khong HD 10% 2026-07 R1 - VET"
 
 
 @pytest.mark.parametrize("abbr", [*P.EMPLOYEE_INSURANCE, *P.EMPLOYER_MEMO])
