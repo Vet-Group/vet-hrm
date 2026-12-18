@@ -366,6 +366,17 @@ def _users_with(role: str) -> int:
 	)
 
 
+def projects_costing_in_use() -> int:
+	"""How many cost rates are filled in Activity Cost and Timesheet Detail (a count, never a value).
+
+	VET does not use Projects costing, so these hold no salary; the access baseline lists the cost fields at the pay
+	level as defense in depth only, and `get_activity_cost` (whitelisted, erpnext) would return a rate to any user."""
+	return sum(
+		frappe.db.count(doctype, {"costing_rate": [">", 0]})
+		for doctype in ("Activity Cost", "Timesheet Detail")
+	)
+
+
 def inventory() -> dict:
 	from vet_hrm.lark_import import _unrestricted_employee_readers
 
@@ -402,6 +413,7 @@ def inventory() -> dict:
 		# An unexpected error stores the request body in Error Log, and developer mode adds local variables to it.
 		"developer_mode_on": bool(frappe.conf.get("developer_mode")),
 		"journal_signature_invalid": not access_restore.signature_ok(),
+		"projects_costing_in_use": projects_costing_in_use(),
 	}
 	problems = [
 		key
@@ -420,6 +432,7 @@ def inventory() -> dict:
 			("pulse_api_key_set", report["pulse_api_key_set"]),
 			("developer_mode_on", report["developer_mode_on"]),
 			("journal_signature_invalid", report["journal_signature_invalid"]),
+			("projects_costing_in_use", report["projects_costing_in_use"]),
 		)
 		if bad
 	]

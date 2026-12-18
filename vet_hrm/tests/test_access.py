@@ -688,6 +688,24 @@ class TestAccess(IntegrationTestCase):
 		access.apply()
 		self.assertEqual((access.properties_that_differ(), access.report_roles_that_differ()), ([], []))
 
+	def test_inventory_blocks_while_a_cost_rate_is_filled_and_prints_the_count_only(self):
+		out = io.StringIO()
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertEqual(report["projects_costing_in_use"], 0)
+		self.assertNotIn("projects_costing_in_use", report["problems"])
+		rate = fake_amount()
+		for doctype, extra in (("Activity Cost", {"employee": self.mine}), ("Timesheet Detail", {})):
+			name = raw_insert({"doctype": doctype, "costing_rate": rate, **extra})
+			self.addCleanup(frappe.db.delete, doctype, {"name": name})
+			with redirect_stdout(out):
+				report = access.inventory()
+			self.assertEqual(report["projects_costing_in_use"], 1, doctype)
+			self.assertIn("projects_costing_in_use", report["problems"], doctype)
+			self.assertIsNone(access.clean_on())
+			self.assertNotIn(str(rate), out.getvalue())
+			frappe.db.delete(doctype, {"name": name})
+
 	def test_inventory_reports_developer_mode_and_a_journal_whose_signature_fails(self):
 		restore = access.access_restore
 		for mode in (1, 0):

@@ -72,6 +72,12 @@ until Vet-Group/erp#1421. It also reports `developer_mode_on` (an unexpected err
 and `journal_signature_invalid` (the rollback journal fails its signature, e.g. after a restore with another site key:
 `apply` carries on and `revert` is refused), both as problems.
 
+Projects costing is unused at VET: the cost rates of Activity Cost and Timesheet Detail and the cost totals of Timesheet,
+Task and Project are listed at level 8 as defense in depth, but ERPNext's whitelisted `get_activity_cost` returns
+`costing_rate` to any user who may read an Activity Cost row. If Projects is ever used, override that method first:
+`inventory` reports `projects_costing_in_use` (a count of filled cost rates, never a value) and is not clean, so the
+clean marker and the salary import are blocked, while any cost rate is filled.
+
 Rollback: `bench --site <site> execute vet_hrm.access.revert` before pinning a release without this code (roles and
 settings stay). Before `apply` first changes a permission rule set, Property Setter, report role or print-format role,
 it keeps the previous rows (configuration only, no record values) in the app's Single

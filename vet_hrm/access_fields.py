@@ -191,6 +191,9 @@ FIELDS = {
 	"Activity Cost": {PAY: ("costing_rate",)},
 	"Timesheet": {PAY: ("total_costing_amount", "base_total_costing_amount")},
 	"Timesheet Detail": {PAY: ("costing_rate", "costing_amount", "base_costing_rate", "base_costing_amount")},
+	# The totals of those costs on a Task and a Project (the margin is derived from the cost).
+	"Task": {PAY: ("total_costing_amount",)},
+	"Project": {PAY: ("total_costing_amount", "gross_margin", "per_gross_margin")},
 	# The amount of an advance on pay (vet_hrm's own DocType: the field is at level 8 in its definition).
 	"VET Salary Advance": {PAY: ("amount",)},
 }
@@ -222,6 +225,10 @@ REPORT_ROLES = {
 	"Daily Timesheet Summary": ("Projects User", "HR User", "Manufacturing User", "Accounts User"),
 	"Timesheet Billing Summary": ("Projects User", "Accounts User", "Manufacturing User", "HR User"),
 	"Employee Hours Utilization Based On Timesheet": HR,
+	# Over Task and Project, which now hold cost totals at level 8: they keep the roles they come with.
+	"Delayed Tasks Summary": ("Projects User", "Projects Manager"),
+	"Project wise Stock Tracking": ("Projects User", "Projects Manager"),
+	"Project Summary": ("Projects User", "Projects Manager"),
 	"Salary Register": _PAY_READERS,
 	"Salary Payments Based On Payment Mode": _PAY_READERS,
 	"Income Tax Computation": _PAY_READERS,
