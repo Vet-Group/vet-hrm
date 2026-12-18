@@ -25,6 +25,9 @@ PYTHONPATH="$PWD" python -m pytest -q
 ruff check . && ruff format --check .
 ```
 
+Every figure in `vn_pit.py` cites its legal source; a rule change is a new dated entry, never an edit of a past one.
+Never put real names, salaries or other personal data in code, tests, issues or pull requests.
+
 CI runs the same checks, then installs hrms and this app on a test bench and runs `bench run-tests --app vet_hrm`.
 
 ## Release

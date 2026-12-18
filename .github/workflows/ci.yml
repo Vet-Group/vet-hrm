@@ -1,0 +1,173 @@
+name: CI
+
+# Builds the bench of the erp CI (frappe and erpnext from infra/ci-bench of erp, vet_erp from erp at the release tag
+# in .github/erp-ref), adds frappe/hrms at the release in HRMS_REF, installs this app on its test site and runs its
+# tests. erp is private: it is checked out with a token of the read-only vet-apps-reader GitHub App (organization
+# variable VET_APPS_READER_CLIENT_ID and secret VET_APPS_READER_PRIVATE_KEY). The jobs run on GitHub-hosted runners:
+# this repository is public, and the org's self-hosted runners serve private repositories only. The erp-ci-bench
+# package of the GitHub registry is not shared with this repository, so the bench image is built once per image tag and
+# kept in the Actions cache.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  HRMS_REF: v16.61.0
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      redis-cache:
+        image: redis:8.6-alpine
+        ports:
+          - 13000:6379
+      redis-queue:
+        image: redis:8.6-alpine
+        ports:
+          - 11000:6379
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=2s --health-timeout=5s --health-retries=60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: app
+
+      # A release tag of erp: the contract this app builds on is released with it (vet_contract.CONTRACT).
+      - name: erp refs
+        id: erp
+        run: |
+          for name in erp-ref; do
+            ref="$(tr -d '[:space:]' < "app/.github/$name")"
+            [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+              { echo "::error::.github/$name must name an erp release tag (vX.Y.Z), got '$ref'"; exit 1; }
+            echo "${name%-ref}=$ref" >> "$GITHUB_OUTPUT"
+          done
+
+      # A one-hour, read-only token of the vet-apps-reader GitHub App (contents of erp only).
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.VET_APPS_READER_CLIENT_ID }}
+          private-key: ${{ secrets.VET_APPS_READER_PRIVATE_KEY }}
+          repositories: erp
+          permission-contents: read
+
+      - uses: actions/checkout@v6
+        with:
+          repository: Vet-Group/erp
+          ref: ${{ steps.erp.outputs.erp }}
+          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
+          path: erp
+          sparse-checkout: |
+            vet_erp
+            scripts
+            infra
+            pyproject.toml
+            README.md
+            license.txt
+
+      # The pure tests (the payroll rules) and the check that the app uses vet_erp only through the contract need no
+      # site.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Child-app contract
+        run: python3 erp/scripts/child_app_contract.py app
+
+      - name: Child app hooks
+        run: python3 erp/scripts/child_app_hooks.py app
+
+      - name: Pure tests
+        run: |
+          # Pinned with hashes: this job has a checkout of erp on disk.
+          python -m pip install --quiet --require-hashes -r app/.github/ci-requirements.txt
+          cd app && PYTHONPATH="$PWD:$GITHUB_WORKSPACE/erp" python -m pytest -q
+
+      - name: Pinned service images
+        run: |
+          grep -qx 'MARIADB_IMAGE=mariadb:11.8' erp/infra/versions.env
+          grep -qx 'REDIS_IMAGE=redis:8.6-alpine' erp/infra/versions.env
+
+      - name: Bench image tag
+        id: image
+        run: echo "ref=$(erp/infra/ci-bench/image.sh ref)" >> "$GITHUB_OUTPUT"
+
+      - id: image-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/bench-image.tar
+          key: erp-ci-bench-${{ steps.image.outputs.ref }}
+
+      - name: Bench image
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          TARBALL: ${{ runner.temp }}/bench-image.tar
+          CACHED: ${{ steps.image-cache.outputs.cache-hit }}
+        run: |
+          if [ "$CACHED" = true ]; then
+            docker load -i "$TARBALL"
+          else
+            erp/infra/ci-bench/image.sh build
+            docker save "$IMAGE" -o "$TARBALL"
+          fi
+
+      # Saved right after the build, so a failing test still leaves the image for the next run. The cache of a public
+      # repository can be read by anyone: the image holds only public Frappe and ERPNext and a test-only site, no vet_erp.
+      - if: steps.image-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/bench-image.tar
+          key: erp-ci-bench-${{ steps.image.outputs.ref }}
+
+      - name: Start bench with vet_erp
+        run: |
+          erp/infra/ci-bench/bench.sh start
+          erp/infra/ci-bench/bench.sh install
+
+      - name: Install hrms
+        run: |
+          docker exec vet-ci-bench bash -c "set -euo pipefail
+            bench get-app --skip-assets --branch $HRMS_REF https://github.com/frappe/hrms
+            bench --site test_site install-app hrms"
+
+      - name: Install this app
+        run: |
+          tar -C app --exclude=./.git --exclude='__pycache__' -cf - . |
+            docker exec -i vet-ci-bench bash -c 'mkdir -p apps/vet_hrm && tar -xf - -C apps/vet_hrm'
+          docker exec vet-ci-bench bash -c "set -euo pipefail
+            grep -qx vet_hrm sites/apps.txt || echo vet_hrm >> sites/apps.txt
+            uv pip install --quiet -e apps/vet_hrm --python env/bin/python
+            bench --site test_site install-app vet_hrm"
+
+      - name: Tests
+        run: docker exec -e CI=Yes vet-ci-bench bench --site test_site run-tests --app vet_hrm
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python -m pip install --quiet --require-hashes -r .github/ci-requirements.txt
+      - run: ruff check . && ruff format --check .
