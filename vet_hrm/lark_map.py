@@ -275,7 +275,8 @@ def employee(record: dict, rows: list[dict], conf: dict) -> tuple[dict, list[str
 		"gender": GENDER.get(text(f.get("4M_Danh xưng"))) or GENDER.get(text(f.get("4L_CN-Giới tính"))),
 		"date_of_birth": iso(day(f.get("4M_Ngày sinh"))),
 		"date_of_joining": iso(joined),
-		"company": conf["companies"].get(last.get("company", "")),
+		# No company in Lark (no history row, or an empty cell): config `company`; an unknown one: skipped.
+		"company": conf["companies"].get(last["company"]) if last.get("company") else conf["company"],
 		"custom_lark_company": last.get("company") or None,
 		"status": status,
 		"relieving_date": iso(relieved),
@@ -448,13 +449,16 @@ def plan(dump: dict, conf: dict) -> dict:
 	def skip(step: str, table_id: str, record_id: str, reasons: list[str]) -> None:
 		skipped.setdefault(step, []).append({"record": legacy_key(table_id, record_id), "reasons": reasons})
 
-	departments = set()
+	departments, dropped_departments = set(), []
 	for record in tables[F.DEPARTMENTS]:
 		name, lark_company = text(record["fields"].get("Phòng ban")), text(record["fields"].get("Công ty"))
-		if name and conf["companies"].get(lark_company):
-			departments.add((name, conf["companies"][lark_company]))
-		elif lark_company:
-			unmapped.add(lark_company)
+		company = conf["companies"].get(lark_company) if lark_company else conf["company"]
+		if name and company:
+			departments.add((name, company))
+		else:
+			dropped_departments.append(legacy_key(F.DEPARTMENTS, record["record_id"]))
+			if lark_company and not company:
+				unmapped.add(lark_company)
 
 	rows_of, employee_of = history(dump)
 	employees, joined_of, relieved_of = [], {}, {}
@@ -529,6 +533,7 @@ def plan(dump: dict, conf: dict) -> dict:
 			"ignored_fields": dump["ignored_fields"],  # field names of the allow-list, no values
 			"read": {table_id: len(records) for table_id, records in tables.items()},
 			"unmapped_companies": sorted(unmapped),  # Lark company names: organisations, not people
+			"dropped_departments": dropped_departments,  # no name, or a company not mapped
 			"leave_other_years": other_years,
 			"leave_accrual_differs_from_lark": differs,
 			"leave_used_exceeds_allocation": capped,  # record ids and day counts only

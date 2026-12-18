@@ -288,3 +288,24 @@ def test_erpnext_employee_rules_are_named_skip_reasons(cells, reason):
 	record["fields"].update(cells)
 	rows = [{"company": fake.LARK_COMPANY, "signed": None}]
 	assert M.employee(record, rows, conf)[1] == [reason]
+
+
+def test_an_empty_lark_company_falls_back_to_the_config_company(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	tables[F.DEPARTMENTS] += [
+		{"record_id": "recDeptT4", "fields": {"Phòng ban": "Phòng Không Công Ty"}},
+		{"record_id": "recDeptT5", "fields": {"Công ty": fake.LARK_COMPANY}},
+	]
+	for row in tables[F.HISTORY]:
+		if M.link_ids(row["fields"].get("NV-ID")) == ["recEmpTA"]:
+			row["fields"].pop("4M_LS-Công ty", None)
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), M.config(CONFIG, date(2026, 12, 18)))
+	assert ("Phòng Không Công Ty", "ERP Test Co") in planned["departments"]
+	assert planned["report"]["dropped_departments"] == [
+		f"{F.DEPARTMENTS}:recDeptT3",
+		f"{F.DEPARTMENTS}:recDeptT5",
+	]
+	a = by_key(planned["employees"])[f"{F.EMPLOYEES}:recEmpTA"]
+	assert (a["company"], a["custom_lark_company"]) == ("ERP Test Co", None)
+	# A company Lark names but the config does not map is still skipped.
+	assert f"{F.EMPLOYEES}:recEmpTC" in {r["record"] for r in planned["report"]["skipped"]["employees"]}

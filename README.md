@@ -75,7 +75,7 @@ Config (a JSON file or a dict):
 | key | default | meaning |
 |---|---|---|
 | `company` | none, required to apply | the ERP Company of every employee (owner decision 2026-12-18) |
-| `companies` | VET GROUP, VET Books and VETaz → `company` | Lark company name → ERP Company; an employee of another Lark company is skipped |
+| `companies` | VET GROUP, VET Books and VETaz → `company` | Lark company name → ERP Company; an employee or department of another Lark company is skipped (departments are listed in `dropped_departments`); one with no Lark company gets `company` |
 | `transfer_status` | `Active` | Employee status for the Lark status "transfer" |
 | `leave_type` | `Phép năm` | Leave Type of the allocations (created when missing) |
 | `year` | the dump's year | year of the leave allocations and the holiday list |
