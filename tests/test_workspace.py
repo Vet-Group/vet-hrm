@@ -26,6 +26,8 @@ class _Frappe(types.ModuleType):
 		self.calls = []
 		self.readable = True
 		self.rows = []
+		self.space_user = True
+		self.gated = []
 
 	def whitelist(self, **kwargs):
 		def decorate(function):
@@ -36,6 +38,11 @@ class _Frappe(types.ModuleType):
 
 	def _(self, text):
 		return text
+
+	def only_for(self, roles):
+		self.gated.append(tuple(roles))
+		if not self.space_user:
+			raise PermissionError
 
 	def has_permission(self, doctype, ptype):
 		return self.readable
@@ -136,3 +143,18 @@ def test_the_payroll_list_has_counts_by_status(workspace):
 	answer = workspace.payroll_list()
 	assert answer["by_status"] == {"Paid": 3}
 	assert workspace.frappe.calls[0][1]["fields"] == list(workspace.PAYROLL_FIELDS)
+
+
+def test_every_method_refuses_a_user_without_an_hr_role(workspace):
+	assert set(workspace.SPACE_ROLES) == {"HR Manager", "HR User", "VET HR Viewer"}
+	workspace.frappe.space_user = False
+	for method in (
+		workspace.overview,
+		workspace.request_list,
+		workspace.payroll_list,
+		workspace.employee_list,
+	):
+		with pytest.raises(PermissionError):
+			method()
+	assert len(workspace.frappe.gated) == 4
+	assert not workspace.frappe.calls

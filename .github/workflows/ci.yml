@@ -232,7 +232,7 @@ jobs:
 
       - name: Install
         working-directory: app/frontend
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # The libraries shared with the shell are the versions of erp's frontend/package.json; here they may lead the
       # erp-ref tag inside a major, erp's child-apps job then demands them equal.

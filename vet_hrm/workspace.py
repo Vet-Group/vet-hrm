@@ -10,6 +10,8 @@ the lists apart from `vet_hrm.access_fields.FIELDS`.
 import frappe
 from frappe import _
 
+from vet_hrm import access_fields
+
 REQUEST, ADVANCE, PAYROLL_MONTH, EMPLOYEE = (
 	"VET HR Request",
 	"VET Salary Advance",
@@ -25,6 +27,8 @@ EMPLOYEE_STATUSES = ("Active", "Inactive", "Suspended", "Left")
 REQUEST_FIELDS = ("name", "employee_name", "request_type", "start_at", "end_at", "status")
 PAYROLL_FIELDS = ("name", "month", "status")
 EMPLOYEE_FIELDS = ("name", "employee_name", "department", "designation", "status", "date_of_joining")
+# The roles behind erp's `hr.page` key: the methods refuse anyone else, not only hide the screens.
+SPACE_ROLES = (*access_fields.HR, access_fields.VIEWER)
 
 
 def _limit(limit: int) -> int:
@@ -36,7 +40,7 @@ def _status(value: str, allowed: tuple[str, ...]) -> list | None:
 	if not value:
 		return None
 	if value not in allowed:
-		frappe.throw(_("Unknown status: {0}").format(value), frappe.ValidationError)
+		frappe.throw(_("Unknown status"), frappe.ValidationError)
 	return ["status", "=", value]
 
 
@@ -51,6 +55,7 @@ def _count(doctype: str, filters: list) -> int | None:
 @frappe.whitelist(methods=["GET"])
 def overview() -> dict:
 	"""Counts for the overview cards (None where the user may not read the DocType) and the latest payroll month."""
+	frappe.only_for(SPACE_ROLES)
 	latest = None
 	if frappe.has_permission(PAYROLL_MONTH, "read"):
 		rows = frappe.get_list(
@@ -71,6 +76,7 @@ def overview() -> dict:
 @frappe.whitelist(methods=["GET"])
 def request_list(status: str = "", limit: int = 100) -> list[dict]:
 	"""The latest VET HR Requests, newest first, optionally of one status."""
+	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
 	return frappe.get_list(
 		REQUEST,
@@ -84,6 +90,7 @@ def request_list(status: str = "", limit: int = 100) -> list[dict]:
 @frappe.whitelist(methods=["GET"])
 def payroll_list(limit: int = 36) -> dict:
 	"""The VET Payroll Months, latest first, and how many there are in each status. Month, status and counts only."""
+	frappe.only_for(SPACE_ROLES)
 	rows = frappe.get_list(
 		PAYROLL_MONTH,
 		fields=list(PAYROLL_FIELDS),
@@ -102,6 +109,7 @@ def payroll_list(limit: int = 36) -> dict:
 @frappe.whitelist(methods=["GET"])
 def employee_list(status: str = "Active", search: str = "", limit: int = MAX_LIMIT) -> list[dict]:
 	"""Employees by name, optionally of one status (empty: any) and with a text in the name."""
+	frappe.only_for(SPACE_ROLES)
 	filters = []
 	if status_filter := _status(status, EMPLOYEE_STATUSES):
 		filters.append(status_filter)
