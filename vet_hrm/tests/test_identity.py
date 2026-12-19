@@ -297,6 +297,8 @@ class TestIdentity(IntegrationTestCase):
 			frappe.flags, {"in_patch": True}
 		):  # as in a migrate: no field validation that needs assets
 			lark_binding_level.execute()
+		# Saving a Custom Field alters the table, which commits: the class savepoint is gone, so take a new one.
+		frappe.db.savepoint("identity_test")
 		frappe.clear_cache(doctype="Employee")
 		for field in (lark_import.CONFIRMED, lark_import.CONFIRMED_USER):
 			stored = frappe.db.get_value("Custom Field", {"dt": "Employee", "fieldname": field}, "permlevel")
