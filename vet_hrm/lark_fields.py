@@ -207,3 +207,125 @@ MONEY_WORDS = (
 # Allow-listed names a money word hits that are not money: the dependant's personal tax id (a person's number, not an
 # amount).
 MONEY_WORD_EXCEPTIONS = {DEPENDANTS: ("4M_Mã số thuế TNCN",)}
+
+# --- pay import: the pay allow-list, read only by `scripts/dump_lark_hrm.py --pay` (begin) ---
+# What the pay dump may read, per table, beside `ALLOW` and never inside it: a table of both lists (20 and 21) is read in
+# two dumps and joined by record id at import, so no field belongs to both (a test checks it). Names come from the Base
+# audit and design of the pay import; a name Lark does not know is reported by the dump (`ignored_fields`) and fails it.
+# Left out on purpose: the performance salary of table 21 (unused), the OT piece rates, the exchange rates and the
+# amounts of tables 37, 37.5 and 38.
+PAY_VERSION = 1
+
+BANKS = (
+	"tbldXIblVHzESIyr"  # 3.1 Bank Code VietQR (not secret, read with the pay dump for its own import step)
+)
+PAY_MONTH = "tblOkRuzECAF45bi"  # 40. Tiền Lương Tháng
+PAY_EXTRAS = "tblSgGEkbo3g8Pu7"  # 41. Tổng Thu nhập + Thuế
+PAY_SPLIT = "tbl50zamYl9NEGYR"  # 39.5 LS-ID Binding Table (a month split between an old and a new salary row)
+
+PAY_KEYS = ("NV-ID", "4M_Year-Month")
+# The salary row (table 21) a month was paid by: a link cell, kept as the Lark key of that row.
+PAY_LS_LINK = {PAY_MONTH: "LS-ID 2 (manual)", PAY_SPLIT: "LS-ID"}
+# Table 21 columns of one Salary Structure Assignment: (field name, SSA field).
+SALARY_COLUMNS = (
+	("4M_TN0-Lương gross hiện tại", "base"),
+	("4M_TN1-Lương cơ bản", "custom_vn_si_base"),
+	("4M_TN2-Phụ cấp ăn trưa", "custom_vn_lunch"),
+	("4M_TN3-Phụ cấp nuôi con nhỏ", "custom_vn_childcare"),
+	("4M_TN6-Phụ cấp nhà ở", "custom_vn_housing"),
+	("4M_PCK-Phụ cấp khác", "custom_vn_other_allowance"),
+	("4F_PC4-Phụ cấp trách nhiệm 1 (auto)", "custom_vn_responsibility"),
+)
+FULL_CONG, UNION_EXEMPT = "4M_Full công", "4M_Miễn đoàn phí"
+BANK_ACCOUNT, BANK_NAME, BANK_HOLDER = (
+	"4M_CN-Số tài khoản",
+	"4M_CN-Ngân hàng",
+	"4F_Tên chủ tài khoản (VIETQR Link)",
+)
+BANK_CODE, BANK_ENGLISH_NAME, BANK_KIND = "Bank Code (VietQR)", "English Bank Name", "Bank/Paygate"
+VN_BANK = "VN Bank"
+# The lines of a month's pay (every Base column kept as a final value), by table. A cell that is a number or a tick
+# becomes a line; a cell of MARKERS that holds any text is a tick.
+PAYSLIP_LINES: dict[str, tuple[str, ...]] = {
+	PAY_MONTH: (
+		"4F_LTT2-Lương gross (B40)",
+		"4F_LTT1-Lương cơ bản thực tế",
+		"1F_LTT5-Lương hiệu suất (B40)",
+		"4F_LTT2-PC Ăn trưa 3 (Final)",
+		"4F_LTT3-Nuôi con nhỏ 3 (Final)",
+		"4F_LTT4-Trách nhiệm 3 (Final)",
+		"4F_LTT6-Nhà ở",
+		"4F_MT2-Phụ cấp khác",
+		"4F_LTT7-Lương OT 3 (Final)",
+		"4L_LTT8-Lương công tác (Chủ nhật)",
+		"4F_MT1-Ăn giữa ca",
+		"4L_TL-Tổng lương 1 (chưa thưởng)(Final)",
+		"1L_ TL 1.1-Tổng lương (chưa thưởng)(B39.5)",
+		"4M_CK2-Hoàn phép năm/thanh toán lương phát sinh/trợ cấp điều chuyển",
+		"4L_TL-Tổng lương 2.5 (sau hoàn phép) (Final)",
+		"4F_Công 6-Công tính lương cho NS",
+		"2F_BH2-Phân nhóm đóng BHXH",
+		# The hand-set cells and freezes of the month.
+		"4M_TTL-Lương gross hiện tại 1 (manual)",
+		"4M_LTT2-PC Ăn trưa 2 (manual)",
+		"4M_LTT3-Nuôi con nhỏ 2 (manual)",
+		"4M_LTT4-Trách nhiệm 2 (manual)",
+		"4M_LTT7-Lương OT 2 (manual)",
+		"2M_BHXH (manual)",
+		"2M_BHTN",
+		"2M_TL 2.4 -Tổng lương (sau hoàn phép) (manual)",
+		"2M_Công 6-Công tính lương cho NS (paste)",
+		"2F_HR Chốt",
+	),
+	PAY_EXTRAS: (
+		"4M_CK1.1-Thưởng doanh thu tháng",
+		"4M_CK1.2-Thưởng doanh thu mốc",
+		"4F_CK1.3 - Công tác chủ nhật",
+		"4M_CK1.4 - Truy lĩnh",
+		"4M_CK1.5 - Thưởng khác",
+		"4M_CK1.6 - Thưởng KPI",
+		"4M_CK1.7 - Thưởng 7",
+		"4M_CK3-Thưởng hiệu suất",
+		"4F_CK1.10-Tổng thưởng tháng",
+		"4F_TL-Tổng lương 3 (sau Cộng khác)",
+		"4F_TL-Tổng lương 3 (sau Cộng khác) - Paste",
+		"4M_TRỪ-Ứng lương/thưởng",
+		"4M_Truy thu (nếu có)",
+		"4F_BH3-Mức đóng BHXH",
+		"4F_NLĐ4-TỔNG (10.5%)",
+		"4F_CĐ2-Đoàn phí (1%)",
+		"4F_Thuế 7-Số tiền chịu thuế",
+		"4F_ TRỪ-Tổng các khoản trừ",
+		"1F_THỰC NHẬN 1 (auto)",
+		"2M_Thực nhận 2 (manual)",
+		"4F_THỰC NHẬN 3 (final)",
+		"4M_Chuyển khoản lương",
+		"4M_Thực nhận còn lại",
+		"2M_Không tính Thuế",
+		"2M_Cam kết 08",
+		"4M_Nhân viên Xác nhận",
+		"2M_HR Chốt",
+	),
+	PAY_SPLIT: (
+		"2M_LS mới",
+		"1F_Tổng chấm công + Đơn từ 1 (auto)",
+		"4F_CTL-Công tính lương cho NS",
+		"4F_LTT1-Lương gross thực tế",
+		"4F_LTT2-Ăn trưa",
+		"4F_TL-Tổng lương 1 (chưa thưởng)",
+	),
+}
+PAY_MARKERS = ("2F_BH2-Phân nhóm đóng BHXH",)
+# The label of each table on a payslip line.
+PAYSLIP_SOURCE = {PAY_MONTH: "40", PAY_EXTRAS: "41", PAY_SPLIT: "39.5"}
+
+PAY_FIELDS: dict[str, tuple[str, ...]] = {
+	EMPLOYEES: (BANK_NAME, BANK_ACCOUNT, BANK_HOLDER),
+	HISTORY: (*(name for name, _ in SALARY_COLUMNS), FULL_CONG, UNION_EXEMPT),
+	BANKS: (BANK_CODE, "Bank Name", BANK_ENGLISH_NAME, BANK_KIND),
+	**{
+		table_id: (*PAY_KEYS, *([PAY_LS_LINK[table_id]] if table_id in PAY_LS_LINK else []), *lines)
+		for table_id, lines in PAYSLIP_LINES.items()
+	},
+}
+# --- pay import (end) ---

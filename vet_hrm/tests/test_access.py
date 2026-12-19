@@ -111,6 +111,7 @@ OPEN = "access-employee-open@example.test"  # Employee, without one
 SELF_SERVICE = "access-self-service@example.test"
 HR = "access-hr@example.test"
 VIEWER = "access-viewer@example.test"
+PAYER = "access-payer@example.test"
 
 
 def raw_insert(values: dict) -> str:
@@ -179,6 +180,7 @@ class TestAccess(IntegrationTestCase):
 		make_user(SELF_SERVICE, "Employee Self Service")
 		make_user(HR, "HR User")
 		make_user(VIEWER, A.VIEWER)
+		make_user(PAYER, A.PAYER)
 		cls.amount, cls.line, cls.words = fake_amount(), fake_amount(), fake_words()
 		cls.bank_name, cls.account = fake_words(), str(fake_amount())
 		cls.records = {"Salary Slip": [], "Salary Structure Assignment": [], "Employee Grievance": []}
@@ -259,6 +261,70 @@ class TestAccess(IntegrationTestCase):
 		for doctype in A.FULL_RULES:
 			roles = {p.role for p in frappe.get_meta(doctype).permissions}
 			self.assertFalse(roles & {"Employee", "Employee Self Service", "System Manager"}, doctype)
+
+	def test_the_imported_pay_doctypes_have_their_own_readers(self):
+		no_submit = HR_MANAGER - {"submit", "cancel", "amend"}
+		read_only = frozenset({"read", "print", "report", "export"})
+		self.assertEqual(
+			access.current_rules(A.EMPLOYEE_BANK),
+			{("HR Manager", 0, no_submit), ("HR Manager", 9, RW), (A.PAYER, 0, R), (A.PAYER, 9, R)},
+		)
+		# A closed month: nobody creates, edits or deletes one by hand.
+		self.assertEqual(
+			access.current_rules(A.PAYSLIP),
+			{
+				("HR Manager", 0, read_only),
+				("HR User", 0, read_only),
+				(A.VIEWER, 0, VIEW),
+				("HR Manager", 8, R),
+				("HR User", 8, R),
+				(A.VIEWER, 8, R),
+			},
+		)
+		meta = frappe.get_meta(A.PAYSLIP)
+		self.assertEqual((meta.track_views, meta.is_submittable), (1, 0))
+		self.assertEqual(frappe.get_meta(A.EMPLOYEE_BANK).track_changes, 1)
+
+	def test_a_bank_account_is_read_by_hr_manager_and_the_payer_only(self):
+		bank = raw_insert(
+			{
+				"doctype": A.EMPLOYEE_BANK,
+				"employee": self.mine,
+				"bank_account_no": self.account,
+				"account_holder": self.words,
+			}
+		)
+		slip = raw_insert(
+			{
+				"doctype": A.PAYSLIP,
+				"employee": self.mine,
+				"month": nowdate(),
+				"lark_legacy_key": f"payslip:{self.mine}/{nowdate()}",
+				"lines": [{"source": "40", "line": "Fake line", "value": self.amount}],
+			}
+		)
+		frappe.set_user(PAYER)
+		self.assertIn(self.account, getdoc_response(A.EMPLOYEE_BANK, bank))
+		with self.assertRaises(frappe.PermissionError):
+			getdoc(A.PAYSLIP, slip)
+		frappe.set_user(HR)  # HR User: no bank, the amounts of a closed month yes
+		with self.assertRaises(frappe.PermissionError):
+			getdoc(A.EMPLOYEE_BANK, bank)
+		self.assertIn(str(self.amount), getdoc_response(A.PAYSLIP, slip))
+		frappe.set_user(VIEWER)
+		with self.assertRaises(frappe.PermissionError):
+			getdoc(A.EMPLOYEE_BANK, bank)
+		self.assertIn(str(self.amount), getdoc_response(A.PAYSLIP, slip))
+		for user in (LIMITED, OPEN, SELF_SERVICE):
+			frappe.set_user(user)
+			for doctype, name in ((A.EMPLOYEE_BANK, bank), (A.PAYSLIP, slip)):
+				self.assertFalse(frappe.has_permission(doctype, "read", doc=name), f"{user} {doctype}")
+		# Nobody writes a closed month: not the HR Manager, not HR User.
+		for user in ("Administrator", HR):
+			frappe.set_user(user)
+			if user != "Administrator":
+				self.assertFalse(frappe.has_permission(A.PAYSLIP, "write", doc=slip), user)
+				self.assertFalse(frappe.has_permission(A.PAYSLIP, "create"), user)
 
 	def test_settings_and_read_tracking_after_migrate(self):
 		for doctype, field in A.SETTINGS:

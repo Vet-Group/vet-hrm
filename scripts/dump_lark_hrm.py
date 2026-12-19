@@ -12,6 +12,11 @@ other field in its answer is dropped too. Read-only: it only lists records. The 
 raw pages live in a temporary folder removed on any exit, and an --out inside a git work tree is refused. Copy it to the
 ERP host only for an import the PO ordered (the nightly job dumps to a tmpfs there), and delete it afterwards. The Base
 id comes from LARK_HRM_BASE_TOKEN (or --base-token) and is never echoed.
+
+With `--pay` it dumps instead the pay columns of `vet_hrm.lark_fields.PAY_FIELDS` (salary rows, bank fields, the pay of
+closed months) for `vet_hrm.lark_pay_import`: the same folder rules, a `_meta.json` marked `"pay": true`, and no field
+of the profile allow-list. The profile dump and the pay dump are two runs into two folders; run the pay dump only for an
+import the PO ordered, on the host's tmpfs, and delete it afterwards.
 """
 
 import argparse
@@ -87,12 +92,14 @@ def _ignored(source: dict) -> set[str]:
 	return ignored
 
 
-def dump_table(table_id: str, base_args: list[str], work: Path, run) -> tuple[list[dict], list[str]]:
+def dump_table(
+	table_id: str, base_args: list[str], work: Path, run, allow: dict[str, tuple[str, ...]] = F.ALLOW
+) -> tuple[list[dict], list[str]]:
 	"""Every record of one table with its allow-listed fields, and the allow-listed fields Lark ignored.
 
 	lark-cli (1.0.101) prints a summary (`record_file`, `manifest_file`, `has_more`, `next_offset`) and writes the rows
 	to `record_file` and `ignored_fields` to `manifest_file`, both relative to `work`."""
-	allowed = F.ALLOW[table_id]
+	allowed = allow[table_id]
 	projection = [arg for name in allowed for arg in ("--field-id", name)]
 	records, ignored, offset = [], set(), 0
 	while True:
@@ -141,9 +148,13 @@ def dump_table(table_id: str, base_args: list[str], work: Path, run) -> tuple[li
 		offset = int(data.get("next_offset") or offset + len(lines))
 
 
-def dump(out: Path, base_args: list[str], run=run_cli, allow_missing_fields: bool = False) -> dict:
+def dump(
+	out: Path, base_args: list[str], run=run_cli, allow_missing_fields: bool = False, pay: bool = False
+) -> dict:
 	"""Dump every table into a new folder beside `out`, renamed to `out` only once every table and `_meta.json` are
-	written: a failed run leaves no dump that looks complete, and never mixes two runs."""
+	written: a failed run leaves no dump that looks complete, and never mixes two runs. `pay`: the tables and fields of
+	`PAY_FIELDS` instead of `ALLOW`."""
+	allow = F.PAY_FIELDS if pay else F.ALLOW
 	out = out.resolve()
 	if in_git_tree(out):
 		raise SystemExit(f"refused: {out} is inside a git work tree; dump outside any repository")
@@ -154,14 +165,15 @@ def dump(out: Path, base_args: list[str], run=run_cli, allow_missing_fields: boo
 	try:
 		meta = {
 			"dumped_at": datetime.now(UTC).isoformat(timespec="seconds"),
-			"allow_list_version": F.VERSION,
-			"tables": list(F.ALLOW),
+			"allow_list_version": F.PAY_VERSION if pay else F.VERSION,
+			"pay": pay,
+			"tables": list(allow),
 			"records": {},
 			"ignored_fields": {},
 		}
 		with tempfile.TemporaryDirectory(prefix="lark-hrm-pages-") as work:
-			for table_id in F.ALLOW:
-				records, ignored = dump_table(table_id, base_args, Path(work), run)
+			for table_id in allow:
+				records, ignored = dump_table(table_id, base_args, Path(work), run, allow)
 				write_private(staging / f"{table_id}.json", json.dumps(records, ensure_ascii=False))
 				meta["records"][table_id] = len(records)
 				if ignored:
@@ -194,6 +206,11 @@ def main() -> None:
 	parser.add_argument("--lark-cli", dest="cli")
 	parser.add_argument("--as", dest="identity", choices=("user", "bot"), default="user")
 	parser.add_argument(
+		"--pay",
+		action="store_true",
+		help="dump the pay columns (PAY_FIELDS) instead of the profile fields: only for an import the PO ordered",
+	)
+	parser.add_argument(
 		"--allow-missing-fields",
 		action="store_true",
 		help="write the dump even when Lark does not know an allow-listed field (listed in _meta.json)",
@@ -205,7 +222,7 @@ def main() -> None:
 	if args.profile:
 		base_args += ["--profile", args.profile]
 	base_args += ["base", "+record-list", "--base-token", args.base_token, "--as", args.identity]
-	meta = dump(args.out, base_args, allow_missing_fields=args.allow_missing_fields)
+	meta = dump(args.out, base_args, allow_missing_fields=args.allow_missing_fields, pay=args.pay)
 	if meta["ignored_fields"]:
 		print(f"allow-listed fields Lark did not know: {meta['ignored_fields']}", file=sys.stderr)
 

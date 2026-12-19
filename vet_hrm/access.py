@@ -37,8 +37,10 @@ RIGHTS = {
 	),
 	"HR User": ("read", "write", "create", "submit", "print", "report", "export"),
 	A.VIEWER: ("read", "print", "report"),
+	A.PAYER: ("read",),
 }
 SUBMIT_RIGHTS = frozenset({"submit", "cancel", "amend"})
+READ_RIGHTS = frozenset({"read", "print", "report", "export"})
 FLAGS = (
 	"read",
 	"write",
@@ -70,6 +72,8 @@ def _levels(doctype: str) -> set[int]:
 
 
 def _roles(doctype: str) -> tuple[str, ...]:
+	if doctype in A.OWN_ROLES:
+		return A.OWN_ROLES[doctype]
 	return (*A.HR, A.VIEWER) if doctype in A.PAY_DOCTYPES else A.HR
 
 
@@ -77,13 +81,22 @@ def rule_set(doctype: str) -> set[tuple]:
 	"""The full rules of a DocType of `FULL_RULES`: (role, level, rights)."""
 	submittable = frappe.get_meta(doctype).is_submittable
 	roles = _roles(doctype)
+	read_only = doctype in A.READ_ONLY
 	rules = {
-		(role, 0, frozenset(r for r in RIGHTS[role] if submittable or r not in SUBMIT_RIGHTS))
+		(
+			role,
+			0,
+			frozenset(
+				r
+				for r in RIGHTS[role]
+				if (submittable or r not in SUBMIT_RIGHTS) and (not read_only or r in READ_RIGHTS)
+			),
+		)
 		for role in roles
 	}
 	for level in _levels(doctype):
 		rules |= {
-			(role, level, frozenset(("read", "write") if role in A.HR else ("read",)))
+			(role, level, frozenset(("read", "write") if role in A.HR and not read_only else ("read",)))
 			for role in A.LEVEL_ROLES[level]
 			if role in roles
 		}

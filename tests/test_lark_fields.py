@@ -148,3 +148,26 @@ def test_the_allow_list_matches_its_snapshot():
 def test_every_table_is_a_lark_table_id():
 	assert all(table_id.startswith("tbl") and len(table_id) == 16 for table_id in F.ALLOW)
 	assert set(F.EXCLUDED) <= set(F.ALLOW)
+
+
+def test_the_pay_allow_list_and_the_profile_allow_list_share_no_field_of_a_table():
+	for table_id, names in F.PAY_FIELDS.items():
+		assert not set(names) & set(F.ALLOW.get(table_id, ())), table_id
+
+
+def test_a_pay_field_of_a_table_both_dumps_read_was_excluded_from_the_profile_dump():
+	for table_id in set(F.PAY_FIELDS) & set(F.ALLOW):
+		assert set(F.PAY_FIELDS[table_id]) <= set(F.EXCLUDED[table_id]), table_id
+
+
+def test_the_pay_allow_list_is_well_formed():
+	assert all(table_id.startswith("tbl") and len(table_id) == 16 for table_id in F.PAY_FIELDS)
+	for table_id, names in F.PAY_FIELDS.items():
+		assert len(names) == len(set(names)), table_id
+	# Every month table is keyed by employee and month, and every line is listed once.
+	for table_id, lines in F.PAYSLIP_LINES.items():
+		assert set(F.PAY_KEYS) <= set(F.PAY_FIELDS[table_id]), table_id
+		assert set(lines) <= set(F.PAY_FIELDS[table_id]), table_id
+		assert not set(lines) & set(F.PAY_KEYS), table_id
+	assert set(F.PAYSLIP_SOURCE) == set(F.PAYSLIP_LINES)
+	assert set(F.PAY_MARKERS) <= {name for lines in F.PAYSLIP_LINES.values() for name in lines}

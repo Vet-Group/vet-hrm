@@ -42,3 +42,6 @@ vet_hrm.patches.access_baseline
 # --- misa employee fields (begin) ---
 vet_hrm.patches.misa_fields
 # --- misa employee fields (end) ---
+# --- lark pay import (begin) ---
+vet_hrm.patches.lark_pay_setup
+# --- lark pay import (end) ---
