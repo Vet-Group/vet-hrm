@@ -48,6 +48,19 @@ class TestPayrollRun(IntegrationTestCase):
 		cls.scope_patch.start()
 		cls.addClassCleanup(cls.scope_patch.stop)
 		frappe.db.set_single_value("Payroll Settings", "email_salary_slip_to_employee", 0)
+		# An earlier test class can leave a component with the flags and formula it tried (its install commits them).
+		formulas = vn_payroll.common_formulas(vn_payroll.latest())
+		for name, abbr, _kind, _extra in SALARY_COMPONENTS:
+			frappe.db.set_value(
+				"Salary Component",
+				name,
+				{
+					"depends_on_payment_days": 0,
+					"amount_based_on_formula": int(abbr in formulas),
+					"formula": formulas.get(abbr, ""),
+				},
+			)
+		frappe.clear_cache(doctype="Salary Component")
 		cls.structures = dict(
 			zip(
 				vn_payroll.STRUCTURES,
