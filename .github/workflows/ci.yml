@@ -173,3 +173,90 @@ jobs:
           python-version: '3.14'
       - run: python -m pip install --quiet --require-hashes -r .github/ci-requirements.txt
       - run: ruff check . && ruff format --check .
+
+  # The screens of the HR space are compiled into the Workspace shell of erp when its image is built, so they are
+  # checked here against that shell's own install: erp's `npm ci` provides React and the shared packages, and
+  # VET_ERP_DIR points the tests, the types and the lint rules at it (ADR-14 of erp).
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VET_ERP_DIR: ${{ github.workspace }}/erp
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          path: app
+
+      - name: erp ref
+        id: erp
+        run: |
+          ref="$(tr -d '[:space:]' < app/.github/erp-ref)"
+          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::.github/erp-ref must name an erp release tag (vX.Y.Z), got '$ref'"; exit 1; }
+          echo "erp=$ref" >> "$GITHUB_OUTPUT"
+
+      # A one-hour, read-only token of the vet-apps-reader GitHub App (contents of erp only).
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.VET_APPS_READER_CLIENT_ID }}
+          private-key: ${{ secrets.VET_APPS_READER_PRIVATE_KEY }}
+          repositories: erp
+          permission-contents: read
+
+      # The shell's frontend (its shared package, ESLint rules and install) and the server code that reads the space file.
+      - uses: actions/checkout@v6
+        with:
+          repository: Vet-Group/erp
+          ref: ${{ steps.erp.outputs.erp }}
+          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
+          path: erp
+          sparse-checkout: |
+            frontend
+            vet_erp/vet_workspace
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            app/frontend/package-lock.json
+            erp/frontend/package-lock.json
+
+      - name: Install, shell
+        working-directory: erp/frontend
+        run: npm ci
+
+      - name: Install
+        working-directory: app/frontend
+        run: npm ci
+
+      # The libraries shared with the shell are the versions of erp's frontend/package.json; here they may lead the
+      # erp-ref tag inside a major, erp's child-apps job then demands them equal.
+      - name: Versions
+        working-directory: app/frontend
+        env:
+          VET_ALLOW_LEAD: '1'
+        run: npm run check:versions
+
+      - name: ESLint
+        working-directory: app/frontend
+        run: npm run lint
+
+      - name: Types
+        working-directory: app/frontend
+        run: npm run typecheck
+
+      - name: Tests
+        working-directory: app/frontend
+        run: npm test
+
+      # Writes vet_hrm/public/workspace/space.json, then checks it as the Workspace server reads it.
+      - name: Build
+        working-directory: app/frontend
+        run: |
+          npm run build
+          python3 -I scripts/check-space-file.py
