@@ -87,7 +87,8 @@ ANNUAL_LEAVE_TYPES = (HALF_DAY_LEAVE, SHORT_LEAVE, OVER_3_DAYS)
 UNPAID_LEAVE = "Nghỉ việc riêng không hưởng lương"
 
 REQUEST_TYPES = (
-	_type("Tăng ca", GROUP_5, QLTT, is_overtime=1),
+	# Every overtime request: the leader first, then HR (owner, 2026-12-19).
+	_type("Tăng ca", GROUP_5, _QH, is_overtime=1),
 	_type("Giải trình công", GROUP_5, _QH, counts_as_workday=1, voids_punch=1),
 	_type("Đi trễ", GROUP_5, QLTT, may_use_annual_leave=1),
 	_type("Về sớm", GROUP_5, QLTT, may_use_annual_leave=1),

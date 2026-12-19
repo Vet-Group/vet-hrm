@@ -42,6 +42,7 @@ def test_health_types_and_overtime():
 	)
 	overtime = [kind for kind in R.REQUEST_TYPES if kind["is_overtime"]]
 	assert [kind["request_type"] for kind in overtime] == ["Tăng ca"]
+	assert R.steps(overtime[0]["approval_chain"]) == (R.QLTT, R.HCNS)
 	assert not overtime[0]["counts_as_workday"]
 
 

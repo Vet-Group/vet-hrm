@@ -10,6 +10,7 @@ from unittest import mock
 import frappe
 
 from vet_hrm import lark_fields as F
+from vet_hrm.patches import overtime_leader_then_hr
 from vet_hrm.requests import api, approval, lark_carry_over, rules
 from vet_hrm.tests import fake_lark_dump
 from vet_hrm.tests import fake_requests as fake
@@ -111,6 +112,31 @@ class TestChain(ApprovalCase):
 		doc.reload()
 		self.assertEqual((doc.waiting_on, doc.decided_by), (None, BOARD))
 		self.assertTrue(self.bells(REQUESTER, doc.name))
+
+	def test_overtime_goes_to_the_leader_then_hr(self):
+		doc = self.request(
+			kind="Tăng ca", session=None, start_at="2027-01-04 18:00:00", end_at="2027-01-04 20:00:00"
+		)
+		self.assertEqual(self.act(REQUESTER, approval.send, REQUEST, doc.name), rules.PENDING)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "waiting_on"), rules.QLTT)
+		with self.assertRaises(frappe.PermissionError):
+			self.act(HR, approval.approve, REQUEST, doc.name)  # the leader decides first
+		self.assertEqual(self.act(MANAGER, approval.approve, REQUEST, doc.name), rules.PENDING)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "waiting_on"), rules.HCNS)
+		self.assertEqual(self.act(HR, approval.approve, REQUEST, doc.name), rules.APPROVED)
+
+	def test_the_overtime_patch_replaces_only_the_old_default(self):
+		frappe.set_user("Administrator")
+		frappe.db.set_value("VET Request Type", "Tăng ca", "approval_chain", rules.QLTT)
+		overtime_leader_then_hr.execute()
+		self.assertEqual(
+			frappe.db.get_value("VET Request Type", "Tăng ca", "approval_chain"), rules.CHAINS[1]
+		)
+		frappe.db.set_value("VET Request Type", "Tăng ca", "approval_chain", rules.CHAINS[2])
+		overtime_leader_then_hr.execute()
+		self.assertEqual(
+			frappe.db.get_value("VET Request Type", "Tăng ca", "approval_chain"), rules.CHAINS[2]
+		)
 
 	def test_reject_and_cancel(self):
 		doc = self.request()
