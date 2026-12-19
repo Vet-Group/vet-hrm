@@ -4,7 +4,7 @@ Pure data, read by vet_erp and by erp's `scripts/child_app_contract.py` without 
 `CONTRACT` is the lowest version of the contract this app needs.
 """
 
-CONTRACT = "1.17"
+CONTRACT = "1.20"
 
 # Save guards on records of other apps (hooked in `doc_events` of hooks.py): they only check and raise.
 SAVE_GUARDS = {
@@ -29,4 +29,188 @@ SAVE_GUARDS = {
 		"before_save": ("vet_hrm.checkin.refuse_coordinates",),
 		"on_trash": ("vet_hrm.checkin.refuse_punch_delete",),
 	},  # check-in
+}
+
+# Fields whose old and new values the Version history must never show (vet_erp also treats every field above level 0 as
+# restricted; these are named so a level that drifts or a field at level 0 stays covered). A child DocType is named by
+# its own name and covers its rows in the Version of every parent. `tests/test_restricted_history.py` checks each name
+# exists and that every field of `access_fields.FIELDS` is listed.
+RESTRICTED_HISTORY = {
+	# Employee: personal data, pay and bank fields, and the Lark profile fields (identity papers, insurance, dependants).
+	"Employee": (
+		"date_of_birth",
+		"date_of_retirement",
+		"cell_number",
+		"personal_email",
+		"prefered_email",
+		"bio",
+		"reason_for_leaving",
+		"education",
+		"permanent_address",
+		"current_address",
+		"person_to_be_contacted",
+		"emergency_phone_number",
+		"passport_number",
+		"health_details",
+		"blood_group",
+		"marital_status",
+		"family_background",
+		"date_of_issue",
+		"valid_upto",
+		"place_of_issue",
+		"relation",
+		"permanent_accommodation_type",
+		"current_accommodation_type",
+		"feedback",
+		"new_workplace",
+		"ctc",
+		"salary_mode",
+		"bank_name",
+		"bank_ac_no",
+		"iban",
+		"custom_vn_work_status",
+		"custom_vn_citizen_id",
+		"custom_vn_citizen_id_date",
+		"custom_vn_citizen_id_place",
+		"custom_vn_hometown_province",
+		"custom_vn_hometown_ward",
+		"custom_vn_social_insurance_no",
+		"custom_vn_health_insurance_place",
+		"custom_vn_si_registered",
+		"custom_vn_si_deregistered_on",
+		"custom_vn_si_deregister_reason",
+		"custom_vn_dependant_details",
+		"custom_vn_dependants",  # level 0: the number of dependants
+		"custom_vn_pit_commitment",  # level 0: the personal income tax commitment
+	),
+	# Rows of Employee tables and personal copies of Employee fields.
+	"Employee Education": (
+		"school_univ",
+		"qualification",
+		"level",
+		"year_of_passing",
+		"class_per",
+		"maj_opt_subj",
+	),
+	"Employee External Work History": ("address", "contact", "salary"),
+	"VET Employee Dependant": (
+		"full_name",
+		"relation",
+		"birth_date",
+		"tax_id",
+		"registered_from",
+		"registered_to",
+	),
+	"Travel Request": ("cell_number", "prefered_email", "date_of_birth", "passport_number"),
+	"Appointment Letter": ("address",),
+	"Employee Grievance": ("description", "cause_of_grievance", "resolution_detail"),
+	"VET HR Request Health Note": ("note",),  # level 0, HR-only DocType
+	# Bank accounts.
+	"Bank Details Change Request": ("bank_name", "bank_ac_no", "iban"),
+	"VET Employee Bank": ("bank", "bank_account_no", "account_holder"),
+	# Salary Slip and its earning and deduction rows.
+	"Salary Slip": (
+		"hour_rate",
+		"base_hour_rate",
+		"gross_pay",
+		"base_gross_pay",
+		"gross_year_to_date",
+		"base_gross_year_to_date",
+		"total_deduction",
+		"base_total_deduction",
+		"net_pay",
+		"base_net_pay",
+		"rounded_total",
+		"base_rounded_total",
+		"year_to_date",
+		"base_year_to_date",
+		"month_to_date",
+		"base_month_to_date",
+		"total_in_words",
+		"base_total_in_words",
+		"ctc",
+		"income_from_other_sources",
+		"total_earnings",
+		"non_taxable_earnings",
+		"standard_tax_exemption_amount",
+		"tax_exemption_declaration",
+		"deductions_before_tax_calculation",
+		"annual_taxable_amount",
+		"income_tax_deducted_till_date",
+		"current_month_income_tax",
+		"future_income_tax_deductions",
+		"total_income_tax",
+		"bank_name",
+		"bank_account_no",
+	),
+	"Salary Detail": (
+		"amount",
+		"default_amount",
+		"additional_amount",
+		"year_to_date",
+		"tax_on_flexible_benefit",
+		"tax_on_additional_salary",
+	),
+	"Employee Benefit Detail": ("amount",),
+	# Salary Structure Assignment: base, variable and the vet_hrm insured wage and allowances.
+	"Salary Structure Assignment": (
+		"base",
+		"variable",
+		"annual_gross_earning",
+		"ctc",
+		"leave_encashment_amount_per_day",
+		"taxable_earnings_till_date",
+		"tax_deducted_till_date",
+		"max_benefits",
+		"custom_vn_si_base",
+		"custom_vn_lunch",
+		"custom_vn_childcare",
+		"custom_vn_housing",
+		"custom_vn_other_allowance",
+		"custom_vn_responsibility",
+	),
+	# Other pay records.
+	"Additional Salary": ("amount",),
+	"Employee Advance": (
+		"advance_amount",
+		"paid_amount",
+		"base_paid_amount",
+		"pending_amount",
+		"claimed_amount",
+		"return_amount",
+	),
+	"Leave Encashment": ("encashment_amount", "paid_amount"),
+	"Employee Incentive": ("incentive_amount",),
+	"Retention Bonus": ("bonus_amount",),
+	"Employee Promotion": ("current_ctc", "revised_ctc"),
+	"Job Offer": ("base", "variable", "ctc", "gross"),
+	"Job Offer Component": ("per_cycle", "yearly"),
+	"Full and Final Statement": (
+		"total_payable_amount",
+		"total_receivable_amount",
+		"total_asset_recovery_cost",
+	),
+	"Full and Final Outstanding Statement": ("amount",),
+	"Full and Final Asset": ("cost", "actual_cost"),
+	"Gratuity": ("amount", "paid_amount"),
+	"Employee Tax Exemption Declaration": ("total_declared_amount", "total_exemption_amount"),
+	"Employee Tax Exemption Declaration Category": ("max_amount", "amount"),
+	"Employee Tax Exemption Proof Submission": ("total_actual_amount", "exemption_amount"),
+	"Employee Tax Exemption Proof Submission Detail": ("max_amount", "amount"),
+	"Employee Benefit Application": ("max_benefits", "remaining_benefit", "total_amount"),
+	"Employee Benefit Application Detail": ("max_benefit_amount", "amount"),
+	"Employee Benefit Claim": ("max_amount_eligible", "claimed_amount", "yearly_benefit"),
+	"Employee Benefit Ledger": ("yearly_benefit", "amount"),
+	"Employee Other Income": ("amount",),
+	# Salary-derived cost rates and totals: an hourly cost reveals pay.
+	"Activity Cost": ("costing_rate",),
+	"Timesheet": ("total_costing_amount", "base_total_costing_amount"),
+	"Timesheet Detail": ("costing_rate", "costing_amount", "base_costing_rate", "base_costing_amount"),
+	"Task": ("total_costing_amount",),
+	"Project": ("total_costing_amount", "gross_margin", "per_gross_margin"),
+	# vet_hrm's own pay records: advances, imported Lark payslip lines, and the payroll month report, which lists the
+	# employees whose net pay is negative or whose bank account is missing.
+	"VET Salary Advance": ("amount",),
+	"VET Lark Payslip Line": ("value",),
+	"VET Payroll Month": ("report",),
 }
