@@ -43,8 +43,15 @@ def test_every_listed_field_exists_once_per_doctype():
 				assert field in known or field in custom, (doctype, field)
 
 
+# erpnext DocTypes vet_erp does not let an app restrict (`_may_restrict` of `vet_erp/contract/registry.py`).
+NOT_OURS = {"Activity Cost", "Timesheet", "Timesheet Detail", "Task", "Project"}
+
+
 def test_every_field_of_a_level_is_listed():
 	for doctype, levels in A.FIELDS.items():
+		if doctype in NOT_OURS:
+			assert doctype not in vet_contract.RESTRICTED_HISTORY, doctype
+			continue
 		listed = set(vet_contract.RESTRICTED_HISTORY.get(doctype, ()))
 		assert {f for level in levels.values() for f in level} <= listed, doctype
 

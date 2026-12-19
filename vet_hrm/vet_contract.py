@@ -202,12 +202,9 @@ RESTRICTED_HISTORY = {
 	"Employee Benefit Claim": ("max_amount_eligible", "claimed_amount", "yearly_benefit"),
 	"Employee Benefit Ledger": ("yearly_benefit", "amount"),
 	"Employee Other Income": ("amount",),
-	# Salary-derived cost rates and totals: an hourly cost reveals pay.
-	"Activity Cost": ("costing_rate",),
-	"Timesheet": ("total_costing_amount", "base_total_costing_amount"),
-	"Timesheet Detail": ("costing_rate", "costing_amount", "base_costing_rate", "base_costing_amount"),
-	"Task": ("total_costing_amount",),
-	"Project": ("total_costing_amount", "gross_margin", "per_gross_margin"),
+	# Not listed: the costing fields of erpnext's Activity Cost, Timesheet, Task and Project. vet_erp lets an app restrict
+	# only its own DocTypes, those of hrms and erpnext's Employee records; those four do not track changes, and
+	# `access.version_history_open` reports any of them that starts to.
 	# vet_hrm's own pay records: advances, imported Lark payslip lines, and the payroll month report, which lists the
 	# employees whose net pay is negative or whose bank account is missing.
 	"VET Salary Advance": ("amount",),
