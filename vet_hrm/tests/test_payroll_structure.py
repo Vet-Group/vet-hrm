@@ -505,8 +505,8 @@ class TestPayrollStructure(IntegrationTestCase):
 			{
 				"doctype": "Employee",
 				"first_name": f"Payroll Test {i:02d}",
-				# Unique per call: hrms commits the payroll entry test's people, and a site naming Employees by their
-				# number would make a second VHPT-000 a duplicate.
+				# Unique per call: the class shares one transaction, so the payroll entry test's people are still there,
+				# and a site naming Employees by their number would make a second VHPT-000 a duplicate.
 				"employee_number": f"VHPT-{i:03d}-{frappe.generate_hash(length=6)}",
 				"gender": "Female" if i % 2 else "Male",
 				"date_of_birth": date(1990, 1, 1),
