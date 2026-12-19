@@ -8,6 +8,7 @@ from datetime import date
 from unittest.mock import patch
 
 import frappe
+from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from frappe.tests import IntegrationTestCase
 
 from vet_hrm import vn_payroll
@@ -20,9 +21,10 @@ from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
 from vet_hrm.tests.fake_requests import ensure_role, make_user
-from vet_hrm.tests.test_payroll_structure import COMPANY, END, START, ensure_company
+from vet_hrm.tests.test_payroll_structure import END, HOLIDAYS, START
 from vet_hrm.tests.test_workday import ensure_checkin_fields
 
+COMPANY = "VET HRM Run Test Company"  # its own company: the structure tests leave committed people in theirs
 MONTH = "2027-01"
 OFFICIAL, PART_TIME = "VET HRM Run Test Official", "VET HRM Run Test Part-time"
 TC, TCVG, TU = "Tang ca", "Tang ca vuot gioi han", "Tam ung luong"
@@ -35,6 +37,57 @@ def employment_type(name: str, stage: str) -> None:
 		frappe.get_doc(
 			{"doctype": "Employment Type", "employee_type_name": name, "custom_vn_stage_code": stage}
 		).insert(ignore_permissions=True)
+
+
+def ensure_company() -> None:
+	"""A made-up company with the fiscal year and holidays of January 2027, committed once: too heavy per test."""
+	for gender in ("Male", "Female"):
+		if not frappe.db.exists("Gender", gender):
+			frappe.get_doc({"doctype": "Gender", "gender": gender}).insert(ignore_permissions=True)
+	if not frappe.db.exists("Company", COMPANY):
+		frappe.get_doc(
+			{
+				"doctype": "Company",
+				"company_name": COMPANY,
+				"abbr": "VHRN",
+				"default_currency": "VND",
+				"country": "Vietnam",
+				"chart_of_accounts": "Standard",
+			}
+		).insert(ignore_permissions=True)
+	try:
+		get_fiscal_year(START, company=COMPANY)
+	except FiscalYearError:
+		frappe.get_doc(
+			{
+				"doctype": "Fiscal Year",
+				"year": "VET HRM Run Test 2027",
+				"year_start_date": START,
+				"year_end_date": date(2027, 12, 31),
+			}
+		).insert(ignore_permissions=True)
+	if not frappe.db.exists("Holiday List", HOLIDAYS):
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": HOLIDAYS,
+				"from_date": START,
+				"to_date": date(2027, 12, 31),
+				"holidays": [{"holiday_date": START, "description": "Tết Dương lịch"}],
+			}
+		).insert(ignore_permissions=True)
+	if not frappe.db.exists("Holiday List Assignment", {"assigned_to": COMPANY, "docstatus": 1}):
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List Assignment",
+				"applicable_for": "Company",
+				"assigned_to": COMPANY,
+				"holiday_list": HOLIDAYS,
+				"from_date": START,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- a test fixture shared by the classes
 
 
 class TestPayrollRun(IntegrationTestCase):
