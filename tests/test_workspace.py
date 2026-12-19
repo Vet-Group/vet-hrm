@@ -6,11 +6,13 @@
 import importlib
 import sys
 import types
+from datetime import datetime, timedelta
 
 import pytest
 
 from vet_hrm import access_fields
 
+NOW = datetime(2026, 12, 19, 15, 30)
 # Employee fields the VN payroll adds (vet_hrm.payroll.fields); personal, so the space never reads them.
 EXTRA_SECRET = {"custom_vn_dependants", "custom_vn_pit_commitment"}
 # The employee ids of a month's run report: level 0, but it is not for a list.
@@ -29,6 +31,7 @@ class _Frappe(types.ModuleType):
 		self.space_user = True
 		self.gated = []
 		self.roles = ["HR User"]
+		self.utils = types.SimpleNamespace(now_datetime=lambda: NOW)
 
 	def whitelist(self, **kwargs):
 		def decorate(function):
@@ -53,7 +56,7 @@ class _Frappe(types.ModuleType):
 
 	def get_list(self, doctype, **kwargs):
 		self.calls.append((doctype, kwargs))
-		return self.rows
+		return self.rows(kwargs) if callable(self.rows) else self.rows
 
 	def throw(self, message, exc=Exception):
 		raise exc(message)
@@ -71,7 +74,12 @@ def workspace(monkeypatch):
 
 
 def _listed(module):
-	return {*module.REQUEST_FIELDS, *module.PAYROLL_FIELDS, *module.EMPLOYEE_FIELDS}
+	return {
+		*module.REQUEST_FIELDS,
+		*module.ABSENCE_FIELDS,
+		*module.PAYROLL_FIELDS,
+		*module.EMPLOYEE_FIELDS,
+	}
 
 
 def _secret_names():
@@ -90,7 +98,7 @@ def test_the_secret_fields_are_known(workspace):
 
 
 def test_every_method_is_get_only(workspace):
-	for name in ("overview", "request_list", "payroll_list", "employee_list"):
+	for name in ("overview", "request_list", "request_summary", "absences", "payroll_list", "employee_list"):
 		assert getattr(workspace, name).whitelisted_methods == ["GET"]
 
 
@@ -168,8 +176,20 @@ def test_every_method_refuses_a_user_without_an_hr_role(workspace):
 def _requests(workspace, roles):
 	workspace.frappe.roles = roles
 	workspace.frappe.rows = [
-		{"name": "VHR-1", "request_type": "Nghỉ Ốm đau (Bản thân)", "is_health": 1},
-		{"name": "VHR-2", "request_type": "Nghỉ phép năm", "is_health": 0},
+		{
+			"name": "VHR-1",
+			"request_type": "Nghỉ Ốm đau (Bản thân)",
+			"is_health": 1,
+			"status": "Draft",
+			"creation": NOW,
+		},
+		{
+			"name": "VHR-2",
+			"request_type": "Nghỉ phép năm",
+			"is_health": 0,
+			"status": "Draft",
+			"creation": NOW,
+		},
 	]
 	return workspace.request_list()
 
@@ -181,3 +201,142 @@ def test_a_health_request_shows_its_type_to_hr_only(workspace):
 	hr = _requests(workspace, ["HR Manager"])
 	assert [row["request_type"] for row in hr] == ["Nghỉ Ốm đau (Bản thân)", "Nghỉ phép năm"]
 	assert all("is_health" not in row for row in hr)
+
+
+def test_a_request_list_row_says_how_long_a_pending_request_waited(workspace):
+	workspace.frappe.rows = [
+		{"status": "Pending", "creation": NOW - timedelta(days=3), "is_health": 0},
+		{"status": "Pending", "creation": NOW - timedelta(days=3, minutes=1), "is_health": 0},
+		{"status": "Pending", "creation": NOW - timedelta(hours=5), "is_health": 0},
+		{"status": "Approved", "creation": NOW - timedelta(days=30), "is_health": 0},
+	]
+	rows = workspace.request_list()
+	assert [(row["waiting_days"], row["overdue"]) for row in rows] == [
+		(3, False),
+		(3, True),
+		(0, False),
+		(None, False),
+	]
+	assert all("creation" not in row for row in rows)
+
+
+def _summary(workspace, roles):
+	workspace.frappe.roles = roles
+
+	def rows(kwargs):
+		if kwargs.get("group_by") == "status":
+			return [{"status": "Pending", "n": 4}, {"status": "Draft", "n": 1}]
+		if kwargs.get("group_by") == "request_type, is_health":
+			return [
+				{"request_type": "Nghỉ Ốm đau (Bản thân)", "is_health": 1, "n": 2},
+				{"request_type": "Nghỉ Thai sản (Lao động nữ)", "is_health": 1, "n": 1},
+				{"request_type": "Nghỉ phép năm", "is_health": 0, "n": 2},
+				{"request_type": "Tăng ca", "is_health": 0, "n": 5},
+			]
+		if kwargs.get("order_by") == "creation asc":
+			return [{"creation": NOW - timedelta(days=6, hours=2)}]
+		return [{"n": 3}]
+
+	workspace.frappe.rows = rows
+	return workspace.request_summary()
+
+
+def test_the_summary_counts_every_status_with_one_grouped_query(workspace):
+	_summary(workspace, ["HR User"])
+	answer = workspace.request_summary()
+	assert answer["by_status"] == {"Pending": 4, "Draft": 1}
+	doctype, kwargs = workspace.frappe.calls[0]
+	assert doctype == "VET HR Request"
+	assert kwargs["group_by"] == "status"
+	assert "filters" not in kwargs
+
+
+def test_the_summary_folds_health_types_into_one_private_bucket_for_non_hr(workspace):
+	viewer = _summary(workspace, ["VET HR Viewer"])
+	assert viewer["pending_by_type"] == [
+		{"request_type": "Tăng ca", "n": 5},
+		{"request_type": None, "n": 3},
+		{"request_type": "Nghỉ phép năm", "n": 2},
+	]
+	hr = _summary(workspace, ["HR Manager"])
+	assert {row["request_type"] for row in hr["pending_by_type"]} >= {
+		"Nghỉ Ốm đau (Bản thân)",
+		"Nghỉ Thai sản (Lao động nữ)",
+	}
+	assert None not in {row["request_type"] for row in hr["pending_by_type"]}
+
+
+def test_the_summary_counts_pending_requests_older_than_the_limit_and_the_oldest(workspace):
+	answer = _summary(workspace, ["HR User"])
+	assert answer["pending_overdue"] == 3
+	assert answer["oldest_pending_days"] == 6
+	overdue = next(
+		kwargs
+		for _, kwargs in workspace.frappe.calls
+		if ["creation", "<", NOW - timedelta(days=3)] in kwargs.get("filters", [])
+	)
+	assert ["status", "=", "Pending"] in overdue["filters"]
+	workspace.frappe.rows = []
+	empty = workspace.request_summary()
+	assert empty["pending_overdue"] == 0
+	assert empty["oldest_pending_days"] is None
+
+
+def test_the_absences_are_approved_leave_types_that_touch_today_or_the_next_seven_days(workspace):
+	workspace.absences()
+	doctype, kwargs = workspace.frappe.calls[-1]
+	assert doctype == "VET HR Request"
+	assert ["status", "=", "Approved"] in kwargs["filters"]
+	assert ["end_at", ">=", datetime(2026, 12, 19)] in kwargs["filters"]
+	assert ["start_at", "<", datetime(2026, 12, 27)] in kwargs["filters"]
+	assert kwargs["limit_page_length"] == workspace.ABSENCE_LIMIT
+	assert kwargs["fields"] == [*workspace.ABSENCE_FIELDS, "is_health"]
+	types_in = next(f for f in kwargs["filters"] if f[0] == "request_type")[2]
+	assert types_in == list(workspace.ABSENCE_TYPES)
+
+
+def test_only_a_type_with_a_leave_type_is_an_absence(workspace):
+	assert "Nghỉ phép (≤ 3 ngày)" in workspace.ABSENCE_TYPES
+	assert "Nghỉ Ốm đau (Bản thân)" in workspace.ABSENCE_TYPES
+	for not_away in ("Tăng ca", "Làm việc từ xa / tại nhà", "Nghỉ đi công tác", "Nghỉ việc", "Đi trễ"):
+		assert not_away not in workspace.ABSENCE_TYPES
+
+
+def test_the_absences_split_today_from_the_coming_days_and_hide_health_types(workspace):
+	workspace.frappe.roles = ["VET HR Viewer"]
+	workspace.frappe.rows = [
+		{
+			"name": "A",
+			"request_type": "Nghỉ Ốm đau (Bản thân)",
+			"is_health": 1,
+			"start_at": NOW - timedelta(days=1),
+		},
+		{
+			"name": "B",
+			"request_type": "Nghỉ phép (≤ 3 ngày)",
+			"is_health": 0,
+			"start_at": datetime(2026, 12, 19, 8),
+		},
+		{
+			"name": "C",
+			"request_type": "Nghỉ phép (≤ 3 ngày)",
+			"is_health": 0,
+			"start_at": datetime(2026, 12, 20),
+		},
+	]
+	answer = workspace.absences()
+	assert [row["name"] for row in answer["today"]] == ["A", "B"]
+	assert [row["name"] for row in answer["upcoming"]] == ["C"]
+	assert answer["today"][0]["request_type"] is None
+	assert answer["today"][1]["request_type"] == "Nghỉ phép (≤ 3 ngày)"
+	assert all("is_health" not in row for rows in answer.values() for row in rows)
+	workspace.frappe.roles = ["HR User"]
+	workspace.frappe.rows = [
+		{
+			"name": "A",
+			"request_type": "Nghỉ Ốm đau (Bản thân)",
+			"is_health": 1,
+			"start_at": NOW - timedelta(days=1),
+		}
+	]
+	assert workspace.absences()["today"][0]["request_type"] == "Nghỉ Ốm đau (Bản thân)"
