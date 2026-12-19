@@ -2,7 +2,8 @@
 export interface HrRequestRow {
   name: string
   employee_name: string
-  request_type: string
+  /** null: a health request, whose type only the HR roles see. */
+  request_type: string | null
   start_at: string | null
   end_at: string | null
   status: string

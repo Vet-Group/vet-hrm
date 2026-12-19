@@ -64,6 +64,12 @@ describe('the requests', () => {
     expect(within(table).getByText('Chờ duyệt')).toBeTruthy()
   })
 
+  it('hides the type of a health request it is not allowed to see', () => {
+    vi.mocked(api.useHrRequests).mockReturnValue(answer<HrRequestRow[]>([{ name: 'VHR-00002', employee_name: 'Nguyen Van Thu', request_type: null, start_at: null, end_at: null, status: 'Pending' }]))
+    page(<HrRequests />)
+    expect(within(screen.getByRole('table', { name: 'Đơn từ' })).getByText('Đơn riêng tư')).toBeTruthy()
+  })
+
   it('says so when there is no request', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer([]))
     page(<HrRequests />)

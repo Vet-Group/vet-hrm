@@ -56,7 +56,7 @@ function RequestTable({ rows }: { rows: HrRequestRow[] }) {
                   {row.employee_name}
                 </a>
               </td>
-              <td className={TD}>{row.request_type}</td>
+              <td className={TD}>{row.request_type ?? 'Đơn riêng tư'}</td>
               <td className={TD}>{row.start_at ? formatServerDatetime(row.start_at) : '—'}</td>
               <td className={TD}>{row.end_at ? formatServerDatetime(row.end_at) : '—'}</td>
               <td className={TD}>

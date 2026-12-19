@@ -28,6 +28,7 @@ class _Frappe(types.ModuleType):
 		self.rows = []
 		self.space_user = True
 		self.gated = []
+		self.roles = ["HR User"]
 
 	def whitelist(self, **kwargs):
 		def decorate(function):
@@ -38,6 +39,9 @@ class _Frappe(types.ModuleType):
 
 	def _(self, text):
 		return text
+
+	def get_roles(self):
+		return list(self.roles)
 
 	def only_for(self, roles):
 		self.gated.append(tuple(roles))
@@ -94,7 +98,8 @@ def test_a_list_reads_only_its_fields_and_is_capped(workspace):
 	workspace.request_list(limit=workspace.MAX_LIMIT + 1)
 	doctype, kwargs = workspace.frappe.calls[-1]
 	assert doctype == "VET HR Request"
-	assert kwargs["fields"] == list(workspace.REQUEST_FIELDS)
+	# `is_health` is read only to hide the type of a health request; it never leaves the method
+	assert kwargs["fields"] == [*workspace.REQUEST_FIELDS, "is_health"]
 	assert kwargs["limit_page_length"] == workspace.MAX_LIMIT
 	workspace.employee_list(limit=0)
 	assert workspace.frappe.calls[-1][1]["limit_page_length"] == 1
@@ -158,3 +163,21 @@ def test_every_method_refuses_a_user_without_an_hr_role(workspace):
 			method()
 	assert len(workspace.frappe.gated) == 4
 	assert not workspace.frappe.calls
+
+
+def _requests(workspace, roles):
+	workspace.frappe.roles = roles
+	workspace.frappe.rows = [
+		{"name": "VHR-1", "request_type": "Nghỉ Ốm đau (Bản thân)", "is_health": 1},
+		{"name": "VHR-2", "request_type": "Nghỉ phép năm", "is_health": 0},
+	]
+	return workspace.request_list()
+
+
+def test_a_health_request_shows_its_type_to_hr_only(workspace):
+	viewer = _requests(workspace, ["VET HR Viewer"])
+	assert [row["request_type"] for row in viewer] == [None, "Nghỉ phép năm"]
+	assert all("is_health" not in row for row in viewer)
+	hr = _requests(workspace, ["HR Manager"])
+	assert [row["request_type"] for row in hr] == ["Nghỉ Ốm đau (Bản thân)", "Nghỉ phép năm"]
+	assert all("is_health" not in row for row in hr)

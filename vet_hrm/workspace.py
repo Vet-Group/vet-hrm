@@ -78,13 +78,19 @@ def request_list(status: str = "", limit: int = 100) -> list[dict]:
 	"""The latest VET HR Requests, newest first, optionally of one status."""
 	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
-	return frappe.get_list(
+	rows = frappe.get_list(
 		REQUEST,
 		filters=[status_filter] if status_filter else [],
-		fields=list(REQUEST_FIELDS),
+		fields=[*REQUEST_FIELDS, "is_health"],
 		order_by="creation desc",
 		limit_page_length=_limit(limit),
 	)
+	# Who is on sick or maternity leave is health data: only the HR roles see the type of such a request.
+	hr = bool(set(frappe.get_roles()) & set(access_fields.HR))
+	for row in rows:
+		if row.pop("is_health", 0) and not hr:
+			row["request_type"] = None
+	return rows
 
 
 @frappe.whitelist(methods=["GET"])
