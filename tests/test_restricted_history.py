@@ -61,3 +61,10 @@ def test_every_personal_custom_field_is_listed():
 	assert {"custom_vn_dependants", "custom_vn_pit_commitment", "custom_vn_dependant_details"} <= listed
 	pay = {f["fieldname"] for f in payroll_fields.SSA_FIELDS if f.get("permlevel") == payroll_fields.PAY}
 	assert pay <= set(vet_contract.RESTRICTED_HISTORY["Salary Structure Assignment"])
+
+
+def test_the_retirement_date_is_as_closed_as_the_birth_date():
+	# hrms fills date_of_retirement as date_of_birth + retirement age, so it gives the birth date away.
+	levels = {level: fields for level, fields in A.FIELDS["Employee"].items() if "date_of_birth" in fields}
+	assert levels and all("date_of_retirement" in fields for fields in levels.values())
+	assert "date_of_retirement" in vet_contract.RESTRICTED_HISTORY["Employee"]
