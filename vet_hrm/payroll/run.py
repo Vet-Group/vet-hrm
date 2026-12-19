@@ -37,7 +37,7 @@ STRUCTURE_PREFIXES = tuple(f"{label} " for label, _deductions in vn_payroll.STRU
 # The record the payment file reads, owned by the pay import. The right-hand names are the fields of that DocType that
 # hold the bank, the account number and the holder; the DocType is level 9 (`access_fields.BANK`).
 BANK_DOCTYPE = "VET Employee Bank"
-BANK_FIELDS = {"bank": "bank", "account": "account_no", "holder": "account_holder"}
+BANK_FIELDS = {"bank": "bank", "account": "bank_account_no", "holder": "account_holder"}
 
 
 # ---------------------------------------------------------------- shared
