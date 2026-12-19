@@ -51,6 +51,8 @@ FIELDS = {
 	"Employee": {
 		PII: (
 			"date_of_birth",
+			# hrms fills it as date_of_birth + retirement age, so it gives the birth date away.
+			"date_of_retirement",
 			"cell_number",
 			"personal_email",
 			"prefered_email",
