@@ -1,0 +1,247 @@
+import io
+import random
+from datetime import date
+from fractions import Fraction
+
+import pytest
+
+from vet_hrm import vn_payroll
+from vet_hrm.payroll import bank_file, month, overtime
+from vet_hrm.tests import fake_run as fake
+
+DAYS = 22.5  # the month's standard days (a half Saturday)
+
+
+def float_pay(base, month_days, day_minutes, night_minutes, factor_day, factor_night):
+	"""The same pay with floats and the rates written out, to compare the exact fractions with."""
+	hourly = base / month_days / overtime.HOURS_PER_DAY
+	return hourly * (day_minutes * factor_day + night_minutes * factor_night) / 60
+
+
+# ---------------------------------------------------------------- overtime pay
+
+
+@pytest.mark.parametrize(
+	("day_type", "day_factor", "night_factor"), [("NT", 1.5, 2.1), ("CN", 2.0, 2.7), ("NL", 3.0, 3.9)]
+)
+def test_day_and_night_overtime_pay_the_legal_multiples(day_type, day_factor, night_factor):
+	rng = random.Random(1)
+	base = fake.base(rng)
+	hourly = overtime.hourly_wage(base, DAYS)
+	assert float(overtime.minute_factor(day_type, False)) == pytest.approx(day_factor)
+	assert float(overtime.minute_factor(day_type, True)) == pytest.approx(night_factor)
+	pay = overtime.entry_pay(90, 30, day_type, hourly)
+	assert float(pay) == pytest.approx(float_pay(base, DAYS, 90, 30, day_factor, night_factor))
+
+
+def test_overtime_within_the_limit_is_all_exempt_and_nothing_is_over():
+	rng = random.Random(2)
+	base = fake.base(rng)
+	entries = fake.overtime_entries(rng, 12, night_share=0.25)
+	within, over = overtime.overtime_pay(entries, base, DAYS)
+	assert over == 0
+	hourly = overtime.hourly_wage(base, DAYS)
+	total = sum(overtime.entry_pay(d, n, kind, hourly) for _day, d, n, kind in entries)
+	assert within == overtime.half_up(total)
+
+
+def test_hours_above_the_monthly_limit_are_taxable_and_the_two_parts_add_up():
+	rng = random.Random(3)
+	base = fake.base(rng)
+	entries = fake.overtime_entries(rng, 52)
+	within, over = overtime.overtime_pay(entries, base, DAYS)
+	hourly = overtime.hourly_wage(base, DAYS)
+	total = overtime.half_up(sum(overtime.entry_pay(d, n, kind, hourly) for _day, d, n, kind in entries))
+	assert within + over == total
+	assert over > 0
+	# All entries of one rate: the over-limit share is the minutes above 40 hours.
+	minutes = sum(d + n for _day, d, n, _kind in entries)
+	assert over == pytest.approx(total * (minutes - overtime.MONTH_LIMIT_MINUTES) / minutes, abs=1)
+
+
+def test_an_entry_crossing_the_limit_is_split_by_its_minutes():
+	base = fake.base(random.Random(4))
+	hourly = overtime.hourly_wage(base, DAYS)
+	entries = [
+		(date(2027, 1, 4), overtime.MONTH_LIMIT_MINUTES - 60, 0, "NT"),
+		(date(2027, 1, 5), 120, 0, "NT"),
+	]
+	pay_first = overtime.entry_pay(entries[0][1], 0, "NT", hourly)
+	pay_second = overtime.entry_pay(120, 0, "NT", hourly)
+	within, over = overtime.overtime_pay(entries, base, DAYS)
+	assert within == overtime.half_up(pay_first + pay_second / 2)
+	assert over == overtime.half_up(pay_first + pay_second) - within
+
+
+def test_the_yearly_limit_takes_the_room_left_of_the_year():
+	rng = random.Random(5)
+	base = fake.base(rng)
+	entries = fake.overtime_entries(rng, 10)
+	minutes = sum(d + n for _day, d, n, _kind in entries)
+	hourly = overtime.hourly_wage(base, DAYS)
+	total = sum(overtime.entry_pay(d, n, kind, hourly) for _day, d, n, kind in entries)
+	room = 5 * 60  # five hours left of the year's 200
+	within, over = overtime.overtime_pay(entries, base, DAYS, overtime.YEAR_LIMIT_MINUTES - room)
+	assert within == pytest.approx(float(total) * room / minutes, abs=1)
+	assert within + over == overtime.half_up(total)
+	# A year already used up: all of it is over the limit.
+	assert overtime.overtime_pay(entries, base, DAYS, overtime.YEAR_LIMIT_MINUTES) == (
+		0,
+		overtime.half_up(total),
+	)
+
+
+def test_no_overtime_pays_nothing_and_a_month_without_days_is_refused():
+	assert overtime.overtime_pay([], fake.base(random.Random(6)), DAYS) == (0, 0)
+	with pytest.raises(ValueError, match="no standard days"):
+		overtime.hourly_wage(fake.base(random.Random(6)), 0)
+
+
+def test_the_hourly_wage_is_an_exact_fraction_rounded_once_at_the_end():
+	assert overtime.hourly_wage(7, DAYS) == Fraction(7) / Fraction("22.5") / overtime.HOURS_PER_DAY
+	base = fake.base(random.Random(10))
+	one = [(date(2027, 1, 4), 60, 0, "NT")]
+	assert overtime.overtime_pay(one, base, DAYS) == (
+		overtime.half_up(overtime.hourly_wage(base, DAYS) * Fraction(3, 2)),
+		0,
+	)
+
+
+# ---------------------------------------------------------------- months and statuses
+
+
+def test_only_a_month_with_a_reviewed_policy_runs():
+	month.require_verified("2027-01")
+	for refused in ("2027-02", "2026-12", "2028-01"):
+		with pytest.raises(vn_payroll.UnverifiedPayrollPolicy, match=refused):
+			month.require_verified(refused)
+
+
+def test_a_month_in_another_region_is_refused():
+	with pytest.raises(vn_payroll.UnverifiedPayrollPolicy, match="region 1"):
+		month.require_verified("2027-01", region=1)
+
+
+def test_a_month_that_is_not_a_month_is_refused():
+	with pytest.raises(ValueError, match="YYYY-MM"):
+		month.require_verified("2027-1")
+
+
+def test_a_policy_ending_inside_the_month_refuses_the_month(monkeypatch):
+	short = vn_payroll.policy(date(2027, 1, 1), date(2027, 1, 20), (2,))
+	monkeypatch.setattr(vn_payroll, "VERIFIED_POLICIES", (short,))
+	with pytest.raises(vn_payroll.UnverifiedPayrollPolicy, match="crosses"):
+		month.require_verified("2027-01")
+
+
+def test_the_statuses_follow_one_line_with_a_way_back_to_the_inputs():
+	line = [month.DRAFT, month.LOCKED, month.INPUTS, month.DRAFTED, month.PUBLISHED, month.CONFIRMED]
+	assert month.STATUSES == (*line, month.PAID, month.CLOSED)
+	for here, there in zip(month.STATUSES, month.STATUSES[1:], strict=False):
+		assert month.can_move(here, there), (here, there)
+	assert month.MOVES[month.CLOSED] == ()
+	for back in (month.DRAFTED, month.PUBLISHED, month.CONFIRMED):
+		assert month.can_move(back, month.INPUTS)
+	# Paid pay is never reopened and no step is skipped.
+	assert not month.can_move(month.PAID, month.INPUTS)
+	assert not month.can_move(month.DRAFT, month.INPUTS)
+	assert not month.can_move(month.INPUTS, month.PUBLISHED)
+	assert set(month.MOVES) == set(month.STATUSES)
+
+
+# ---------------------------------------------------------------- slip fields
+
+
+def test_a_full_month_of_official_staff_is_insured_and_paid_in_full():
+	fields = month.slip_fields("2027-01", DAYS, "CT", DAYS, False)
+	assert fields == {
+		"custom_vn_payroll_region": vn_payroll.PAYROLL_REGION,
+		"custom_vn_payroll_month": "2027-01",
+		"custom_vn_month_days": DAYS,
+		"custom_vn_standard_days": DAYS,
+		"custom_vn_paid_days": DAYS,
+		"custom_vn_new_ls_days": 0,
+		"custom_vn_insured": 1,
+	}
+
+
+def test_a_stage_deduction_lowers_the_position_days_and_paid_days_stop_there():
+	fields = month.slip_fields("2027-01", DAYS, "PT", DAYS, False)
+	assert fields["custom_vn_standard_days"] == DAYS - 4
+	assert fields["custom_vn_paid_days"] == DAYS - 4
+	assert fields["custom_vn_insured"] == 0  # part-time staff are not official
+
+
+def test_full_cong_pays_the_standard_days_whatever_was_worked():
+	fields = month.slip_fields("2027-01", DAYS, "CT", 3, True)
+	assert fields["custom_vn_paid_days"] == DAYS
+
+
+def test_fourteen_unpaid_standard_days_carry_no_insurance():
+	assert month.slip_fields("2027-01", DAYS, "CT", DAYS - 14, False)["custom_vn_insured"] == 0
+	assert month.slip_fields("2027-01", DAYS, "CT", DAYS - 13.5, False)["custom_vn_insured"] == 1
+
+
+def test_a_joiner_is_counted_on_the_days_of_the_first_salary_row():
+	assert (
+		month.slip_fields("2027-01", DAYS, "CT", 7, False, new_ls_days=7, joiner=True)["custom_vn_insured"]
+		== 0
+	)
+	assert (
+		month.slip_fields("2027-01", DAYS, "CT", 7, False, new_ls_days=7, joiner=False)["custom_vn_insured"]
+		== 0
+	)
+	full = month.slip_fields("2027-01", DAYS, "CT", 20, False, new_ls_days=20, joiner=True)
+	assert full["custom_vn_insured"] == 1
+
+
+def test_every_slip_field_of_the_run_is_a_declared_custom_field():
+	from vet_hrm.payroll.fields import SLIP_FIELDS
+
+	declared = {field["fieldname"] for field in SLIP_FIELDS}
+	assert set(month.slip_fields("2027-01", DAYS, "CT", DAYS, False)) <= declared
+
+
+# ---------------------------------------------------------------- bank file
+
+
+def slips(rng, *employees):
+	return [{"employee": e, "net_pay": fake.net_pay(rng)} for e in employees]
+
+
+def test_each_paid_employee_has_a_row_and_the_others_are_listed_by_id():
+	rng = random.Random(7)
+	banks = {e: fake.bank(rng, e) for e in ("E3", "E1")}
+	banks["E4"] = {**fake.bank(rng, "E4"), "account": "  "}
+	lines = [*slips(rng, "E3", "E1", "E2", "E4"), {"employee": "E5", "net_pay": 0}]
+	banks["E5"] = fake.bank(rng, "E5")
+	rows, problems = bank_file.rows(lines, banks)
+	assert [r[bank_file.COLUMNS[0]] for r in rows] == ["E1", "E3"]
+	assert problems == {"no_bank": ["E2", "E4"], "no_net_pay": ["E5"]}
+	first = rows[0]
+	assert first[bank_file.COLUMNS[4]] == lines[1]["net_pay"]
+	assert first[bank_file.COLUMNS[2]] == banks["E1"]["account"]
+
+
+def test_a_problem_never_carries_a_value():
+	rng = random.Random(8)
+	lines = slips(rng, "E1")
+	_rows, problems = bank_file.rows(lines, {})
+	assert str(lines[0]["net_pay"]) not in repr(problems)
+
+
+def test_the_workbook_keeps_account_numbers_and_holders_as_text():
+	openpyxl = pytest.importorskip("openpyxl")
+	rng = random.Random(9)
+	banks = {"E1": fake.bank(rng, "E1")}
+	banks["E1"]["holder"] = "=1+1"
+	lines = slips(rng, "E1")
+	rows, _problems = bank_file.rows(lines, banks)
+	sheet = openpyxl.load_workbook(io.BytesIO(bank_file.workbook_bytes(rows))).active
+	assert [c.value for c in sheet[1]] == list(bank_file.COLUMNS)
+	assert sheet.max_row == 2
+	account, holder, amount = sheet["C2"], sheet["D2"], sheet["E2"]
+	assert account.value == banks["E1"]["account"]
+	assert account.value.startswith("0")
+	assert (holder.value, holder.data_type) == ("=1+1", "s")
+	assert amount.value == lines[0]["net_pay"]
