@@ -3,7 +3,7 @@ app_title = "VET HRM"
 app_publisher = "VET Group"
 app_description = "HRM and payroll of VET Group on frappe/hrms, with Vietnamese payroll rules"
 app_email = ""
-app_license = "proprietary"
+app_license = "gpl-3.0"
 
 # Frappe installs these first. `bench init --apps_path` does not fetch them, so the erp image lists every app.
 required_apps = ["erpnext", "hrms", "vet_erp"]
