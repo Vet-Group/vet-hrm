@@ -1,5 +1,5 @@
 import { useQuery, type Query } from '@vet/ui'
-import type { EmployeeRow, HrOverviewData, HrRequestRow, PayrollMonths } from '../types/hr'
+import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, PayrollMonths } from '../types/hr'
 
 /** The feature key of every screen of the space. */
 export const HR_FEATURE = 'hr.page'
@@ -10,6 +10,8 @@ const API = 'vet_hrm.workspace'
 export const HR_METHOD = {
   overview: `${API}.overview`,
   requests: `${API}.request_list`,
+  requestSummary: `${API}.request_summary`,
+  absences: `${API}.absences`,
   payroll: `${API}.payroll_list`,
   employees: `${API}.employee_list`,
 } as const
@@ -60,6 +62,13 @@ export const useHrOverview = (): Query<HrOverviewData> => useQuery(HR_METHOD.ove
 
 export const useHrRequests = (status: string): Query<HrRequestRow[]> =>
   useQuery(HR_METHOD.requests, status ? { status } : undefined, true, { keepPrevious: true })
+
+export const useHrRequestSummary = (): Query<HrRequestSummary> => useQuery(HR_METHOD.requestSummary, undefined)
+
+export const useHrAbsences = (): Query<Absences> => useQuery(HR_METHOD.absences, undefined)
+
+/** "Dưới 1 ngày", "4 ngày": how long a pending request has waited. */
+export const waitedLabel = (days: number): string => (days < 1 ? 'Dưới 1 ngày' : `${days} ngày`)
 
 export const usePayrollMonths = (): Query<PayrollMonths> => useQuery(HR_METHOD.payroll, undefined)
 

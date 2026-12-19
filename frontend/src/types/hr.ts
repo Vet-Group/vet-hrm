@@ -7,6 +7,34 @@ export interface HrRequestRow {
   start_at: string | null
   end_at: string | null
   status: string
+  /** Whole days a Pending request has waited since it was made; null for any other status. */
+  waiting_days: number | null
+  /** A Pending request that waited longer than the summary's `overdue_days`. */
+  overdue: boolean
+}
+
+/** One approved absence: the type is null for a health leave the person may not see the type of. */
+export interface AbsenceRow {
+  name: string
+  employee_name: string
+  request_type: string | null
+  start_at: string
+  end_at: string
+}
+
+export interface Absences {
+  today: AbsenceRow[]
+  /** Starting tomorrow or in the next 7 days. */
+  upcoming: AbsenceRow[]
+}
+
+export interface HrRequestSummary {
+  by_status: Record<string, number>
+  /** Pending requests by type; type null is the one bucket of every health type for a person who may not see them. */
+  pending_by_type: { request_type: string | null; n: number }[]
+  overdue_days: number
+  pending_overdue: number
+  oldest_pending_days: number | null
 }
 
 export interface PayrollMonthRow {

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { EmployeeRow, HrOverviewData, HrRequestRow, PayrollMonths } from '../../types/hr'
+import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, PayrollMonths } from '../../types/hr'
 import { HrEmployees } from './employees'
 import { HrOverview } from './overview'
 import { HrPayroll } from './payroll'
@@ -13,6 +13,8 @@ import { HrRequests } from './requests'
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
   useHrOverview: vi.fn(),
+  useHrRequestSummary: vi.fn(),
+  useHrAbsences: vi.fn(),
   useHrRequests: vi.fn(),
   usePayrollMonths: vi.fn(),
   useHrEmployees: vi.fn(),
@@ -24,6 +26,18 @@ const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, 
 
 const page = (element: React.ReactNode, path = '/') => render(<MemoryRouter initialEntries={[path]}>{element}</MemoryRouter>)
 
+const summary: HrRequestSummary = {
+  by_status: { Draft: 1, Pending: 7, Approved: 30, Rejected: 2, Cancelled: 0 },
+  pending_by_type: [
+    { request_type: 'Tăng ca', n: 4 },
+    { request_type: null, n: 3 },
+  ],
+  overdue_days: 3,
+  pending_overdue: 2,
+  oldest_pending_days: 6,
+}
+const noAbsences: Absences = { today: [], upcoming: [] }
+
 describe('the overview', () => {
   const data: HrOverviewData = {
     requests_pending: 7,
@@ -32,11 +46,16 @@ describe('the overview', () => {
     latest_payroll_month: { name: '2026-11', month: '2026-11', status: 'Published' },
   }
 
+  beforeEach(() => {
+    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
+    vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
+  })
+
   it('counts what waits and links each card to its list', () => {
     vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
     page(<HrOverview />)
     const hrefs = Object.fromEntries(screen.getAllByRole('link').map((link) => [link.textContent?.trim(), link.getAttribute('href')]))
-    expect(hrefs['Đơn từ chờ duyệt 7']).toBe('/hr/requests?status=Pending')
+    expect(hrefs['Đơn từ chờ duyệt 7 Cũ nhất chờ 6 ngày 2 đơn quá 3 ngày']).toBe('/hr/requests?status=Pending')
     expect(hrefs['Ứng lương chờ duyệt 2']).toBe('/desk/vet-salary-advance?status=Pending')
     expect(hrefs['Tháng lương mới nhất 2026-11 Đã công bố']).toBe('/hr/payroll')
     expect(hrefs['Nhân viên đang làm 120']).toBe('/hr/employees')
@@ -50,10 +69,60 @@ describe('the overview', () => {
   })
 })
 
+describe('the overview, absences and pending types', () => {
+  const data: HrOverviewData = { requests_pending: 0, advances_pending: 0, employees_active: 1, latest_payroll_month: null }
+  const away = (name: string, request_type: string | null, start_at: string, end_at: string) => ({ name, employee_name: name, request_type, start_at, end_at })
+
+  it('lists who is away today and in the next 7 days with dd/mm dates', () => {
+    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
+    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
+    vi.mocked(api.useHrAbsences).mockReturnValue(
+      answer<Absences>({
+        today: [away('Nguyen Van A', 'Nghỉ phép (≤ 3 ngày)', '2026-12-19 08:00:00', '2026-12-19 17:00:00'), away('Tran Thi B', null, '2026-12-18 08:00:00', '2026-12-22 17:00:00')],
+        upcoming: [away('Le Van C', 'Nghỉ việc riêng có hưởng lương', '2026-12-24 08:00:00', '2026-12-25 17:00:00')],
+      }),
+    )
+    page(<HrOverview />)
+    const today = within(screen.getByRole('list', { name: 'Vắng hôm nay' })).getAllByRole('listitem')
+    expect(today.map((item) => item.textContent)).toEqual(['Nguyen Van ANghỉ phép (≤ 3 ngày) · 19/12', 'Tran Thi BĐơn riêng tư · 18/12 – 22/12'])
+    expect(within(screen.getByRole('list', { name: '7 ngày tới' })).getByText('Nghỉ việc riêng có hưởng lương · 24/12 – 25/12')).toBeTruthy()
+  })
+
+  it('says so when nobody is away', () => {
+    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
+    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
+    vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
+    page(<HrOverview />)
+    expect(screen.getByText('Hôm nay không ai vắng.')).toBeTruthy()
+    expect(screen.getByText('Không có ai nghỉ trong 7 ngày tới.')).toBeTruthy()
+  })
+
+  it('counts the pending requests by type, health types in one private bucket', () => {
+    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
+    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
+    vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
+    page(<HrOverview />)
+    const section = screen.getByRole('region', { name: 'Chờ duyệt theo loại' })
+    expect(within(section).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Tăng ca4', 'Đơn riêng tư3'])
+  })
+
+  it('shows no aging note when nothing is pending', () => {
+    vi.mocked(api.useHrOverview).mockReturnValue(answer({ ...data, requests_pending: 0 }))
+    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer({ ...summary, pending_by_type: [], pending_overdue: 0, oldest_pending_days: null }))
+    vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
+    page(<HrOverview />)
+    expect(screen.getByRole('link', { name: 'Đơn từ chờ duyệt 0' })).toBeTruthy()
+    expect(screen.getByText('Không có đơn nào chờ duyệt.')).toBeTruthy()
+  })
+})
+
 describe('the requests', () => {
-  const rows: HrRequestRow[] = [
-    { name: 'VHR-00001', employee_name: 'Nguyen Van Thu', request_type: 'Nghỉ phép', start_at: '2026-12-21 08:00:00', end_at: '2026-12-21 17:00:00', status: 'Pending' },
-  ]
+  const first: HrRequestRow = { name: 'VHR-00001', employee_name: 'Nguyen Van Thu', request_type: 'Nghỉ phép', start_at: '2026-12-21 08:00:00', end_at: '2026-12-21 17:00:00', status: 'Pending', waiting_days: 4, overdue: true }
+  const rows: HrRequestRow[] = [first]
+
+  beforeEach(() => {
+    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
+  })
 
   it('lists a request with a link to its Desk form and reads the status of the address', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
@@ -64,8 +133,36 @@ describe('the requests', () => {
     expect(within(table).getByText('Chờ duyệt')).toBeTruthy()
   })
 
+  it('shows how long a pending request waited, with a badge past the limit', () => {
+    vi.mocked(api.useHrRequests).mockReturnValue(
+      answer<HrRequestRow[]>([...rows, { ...first, name: 'VHR-00003', waiting_days: 1, overdue: false }, { ...first, name: 'VHR-00004', waiting_days: 0, overdue: false }, { ...first, name: 'VHR-00005', status: 'Approved', waiting_days: null, overdue: false }]),
+    )
+    page(<HrRequests />)
+    const body = within(screen.getByRole('table', { name: 'Đơn từ' }))
+    expect(body.getByText('4 ngày')).toBeTruthy()
+    expect(body.getAllByText('Quá hạn')).toHaveLength(1)
+    expect(body.getByText('1 ngày')).toBeTruthy()
+    expect(body.getByText('Dưới 1 ngày')).toBeTruthy()
+  })
+
+  it('has a chip for every status with its count, the one of the address is current and links keep the status in the address', () => {
+    vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+    page(<HrRequests />, '/hr/requests?status=Pending')
+    const chips = within(screen.getByRole('navigation', { name: 'Trạng thái' })).getAllByRole('link')
+    expect(chips.map((chip) => chip.textContent)).toEqual(['Tất cả40', 'Nháp1', 'Chờ duyệt7', 'Đã duyệt30', 'Từ chối2', 'Đã huỷ0'])
+    expect(chips.filter((chip) => chip.getAttribute('aria-current') === 'page').map((chip) => chip.textContent)).toEqual(['Chờ duyệt7'])
+    expect(chips[3]?.getAttribute('href')).toBe('/hr/requests?status=Approved')
+    expect(chips[0]?.getAttribute('href')).toBe('/hr/requests')
+  })
+
+  it('says that only the latest requests are listed when the chip counts more', () => {
+    vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+    page(<HrRequests />, '/hr/requests?status=Pending')
+    expect(screen.getByText('Hiện 1 đơn mới nhất trong 7 đơn.')).toBeTruthy()
+  })
+
   it('hides the type of a health request it is not allowed to see', () => {
-    vi.mocked(api.useHrRequests).mockReturnValue(answer<HrRequestRow[]>([{ name: 'VHR-00002', employee_name: 'Nguyen Van Thu', request_type: null, start_at: null, end_at: null, status: 'Pending' }]))
+    vi.mocked(api.useHrRequests).mockReturnValue(answer<HrRequestRow[]>([{ name: 'VHR-00002', employee_name: 'Nguyen Van Thu', request_type: null, start_at: null, end_at: null, status: 'Pending', waiting_days: 0, overdue: false }]))
     page(<HrRequests />)
     expect(within(screen.getByRole('table', { name: 'Đơn từ' })).getByText('Đơn riêng tư')).toBeTruthy()
   })

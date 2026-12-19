@@ -7,10 +7,13 @@ a payroll month but its name, month, status and counts. Pay DocTypes and the hea
 the lists apart from `vet_hrm.access_fields.FIELDS`.
 """
 
+from datetime import timedelta
+
 import frappe
 from frappe import _
 
 from vet_hrm import access_fields
+from vet_hrm.requests import rules
 
 REQUEST, ADVANCE, PAYROLL_MONTH, EMPLOYEE = (
 	"VET HR Request",
@@ -24,11 +27,19 @@ PENDING = "Pending"
 REQUEST_STATUSES = ("Draft", "Pending", "Approved", "Rejected", "Cancelled")
 EMPLOYEE_STATUSES = ("Active", "Inactive", "Suspended", "Left")
 
-REQUEST_FIELDS = ("name", "employee_name", "request_type", "start_at", "end_at", "status")
+REQUEST_FIELDS = ("name", "employee_name", "request_type", "start_at", "end_at", "status", "creation")
+ABSENCE_FIELDS = ("name", "employee_name", "request_type", "start_at", "end_at")
 PAYROLL_FIELDS = ("name", "month", "status")
 EMPLOYEE_FIELDS = ("name", "employee_name", "department", "designation", "status", "date_of_joining")
 # The roles behind erp's `hr.page` key: the methods refuse anyone else, not only hide the screens.
 SPACE_ROLES = (*access_fields.HR, access_fields.VIEWER)
+# An absence is a request of a type with a Leave Type: the person is off the whole day. Remote work, trips and training
+# count as workdays, and "Nghỉ việc" is a resignation, so none of them is "away".
+ABSENCE_TYPES = tuple(t["request_type"] for t in rules.REQUEST_TYPES if t["leave_type"])
+UPCOMING_DAYS = 7
+ABSENCE_LIMIT = 100
+# A pending request that has waited longer than this is flagged (owner, 2026-12-19).
+OVERDUE = timedelta(days=3)
 
 
 def _limit(limit: int) -> int:
@@ -42,6 +53,21 @@ def _status(value: str, allowed: tuple[str, ...]) -> list | None:
 	if value not in allowed:
 		frappe.throw(_("Unknown status"), frappe.ValidationError)
 	return ["status", "=", value]
+
+
+def _is_hr() -> bool:
+	return bool(set(frappe.get_roles()) & set(access_fields.HR))
+
+
+def _hide_health_types(rows: list[dict]) -> list[dict]:
+	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request.
+
+	Drops `is_health` from every row, so it never leaves the method."""
+	hr = _is_hr()
+	for row in rows:
+		if row.pop("is_health", 0) and not hr:
+			row["request_type"] = None
+	return rows
 
 
 def _count(doctype: str, filters: list) -> int | None:
@@ -85,12 +111,85 @@ def request_list(status: str = "", limit: int = 100) -> list[dict]:
 		order_by="creation desc",
 		limit_page_length=_limit(limit),
 	)
-	# Who is on sick or maternity leave is health data: only the HR roles see the type of such a request.
-	hr = bool(set(frappe.get_roles()) & set(access_fields.HR))
-	for row in rows:
-		if row.pop("is_health", 0) and not hr:
-			row["request_type"] = None
+	now = frappe.utils.now_datetime()
+	for row in _hide_health_types(rows):
+		created = row.pop("creation")
+		waited = now - created if row["status"] == PENDING else None
+		row["waiting_days"] = waited.days if waited else None
+		row["overdue"] = bool(waited and waited > OVERDUE)
 	return rows
+
+
+@frappe.whitelist(methods=["GET"])
+def request_summary() -> dict:
+	"""How many requests are in each status, and what waits: pending ones by type, how many are overdue, the oldest."""
+	frappe.only_for(SPACE_ROLES)
+	by_status = frappe.get_list(
+		REQUEST,
+		fields=["status", {"COUNT": "*", "as": "n"}],
+		group_by="status",
+		limit_page_length=MAX_LIMIT,
+	)
+	by_type = frappe.get_list(
+		REQUEST,
+		filters=[["status", "=", PENDING]],
+		fields=["request_type", "is_health", {"COUNT": "*", "as": "n"}],
+		group_by="request_type, is_health",
+		limit_page_length=MAX_LIMIT,
+	)
+	now = frappe.utils.now_datetime()
+	overdue = frappe.get_list(
+		REQUEST,
+		filters=[["status", "=", PENDING], ["creation", "<", now - OVERDUE]],
+		fields=[{"COUNT": "*", "as": "n"}],
+		limit_page_length=1,
+	)
+	oldest = frappe.get_list(
+		REQUEST,
+		filters=[["status", "=", PENDING]],
+		fields=["creation"],
+		order_by="creation asc",
+		limit_page_length=1,
+	)
+	# The health types fold into one bucket (type None) for anyone but HR, as in `request_list`.
+	counts: dict[str | None, int] = {}
+	for row in _hide_health_types(by_type):
+		counts[row["request_type"]] = counts.get(row["request_type"], 0) + row["n"]
+	return {
+		"by_status": {row["status"]: row["n"] for row in by_status},
+		"pending_by_type": [
+			{"request_type": name, "n": n}
+			for name, n in sorted(counts.items(), key=lambda item: (-item[1], item[0] or ""))
+		],
+		"overdue_days": OVERDUE.days,
+		"pending_overdue": overdue[0]["n"] if overdue else 0,
+		"oldest_pending_days": (now - oldest[0]["creation"]).days if oldest else None,
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def absences() -> dict:
+	"""Approved absences that cover today, and those that start in the next 7 days, in the order they start."""
+	frappe.only_for(SPACE_ROLES)
+	today = frappe.utils.now_datetime().replace(hour=0, minute=0, second=0, microsecond=0)
+	tomorrow = today + timedelta(days=1)
+	rows = frappe.get_list(
+		REQUEST,
+		filters=[
+			["status", "=", "Approved"],
+			["request_type", "in", list(ABSENCE_TYPES)],
+			["end_at", ">=", today],
+			["start_at", "<", today + timedelta(days=UPCOMING_DAYS + 1)],
+		],
+		fields=[*ABSENCE_FIELDS, "is_health"],
+		order_by="start_at asc",
+		limit_page_length=ABSENCE_LIMIT,
+	)
+	rows = _hide_health_types(rows)
+	return {
+		"today": [row for row in rows if row["start_at"] < tomorrow],
+		"upcoming": [row for row in rows if row["start_at"] >= tomorrow],
+	}
 
 
 @frappe.whitelist(methods=["GET"])
