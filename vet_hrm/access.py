@@ -17,9 +17,11 @@ from frappe.custom.doctype.property_setter.property_setter import make_property_
 from frappe.permissions import add_permission, update_permission_property
 from frappe.utils import nowdate
 from frappe.utils.global_search import rebuild_for_doctype
+from vet_erp.contract.history import pending
 
 from vet_hrm import access_fields as A
 from vet_hrm import access_restore
+from vet_hrm.vet_contract import RESTRICTED_HISTORY
 
 # Rights at level 0; a rule at a higher level reads and, for an HR role, writes.
 RIGHTS = {
@@ -338,13 +340,24 @@ def revert() -> list[str]:
 	return drifted
 
 
+def history_guarded(doctype: str) -> bool:
+	"""Whether vet_erp (contract 1.20, `vet_governance/restricted_history.in_scope`) takes restricted entries out of the
+	Versions of `doctype`: only a DocType registered in `RESTRICTED_HISTORY`, or one with a registered child table. For
+	those it moves every field above level 0 as well; any other DocType keeps its raw Version data."""
+	return doctype in RESTRICTED_HISTORY or any(
+		field.options in RESTRICTED_HISTORY for field in frappe.get_meta(doctype).get_table_fields()
+	)
+
+
 def version_history_open() -> dict[str, bool]:
 	"""Holder DocTypes whose form history shows a level-0 reader values of levels it does not read:
-	`desk/form/load.get_versions` returns raw Version data. Stays open until the synchronous restricted history of
-	Vet-Group/erp#1421; `track_changes` stays on (the audit trail) and nothing scrubs Version rows afterwards."""
+	`desk/form/load.get_versions` returns raw Version data. A holder that `history_guarded` is closed; `track_changes`
+	stays on (the audit trail) for the others and nothing scrubs their Version rows. While a Version still holds a
+	restricted value (`pending()`, e.g. a restored backup or a Version written without the hook) no holder is closed."""
 	opened = {}
+	scrubbed = not pending()
 	for doctype in sorted({*A.FULL_RULES, *(d for d, _ in level_rules_elsewhere())}):
-		if not frappe.get_meta(doctype).track_changes:
+		if not frappe.get_meta(doctype).track_changes or (scrubbed and history_guarded(doctype)):
 			continue
 		rules = current_rules(doctype, _table(doctype))
 		readers = {role for role, level, rights in rules if not level and "read" in rights}
