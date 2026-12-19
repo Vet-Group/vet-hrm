@@ -104,6 +104,16 @@ def family_deduction(dependants: int, day: date) -> int:
 	return r["self_deduction"] + r["dependant_deduction"] * dependants
 
 
+def taxable_gross(earnings: dict, day: date, lunch: bool = True) -> float:
+	"""A month's pay less its exempt parts, before insurance and family deductions: the first term of
+	`taxable_formula` (`lunch` False: the term of `withholding_formula`, which exempts overtime only). `earnings` is
+	abbr -> amount; a component not given reads as 0."""
+	pay = sum(earnings.values()) - sum(earnings.get(abbr, 0) for abbr in EXEMPT_EARNINGS)
+	if lunch and (cap := rules_on(day)["lunch_exempt"]):
+		pay -= min(sum(earnings.get(abbr, 0) for abbr in LUNCH), cap)
+	return pay
+
+
 def taxable_formula(day: date) -> str:
 	"""Monthly taxable income for staff on a contract of 3 months or more, as a Salary Component formula: gross pay
 	without exempt overtime and the exempt part of the lunch allowance, less employee insurance and family

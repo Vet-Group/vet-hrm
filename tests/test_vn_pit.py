@@ -85,6 +85,22 @@ def test_taxable_income_leaves_out_exempt_overtime_and_lunch_up_to_the_cap():
 	assert run(vn_pit.taxable_formula(DEC), gross_pay=10_000_000) == 0
 
 
+def test_taxable_gross_is_the_first_term_of_the_formulas():
+	earnings = {"LTC": 30_000_000, "PCAN": 2_000_000, "TC": 2_262_000}
+	insurance = dict(BHXH=2_080_000, BHYT=390_000, BHTN=260_000)
+	gross = sum(earnings.values())
+	assert vn_pit.taxable_gross(earnings, DEC) == gross - 2_262_000 - 1_200_000
+	assert vn_pit.taxable_gross(earnings, JUNE) == gross - 2_262_000  # no lunch cap set before July
+	assert vn_pit.taxable_gross(earnings, DEC, lunch=False) == gross - 2_262_000
+	taxable = vn_pit.taxable_gross(earnings, DEC) - sum(insurance.values()) - vn_pit.family_deduction(1, DEC)
+	assert (
+		run(vn_pit.taxable_formula(DEC), gross_pay=gross, custom_vn_dependants=1, **earnings, **insurance)
+		== taxable
+	)
+	withheld = vn_pit.half_up(vn_pit.taxable_gross(earnings, DEC, lunch=False) * vn_pit.WITHHOLDING_RATE)
+	assert run(vn_pit.withholding_formula(), gross_pay=gross, **earnings) == withheld
+
+
 @pytest.mark.parametrize(
 	("payment", "commitment", "tax"),
 	[(8_000_000, False, 800_000), (5_000_000, False, 500_000), (4_999_999, False, 0), (8_000_000, True, 0)],
