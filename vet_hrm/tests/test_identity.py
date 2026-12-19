@@ -288,6 +288,20 @@ class TestIdentity(IntegrationTestCase):
 		self.assertEqual(mine(report["refused"]["user_bound_elsewhere"]), sorted(names))
 		self.assertIsNone(identity.employee_of(user))
 
+	def test_the_binding_patch_moves_the_confirmation_fields_to_their_level(self):
+		from vet_hrm.patches import lark_binding_level
+
+		for field in (lark_import.CONFIRMED, lark_import.CONFIRMED_USER):  # a site that ran the earlier patch
+			frappe.db.set_value("Custom Field", {"dt": "Employee", "fieldname": field}, "permlevel", 8)
+		lark_binding_level.execute()
+		frappe.clear_cache(doctype="Employee")
+		for field in (lark_import.CONFIRMED, lark_import.CONFIRMED_USER):
+			stored = frappe.db.get_value("Custom Field", {"dt": "Employee", "fieldname": field}, "permlevel")
+			self.assertEqual(stored, lark_import.BINDING_PERMLEVEL, field)
+			self.assertEqual(
+				frappe.get_meta("Employee").get_field(field).permlevel, lark_import.BINDING_PERMLEVEL
+			)
+
 	def test_the_confirmation_is_out_of_reach_of_hr_roles(self):
 		meta = frappe.get_meta("Employee")
 		for field in (lark_import.CONFIRMED, lark_import.CONFIRMED_USER):

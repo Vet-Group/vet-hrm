@@ -448,6 +448,28 @@ class TestAccess(IntegrationTestCase):
 		frappe.set_user(HR)
 		self.assertEqual(get_report_doc("Project Profitability").name, "Project Profitability")
 
+	def test_inventory_reports_a_rule_on_the_identity_binding_level(self):
+		from vet_hrm.lark_import import BINDING_PERMLEVEL
+
+		frappe.get_doc(
+			{
+				"doctype": "Custom DocPerm",
+				"parent": "Employee",
+				"parenttype": "DocType",
+				"parentfield": "permissions",
+				"role": "Projects User",
+				"permlevel": BINDING_PERMLEVEL,
+				"read": 1,
+			}
+		).insert(ignore_permissions=True)
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertIn(
+			{"doctype": "Employee", "role": "Projects User", "level": BINDING_PERMLEVEL},
+			report["unexpected_level_grants"],
+		)
+		self.assertIn("unexpected_level_grants", report["problems"])
+
 	def test_inventory_reports_unexpected_level_grants_without_deleting_them(self):
 		frappe.get_doc(
 			{

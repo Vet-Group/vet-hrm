@@ -32,6 +32,9 @@ vet_hrm.patches.lark_profile_v2
 # --- lark identity permlevels (begin) ---
 vet_hrm.patches.lark_identity_permlevels
 # --- lark identity permlevels (end) ---
+# --- lark binding level (begin) ---
+vet_hrm.patches.lark_binding_level
+# --- lark binding level (end) ---
 # --- access and secrecy (begin) ---
 vet_hrm.patches.access_baseline
 # --- access and secrecy (end) ---

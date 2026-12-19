@@ -344,8 +344,18 @@ def version_history_open() -> dict[str, bool]:
 def unexpected_level_grants() -> list[dict]:
 	"""Rules on every holder that read or write a listed level beyond `LEVEL_ROLES`. Reported, never deleted: the grant
 	may be an administrator's. Above level 0 Frappe uses only read and write, so other flags are not grants."""
+	from vet_hrm.lark_import import BINDING_PERMLEVEL
+
 	holders = {*A.FULL_RULES, *(d for d, _ in level_rules_elsewhere())}
 	found = []
+	# The identity confirmation of Employee sits at a level no role has a rule on: only the identity module writes it.
+	for table in ("DocPerm", "Custom DocPerm"):
+		found += [
+			{"doctype": "Employee", "role": role, "level": BINDING_PERMLEVEL}
+			for role in sorted(
+				frappe.get_all(table, {"parent": "Employee", "permlevel": BINDING_PERMLEVEL}, pluck="role")
+			)
+		]
 	for doctype in sorted(holders):
 		for role, level, rights in sorted(
 			current_rules(doctype, _table(doctype)), key=lambda r: (r[0], r[1])
