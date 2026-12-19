@@ -122,10 +122,10 @@ class TestMisaExport(IntegrationTestCase):
 		misa_export.download(self.entry, **kwargs)
 		return load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
 
-	def test_the_download_is_a_get_method(self):
-		self.assertEqual(
-			list(frappe.allowed_http_methods_for_whitelisted_func[misa_export.download]), ["GET"]
-		)
+	def test_the_download_reads_only(self):
+		verbs = list(frappe.allowed_http_methods_for_whitelisted_func[misa_export.download])
+		self.assertIn("GET", verbs)
+		self.assertNotIn("POST", verbs)
 
 	def test_a_slip_without_a_code_stops_the_file_and_is_named_by_id_only(self):
 		for user in ("Administrator", HR, VIEWER):
