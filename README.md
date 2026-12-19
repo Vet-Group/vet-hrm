@@ -45,9 +45,11 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   of `vet_contract.py` (contract 1.20, Vet-Group/erp#1421) lists the pay, bank and personal fields: vet_erp moves their
   old and new values, and those of every field above level 0 of a registered DocType, out of the Version in the save
   that makes it. A holder DocType that is not registered keeps its raw history and the inventory reports it.
-- Release blockers outside this app (the contract allows no fix here): Employee copies the date of birth, phone and bio to `User.birth_date`,
-  `User.phone` and `User.bio` (level 0, User keeps its history), and ERPNext `get_contact_details` returns the phone and
-  e-mails of any Employee its caller may read at level 0, so the User Permission on Employee is part of the boundary; the hrms birthday and profile responses and the heatmap do not apply field levels.
+- Outside this app: Employee copies the date of birth, phone and bio to `User.birth_date`, `User.phone` and `User.bio`
+  (level 0, User keeps its history); vet_erp clears the birth date copy since v0.7.11, the phone and bio copies stay
+  (#26). ERPNext `get_contact_details` returns the phone and e-mails of any Employee its caller may read at level 0, so
+  the User Permission on Employee is part of the boundary. vet_erp closes the hrms birthday, profile and heatmap read
+  paths since v0.7.11.
 - Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
   viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
   reads Salary Slip although it is filed under Timesheet); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every

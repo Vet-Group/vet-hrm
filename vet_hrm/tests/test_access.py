@@ -587,12 +587,12 @@ class TestAccess(IntegrationTestCase):
 		)
 		frappe.clear_cache(doctype="Employee")
 
-	def test_employee_birth_date_copy_to_user_is_a_documented_dependency(self):
+	def test_employee_birth_date_is_not_left_on_the_user(self):
+		# ERPNext copies it to User.birth_date (level 0); vet_erp clears that copy on save since v0.7.11.
 		employee = frappe.get_doc("Employee", self.mine)
 		employee.date_of_birth = "1991-02-03"
 		employee.save(ignore_permissions=True, ignore_version=False)
-		self.assertEqual(str(frappe.db.get_value("User", LIMITED, "birth_date")), "1991-02-03")
-		self.assertEqual(frappe.get_meta("User").get_field("birth_date").permlevel, 0)
+		self.assertFalse(frappe.db.get_value("User", LIMITED, "birth_date"))
 
 	def test_global_search_finds_no_phone(self):
 		phone = fake_phone()
