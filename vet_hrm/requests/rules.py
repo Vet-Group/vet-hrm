@@ -9,6 +9,7 @@ from datetime import date, datetime, time, timedelta
 
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map
+from vet_hrm.attendance.engine import LATE_EARLY_TYPES
 
 # Statuses of `VET HR Request` and `VET Salary Advance`.
 DRAFT, PENDING, APPROVED, REJECTED, CANCELLED = "Draft", "Pending", "Approved", "Rejected", "Cancelled"
@@ -176,6 +177,12 @@ def session_cong(session: str | None, cong_per_shift: float | None, day: date) -
 		return 0.0
 	credit = cong_per_shift or (HALF if session in (MORNING, AFTERNOON) else 1.0)
 	return min(credit, HALF) if day.weekday() == SATURDAY else credit
+
+
+def earns_cong(request_type: str, counts_as_workday: bool, uses_annual_leave: bool) -> bool:
+	"""Whether a request of the type carries a workday credit of its own. A late arrival or an early leave never does:
+	the attendance engine already pays the missed time of its session (as leave when it uses annual leave)."""
+	return request_type not in LATE_EARLY_TYPES and bool(counts_as_workday or uses_annual_leave)
 
 
 def request_days(

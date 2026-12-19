@@ -98,7 +98,7 @@ def month_requests(employee: str, month) -> list[dict]:
 			end,
 			first,
 			doc.session,
-			bool(kind.counts_as_workday or doc.uses_annual_leave),
+			R.earns_cong(doc.request_type, kind.counts_as_workday, doc.uses_annual_leave),
 			kind.cong_per_shift,
 			holidays,
 			doc.override_cong,
