@@ -291,6 +291,8 @@ class TestIdentity(IntegrationTestCase):
 	def test_the_binding_patch_moves_the_confirmation_fields_to_their_level(self):
 		from vet_hrm.patches import lark_binding_level
 
+		# The patch below commits: undo set-up's HR Settings naming first, or later classes inherit it.
+		frappe.db.rollback(save_point="identity_test")
 		for field in (lark_import.CONFIRMED, lark_import.CONFIRMED_USER):  # a site that ran the earlier patch
 			frappe.db.set_value("Custom Field", {"dt": "Employee", "fieldname": field}, "permlevel", 8)
 		with patch.dict(
