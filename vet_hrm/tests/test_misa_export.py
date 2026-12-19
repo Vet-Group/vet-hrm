@@ -3,6 +3,7 @@ to the database (no controller): what is under test is who may download, what th
 
 import io
 import random
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -58,6 +59,7 @@ def make_slip(entry: str, employee: str, rng: random.Random) -> dict:
 			"docstatus": 1,
 			"currency": "VND",
 			"exchange_rate": 1,
+			"gross_pay": earnings,
 			"total_deduction": deductions,
 			"net_pay": earnings - deductions,
 			"earnings": [{"salary_component": "Luong theo cong", "abbr": "LTC", "amount": earnings}],
@@ -170,6 +172,57 @@ class TestMisaExport(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		with self.assertRaises(VetHrmError):
 			misa_export.download(empty)
+
+	def test_the_pay_level_gate_alone_refuses_a_user_without_it(self):
+		frappe.set_user(PLAIN)
+		with self.assertRaises(frappe.PermissionError):
+			misa_export.require_pay_reader()
+		frappe.set_user(VIEWER)
+		misa_export.require_pay_reader()
+
+	def test_an_entry_with_more_than_the_default_page_of_slips_is_exported_whole(self):
+		many = raw_insert({"doctype": "Payroll Entry", "company": COMPANY, "docstatus": 1})
+		for _ in range(25):
+			make_slip(many, self.coded, random.Random(3))
+		frappe.set_user("Administrator")
+		misa_export.download(many)
+		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
+		self.assertEqual(sheet.max_row, 26)
+
+	def test_a_slip_the_user_cannot_see_stops_the_file(self):
+		frappe.set_user(VIEWER)
+		with patch("frappe.db.count", return_value=99), self.assertRaises(frappe.PermissionError):
+			misa_export.download(self.entry, allow_missing_code=1)
+
+	def test_lines_that_do_not_add_up_to_the_gross_pay_stop_the_file_even_with_the_override(self):
+		frappe.db.set_value("Salary Slip", {"employee": self.coded}, "gross_pay", 1)
+		frappe.set_user("Administrator")
+		with self.assertRaises(VetHrmError) as caught:
+			misa_export.download(self.entry, allow_missing_code=1)
+		self.assertIn(self.coded, str(caught.exception))
+
+	def test_a_repeated_component_is_added_up_not_overwritten(self):
+		slip = frappe.db.get_value("Salary Slip", {"employee": self.coded}, "name")
+		row = frappe.get_all("Salary Detail", {"parent": slip, "abbr": "LTC"}, ["name", "amount"])[0]
+		frappe.db.set_value("Salary Detail", row.name, "amount", row.amount - 1)
+		frappe.get_doc(
+			{
+				"doctype": "Salary Detail",
+				"parent": slip,
+				"parenttype": "Salary Slip",
+				"parentfield": "earnings",
+				"salary_component": "Luong theo cong",
+				"abbr": "LTC",
+				"amount": 1,
+				"name": frappe.generate_hash(length=12),
+			}
+		).db_insert()
+		sheet = self.download("Administrator", allow_missing_code=1)
+		named = {
+			dict(zip(misa.COLUMNS, (c.value for c in r), strict=True))["Mã nhân viên (*)"]: r
+			for r in sheet.iter_rows(min_row=2)
+		}
+		self.assertEqual(named[CODE][3].value, self.amounts["earnings"])
 
 	def test_a_misa_code_is_unique_among_employees_and_an_empty_one_is_not(self):
 		with self.assertRaises((frappe.UniqueValidationError, frappe.DuplicateEntryError)):

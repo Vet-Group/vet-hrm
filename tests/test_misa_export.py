@@ -63,10 +63,12 @@ def slip(seed: int = 1, progressive: bool = True, code: str | None = "VET901") -
 		"scale_title": "Title of the scale",
 		"si_base": a(),
 		"dependants": 2,
+		"progressive": progressive,
 		"end_date": DAY,
 		"earnings": earnings,
 		"deductions": deductions,
 		"total_deduction": total,
+		"gross_pay": sum(earnings.values()),
 		"net_pay": sum(earnings.values()) - total,
 	}
 
@@ -144,10 +146,50 @@ def test_a_slip_without_a_code_or_title_gives_empty_cells_and_is_reported_by_id(
 	assert misa.missing_codes([slip()]) == []
 
 
+def consistent(s: dict) -> dict:
+	"""`s` with the TNTT line a payroll run would have written for its lines and dependants (worked out here by hand)."""
+	e, d = s["earnings"], s["deductions"]
+	rules = vn_pit.rules_on(DAY)
+	taxable = (
+		sum(e.values())
+		- e["TC"]
+		- min(e["PCAN"], rules["lunch_exempt"])
+		- (d["BHXH"] + d["BHYT"] + d["BHTN"])
+		- rules["self_deduction"]
+		- s["dependants"] * rules["dependant_deduction"]
+	)
+	d["TNTT"] = max(0, taxable)
+	return s
+
+
+def test_the_taxable_income_line_must_fit_the_lines_and_the_dependants_of_the_employee():
+	rich = consistent(slip(1))
+	rich["earnings"]["LTC"] = (
+		3 * vn_pit.rules_on(DAY)["self_deduction"]
+	)  # far above the deductions: TNTT above 0
+	assert consistent(rich)["deductions"]["TNTT"] > 0
+	assert misa.taxable_income_matches(rich)
+	rich["dependants"] += 1  # HR changed the count after the run
+	assert not misa.taxable_income_matches(rich)
+	assert misa.taxable_income_matches(slip(2, progressive=False))
+
+
+def test_a_progressive_slip_with_zero_taxable_income_may_have_no_tnts_line():
+	s = consistent(slip(3))
+	assert s["deductions"]["TNTT"] == 0
+	del s["deductions"]["TNTT"]  # HRMS may drop a zero line: still a progressive slip
+	assert misa.taxable_income_matches(s)
+	row = misa.row(s)
+	rules = vn_pit.rules_on(DAY)
+	assert row["Giảm trừ gia cảnh"] == rules["self_deduction"] + 2 * rules["dependant_deduction"]
+	assert row["Thu nhập tính thuế TNCN"] == 0
+
+
 def test_the_sheet_has_one_header_row_and_a_row_per_slip():
 	openpyxl = pytest.importorskip("openpyxl")
 	rows = [misa.row(slip(1)), misa.row(slip(2))]
 	rows[1]["Chức danh"] = "=1+1"
+	rows[0]["Chức danh"] = "Title\x07 of\x00 scale"
 	book = openpyxl.load_workbook(io.BytesIO(misa.workbook_bytes(rows)))
 	sheet = book.active
 	assert [c.value for c in sheet[1]] == HEADERS
@@ -157,6 +199,7 @@ def test_the_sheet_has_one_header_row_and_a_row_per_slip():
 	assert sheet["C2"].value is None
 	assert sheet["B3"].value == "=1+1"
 	assert sheet["B3"].data_type == "s"  # text, never a formula
+	assert sheet["B2"].value == "Title of scale"  # a control character would make the file unreadable
 
 
 def test_the_lark_import_plan_never_carries_a_misa_field(tmp_path):

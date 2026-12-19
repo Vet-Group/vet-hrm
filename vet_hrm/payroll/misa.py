@@ -7,7 +7,7 @@ MISA creates the accounting voucher from the imported sheet: no voucher file her
 
 import io
 
-from vet_hrm import vn_pit
+from vet_hrm import vn_payroll, vn_pit
 
 COLUMNS = (
 	"Mã nhân viên (*)",
@@ -64,9 +64,9 @@ MAPPING = {
 	"BHTN công ty đóng": (DEDUCTION, ("BHTN_DN",)),
 	"KPCĐ công ty đóng": (DEDUCTION, ("KPCD_DN",)),
 }
-# The taxable-income memo line TNTT exists only on a slip taxed by the progressive scale: only such a slip has family
-# deductions (a slip withheld at 10 % has none).
-PROGRESSIVE_MARK = "TNTT"
+# Family deductions and the lunch exemption belong to a slip taxed by the progressive scale (`slip["progressive"]`, from
+# its salary structure); a slip withheld at 10 % has neither.
+TOLERANCE = 0.5  # of a dong: amounts are whole dong, a larger gap is a different amount
 SHEET = "Bảng lương cố định"
 
 # The MISA AMIS identity of an employee, entered by HR: never from the Lark import, never derived from the Employee id
@@ -116,9 +116,10 @@ def _number(value: float):
 
 def row(slip: dict) -> dict:
 	"""The sheet row of one slip. `slip`: `misa_code`, `scale_title`, `si_base`, `dependants`, `end_date`, `earnings` and
-	`deductions` (abbr -> amount) and the slip's own `total_deduction` and `net_pay`."""
+	`deductions` (abbr -> amount), `progressive` (taxed by the progressive scale) and the slip's own `total_deduction`,
+	`gross_pay` and `net_pay`."""
 	earnings, deductions = slip["earnings"], slip["deductions"]
-	progressive = PROGRESSIVE_MARK in deductions
+	progressive = slip["progressive"]
 	named = {abbr for table, abbrs in MAPPING.values() if table == EARNING and abbrs for abbr in abbrs}
 	out = {column: 0 for column in COLUMNS}
 	for column, (table, abbrs) in MAPPING.items():
@@ -144,6 +145,21 @@ def row(slip: dict) -> dict:
 	}
 
 
+def taxable_income_matches(slip: dict) -> bool:
+	"""Whether the TNTT line of a progressive slip (a missing one reads 0: HRMS may drop a zero line) is what `vn_pit` gives
+	from the slip's own lines and the employee's dependants today. False when the dependants changed since the run or
+	the lines no longer fit the rules: the tax columns would then disagree with the slip."""
+	if not slip["progressive"]:
+		return True
+	deductions = slip["deductions"]
+	taxable = (
+		vn_pit.taxable_gross(slip["earnings"], slip["end_date"])
+		- sum(deductions.get(abbr, 0) for abbr in vn_payroll.EMPLOYEE_INSURANCE)
+		- vn_pit.family_deduction(slip["dependants"] or 0, slip["end_date"])
+	)
+	return abs(max(0, taxable) - deductions.get("TNTT", 0)) <= TOLERANCE
+
+
 def missing_codes(slips: list[dict]) -> list[str]:
 	"""The employees of `slips` without a MISA code, sorted, each once (ids only)."""
 	return sorted({slip["employee"] for slip in slips if not slip["misa_code"]})
@@ -152,13 +168,19 @@ def missing_codes(slips: list[dict]) -> list[str]:
 def workbook_bytes(rows: list[dict]) -> bytes:
 	"""An .xlsx with the headers of `COLUMNS` in row 1 and one row per entry of `rows`."""
 	from openpyxl import Workbook  # frappe ships it; the pure tests skip what needs it
+	from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 	book = Workbook()
 	sheet = book.active
 	sheet.title = SHEET
 	sheet.append(list(COLUMNS))
 	for values in rows:
-		sheet.append([values[column] for column in COLUMNS])
+		sheet.append(
+			[
+				ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v
+				for v in (values[column] for column in COLUMNS)
+			]
+		)
 	for cells in sheet.iter_rows(min_row=2):
 		for cell in cells:
 			if isinstance(cell.value, str):
