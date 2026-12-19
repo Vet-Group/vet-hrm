@@ -24,10 +24,11 @@ from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
 from vet_hrm.tests.fake_requests import ensure_role, make_user
-from vet_hrm.tests.test_payroll_structure import END, HOLIDAYS, START
+from vet_hrm.tests.test_payroll_structure import END, START
 from vet_hrm.tests.test_workday import ensure_checkin_fields
 
 COMPANY = "VET HRM Run Test Company"  # its own company: the structure tests leave committed people in theirs
+HOLIDAYS = "VET HRM Run Test 2027"  # not the structure tests' list: they make the company assignment with it
 MONTH = "2027-01"
 OFFICIAL, PART_TIME = "VET HRM Run Test Official", "VET HRM Run Test Part-time"
 TC, TCVG, TU = "Tang ca", "Tang ca vuot gioi han", "Tam ung luong"
