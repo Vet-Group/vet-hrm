@@ -212,6 +212,15 @@ class TestWorkday(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			workday.lock(MONTH)
 
+	def test_a_user_set_without_the_identity_confirmation_reads_nothing(self):
+		workday.recompute(MONTH)
+		own = self.record(self.own)
+		frappe.db.set_value("Employee", self.own, CONFIRMED_USER, None)  # a user_id changed by hand, unconfirmed
+		self.assertFalse(frappe.has_permission(workday.DOCTYPE, "read", own, user=self.own_user))
+		frappe.set_user(self.own_user)
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertEqual(frappe.get_list(workday.DOCTYPE, pluck="name"), [])
+
 	def test_lock_recomputes_from_todays_punches_and_journals_the_lock(self):
 		workday.recompute(MONTH)
 		punch(self.own, "2027-01-04 07:20:00")

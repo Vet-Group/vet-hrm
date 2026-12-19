@@ -404,15 +404,22 @@ def _is_hr(user: str) -> bool:
 
 
 def has_permission(doc, ptype=None, user=None) -> bool:
-	"""HR: every record. Anyone else: only the record of the Employee whose user they are."""
+	"""HR: every record. Anyone else: only the record of the Employee whose confirmed identity they are."""
+	from vet_hrm.identity import employee_of  # here: identity imports lark_import, which imports setup, which imports this
+
 	user = user or frappe.session.user
-	if not _is_hr(user) and frappe.db.get_value("Employee", doc.get("employee"), "user_id") != user:
+	if not _is_hr(user) and (not doc.get("employee") or employee_of(user) != doc.get("employee")):
 		return False
 	return True
 
 
 def query_conditions(user=None) -> str:
+	from vet_hrm.identity import employee_of
+
 	user = user or frappe.session.user
 	if _is_hr(user):
 		return ""
-	return f"`tab{DOCTYPE}`.employee in (select name from `tabEmployee` where user_id = {frappe.db.escape(user)})"
+	employee = employee_of(user)
+	if not employee:
+		return "1=0"
+	return f"`tab{DOCTYPE}`.employee = {frappe.db.escape(employee)}"
