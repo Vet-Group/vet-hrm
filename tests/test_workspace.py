@@ -268,6 +268,7 @@ def test_the_summary_folds_health_types_into_one_private_bucket_for_non_hr(works
 
 def test_the_summary_counts_pending_requests_older_than_the_limit_and_the_oldest(workspace):
 	answer = _summary(workspace, ["HR User"])
+	assert answer["overdue_days"] == 3
 	assert answer["pending_overdue"] == 3
 	assert answer["oldest_pending_days"] == 6
 	overdue = next(

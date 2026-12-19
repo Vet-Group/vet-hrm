@@ -161,6 +161,7 @@ def request_summary() -> dict:
 			{"request_type": name, "n": n}
 			for name, n in sorted(counts.items(), key=lambda item: (-item[1], item[0] or ""))
 		],
+		"overdue_days": OVERDUE.days,
 		"pending_overdue": overdue[0]["n"] if overdue else 0,
 		"oldest_pending_days": (now - oldest[0]["creation"]).days if oldest else None,
 	}
