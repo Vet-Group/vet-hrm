@@ -11,6 +11,7 @@ from frappe.permissions import add_permission, update_permission_property
 
 from vet_hrm import checkin
 from vet_hrm.attendance import workday
+from vet_hrm.payroll import misa
 from vet_hrm.requests import leave_types
 
 EMPLOYEE_FIELDS = {
@@ -189,6 +190,10 @@ def turn_off_reminders():
 			frappe.db.set_single_value("HR Settings", field, 0)
 
 
+def install_misa_fields():
+	create_custom_fields(misa.EMPLOYEE_FIELDS, update=True)
+
+
 def install():
 	# update=True puts the labels back if HR edited them.
 	create_custom_fields(EMPLOYEE_FIELDS, update=True)
@@ -196,6 +201,7 @@ def install():
 	from vet_hrm import lark_import  # lark import and identity: its fields (it imports this module)
 
 	lark_import.install()
+	install_misa_fields()
 	if frappe.flags.in_install == "vet_hrm":  # the app's own install, not a patch that runs install again
 		turn_off_reminders()
 	for role in PERMLEVEL_ROLES:

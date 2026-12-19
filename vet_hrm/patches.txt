@@ -38,3 +38,6 @@ vet_hrm.patches.lark_binding_level
 # --- access and secrecy (begin) ---
 vet_hrm.patches.access_baseline
 # --- access and secrecy (end) ---
+# --- misa employee fields (begin) ---
+vet_hrm.patches.misa_fields
+# --- misa employee fields (end) ---

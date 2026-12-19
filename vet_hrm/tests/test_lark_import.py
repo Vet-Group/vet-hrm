@@ -364,6 +364,23 @@ class TestApply(LarkImportCase):
 			2,
 		)
 
+	def test_the_misa_fields_of_hr_survive_an_update_from_lark(self):
+		self.apply()
+		mine = {
+			"custom_misa_code": "VET901",
+			"custom_misa_unit": "KD",
+			"custom_vn_scale_title": "Title of the scale",
+		}
+		for field, value in mine.items():
+			frappe.db.set_value("Employee", "NV-T001", field, value, update_modified=False)
+		tables = json.loads(json.dumps(fake.TABLES))
+		tables[F.EMPLOYEES][0]["fields"]["4M_Số điện thoại 2 (manual)"] = "0000000009"
+		fake.write_dump(self.dump, tables)
+		with patch.object(frappe, "in_test", False), patch.dict(frappe.local.conf, {lark_import.FLAG: 1}):
+			summary = self.apply()
+		self.assertEqual(summary["steps"]["employees"], {"updated": 1, "unchanged": 1})
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", list(mine), as_dict=True), mine)
+
 	def test_a_record_frappe_rejects_is_reported_by_error_type_only(self):
 		tables = json.loads(json.dumps(fake.TABLES))
 		bad_phone = "phone of test.a@example.test"  # not a phone number: Frappe throws, naming the value
