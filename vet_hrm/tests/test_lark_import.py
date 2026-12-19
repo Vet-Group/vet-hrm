@@ -572,10 +572,33 @@ class TestApply(LarkImportCase):
 		frappe.get_doc("User", user).add_roles("Employee")
 		with self.assertRaisesRegex(frappe.ValidationError, r"employee_read_unrestricted: 1 user\(s\)"):
 			self.apply()
-		# Limited to their own Employee record, the user no longer blocks the import.
+		# Limited to their own Employee record (and not its reports), the user no longer blocks the import.
 		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": user,
+				"allow": "Employee",
+				"for_value": "NV-T001",
+				"hide_descendants": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual(self.apply()["errors"], 0)
+
+	def test_an_employee_permission_that_reaches_descendants_does_not_limit_a_reader(self):
+		self.apply()
+		user = make_user("lark-import-descendants@example.test")
+		employee = frappe.get_doc("Employee", "NV-T001")
+		employee.update({"user_id": user, "create_user_permission": 0})
+		employee.save()
+		frappe.get_doc("User", user).add_roles("Employee")
+		permission = frappe.get_doc(
 			{"doctype": "User Permission", "user": user, "allow": "Employee", "for_value": "NV-T001"}
 		).insert(ignore_permissions=True)
+		# Employee is a tree: without hide_descendants the permission still reaches every report below.
+		self.assertEqual(permission.hide_descendants, 0)
+		with self.assertRaisesRegex(frappe.ValidationError, r"employee_read_unrestricted: 1 user\(s\)"):
+			self.apply()
+		permission.db_set("hide_descendants", 1)
 		self.assertEqual(self.apply()["errors"], 0)
 
 	def test_apply_is_refused_when_the_config_company_is_missing(self):

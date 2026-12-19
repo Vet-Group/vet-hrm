@@ -27,6 +27,7 @@ hrms/ERPNext with a JSON report.
 - The report holds counts, record ids and Lark company names; never a person's name, e-mail, phone or number.
 """
 
+import collections
 import json
 import time
 from datetime import date, datetime
@@ -292,8 +293,8 @@ def _employee_read_roles() -> set[str]:
 
 def _unrestricted_employee_readers() -> int:
 	"""Enabled users who read Employee at permlevel 0 through a role other than HR's, without a User Permission that
-	limits them to Employee records. ERPNext lets the role Employee read every profile; once profiles are imported such a
-	user would read all of them. (Limiting it in a has_permission hook needs an erp contract exception: phase 3.)"""
+	limits them to their own Employee record (and not its reports). ERPNext lets the role Employee read every profile;
+	once profiles are imported such a user would read all of them. (Limiting it in a has_permission hook needs an erp contract exception: phase 3.)"""
 	roles = _employee_read_roles() - SEES_ALL_EMPLOYEES
 	if not roles:
 		return 0
@@ -312,14 +313,16 @@ def _unrestricted_employee_readers() -> int:
 			"Has Role", {"parenttype": "User", "role": ["in", list(SEES_ALL_EMPLOYEES)]}, pluck="parent"
 		)
 	)
+	permissions = frappe.get_all(
+		"User Permission",
+		{"allow": "Employee"},
+		["user", "apply_to_all_doctypes", "hide_descendants"],
+	)
+	# The rule of `vet_erp` employee_bound and `vet_hrm.identity`: Employee is a tree, so without hide_descendants the
+	# permission reaches every report below; a second Employee permission widens what the first one limits.
+	count = collections.Counter(p.user for p in permissions)
 	limited = {
-		p.user
-		for p in frappe.get_all(
-			"User Permission",
-			{"allow": "Employee"},
-			["user", "apply_to_all_doctypes", "applicable_for"],
-		)
-		if p.apply_to_all_doctypes or p.applicable_for in (None, "", "Employee")
+		p.user for p in permissions if count[p.user] == 1 and p.apply_to_all_doctypes and p.hide_descendants
 	}
 	return len(users - limited)
 
