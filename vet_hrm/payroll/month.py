@@ -30,6 +30,9 @@ MOVES = {
 # Components whose Additional Salary rows the run owns: it replaces them every time it prepares the inputs. Every other
 # component (bonuses, one-offs, clawback, ...) is entered by HR and is left alone.
 OVERTIME_WITHIN, OVERTIME_OVER, ADVANCE_SALARY, ADVANCE_BONUS = "TC", "TCVG", "TU", "TUT"
+# Set on a month by a payroll step, never by a form: an object nobody can send in a request.
+RUN_TOKEN = object()
+
 OWNED_COMPONENTS = (OVERTIME_WITHIN, OVERTIME_OVER, ADVANCE_SALARY, ADVANCE_BONUS)
 # The kind of a `VET Salary Advance` -> the component that takes it back from the slip.
 ADVANCE_KINDS = {"Ứng lương": ADVANCE_SALARY, "Ứng thưởng": ADVANCE_BONUS}

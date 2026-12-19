@@ -19,8 +19,8 @@ class VETPayrollMonth(Document):
 			frappe.throw(_("The month is written YYYY-MM."))
 		before = self.get_doc_before_save()
 		if before is None:
-			if self.status != month.DRAFT:
-				frappe.throw(_("A payroll month starts as {0}.").format(month.DRAFT))
+			if self.status != month.DRAFT or any(self.get(f) for f in RUN_FIELDS[1:]):
+				frappe.throw(_("A payroll month starts empty, as {0}.").format(month.DRAFT))
 			try:
 				month.require_verified(self.month)
 				if self.company not in covered_companies():
@@ -32,7 +32,9 @@ class VETPayrollMonth(Document):
 			return
 		if before.status == month.CLOSED:
 			frappe.throw(_("The payroll month {0} is closed.").format(self.name))
-		if not self.flags.payroll_run and any(self.get(f) != before.get(f) for f in RUN_FIELDS):
+		if self.flags.get("payroll_run") is not month.RUN_TOKEN and any(
+			self.get(f) != before.get(f) for f in RUN_FIELDS
+		):
 			frappe.throw(_("{0} changes only through the payroll steps.").format(", ".join(RUN_FIELDS)))
 		if self.status != before.status and not month.can_move(before.status, self.status):
 			frappe.throw(_("A payroll month cannot move from {0} to {1}.").format(before.status, self.status))

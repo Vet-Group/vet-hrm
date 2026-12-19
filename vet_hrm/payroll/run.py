@@ -55,7 +55,7 @@ def _refuse_unverified(doc) -> None:
 def _open(month: str, *allowed: str):
 	"""The month's record for a step: HR Manager only, a month with a reviewed policy, and one of the `allowed` statuses."""
 	frappe.only_for(HR_MANAGER)
-	doc = frappe.get_doc(DOCTYPE, month)
+	doc = frappe.get_doc(DOCTYPE, month, for_update=True)
 	_refuse_unverified(doc)
 	if doc.status not in allowed:
 		frappe.throw(
@@ -65,7 +65,7 @@ def _open(month: str, *allowed: str):
 
 
 def _move(doc, status: str, report: dict | None = None, **fields) -> None:
-	doc.flags.payroll_run = True
+	doc.flags.payroll_run = rules.RUN_TOKEN
 	doc.status = status
 	doc.update(fields)
 	if report is not None:
@@ -87,7 +87,7 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 	"""Who gets a slip: everyone employed on a day of the month in the company with a salary row of a VET structure in
 	force when their pay starts. Each has `employee`, `joined`, `relieving`, `stage`, `assignment` (the row in force), `joiner` and the
 	`workday` record of the month (or None). Problems map a reason to employee ids: `no_salary_assignment` (no slip),
-	`mid_month_salary_row` (a second row starts inside the month: the slip uses the first, HR adds the part of the new one
+	`mid_month_structure_change` (a row of another structure starts inside the month: no slip, HR pays that month by hand), `mid_month_salary_row` (a second row of the same structure starts inside the month: the slip uses the first, HR adds the part of the new one
 	as Additional Salary)."""
 	start, end = calendar.month_bounds(doc.month)
 	employed = {row.name: row for row in workday._employees(start, end)}
@@ -121,7 +121,8 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 			WORKDAY, {"month": doc.month}, ["name", "employee", "month_total", "locked", "blocked"]
 		)
 	}
-	staff, problems = [], {"no_salary_assignment": [], "mid_month_salary_row": []}
+	staff = []
+	problems = {"no_salary_assignment": [], "mid_month_structure_change": [], "mid_month_salary_row": []}
 	for person in people:
 		joined = getdate(employed[person.name].date_of_joining)
 		relieving = employed[person.name].relieving_date
@@ -131,7 +132,12 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		if current is None or not current.salary_structure.startswith(STRUCTURE_PREFIXES):
 			problems["no_salary_assignment"].append(person.name)
 			continue
-		if any(r.from_date > anchor for r in history):
+		later = [r for r in history if r.from_date > anchor]
+		if any(r.salary_structure != current.salary_structure for r in later):
+			# hrms would pick the later structure for the slip and find no row of it at the pay start.
+			problems["mid_month_structure_change"].append(person.name)
+			continue
+		if later:
 			problems["mid_month_salary_row"].append(person.name)
 		staff.append(
 			frappe._dict(
@@ -176,6 +182,7 @@ def _owned_rows(doc, start, end) -> list:
 	return frappe.get_all(
 		ADDITIONAL,
 		{
+			"company": doc.company,
 			"salary_component": ["in", components],
 			"payroll_date": ["between", [start, end]],
 			"docstatus": ["<", 2],
@@ -184,6 +191,7 @@ def _owned_rows(doc, start, end) -> list:
 	) + frappe.get_all(
 		ADDITIONAL,
 		{
+			"company": doc.company,
 			"salary_component": ["in", components],
 			"is_recurring": 1,
 			"disabled": 0,
@@ -225,8 +233,11 @@ def _additional_salary(doc, employee, abbr: str, amount: int, currency: str, pay
 			"ref_docname": doc.name,
 		}
 	)
-	row.insert(ignore_permissions=True)
-	row.submit()
+	try:
+		row.insert(ignore_permissions=True)
+		row.submit()
+	except Exception as error:
+		raise safe_error(error, ADDITIONAL, f"{employee} {abbr}") from None
 
 
 def _overtime_minutes_before(employee: str, month: str) -> int:
@@ -308,7 +319,10 @@ def _ensure_entry(doc, start, end):
 	them and posts the accrual entry. It is submitted before any slip exists because it refuses a submit over people who
 	already have a slip of the period."""
 	if doc.payroll_entry:
-		return frappe.get_doc(ENTRY, doc.payroll_entry)
+		entry = frappe.get_doc(ENTRY, doc.payroll_entry)
+		if (entry.company, entry.start_date, entry.end_date, entry.docstatus) != (doc.company, start, end, 1):
+			raise VetHrmError(f"{ENTRY} {entry.name} is not the submitted entry of {DOCTYPE} {doc.name}")
+		return entry
 	company = frappe.get_cached_doc("Company", doc.company)
 	if not (company.default_payroll_payable_account and company.cost_center):
 		raise VetHrmError(
@@ -328,8 +342,11 @@ def _ensure_entry(doc, start, end):
 			"exchange_rate": 1,
 		}
 	)
-	entry.insert(ignore_permissions=True)
-	entry.submit()
+	try:
+		entry.insert(ignore_permissions=True)
+		entry.submit()
+	except Exception as error:
+		raise safe_error(error, ENTRY, doc.name) from None
 	return entry
 
 
@@ -413,7 +430,7 @@ def draft_slips_job(month: str) -> None:
 		_draft(doc)
 	except Exception as error:
 		frappe.db.rollback()
-		failure = safe_error(error, DOCTYPE, month)
+		failure = error if isinstance(error, VetHrmError) else safe_error(error, DOCTYPE, month)
 		frappe.db.set_value(
 			DOCTYPE, month, "report", json.dumps({"failed": str(failure)}, ensure_ascii=False)
 		)
@@ -487,7 +504,10 @@ def submit_slips(month: str) -> dict:
 	entry = frappe.get_doc(ENTRY, doc.payroll_entry)
 	if entry.status == "Queued":
 		frappe.throw(_("The slips of {0} are already being submitted.").format(doc.name))
-	entry.submit_salary_slips()
+	try:
+		entry.submit_salary_slips()
+	except Exception as error:
+		raise safe_error(error, ENTRY, entry.name) from None
 	entry.reload()
 	if entry.status == "Failed":
 		raise VetHrmError(f"{ENTRY} {entry.name} failed: read its error message")
@@ -528,14 +548,26 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 	counts = _slip_counts(doc.payroll_entry)
 	if counts["draft"] or not counts["submitted"]:
 		raise VetHrmError(f"{DOCTYPE} {doc.name}: {counts['draft']} slips are not submitted")
+	frappe.has_permission(BANK_DOCTYPE, "read", throw=True)
+	# The payer gets the whole month's transfer by design, so the slips are read without the slip permission.
 	slips = frappe.get_all(
 		SLIP, {"payroll_entry": doc.payroll_entry, "docstatus": 1}, ["employee", "net_pay"]
 	)
-	records = frappe.get_all(
+	records = frappe.get_list(
 		BANK_DOCTYPE, {"employee": ["in", [s.employee for s in slips]]}, ["employee", *BANK_FIELDS.values()]
 	)
-	banks = {r.employee: {part: r.get(field) for part, field in BANK_FIELDS.items()} for r in records}
-	return bank_file.rows(slips, banks)
+	banks, duplicate = {}, set()
+	for record in records:
+		if record.employee in banks:
+			duplicate.add(record.employee)
+		banks[record.employee] = {part: record.get(field) for part, field in BANK_FIELDS.items()}
+	# Two records of one employee: no row, HR picks the account.
+	rows, problems = bank_file.rows(slips, {e: b for e, b in banks.items() if e not in duplicate})
+	if duplicate:
+		problems["no_bank"] = [e for e in problems.get("no_bank", []) if e not in duplicate]
+		problems = {reason: ids for reason, ids in problems.items() if ids}
+		problems["duplicate_bank"] = sorted(duplicate)
+	return rows, problems
 
 
 @frappe.whitelist(methods=["GET"])

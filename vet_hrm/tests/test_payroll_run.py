@@ -302,6 +302,26 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry"), entry)
 		self.assertEqual(frappe.db.count("Salary Slip", {"payroll_entry": entry, "docstatus": 0}), 2)
 
+	def test_a_change_of_structure_inside_the_month_is_left_to_hr(self):
+		other = "flat10" if self.official.regime == "progressive" else "progressive"
+		frappe.get_doc(
+			{
+				"doctype": "Salary Structure Assignment",
+				"employee": self.official.employee,
+				"salary_structure": self.structures[other],
+				"company": COMPANY,
+				"currency": "VND",
+				"from_date": date(2027, 1, 15),
+				"base": self.official.base,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		self._month()
+		self._go(rules.DRAFTED)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"], {"mid_month_structure_change": [self.official.employee]})
+		self.assertEqual(report["slips"], {"draft": 1, "submitted": 0})
+
 	def test_a_submitted_slip_cannot_go_back(self):
 		self._month()
 		self._go(rules.CONFIRMED)
@@ -342,6 +362,18 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			run.lock_workdays(MONTH)
 		frappe.set_user("Administrator")
+		self.assertEqual(self._status(), rules.DRAFT)
+
+	def test_a_form_cannot_set_what_only_a_step_writes(self):
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc(
+				{"doctype": run.DOCTYPE, "month": MONTH, "company": COMPANY, "payroll_entry": "Another entry"}
+			).insert()
+		doc = self._month()
+		doc.status, doc.report = rules.CLOSED, "{}"
+		doc.flags.payroll_run = True  # anything but the run's own token
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
 		self.assertEqual(self._status(), rules.DRAFT)
 
 	def test_the_bank_file_waits_for_the_bank_records(self):
