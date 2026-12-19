@@ -6,7 +6,7 @@
 import importlib
 import sys
 import types
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -79,6 +79,9 @@ def _listed(module):
 		*module.ABSENCE_FIELDS,
 		*module.PAYROLL_FIELDS,
 		*module.EMPLOYEE_FIELDS,
+		*module.PROBATION_FIELDS,
+		*module.CONTRACT_FIELDS,
+		*module.JOINER_FIELDS,
 	}
 
 
@@ -98,7 +101,15 @@ def test_the_secret_fields_are_known(workspace):
 
 
 def test_every_method_is_get_only(workspace):
-	for name in ("overview", "request_list", "request_summary", "absences", "payroll_list", "employee_list"):
+	for name in (
+		"overview",
+		"request_list",
+		"request_summary",
+		"absences",
+		"upcoming",
+		"payroll_list",
+		"employee_list",
+	):
 		assert getattr(workspace, name).whitelisted_methods == ["GET"]
 
 
@@ -166,10 +177,11 @@ def test_every_method_refuses_a_user_without_an_hr_role(workspace):
 		workspace.request_list,
 		workspace.payroll_list,
 		workspace.employee_list,
+		workspace.upcoming,
 	):
 		with pytest.raises(PermissionError):
 			method()
-	assert len(workspace.frappe.gated) == 4
+	assert len(workspace.frappe.gated) == 5
 	assert not workspace.frappe.calls
 
 
@@ -341,3 +353,98 @@ def test_the_absences_split_today_from_the_coming_days_and_hide_health_types(wor
 		}
 	]
 	assert workspace.absences()["today"][0]["request_type"] == "Nghỉ Ốm đau (Bản thân)"
+
+
+def _employee(name, **dates):
+	return {"name": name, "employee_name": name, "department": "Kho", "status": "Active", **dates}
+
+
+def _matches(row, filters):
+	for field, op, value in filters:
+		have = row.get(field)
+		if op == "is":
+			ok = not have if value == "not set" else bool(have)
+		elif have is None:
+			ok = False
+		else:
+			ok = {"=": have == value, ">=": have >= value, "<=": have <= value}[op]
+		if not ok:
+			return False
+	return True
+
+
+def _upcoming(workspace, employees):
+	"""The answer of `upcoming` over `employees`, with `get_list` applying the filters it was given."""
+	workspace.frappe.rows = lambda kwargs: [
+		{field: row.get(field) for field in kwargs["fields"]}
+		for row in sorted(employees, key=lambda r: r.get(kwargs["order_by"].split()[0]) or date.max)
+		if _matches(row, kwargs["filters"])
+	]
+	return workspace.upcoming()
+
+
+def test_the_probation_window_is_today_to_thirty_days_and_skips_a_confirmed_probation(workspace):
+	today = NOW.date()
+	answer = _upcoming(
+		workspace,
+		[
+			_employee("today", scheduled_confirmation_date=today),
+			_employee("edge", scheduled_confirmation_date=today + timedelta(days=30)),
+			_employee("late", scheduled_confirmation_date=today + timedelta(days=31)),
+			_employee("past", scheduled_confirmation_date=today - timedelta(days=1)),
+			_employee("done", scheduled_confirmation_date=today, final_confirmation_date=today),
+			_employee("left", scheduled_confirmation_date=today, status="Left"),
+			_employee("none"),
+		],
+	)
+	assert [(row["name"], row["days"]) for row in answer["probation"]] == [("today", 0), ("edge", 30)]
+	assert answer["probation"][0] == {
+		"name": "today",
+		"employee_name": "today",
+		"department": "Kho",
+		"date": today,
+		"days": 0,
+	}
+
+
+def test_the_contract_window_is_today_to_forty_five_days(workspace):
+	today = NOW.date()
+	answer = _upcoming(
+		workspace,
+		[
+			_employee("b", contract_end_date=today + timedelta(days=45)),
+			_employee("a", contract_end_date=today),
+			_employee("late", contract_end_date=today + timedelta(days=46)),
+			_employee("past", contract_end_date=today - timedelta(days=1)),
+		],
+	)
+	assert [(row["name"], row["days"]) for row in answer["contract"]] == [("a", 0), ("b", 45)]
+
+
+def test_the_joiners_are_this_month_and_the_next_fourteen_days(workspace):
+	answer = _upcoming(
+		workspace,
+		[
+			_employee("first", date_of_joining=date(2026, 12, 1)),
+			_employee("last month", date_of_joining=date(2026, 11, 30)),
+			_employee("soon", date_of_joining=date(2027, 1, 2)),
+			_employee("too far", date_of_joining=date(2027, 1, 3)),
+		],
+	)
+	assert [(row["name"], row["days"]) for row in answer["joiners"]] == [("first", -18), ("soon", 14)]
+
+
+def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
+	workspace.frappe.rows = []
+	assert workspace.upcoming() == {"probation": [], "contract": [], "joiners": []}
+	assert len(workspace.frappe.calls) == 3
+	for doctype, kwargs in workspace.frappe.calls:
+		assert doctype == "Employee"
+		assert ["status", "=", "Active"] in kwargs["filters"]
+		assert kwargs["limit_page_length"] == workspace.UPCOMING_LIMIT
+	assert [kwargs["fields"] for _, kwargs in workspace.frappe.calls] == [
+		list(workspace.PROBATION_FIELDS),
+		list(workspace.CONTRACT_FIELDS),
+		list(workspace.JOINER_FIELDS),
+	]
+	assert not {"date_of_birth", "birthday"} & _listed(workspace)

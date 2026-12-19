@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, PayrollMonths } from '../../types/hr'
+import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, PayrollMonths, Upcoming } from '../../types/hr'
 import { HrEmployees } from './employees'
 import { HrOverview } from './overview'
 import { HrPayroll } from './payroll'
@@ -15,6 +15,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrOverview: vi.fn(),
   useHrRequestSummary: vi.fn(),
   useHrAbsences: vi.fn(),
+  useHrUpcoming: vi.fn(),
   useHrRequests: vi.fn(),
   usePayrollMonths: vi.fn(),
   useHrEmployees: vi.fn(),
@@ -37,6 +38,7 @@ const summary: HrRequestSummary = {
   oldest_pending_days: 6,
 }
 const noAbsences: Absences = { today: [], upcoming: [] }
+const noUpcoming: Upcoming = { probation: [], contract: [], joiners: [] }
 
 describe('the overview', () => {
   const data: HrOverviewData = {
@@ -49,6 +51,7 @@ describe('the overview', () => {
   beforeEach(() => {
     vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
     vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer(noUpcoming))
   })
 
   it('counts what waits and links each card to its list', () => {
@@ -70,6 +73,10 @@ describe('the overview', () => {
 })
 
 describe('the overview, absences and pending types', () => {
+  beforeEach(() => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer(noUpcoming))
+  })
+
   const data: HrOverviewData = { requests_pending: 0, advances_pending: 0, employees_active: 1, latest_payroll_month: null }
   const away = (name: string, request_type: string | null, start_at: string, end_at: string) => ({ name, employee_name: name, request_type, start_at, end_at })
 
@@ -113,6 +120,45 @@ describe('the overview, absences and pending types', () => {
     page(<HrOverview />)
     expect(screen.getByRole('link', { name: 'Đơn từ chờ duyệt 0' })).toBeTruthy()
     expect(screen.getByText('Không có đơn nào chờ duyệt.')).toBeTruthy()
+  })
+})
+
+describe('the overview, upcoming dates', () => {
+  const data: HrOverviewData = { requests_pending: 0, advances_pending: 0, employees_active: 1, latest_payroll_month: null }
+  const due = (name: string, date: string, days: number) => ({ name: `HR-EMP-${name}`, employee_name: name, department: 'Kho - VET', date, days })
+
+  beforeEach(() => {
+    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
+    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
+    vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
+  })
+
+  it('lists the dates with a link to the employee, dd/mm and the days left, and hides empty groups', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(
+      answer<Upcoming>({
+        probation: [due('Nguyen Van A', '2026-12-19', 0), due('Tran Thi B', '2027-01-10', 22)],
+        contract: [],
+        joiners: [due('Le Van C', '2026-12-01', -18), due('Pham Thi D', '2026-12-28', 9)],
+      }),
+    )
+    page(<HrOverview />)
+    const panel = screen.getByRole('region', { name: 'Hạn sắp tới' })
+    expect(within(panel).queryByRole('list', { name: 'Hết hợp đồng' })).toBeNull()
+    expect(within(within(panel).getByRole('list', { name: 'Hết thử việc' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Nguyen Van A · Kho - VET19/12 · hôm nay',
+      'Tran Thi B · Kho - VET10/01 · còn 22 ngày',
+    ])
+    expect(within(within(panel).getByRole('list', { name: 'Người mới' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Le Van C · Kho - VET01/12',
+      'Pham Thi D · Kho - VET28/12 · sắp vào · còn 9 ngày',
+    ])
+    expect(within(panel).getByRole('link', { name: 'Nguyen Van A' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-Nguyen%20Van%20A')
+  })
+
+  it('says so when no date is coming up', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer(noUpcoming))
+    page(<HrOverview />)
+    expect(within(screen.getByRole('region', { name: 'Hạn sắp tới' })).getByText('Không có hạn nào trong 45 ngày tới.')).toBeTruthy()
   })
 })
 

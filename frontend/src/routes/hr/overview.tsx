@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
-import { HR_PATH, PAYROLL_STATUS_LABEL, deskList, statusLabel, useHrAbsences, useHrOverview, useHrRequestSummary, waitedLabel } from '../../lib/hr-api'
-import type { AbsenceRow, HrRequestSummary } from '../../types/hr'
+import { HR_PATH, PAYROLL_STATUS_LABEL, deskForm, deskList, statusLabel, useHrAbsences, useHrOverview, useHrRequestSummary, useHrUpcoming, waitedLabel } from '../../lib/hr-api'
+import type { AbsenceRow, HrRequestSummary, Upcoming, UpcomingRow } from '../../types/hr'
 import { Empty, Panel } from './table'
 
 const CARD = 'flex min-w-0 flex-col gap-1 rounded-card border border-line bg-surface p-4 text-fg no-underline hover:bg-selected'
@@ -12,6 +12,7 @@ export function HrOverview() {
   const query = useHrOverview()
   const summary = useHrRequestSummary()
   const absences = useHrAbsences()
+  const upcoming = useHrUpcoming()
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader title="Tổng quan" />
@@ -71,6 +72,9 @@ export function HrOverview() {
           </QueryState>
         </Panel>
       </div>
+      <Panel label="Hạn sắp tới">
+        <QueryState query={upcoming}>{(data) => <UpcomingGroups data={data} />}</QueryState>
+      </Panel>
     </div>
   )
 }
@@ -112,6 +116,50 @@ function AbsenceGroup({ title, rows, empty }: { title: string; rows: AbsenceRow[
         <Empty>{empty}</Empty>
       )}
     </>
+  )
+}
+
+/** "hôm nay", "còn 12 ngày"; a joiner of earlier this month is already in, so no count. */
+const daysLabel = (days: number): string => (days === 0 ? 'hôm nay' : days > 0 ? `còn ${days} ngày` : '')
+
+const UPCOMING_GROUPS: { key: keyof Upcoming; title: string; note?: string }[] = [
+  { key: 'probation', title: 'Hết thử việc' },
+  { key: 'contract', title: 'Hết hợp đồng' },
+  { key: 'joiners', title: 'Người mới', note: 'sắp vào' },
+]
+
+/** The groups of "Hạn sắp tới" that have rows, or one line when none has. */
+function UpcomingGroups({ data }: { data: Upcoming }) {
+  const groups = UPCOMING_GROUPS.filter(({ key }) => data[key].length)
+  if (!groups.length) return <Empty>Không có hạn nào trong 45 ngày tới.</Empty>
+  return (
+    <>
+      {groups.map(({ key, title, note }) => (
+        <div key={key}>
+          <GroupTitle>{title}</GroupTitle>
+          <ul aria-label={title} className="m-0 flex list-none flex-col p-0 text-[13.5px]">
+            {data[key].map((row) => (
+              <UpcomingItem key={row.name} row={row} note={row.days > 0 ? note : undefined} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function UpcomingItem({ row, note }: { row: UpcomingRow; note?: string }) {
+  const when = [formatDate(row.date).slice(0, 5), note, daysLabel(row.days)].filter(Boolean).join(' · ')
+  return (
+    <li className="flex flex-wrap justify-between gap-x-3 border-t border-divider px-4 py-2">
+      <span>
+        <a href={deskForm('employee', row.name)} className="font-medium text-fg underline-offset-2 hover:underline">
+          {row.employee_name}
+        </a>
+        {row.department ? <span className="text-muted">{` · ${row.department}`}</span> : null}
+      </span>
+      <span className="text-muted">{when}</span>
+    </li>
   )
 }
 

@@ -1,5 +1,5 @@
 import { useQuery, type Query } from '@vet/ui'
-import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, PayrollMonths } from '../types/hr'
+import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, PayrollMonths, Upcoming } from '../types/hr'
 
 /** The feature key of every screen of the space. */
 export const HR_FEATURE = 'hr.page'
@@ -12,6 +12,7 @@ export const HR_METHOD = {
   requests: `${API}.request_list`,
   requestSummary: `${API}.request_summary`,
   absences: `${API}.absences`,
+  upcoming: `${API}.upcoming`,
   payroll: `${API}.payroll_list`,
   employees: `${API}.employee_list`,
 } as const
@@ -66,6 +67,8 @@ export const useHrRequests = (status: string): Query<HrRequestRow[]> =>
 export const useHrRequestSummary = (): Query<HrRequestSummary> => useQuery(HR_METHOD.requestSummary, undefined)
 
 export const useHrAbsences = (): Query<Absences> => useQuery(HR_METHOD.absences, undefined)
+
+export const useHrUpcoming = (): Query<Upcoming> => useQuery(HR_METHOD.upcoming, undefined)
 
 /** "Dưới 1 ngày", "4 ngày": how long a pending request has waited. */
 export const waitedLabel = (days: number): string => (days < 1 ? 'Dưới 1 ngày' : `${days} ngày`)

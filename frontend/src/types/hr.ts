@@ -28,6 +28,26 @@ export interface Absences {
   upcoming: AbsenceRow[]
 }
 
+/** One employee with a date coming up: no pay, bank or personal field, no birthday. */
+export interface UpcomingRow {
+  name: string
+  employee_name: string
+  department: string | null
+  /** The date of the item (end of probation, end of contract, joining day). */
+  date: string
+  /** Days from today to `date`; negative for a joiner who started earlier this month. */
+  days: number
+}
+
+export interface Upcoming {
+  /** Probation that ends in the next 30 days and is not confirmed yet. */
+  probation: UpcomingRow[]
+  /** Contracts that end in the next 45 days. */
+  contract: UpcomingRow[]
+  /** Joined this month, or joining in the next 14 days. */
+  joiners: UpcomingRow[]
+}
+
 export interface HrRequestSummary {
   by_status: Record<string, number>
   /** Pending requests by type; type null is the one bucket of every health type for a person who may not see them. */
