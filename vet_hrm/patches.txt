@@ -14,3 +14,27 @@ vet_hrm.patches.lark_import_setup
 # --- hr reminders off (begin) ---
 vet_hrm.patches.turn_off_hr_reminders
 # --- hr reminders off (end) ---
+# --- payroll structure (begin) ---
+vet_hrm.patches.payroll_structure
+# --- payroll structure (end) ---
+# --- requests (begin) ---
+vet_hrm.patches.requests_setup
+# --- requests (end) ---
+# --- check-in (begin) ---
+vet_hrm.patches.checkin_setup
+# --- check-in (end) ---
+# --- workday engine (begin) ---
+vet_hrm.patches.attendance_setup
+# --- workday engine (end) ---
+# --- lark import and identity (begin) ---
+vet_hrm.patches.lark_profile_v2
+# --- lark import and identity (end) ---
+# --- lark identity permlevels (begin) ---
+vet_hrm.patches.lark_identity_permlevels
+# --- lark identity permlevels (end) ---
+# --- lark binding level (begin) ---
+vet_hrm.patches.lark_binding_level
+# --- lark binding level (end) ---
+# --- access and secrecy (begin) ---
+vet_hrm.patches.access_baseline
+# --- access and secrecy (end) ---

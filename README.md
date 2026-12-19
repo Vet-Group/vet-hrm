@@ -7,7 +7,7 @@ HRM and payroll of VET Group, a Frappe app on top of [frappe/hrms](https://githu
   monthly withholding on the 5-bracket schedule, family deductions and the 10% withholding for short contracts. Rules
   carry an effective date, so a later change is a new entry, not an edit.
 - `vet_hrm/setup.py`: at install, the Employee fields for dependants and the withholding commitment, and the salary
-  components for insurance, taxable income (a memo line kept out of totals and the ledger), PIT and overtime; and the
+  components for insurance, taxable income (a memo line kept out of totals and the ledger), PIT (withheld) and overtime; and the
   fields the Lark profile import matches and fills (below).
 
 hrms' own Income Tax Slab projects annual income and spreads the tax over the year; Vietnam withholds on each month's
@@ -20,6 +20,74 @@ hrms can e-mail every employee about colleagues' birthdays and work anniversarie
 these three reminders off once (at install, and by a patch on a site that had the app before), because a birthday is
 personal data. HR can turn them back on in HR Settings; a later migrate leaves them as HR set them.
 
+## Who reads pay and personal data
+
+`vet_hrm/access.py` writes the walls listed in `vet_hrm/access_fields.py`, by a patch, at install and after every
+migrate (hrms re-syncs its standard records on migrate, its Employee Self Service rules among them):
+
+- Roles `VET HR Viewer` (reads pay amounts, level 8) and `VET Payroll Payer` (bank fields, level 9), given to nobody
+  until the owner decides who reads pay and who pays.
+- The full permission rules of the pay DocTypes (Salary Slip, Salary Structure Assignment, Additional Salary, Payroll
+  Entry, Employee Advance, Leave Encashment, Employee Incentive, Retention Bonus, Arrear, Payroll Correction, Salary
+  Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. The same HR-only
+  rules cover the other DocTypes that hold pay or bank values: Employee Promotion, Employee Benefit Application, Claim
+  and Ledger, Employee Other Income, Job Offer, Full and Final Statement, Gratuity, the tax exemption declaration and proof
+  submission, and Bank Details Change Request. Travel Request, Appointment Letter and the external work history keep
+  the personal and pay values they copy or hold at levels 7 and 8. A test fails closed when an Employee field or a money
+  field of a DocType with an Employee link is neither listed nor declared public. The role Employee and Employee Self Service read
+  none of them (not even their own slip, benefit claim or bank change request until the self-service pages: employees
+  can no longer raise those requests in the desk), and no rule has the e-mail, share or import right. A later migrate puts back what HR changed in Role Permissions Manager.
+- Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
+  (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Level 7 also covers the preferred
+  e-mail (it copies the personal one), bio, reason for leaving and the education table. Amount fields leave list views
+  and standard filters; Employee phone and personal e-mail leave global search (rebuilt for Employee when that changes).
+- Release blockers outside this app (the contract allows no fix here): form history stays on and Frappe returns raw
+  Version data without field levels (https://github.com/Vet-Group/erp/issues/1421; an asynchronous scrub is not a
+  secrecy boundary and is not implemented); Employee copies the date of birth, phone and bio to `User.birth_date`,
+  `User.phone` and `User.bio` (level 0, User keeps its history), and ERPNext `get_contact_details` returns the phone and
+  e-mails of any Employee its caller may read at level 0, so the User Permission on Employee is part of the boundary; the hrms birthday and profile responses and the heatmap do not apply field levels.
+- Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
+  viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
+  reads Salary Slip although it is filed under Timesheet); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every
+  level (Employee: HR Manager), so a share-key link or any other user gets the standard layout, which hides the levels
+  they do not read. Global search drops the rows of a DocType whose personal field leaves it.
+- Settings: no payslip e-mail, payroll accounting entries not split per employee, no leave notification, no
+  share-key link in desk e-mails (`attach_view_link`); views of Salary Slip and Salary Structure Assignment are logged.
+- Guards: a Data Import is refused for the pay and bank DocTypes and Employee Grievance (its file would be kept in R2
+  and B2). An Employee Data Import is HR Manager only when it can carry a personal, pay or bank column (level 7 to 9,
+  child tables included): a Google Sheets URL always, a file when it has such a column, and again row by row while the
+  import runs (the file could be swapped after the check); a file with a `ctc` or bank column is refused for HR Manager
+  too, as every row would be. Employee keeps no pay or
+  bank value (`ctc`, bank fields): pay lives on the Salary Structure Assignment, and Employee is read by many roles, by
+  any code that loads it whole and through Version rows with no field levels.
+  hrms' Employee Promotion with a revised CTC and its Bank Details Change Request are refused for that reason.
+
+Check a site (read-only; prints counts, flags and role names, never a user):
+`bench --site <site> execute vet_hrm.access.inventory`. When nothing is wrong it records the day as the clean marker
+(`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager reads everything in
+Frappe: review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
+level 7, 8 or 9 beyond the roles listed for that level, and `version_history_open` for each holder DocType whose form
+history shows a level-0 reader values it cannot read (Employee): that keeps every site unclean, and the release blocked,
+until Vet-Group/erp#1421. It also reports `developer_mode_on` (an unexpected error then stores request bodies and local variables in Error Log)
+and `journal_signature_invalid` (the rollback journal fails its signature, e.g. after a restore with another site key:
+`apply` carries on and `revert` is refused), both as problems.
+
+Projects costing is unused at VET: the cost rates of Activity Cost and Timesheet Detail and the cost totals of Timesheet,
+Task and Project are listed at level 8 as defense in depth, but ERPNext's whitelisted `get_activity_cost` returns
+`costing_rate` to any user who may read an Activity Cost row. If Projects is ever used, override that method first:
+`inventory` reports `projects_costing_in_use` (a count of filled cost rates, never a value) and is not clean, so the
+clean marker and the salary import are blocked, while any cost rate is filled.
+
+Rollback: `bench --site <site> execute vet_hrm.access.revert` before pinning a release without this code (roles and
+settings stay). Before `apply` first changes a permission rule set, Property Setter, report role or print-format role,
+it keeps the previous rows (configuration only, no record values) in the app's Single
+`VET Access Journal` (System Manager read-only), signed with the site's encryption key. `revert` puts exactly those back, only in scopes the baseline manages and only
+where nobody changed the configuration since the last `apply` (it lists the ones it skips), and refuses the whole
+journal when its signature, a scope or a row does not check; it refuses when nothing was kept.
+
+Errors raised by the app are `vet_hrm.errors.VetHrmError`, whose message names DocTypes, record ids and field names
+only; `safe_error` turns any exception into one without its message.
+
 ## hrms settings the payroll needs
 
 Found on a throwaway site with hrms v16.61.0; set them on each site before the first payroll:
@@ -31,10 +99,85 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - The account "Payroll Payable" must have the account type Payable, or Payroll Entry refuses it.
 - In a structure, TNTT comes before TNCN, and its row keeps `do_not_include_in_accounts` (the component sets it; a row
   added before that keeps its old value, and the memo amount is then posted to the ledger).
+- TNCN and TNCN10 are posted to the ledger as real deductions: accounting sets their account per company (a payable
+  account for tax withheld), as for the insurance components.
 - Deductions computed from `base` turn off "Depends on Payment Days", or the structure does not save.
 - One structure per rule period: a component formula is only the default a structure copies when a component is
   picked. When `vn_pit.RULES` gets a new entry, ship a patch that updates the components and make a new structure and
   assignment from that date.
+
+## Payroll structure
+
+**Not production-ready.** Candidate statutory figures are not authorization to calculate pay. No reviewed payroll
+policy ships yet: `vn_payroll.VERIFIED_POLICIES` is empty. Structure creation and VET Salary Slip validation fail
+closed for an unverified period or a cleared/unverified region, including slips using previously stored formulas.
+The server-owned `vet_hrm_payroll_companies` site-config list defines covered companies; every slip in that scope
+is checked even if all structure/component labels change. Structure creation requires enrollment. Unrelated-company
+slips without VET components are unaffected. There is no test-mode bypass or user-settable approval flag. The tests
+explicitly inject bounded synthetic policies; green arithmetic tests do not verify law.
+
+- `vet_hrm/vn_payroll.py` separates reference candidates (with source/TODO comments) from reviewed, date-bounded
+  policies. `formulas`, `caps`, `contribution` and `evaluate` require a reviewed period and explicit region.
+- Region: `vn_payroll.PAYROLL_REGION` is the one setting: provisional region II, accounting to confirm (owner
+  decision 2026-12-18; the only workplace is in Nha Trang, region II under Decree 293/2025 Annex item 24, and the
+  owner wants the lowest lawful contribution; unchanged from 2027-01-01 under Decree 399/2026/ND-CP, whose Article 3.1
+  minimum wages are in `RULES`). It is the default of the slip field `custom_vn_payroll_region`, so queued Payroll Entry
+  slips get it, and of `make_structures`. The field default is written by the one-time patch: changing the region
+  later needs a patch that updates the field and new structures for the new region.
+- `vet_hrm/payroll/fields.py` defines `SLIP_FIELDS`, including `custom_vn_payroll_region`, and SSA amount fields at
+  level 8 without list/search exposure. `custom_vn_stage_code` supports attendance and insurance, not proof of the
+  legal tax regime: contract duration and residency must determine that regime before production use.
+- `payroll_structure` runs once as a patch and at install, not on every migrate. Repeating it preserves existing
+  component formulas and flags. It creates missing components without unverified insurance formulas and does not
+  create structures automatically. Submitted structures are left untouched.
+- After statutory and business-policy review, `payroll_structure.make_structures(company, day, region)` creates the
+  two date-and-region-specific structures. Existing structure formulas must match that period and region, and
+  incompatible component flags cause refusal rather than silently changing HR configuration. It currently works for January 2027 and region II only (the one entry of `VERIFIED_POLICIES`). Component accounts remain accounting's.
+- Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
+  Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
+  region must also reach every draft before validation**. The field default `PAYROLL_REGION` supplies it.
+- `vn_payroll.insured(...)`: official staff only, uninsured when 14 or more standard days are unpaid. The days of a
+  salary row that starts in the month count only with `joiner=True` (a new joiner); a later row, such as a raise, never
+  shortens the month. HR's flag wins either way.
+- Employer contributions and TNTT are memo lines, excluded from both totals and accounts. PIT (TNCN, TNCN10) is
+  withheld on the slip from January 2027 (accounting decision): a real deduction in the total deduction and the
+  ledger, so net pay is reduced by it; MISA AMIS only files the declarations. The monthly amount is the progressive
+  5-bracket table for a contract of 3 months or more, after the family deductions of 15,500,000 VND for the employee
+  and 6,200,000 VND per dependant (`custom_vn_dependants` of the Employee, 0 for everyone today), or a flat 10 % for
+  the others. The exempt parts already in the formulas (the cash lunch cap, the overtime within the legal limit) stay.
+  Accounting approves the formulas against the worked examples before 2027-12-28. On a site where PIT was a memo line,
+  the setup turns it into a real deduction only while its formula is still the shipped one: a formula HR edited is left
+  as it is, logged, and payroll refuses it. The validation recomputes and checks its amount.
+- One validation boundary runs on every covered slip save and submit (`refuse_unverified_payroll`): reviewed policy
+  for the period and region; structure company, exact earning and deduction order, component identity, empty
+  conditions, period formulas and flags; live Salary Component metadata; then the saved lines. Statutory deductions
+  (insurance, TNTT, TNCN, TNCN10, employer memo) are recomputed from the final earnings with the same context hrms
+  uses, so an Additional Salary that replaces one is refused. Approved earning, advance and clawback Additional
+  Salary stays allowed. A covered slip takes only VET components, one row each: hrms evaluates formulas against only
+  the last row of a repeated component.
+
+### Outstanding payroll requirements (release blockers, not dropped scope)
+
+- Insurance rates, caps, base salary and the regional minimum wages are read in primary sources for January 2027,
+  region II, and that one policy is verified (`vn_payroll.policy(date(2027, 1, 1), date(2027, 1, 31), (2,))`). From
+  2027-02-01 the occupational accident fund is 0.3 % (Decree 424/2026/ND-CP, until 2027-12-31, then 0.5 % again); that
+  period has its own `RULES` row and is **not** promoted, and a policy cannot span two rule rows. Laws 52/2026/QH16 and
+  53/2026/QH16 amend the social insurance and employment laws from 2027-03-01: re-check them before approving any month
+  from then. The 2028 base salary and minimum wages are unknown. Map the actual work location to a region.
+- Union member fee is not deducted until VET sets up a union in 2027. Then it is 0.5 % of the social insurance
+  salary, at most 10 % of the base salary (Decision 61/QD-TLD, from 2025-07-01, trade-union members of private companies).
+- Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
+  insufficient; non-resident withholding must not silently use resident rules.
+- Qualified cash-uniform exemption with the annual cap/pro-rata allowance is still missing. PCK must not be presumed
+  all uniform, but taxing the whole allowance is not an accepted replacement either; explicit qualifying inputs and
+  tracking are needed.
+- The access baseline integration and production queued-run orchestration are pending.
+
+Closed by owner decision (2026-12-18, accounting to reconfirm): no employee union fee is collected, so the app has no
+union-fee deduction. The employer union levy memo line (`KPCD_DN`) is separate and its rate stays TODO-verify.
+
+Historical parallel-run overrides, automatic mid-month splitting, filing and payment orchestration are outside this
+structure patch under the cutover plan; the requirements above are not.
 
 ## Lark profile import
 
@@ -67,7 +210,10 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    `vet_hrm_import_allowed` is set (every site, `vet_env` "test" too: a restore drill holds production data;
    only the test runner goes without it). A dump of the real Base goes
    to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same
-   dump changes nothing; a later dump updates what changed in Lark and never deletes.
+   dump changes nothing; a later dump updates what changed in Lark and never deletes. An apply also refuses a dump
+   older than 48 hours, and any dump from 2027-01-01 (the cutover: ERP becomes the master) unless site config
+   `vet_hrm_import_after_cutover` is set. An Employee update writes a Version row; an empty education cell in Lark
+   never clears the education rows of ERP.
 
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
@@ -117,8 +263,203 @@ Defaults decided for phase 1:
 Open for HR: the status of a transfer (`transfer_status`), whether contract files show salary (they stay out until
 then), and Lark companies beyond the three.
 
+## Lark import v2 and employee identity
+
+Allow-list version 3 (`vet_hrm/lark_fields.py`; the requests carry-over table 37 is in it too) adds the Lark user of each employee (table 19), the stage rules
+(table 1.5: official flag, tax method, standard-day reduction on the Employment Type), identity papers, addresses,
+hometown and social insurance (permlevel 7 like the dependants: HR Manager and HR User only), education, the work
+history (`internal_work_history`, one row per table 21 row), probation and confirmation dates, the resignation and the
+colleague who took over (`custom_handover_to`), the document kind of a contract, and every Sunday as the weekly day off
+in the holiday lists of the year and the next. The patch `lark_profile_v2` makes the fields; an import refuses to run
+without them. ERPNext's own fields stay ERPNext's: the import never writes `user_id`.
+
+- A run reports the fields it changed per record (`changed`, never a value) and what ERP holds but the dump no longer
+  has (`missing_from_dump`: listed, never deleted).
+- One run at a time per site: the import and `provision` share a lock, and a run that finds it taken fails at once.
+- An apply is refused (`personal_fields_open`) while a personal Employee field it writes (`PERSONAL_FIELDS` of
+  `lark_import`) is at a permlevel below 7: the standard ones get level 7 from the access baseline.
+- The nightly job on the ERP host dumps with the HRM Lark app: `--as bot` (lark-cli's tenant token).
+
+Identity: `vet_hrm.identity.employee_of(user)` is the Employee whose confirmed `user_id` is `user`, or None. Bind the
+active Employees once, after an import:
+
+    bench --site <site> execute vet_hrm.identity.provision --kwargs '{"dump_dir": "<dir>", "report_path": "<report.json>"}'
+
+then the same with `"apply": 1, "confirm": "<site>"` (site config `vet_hrm_import_allowed` as for the import). The
+dry-run lists in `planned` the employee ids it would bind, give a new User, permit and confirm: read it before the
+apply. The identity e-mail is the Lark user's e-mail when the dump carries one, else `company_email` (no domain list:
+staff use personal mailboxes); staff log in with the Lark button, which links by that e-mail. A new User gets no
+welcome mail and ERPNext may add the Employee role on bind; `user_id` comes with a User Permission on the Employee.
+Refused and listed by employee id: two e-mails that disagree (`email_mismatch`), no e-mail, an e-mail on two
+Employees, a disabled User, a User bound to another Employee, a User holding Administrator, System Manager, HR Manager
+or HR User (`user_privileged`). A bound `user_id` is never changed: a differing e-mail is listed as `drift` for HR. A
+`user_id` set by hand is listed in `needs_confirm` and confirmed only when its employee id is in `"confirm_manual":
+[...]`. The confirmation fields are at permlevel 6, which no role has a rule on (levels 7 to 9 belong to the access baseline). HR binds a joiner with the POST method
+`vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the
+same site flag as the import.
+## Requests and approvals
+
+Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 2026-12-31).
+
+- Leave on hrms **Leave Application**: Leave Types `Phép năm` and `Việc riêng có lương` (may go negative, like the
+  Base) and the leave without pay of the company (`Ốm đau`, `Con ốm`, `Thai sản`, `Không lương`, `Tạm hoãn HĐ`).
+  Custom fields `custom_request_type` and `custom_session` (morning or afternoon of a half day).
+- Every other request on **VET HR Request**: late, early, explanation, overtime (start/end), go-out, work from home,
+  business trip, training, health check, ordered work, resignation. The type rules live in **VET Request Type**,
+  seeded from the Base catalogue (table 37.2): group, approval chain, counts as workday, may use annual leave, công of
+  a session, voids punches, health type. HR edits a type in Desk; a later install keeps the edit.
+- **VET Salary Advance**: the amount sits at level 8; only the requester, HR and `VET HR Viewer` read it. No Version
+  rows, never in a list or a notification.
+- Who reads (`requests/approval.py`): a requester their own, an approver a request only while it waits on them, HR all;
+  an advance its requester, HR and `VET HR Viewer`. User Permissions on Employee do not decide this (the `employee`
+  link ignores them). Status and decision fields change only through the approval actions; a requester's text is
+  frozen once the request is sent; the công overrides are HR only (level 1); a health type carries no reason. HR may keep a note in **VET HR Request Health Note** (HR roles only, no Version
+  rows), so the request keeps its Version history of approver, override and decision changes without health text. A
+  named direct manager reads and lists a request only while it waits on their step; the board reads advances but
+  never writes them, and only HR files or edits for another employee.
+- `vet_hrm/identity.py` is a stand-in for the identity module of the Lark identity work (`employee_of`).
+
+Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).
+
+Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) accept POST only. The direct-manager
+step uses the Employee's leave approver or the nearest Department's first enabled leave approver, then falls back
+to HR. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
+as approved by them with the note "Same approver as the previous step" (a Version row per step); a later step that is
+not next to it still waits. Nobody approves their own request:
+a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.
+A record that was decided (approved or rejected) is cancelled, never deleted.
+The next deciders and the requester receive Frappe bell notices without amounts or reasons. Department approvers
+come from table 53 and HR's reviewed list: `set_department_approvers(path, apply=0)` previews a local JSON mapping of
+Department names to ordered user lists; `apply=1` saves it. A Saturday is a half workday and
+its afternoon is off: a paid leave may span Saturdays but is never a whole Saturday alone, and a Saturday half day is
+the morning. hrms deducts a whole day for every Saturday of a range except the one named as the half day, so name one
+as the half day (hrms keeps one half day per leave: each further Saturday of a range deducts a whole day).
+
+A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
+and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as hrms
+`total_leave_days`, together with the same Leave Type's leave next to it: touching, or only Sundays and holidays
+between). A Saturday half day is the morning. Asking again after an edit cancels every live approval of older details,
+so one stays live.
+Submitting the leave (the ledger entry) stays HR's step and needs an approval of its current details; it is refused on
+a day that carries Lark leave. `leave_awaiting_submit()` (GET, HR only) lists approved leave not yet submitted, by name
+and dates.
+
+Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
+
+- `month_requests(employee, month)`: dictionaries with `date`, `session`, `type`, `counts_as_workday`, `voids_punch`,
+  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime.
+- `month_overtime(employee, month)`: tuples `(date, day_minutes, night_minutes, day_type)`; night is 22:00–06:00,
+  day types are `NL` (public holiday), `CN` (Sunday), `NT` (other). The start date owns an overnight span.
+- `month_advances(employee, month)`: approved advance names, never amounts.
+
+At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
+It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
+February included; a request that ended before 2027-01-01 stays in the Base. It does not call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
+unchanged records; a carried record withdrawn or rejected in Lark (the same record, still in the dump) becomes
+Cancelled, while one missing from the dump is left as it is and listed as `missing_from_dump`. A dump is refused when a
+table holds another number of records than `_meta.json` says (a short copy) or no employee at all. A row ERP refuses
+is listed with its Lark record id under `skipped` (`request_refused`, `missing_dates`) and the rest is carried, in a
+dry-run too. The report holds only counts and record IDs.
+Run the confirmed carry-over on January 1 and reconcile it again on January 3, with HR checking unknown types and
+unmapped employee codes before payroll. The dump must use the current allow-list version and include table 37.
+ERP opens with the closing 2026 leave balance, so ERP deducts the carried January leave: a carried request of a leave
+type gets a Leave Application from January 1 (same Leave Type, end and half day), linked to it as its approval and
+submitted to the leave ledger. A rerun leaves it as it is; a date or type change in Lark cancels it (the ledger entry
+reverses) and submits a new one; a withdrawn, rejected or deleted Lark row cancels it and the carried request. A
+record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
+not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
+overlap; HR files it in ERP). A Lark half-day, short or long leave whose "use annual leave" cell is No is leave without pay: it is carried as the
+unpaid leave type and Leave Type, never deducted from annual leave. A full-day leave takes the first Saturday of its range as its morning half day. Late arrival and
+early leave using annual leave are carried as requests; the monthly leave close deducts 0.25 day for each, carried
+ones included. `overlaps_native_leave` lists carried records that overlap another Leave
+Application. An apply that fails with an unexpected error part way writes nothing.
+
+## Check-in and location data
+
+Staff check in on the hrms PWA. Notes for the data-protection impact assessment (Decree 13/2023):
+
+- Location data is read from the employee's phone only for a check-in and is sent to the VET ERP to check the geofence.
+  The PWA's map is shown by Google (Google Maps), so **Google is a recipient of the position** while the map loads.
+- Before the first location read the employee sees the notice `vet_hrm.checkin.consent_notice` (Vietnamese, version
+  `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement is stored once per employee and
+  notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
+- The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
+  button, or says the notice was already accepted and links to `/hrms`). The PWA itself is not patched.
+- No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
+  message gives the page's address, and only real check-ins by the employee earn công. `go_live` refuses while any
+  Active employee with a user has not agreed to the current notice version, so geolocation is enabled only after
+  everyone has.
+- HR onboarding checklist: a new joiner agrees on that page before they get the PWA login.
+- Coordinates are never stored.
+
+## Workday (công)
+
+From the cutover on 2027-01-01 staff check in on the ERP (hrms Employee Checkin) and the app computes each person's
+monthly workdays itself: hrms Attendance holds whole and half days only, the Lark rules give fractions such as 0.25 or
+0.4 of a session.
+
+- `vet_hrm/attendance/engine.py`, pure: the scoring of the Lark Base (schedule 1.8, score matrix 1.9, punches 35, day
+  and month totals 39.1 and 39.3). A punch is classified by its time only (the PWA's IN/OUT is ignored); only the first
+  valid punch of a morning or afternoon carries the session's score; approved requests excuse lateness, void punches
+  and add their own công; a day is capped at 1 (0.5 on a Saturday from 2026-11-01); the month is the days plus
+  holiday credit plus HR's extra, or HR's override.
+- `vet_hrm/attendance/calendar.py`: `standard_days("YYYY-MM")`, Monday to Friday plus half of each Saturday
+  (every Saturday whole before 2026-11), public holidays inside.
+- `VET HR Settings` (HR edits): the dated schedule (`VET Schedule Rule`) and score matrix (`VET Score Rule`), seeded
+  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap and
+  its start date, and `missed_time_rule`.
+- `VET Monthly Workday` (one per employee and month, child `VET Workday Day`): `month_total` and `locked` are what
+  payroll and leave read. HR Manager and HR User read every record; only HR Manager writes the extra công or the
+  override, each between 0 and the standard days of the month and with a reason (`adjustment_reason`). An employee
+  reads only their own (`has_permission` and `permission_query_conditions` of the app). A change of the total clears
+  the employee's confirmation.
+- Jobs: every night the current month is recomputed, and the previous one while it has records and is not locked
+  (queue `resolve`, one job per month). HR queues a recompute with the POST method
+  `vet_hrm.attendance.workday.recompute_month`; HR Manager locks a month with `vet_hrm.attendance.workday.lock`, which
+  recomputes it from today's data and locks it in one transaction, after which recompute and edits are refused. Each
+  lock is journaled as a Comment on the record, and `vet_hrm.attendance.workday.unlock(month, reason)` (HR Manager)
+  reopens a month and records the reason the same way. A recompute keeps HR's extra and override and saves nothing
+  that did not change. Calculation is refused unless System Settings has the time zone Asia/Ho_Chi_Minh.
+- Requests come from `vet_hrm.requests.api.month_requests(employee, month)`: approved request days with `date`,
+  `session` (Sáng, Chiều, Cả ngày), `type`, `counts_as_workday`, `voids_punch`, `uses_annual_leave` and `cong`. The
+  types "Đi trễ" and "Về sớm" excuse lateness and early leave. That module is its own pull request (the requests
+  module, #13): merge it before this one, otherwise a calculation is refused with a message that says so.
+
+Where the app differs from the Base on purpose:
+
+- `missed_time_rule` = Proportional (default): a matrix row flagged `deducts_beyond_missed_time` (late or early without
+  excuse, a forgotten punch on a worked day, an arrival in the 08:01-09:30 or 13:31-15:00 window) takes more công than
+  the time missed, which the Labour Code (Article 127) does not allow in place of discipline. Such a session is paid
+  for the time between its earliest and its latest valid punch inside it, and a schedule boundary never stands in for a
+  missing punch; a session with one punch gets the Base forgotten-punch score for the first `forgot_out_tolerance`
+  such sessions of the month and nothing beyond them, unless an approved explanation request (it voids the punches of
+  the session and pays its own công) covers it; with an annual-leave excuse the missed time is paid as leave. "Base matrix" restores the Base scores and is set only once HR and the owner sign the
+  matrix.
+- A punch on a public holiday earns nothing (the Base needed HR to tick it). Holiday credit counts each holiday date in
+  its own month, never a Sunday (a Sunday holiday gets a compensatory day in the Holiday List), and only dates the
+  person was employed; a Saturday holiday counts 0.5 from 2026-11-01.
+- Request công comes per day, so a request over several days no longer adds its whole công to each day.
+- Only a check-in the employee made themselves (`custom_vet_source` = self) at a certified location earns công; a
+  punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
+  Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch
+  outside the employment dates.
+- Check-ins must have trusted server provenance. The check-in module owns `custom_vet_source` (self/hr/import),
+  `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks only that employee's
+  month (the record is marked blocked with the count of such check-ins, and a month with a blocked record cannot be
+  locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
+- Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. Its current implementation intentionally
+  refuses: asynchronous GPS cleanup is not trusted ingress. Until the synchronous check-in route and legacy audit
+  land, these operations are blocked even if the custom fields exist. There is no setting bypass.
+- A public holiday and a paid request cannot credit the same date twice.
+
+Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.
+The combined check-in/request/access-baseline bench has not been verified. H3 holiday handling and the missing-punch
+assumption of scheduled start/end are provisional policy choices, not HR sign-off. This draft is not payroll-ready.
+
 ## Not covered yet
 
+- HR workspaces are not hidden from other users (Module Profile), there is no report of who viewed a payslip, and
+  Access Log rows of pay reports are not purged yet.
 - Cash lunch allowance before 2026-07-01: the old cap is not set in `vn_pit` (accounting to confirm), so the whole cash
   lunch of January to June is taxable in the formula.
 - Uniform, phone and other exempt allowances (company policy; the uniform cap for business expenses is 5 million VND

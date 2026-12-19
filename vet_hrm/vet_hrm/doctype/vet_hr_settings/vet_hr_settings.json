@@ -1,0 +1,98 @@
+{
+ "actions": [],
+ "creation": "2026-12-18 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "missed_time_rule",
+  "forgot_out_tolerance",
+  "column_break_caps",
+  "saturday_day_cap",
+  "saturday_cap_from",
+  "schedule_section",
+  "schedule_rules",
+  "score_section",
+  "score_rules"
+ ],
+ "fields": [
+  {
+   "default": "Proportional",
+   "description": "Proportional: buổi được tính theo thời gian làm thực tế (đúng luật, mặc định). Base matrix: giữ ma trận 1.9 của Lark, chỉ chọn khi HR và chủ doanh nghiệp đã ký duyệt ma trận.",
+   "fieldname": "missed_time_rule",
+   "fieldtype": "Select",
+   "label": "Cách tính khi đi trễ, về sớm, quên chấm",
+   "options": "Proportional\nBase matrix",
+   "reqd": 1
+  },
+  {
+   "default": "2",
+   "fieldname": "forgot_out_tolerance",
+   "fieldtype": "Int",
+   "label": "Số lần quên OUT được du di mỗi tháng",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_caps",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0.5",
+   "fieldname": "saturday_day_cap",
+   "fieldtype": "Float",
+   "label": "Công tối đa ngày thứ 7",
+   "precision": "3"
+  },
+  {
+   "default": "2026-11-01",
+   "fieldname": "saturday_cap_from",
+   "fieldtype": "Date",
+   "label": "Áp dụng công tối đa thứ 7 từ"
+  },
+  {
+   "fieldname": "schedule_section",
+   "fieldtype": "Section Break",
+   "label": "Giờ check IN OUT (1.8)"
+  },
+  {
+   "fieldname": "schedule_rules",
+   "fieldtype": "Table",
+   "label": "Giờ check",
+   "options": "VET Schedule Rule"
+  },
+  {
+   "fieldname": "score_section",
+   "fieldtype": "Section Break",
+   "label": "Công ghi nhận IN OUT (1.9)"
+  },
+  {
+   "fieldname": "score_rules",
+   "fieldtype": "Table",
+   "label": "Công ghi nhận",
+   "options": "VET Score Rule"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-19 00:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET HR Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "HR User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

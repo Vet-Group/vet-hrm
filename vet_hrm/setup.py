@@ -1,15 +1,17 @@
 """Install-time setup: the Employee fields and the salary components the Vietnamese payroll needs, and the fields the
 Lark profile import (`lark_import`) matches and fills.
 
-Safe to run again: it creates what is missing and leaves what exists. Accounts and salary structures stay per company
-and are set up by HR, not here.
+Safe to run again: create missing components without overwriting existing formulas or flags. Reviewed policies gate
+structure creation and payroll. Component accounts stay per company and are set by accounting, not here.
 """
 
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.permissions import add_permission, update_permission_property
 
-from vet_hrm import vn_pit
+from vet_hrm import checkin
+from vet_hrm.attendance import workday
+from vet_hrm.requests import leave_types
 
 EMPLOYEE_FIELDS = {
 	"Employee": [
@@ -71,49 +73,20 @@ LARK_FIELDS = {
 }
 PERMLEVEL_ROLES = ("HR Manager", "HR User")
 
-_LATEST = vn_pit.latest()
+_MEMO = {"do_not_include_in_total": 1, "do_not_include_in_accounts": 1}
 
-# name, abbr, type, extra fields. Insurance depends on the company's caps, so its formulas live in the salary
-# structure; the taxable income and tax formulas come from vn_pit. A structure uses either TNCN (contract of 3 months
-# or more) or TNCN10 (no contract or under 3 months), never both.
+# PIT (TNCN, TNCN10) is withheld on the slip from January 2027 (accounting decision): a real deduction that reduces net
+# pay and goes to the ledger; MISA AMIS only files the declarations. TNTT stays a memo line.
+# name, abbr, type, extra fields. The formulas come from `vn_payroll.formulas` (the latest rule period on the component,
+# the period of each structure on its rows); a component without one is entered by HR or the payroll run as Additional
+# Salary. A structure uses either TNCN (contract of 3 months or more) or TNCN10 (no contract or under 3 months).
 SALARY_COMPONENTS = (
-	("BHXH NLD", "BHXH", "Deduction", {}),
-	("BHYT NLD", "BHYT", "Deduction", {}),
-	("BHTN NLD", "BHTN", "Deduction", {}),
-	# A memo line: shown on the slip, out of the totals and out of the ledger. It must come before TNCN.
-	(
-		"Thu nhap tinh thue",
-		"TNTT",
-		"Deduction",
-		{
-			"do_not_include_in_total": 1,
-			"do_not_include_in_accounts": 1,
-			"amount_based_on_formula": 1,
-			"formula": vn_pit.taxable_formula(_LATEST),
-			"description": "Thu nhập tính thuế tháng, chỉ để xem; không cộng vào tổng, không hạch toán.",
-		},
-	),
-	(
-		"Thue TNCN",
-		"TNCN",
-		"Deduction",
-		{
-			"amount_based_on_formula": 1,
-			"formula": vn_pit.pit_formula(_LATEST),
-			"description": "Thuế TNCN theo biểu lũy tiến tháng, cho hợp đồng từ 3 tháng.",
-		},
-	),
-	(
-		"Thue TNCN 10%",
-		"TNCN10",
-		"Deduction",
-		{
-			"amount_based_on_formula": 1,
-			"formula": vn_pit.withholding_formula(),
-			"description": "Khấu trừ 10% cho người không ký hợp đồng hoặc hợp đồng dưới 3 tháng.",
-		},
-	),
+	("Luong theo cong", "LTC", "Earning", {"description": "Lương gross theo công tính lương."}),
 	("Phu cap an trua", "PCAN", "Earning", {"description": "Tiền ăn giữa ca trả bằng tiền."}),
+	("Phu cap nuoi con nho", "PCNC", "Earning", {}),
+	("Phu cap trach nhiem", "PCTN", "Earning", {}),
+	("Phu cap nha o", "PCNO", "Earning", {}),
+	("Phu cap khac", "PCK", "Earning", {}),
 	# Overtime and night work within the labour-law limits are exempt from 2026 (Law 109 Article 4 clause 8); only a
 	# part above the legal limit is taxable (Decree 253 Article 26 clause 3), so it is paid on its own component.
 	(
@@ -128,8 +101,80 @@ SALARY_COMPONENTS = (
 		"Earning",
 		{"description": "Phần tăng ca vượt mức luật cho phép: chịu thuế."},
 	),
+	(
+		"Tang ca thiet ke",
+		"TCTK",
+		"Earning",
+		{"description": "Tăng ca thiết kế tính theo sản phẩm: chịu thuế."},
+	),
+	("Cong tac chu nhat", "CTCN", "Earning", {"description": "Công tác Chủ nhật: chịu thuế."}),
+	# A month with a salary change: the part paid on the old salary row, entered by HR.
+	("Luong theo cong LS cu", "LTC_LSC", "Earning", {"description": "Phần lương theo dòng lương cũ."}),
+	("Phu cap an trua LS cu", "PCAN_LSC", "Earning", {"description": "Phần ăn trưa theo dòng lương cũ."}),
+	(
+		"Hoan phep va phat sinh",
+		"HPPS",
+		"Earning",
+		{"description": "Hoàn phép năm, thanh toán phát sinh, trợ cấp."},
+	),
+	("Thuong doanh thu thang", "TDT", "Earning", {}),
+	("Thuong doanh thu moc", "TDTM", "Earning", {}),
+	("Truy linh", "TRL", "Earning", {}),
+	("Thuong khac", "THK", "Earning", {}),
+	("Thuong KPI", "TKPI", "Earning", {}),
+	("Thuong 7", "T7", "Earning", {}),
+	("Thuong hieu suat", "THS", "Earning", {}),
+	("BHXH NLD", "BHXH", "Deduction", {}),
+	("BHYT NLD", "BHYT", "Deduction", {}),
+	("BHTN NLD", "BHTN", "Deduction", {}),
+	# A memo line: shown on the slip, out of the totals and out of the ledger. It must come before TNCN.
+	(
+		"Thu nhap tinh thue",
+		"TNTT",
+		"Deduction",
+		{
+			**_MEMO,
+			"description": "Thu nhập tính thuế tháng, chỉ để xem; không cộng vào tổng, không hạch toán.",
+		},
+	),
+	(
+		"Thue TNCN",
+		"TNCN",
+		"Deduction",
+		{
+			"is_income_tax_component": 1,
+			"description": "Thuế TNCN theo biểu lũy tiến tháng, cho hợp đồng từ 3 tháng; khấu trừ vào lương.",
+		},
+	),
+	(
+		"Thue TNCN 10%",
+		"TNCN10",
+		"Deduction",
+		{
+			"is_income_tax_component": 1,
+			"description": "Thuế 10% cho người không ký hợp đồng hoặc hợp đồng dưới 3 tháng; khấu trừ vào lương.",
+		},
+	),
+	("Tam ung luong", "TU", "Deduction", {}),
+	("Tam ung thuong", "TUT", "Deduction", {}),
+	("Truy thu", "TT", "Deduction", {}),
+	# The employer's insurance and union levy: memo lines, out of the totals and the ledger.
+	*(
+		(
+			name,
+			abbr,
+			"Deduction",
+			{**_MEMO, "description": "Phần công ty đóng, chỉ để xem; không trừ vào lương."},
+		)
+		for name, abbr in (
+			("BHXH DN", "BHXH_DN"),
+			("BHTNLD DN", "BHTNLD_DN"),
+			("BHYT DN", "BHYT_DN"),
+			("BHTN DN", "BHTN_DN"),
+			("KPCD DN", "KPCD_DN"),
+		)
+	),
 )
-
 
 # hrms e-mails every employee about a colleague's birthday or work anniversary (personal data) and holidays: off until
 # HR turns them back on in HR Settings.
@@ -148,6 +193,9 @@ def install():
 	# update=True puts the labels back if HR edited them.
 	create_custom_fields(EMPLOYEE_FIELDS, update=True)
 	create_custom_fields(LARK_FIELDS, update=True)
+	from vet_hrm import lark_import  # lark import and identity: its fields (it imports this module)
+
+	lark_import.install()
 	if frappe.flags.in_install == "vet_hrm":  # the app's own install, not a patch that runs install again
 		turn_off_reminders()
 	for role in PERMLEVEL_ROLES:
@@ -157,20 +205,16 @@ def install():
 		):
 			add_permission("Employee", role, permlevel=DEPENDANT_PERMLEVEL)
 			update_permission_property("Employee", role, DEPENDANT_PERMLEVEL, "write", 1)
-	for name, abbr, kind, extra in SALARY_COMPONENTS:
-		if frappe.db.exists("Salary Component", name):
-			continue
-		if frappe.db.exists("Salary Component", {"salary_component_abbr": abbr}):
-			# HR already uses this abbreviation for another component: leave theirs, the formulas need a rename.
-			frappe.log_error(f"vet_hrm: abbreviation {abbr} is taken, {name} not created", "vet_hrm setup")
-			continue
-		frappe.get_doc(
-			{
-				"doctype": "Salary Component",
-				"salary_component": name,
-				"salary_component_abbr": abbr,
-				"type": kind,
-				"depends_on_payment_days": 0,
-				**extra,
-			}
-		).insert(ignore_permissions=True)
+	# Payroll: custom fields, the components of SALARY_COMPONENTS, Payroll Settings and the salary structures.
+	from vet_hrm.patches import payroll_structure
+
+	payroll_structure.execute()
+	leave_types.install()  # requests: Leave Types, request types, Leave Application fields
+	checkin.install()  # check-in
+	# The working schedule and score matrix of the workday engine; a fresh install marks their patch done unrun.
+	workday.install()
+	# The walls around pay and personal data, last: they list the fields every step before made. A fresh install marks
+	# their patch done without running it.
+	from vet_hrm.access import apply
+
+	apply()
