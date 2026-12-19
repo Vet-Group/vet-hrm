@@ -1,6 +1,6 @@
 """The walls around pay and personal data, from the lists of `access_fields`.
 
-- `apply`: roles, the full permission rules of the pay DocTypes and Employee Grievance, field levels, list, filter and
+- `apply`: roles, the full permission rules of the pay DocTypes, Employee Grievance and Appraisal Cycle, field levels, list, filter and
   global-search flags, report roles (Custom Role), print format roles, settings and read tracking. Run by a patch, at install and after
   every migrate (hrms re-syncs its standard records on migrate); it writes only what differs.
 - `revert`: puts back the rules, Property Setters, report roles and print-format roles kept before `apply` first

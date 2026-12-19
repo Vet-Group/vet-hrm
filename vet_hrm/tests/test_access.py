@@ -514,6 +514,13 @@ class TestAccess(IntegrationTestCase):
 				"appraisees": [{"doctype": "Appraisee", "employee": self.other}],
 			}
 		)
+		self.assertEqual(
+			access.current_rules(A.APPRAISAL_CYCLE),
+			{
+				("HR Manager", 0, HR_MANAGER - {"submit", "cancel", "amend"}),
+				("HR User", 0, HR_USER - {"submit"}),
+			},
+		)
 		frappe.set_user(LIMITED)
 		self.assertFalse(frappe.has_permission(A.APPRAISAL_CYCLE, "read"))
 		self.assertFalse(frappe.has_permission(A.APPRAISAL_CYCLE, "read", doc=cycle))

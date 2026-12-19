@@ -220,7 +220,7 @@ OWN_RECORD_GRANTS = {("VET Salary Advance", "Employee", PAY)}
 # Employee keeps no pay or bank value: any reader of an Employee record reads its Version rows, which have no field
 # levels (`desk/form/load.get_versions`).
 # DocTypes whose Data Import is refused: the file of an import is kept (R2, then the B2 backups).
-IMPORT_REFUSED = tuple(doctype for doctype in FULL_RULES if doctype != APPRAISAL_CYCLE)  # no pay in a cycle
+IMPORT_REFUSED = FULL_RULES
 # An Employee import file may carry personal, pay or bank columns (these levels) only for this role.
 EMPLOYEE_IMPORT_ROLE = "HR Manager"
 EMPLOYEE_NO_VALUE = ("ctc", *FIELDS["Employee"][BANK])

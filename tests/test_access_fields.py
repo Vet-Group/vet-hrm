@@ -50,7 +50,7 @@ def test_both_save_guards_stay_hooked_and_declared():
 
 
 def test_every_pay_or_bank_doctype_refuses_a_data_import():
-	assert set(A.IMPORT_REFUSED) == set(A.FULL_RULES) - {A.APPRAISAL_CYCLE}
+	assert set(A.IMPORT_REFUSED) == set(A.FULL_RULES)
 
 
 def test_a_field_derived_from_the_birth_date_shares_its_level():
