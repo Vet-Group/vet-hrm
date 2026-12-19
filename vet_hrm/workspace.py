@@ -38,6 +38,16 @@ SPACE_ROLES = (*access_fields.HR, access_fields.VIEWER)
 ABSENCE_TYPES = tuple(t["request_type"] for t in rules.REQUEST_TYPES if t["leave_type"])
 UPCOMING_DAYS = 7
 ABSENCE_LIMIT = 100
+# Employee dates the "Hạn sắp tới" panel looks ahead to: a probation review and a contract renewal need weeks of notice
+# (they are decided with the manager), a new joiner only needs the next two weeks to prepare for.
+PROBATION_DAYS = 30
+CONTRACT_DAYS = 45
+JOINER_DAYS = 14
+UPCOMING_LIMIT = 100
+UPCOMING_BASE = ("name", "employee_name", "department")
+PROBATION_FIELDS = (*UPCOMING_BASE, "scheduled_confirmation_date")
+CONTRACT_FIELDS = (*UPCOMING_BASE, "contract_end_date")
+JOINER_FIELDS = (*UPCOMING_BASE, "date_of_joining")
 # A pending request that has waited longer than this is flagged (owner, 2026-12-19).
 OVERDUE = timedelta(days=3)
 
@@ -227,3 +237,43 @@ def employee_list(status: str = "Active", search: str = "", limit: int = MAX_LIM
 		order_by="employee_name asc",
 		limit_page_length=_limit(limit),
 	)
+
+
+def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict]:
+	"""Active employees matching `filters`, soonest first, with the one date of `fields` as `date` and `days` from today."""
+	rows = frappe.get_list(
+		EMPLOYEE,
+		filters=[["status", "=", "Active"], *filters],
+		fields=list(fields),
+		order_by=f"{fields[-1]} asc",
+		limit_page_length=UPCOMING_LIMIT,
+	)
+	for row in rows:
+		row["date"] = row.pop(fields[-1])
+		row["days"] = (row["date"] - today).days
+	return rows
+
+
+@frappe.whitelist(methods=["GET"])
+def upcoming() -> dict:
+	"""Probation reviews and contract ends that fall in the next days, and the joiners of this month and the next days."""
+	frappe.only_for(SPACE_ROLES)
+	today = frappe.utils.now_datetime().date()
+
+	def between(field: str, start, days: int) -> list:
+		return [[field, ">=", start], [field, "<=", today + timedelta(days=days)]]
+
+	return {
+		"probation": _upcoming(
+			PROBATION_FIELDS,
+			[
+				*between("scheduled_confirmation_date", today, PROBATION_DAYS),
+				["final_confirmation_date", "is", "not set"],
+			],
+			today,
+		),
+		"contract": _upcoming(CONTRACT_FIELDS, between("contract_end_date", today, CONTRACT_DAYS), today),
+		"joiners": _upcoming(
+			JOINER_FIELDS, between("date_of_joining", today.replace(day=1), JOINER_DAYS), today
+		),
+	}
