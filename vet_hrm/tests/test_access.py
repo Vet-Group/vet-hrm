@@ -734,6 +734,8 @@ class TestAccess(IntegrationTestCase):
 		self.assertFalse(frappe.get_meta("Employee").istable)
 		with patch.dict("vet_hrm.access.RESTRICTED_HISTORY", clear=True):
 			self.assertEqual(access.version_history_open().get("Employee"), True)
+		with patch("vet_hrm.access.pending", return_value=1):  # a Version still holds a restricted value
+			self.assertEqual(access.version_history_open().get("Employee"), True)
 		with (
 			patch("vet_hrm.lark_import._unrestricted_employee_readers", return_value=0),
 			patch.dict(frappe.local.conf, {"developer_mode": 0}),  # a bench for tests may run with it on
