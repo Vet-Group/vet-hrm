@@ -1,7 +1,10 @@
-"""Office shift setup and check-in refusal guards for the existing hrms app.
+"""Office shift setup, the location consent and go-live of check-in on the hrms app.
 
-Go-live remains blocked until a versioned contract permits synchronous coordinate
-sanitization and trusted provenance. No asynchronous cleanup certifies a punch.
+vet_erp certifies every Employee Checkin once this app registers `CHECKIN_LOCATION` in `vet_contract.py`
+(`vet_erp/vet_governance/checkin_location.py`): it measures the position against the offices and clears it, writes the
+three fields below, sets the time and refuses punching for a colleague, changing a stored row and deleting by anyone
+but HR Manager. This app adds no `validate` or `before_save` handler of its own on Employee Checkin. Until it
+registers, check-in stays closed (`hold`) and `go_live` and `assert_trusted_ingress` refuse.
 """
 
 from datetime import date
@@ -9,8 +12,10 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-from frappe.utils import get_datetime, get_url, getdate, now_datetime
-from vet_erp.contract.guards import save_guard
+from frappe.utils import getdate, now_datetime
+from vet_erp.contract.checkin import IngressMissing, assert_location_ingress
+
+from vet_hrm import vet_contract
 
 SHIFT = "VET Hanh chinh"
 LOCATION = "DD01"
@@ -28,7 +33,6 @@ SHIFT_TYPE = {
 }
 MOBILE = "allow_employee_checkin_from_mobile_app"
 GEOLOCATION = "allow_geolocation_tracking"
-HR_ROLES = frozenset({"HR Manager", "HR User"})
 CONSENT = "VET Checkin Consent"
 CONSENT_PAGE = "/dong-y-cham-cong"  # vet_hrm/www: where an employee agrees to the notice
 # Bump the version when the notice changes: everyone is asked again.
@@ -38,9 +42,12 @@ NOTICE = (
 	"nơi chấm công. Bản đồ trong ứng dụng do Google hiển thị, nên Google cũng nhận được vị trí của bạn trong lúc "
 	"bản đồ tải. Nếu không đồng ý, bạn không chấm công được và không có công."
 )
-INGRESS_BLOCKED = "Chưa có đường nhận chấm công đáng tin cậy: chưa mở chấm công và chưa tính công tháng được."
-VOID_REASON = "vet_checkin_void_reason"  # frappe.flags key `void` sets for the delete guard
-# Level 1 of Employee Checkin: the Employee role reads it and only HR writes it, so a person cannot mark a punch valid.
+INGRESS_BLOCKED = (
+	"vet_hrm chưa đăng ký CHECKIN_LOCATION (vị trí văn phòng) với vet_erp: chưa mở chấm công và chưa tính công "
+	"tháng được."
+)
+# The three fields a `CHECKIN_LOCATION` registration names (distance, ok, source): vet_erp writes them, and wants them
+# read only at level 1 with the source offering `vet_erp.contract.checkin.SOURCES`.
 FIELDS = {
 	"Employee Checkin": [
 		{
@@ -138,9 +145,10 @@ def assign_all(apply: int = 0, start: str | None = None) -> dict:
 	return report
 
 
-def go_live(apply: int = 0, geolocation: int = 1) -> dict:
-	"""Open mobile check-in (with the geofence unless `geolocation=0`); refuses while the location is not set up."""
-	problems = [INGRESS_BLOCKED]
+def go_live(apply: int = 0) -> dict:
+	"""Open mobile check-in with geolocation (vet_erp refuses a punch without a position); refuses while vet_erp does
+	not certify check-ins for this app or the office is not set up."""
+	problems = [blocked] if (blocked := ingress_problem()) else []
 	if not frappe.db.exists("Shift Type", SHIFT):
 		problems.append(_("Thiếu Shift Type {0}").format(SHIFT))
 	place = frappe.db.get_value(
@@ -148,7 +156,7 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	)
 	if not place:
 		problems.append(_("Thiếu Shift Location {0}").format(LOCATION))
-	elif geolocation and not (place.latitude and place.longitude and place.checkin_radius > 0):
+	elif not (place.latitude and place.longitude and place.checkin_radius > 0):
 		problems.append(_("Shift Location {0} cần vĩ độ, kinh độ và bán kính").format(LOCATION))
 	assigned = set(
 		frappe.get_all(
@@ -175,7 +183,7 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	report = {
 		"apply": int(apply),
 		"problems": problems,
-		"settings": {MOBILE: 1, GEOLOCATION: int(bool(geolocation))},
+		"settings": {MOBILE: 1, GEOLOCATION: 1},
 		"active_without_assignment": unassigned,
 	}
 	if apply:
@@ -185,13 +193,22 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	return report
 
 
+def ingress_problem() -> str | None:
+	"""Why a check-in is not certified yet, None when it is: this app registers no `CHECKIN_LOCATION`, or vet_erp's
+	hooks, the registration or its fields are not in place in this process."""
+	if not getattr(vet_contract, "CHECKIN_LOCATION", None):
+		return _(INGRESS_BLOCKED)
+	try:
+		assert_location_ingress()
+	except IngressMissing as error:
+		return str(error)
+	return None
+
+
 def assert_trusted_ingress() -> None:
-	"""Fail closed until synchronous sanitization, provenance guards and legacy-row audit exist."""
-	frappe.throw(_(INGRESS_BLOCKED))
-
-
-def _is_hr() -> bool:
-	return frappe.session.user == "Administrator" or bool(HR_ROLES & set(frappe.get_roles()))
+	"""Fail closed while `ingress_problem` names a problem."""
+	if blocked := ingress_problem():
+		frappe.throw(blocked)
 
 
 def _is_hr_manager() -> bool:
@@ -234,60 +251,8 @@ def give_consent(version: str) -> dict:
 	return {"version": NOTICE_VERSION, "given": True}
 
 
-@save_guard
-def refuse_punch_for_others(doc, method=None):
-	"""Before the insert: until the trusted ingress exists, only HR Manager inserts a punch, never a certified one."""
-	_refuse_certification(doc)
-	if not _is_hr_manager():
-		frappe.throw(_("Chưa mở chấm công: chỉ HR Manager được thêm lần chấm công."), frappe.PermissionError)
-
-
-@save_guard
-def refuse_punch_change(doc, method=None):
-	"""A punch of the session user's own employee uses the current server time; nobody retypes who, when or which way."""
-	_refuse_certification(doc)
-	if doc.is_new():
-		own = frappe.db.get_value("Employee", doc.employee, "user_id") == frappe.session.user
-		if own and doc.time and abs((get_datetime(doc.time) - now_datetime()).total_seconds()) > 120:
-			frappe.throw(
-				_("Chấm công của chính mình phải dùng giờ hiện tại của máy chủ."), frappe.PermissionError
-			)
-		if own and frappe.db.get_value(CONSENT, doc.employee, "notice_version") != NOTICE_VERSION:
-			frappe.throw(
-				_(
-					"Chưa đồng ý thông báo về vị trí và Google: không chấm công được. Hãy đồng ý tại {0}."
-				).format(get_url(CONSENT_PAGE)),
-				frappe.PermissionError,
-			)
-		return
-	previous = frappe.db.get_value(
-		"Employee Checkin", doc.name, ["employee", "time", "log_type"], as_dict=True
-	)
-	if previous and (
-		doc.employee != previous.employee
-		or get_datetime(doc.time) != get_datetime(previous.time)
-		or doc.log_type != previous.log_type
-	):
-		frappe.throw(
-			_("Không được đổi nhân viên, giờ hay chiều của lần chấm công; sửa công qua yêu cầu đã duyệt."),
-			frappe.PermissionError,
-		)
-	if not _is_hr():
-		frappe.throw(_("Không được sửa lần chấm công đã lưu."), frappe.PermissionError)
-
-
-@save_guard
-def refuse_punch_delete(doc, method=None):
-	"""Only HR Manager deletes a punch, through `void`, which brings the reason."""
-	if not _is_hr_manager() or not frappe.flags.get(VOID_REASON):
-		frappe.throw(
-			_("Chỉ HR Manager được xoá lần chấm công, bằng vet_hrm.checkin.void kèm lý do."),
-			frappe.PermissionError,
-		)
-
-
 def void(name: str, reason: str) -> None:
-	"""Delete a punch; the reason stays as a Comment on its Employee. Plain Python, not whitelisted."""
+	"""Delete a punch and keep the reason as a Comment on its Employee. Plain Python, not whitelisted."""
 	reason = (reason or "").strip()
 	if not reason:
 		frappe.throw(_("Cần ghi lý do xoá lần chấm công."))
@@ -296,36 +261,8 @@ def void(name: str, reason: str) -> None:
 	punch = frappe.db.get_value("Employee Checkin", name, ["employee", "log_type", "time"], as_dict=True)
 	if not punch:
 		frappe.throw(_("Không có lần chấm công {0}").format(name))
-	frappe.flags[VOID_REASON] = reason
-	try:
-		frappe.delete_doc("Employee Checkin", name)
-	finally:
-		frappe.flags.pop(VOID_REASON, None)
+	frappe.delete_doc("Employee Checkin", name)  # vet_erp lets HR Manager delete a check-in
 	frappe.get_doc("Employee", punch.employee).add_comment(
 		"Comment",
 		_("Đã xoá lần chấm công {0} ({1}, {2}): {3}").format(name, punch.log_type, punch.time, reason),
 	)
-
-
-@save_guard
-def refuse_coordinates(doc, method=None):
-	"""Until synchronous sanitization is available, never persist a phone's position."""
-	if doc.latitude or doc.longitude or doc.geolocation:
-		frappe.throw(
-			_("Chưa lưu được tọa độ: chấm công có tọa độ bị chặn cho tới khi có bước làm sạch đồng bộ.")
-		)
-
-
-def _refuse_certification(doc):
-	fields = ("custom_vet_source", "custom_vet_location_ok", "custom_vet_distance_m")
-	if doc.is_new():
-		if any(doc.get(field) not in (None, "", 0) for field in fields):
-			frappe.throw(
-				_("Ghi trực tiếp không được xác nhận nguồn hay vị trí chấm công."), frappe.PermissionError
-			)
-		return
-	previous = frappe.db.get_value("Employee Checkin", doc.name, list(fields), as_dict=True)
-	if not previous:
-		frappe.throw(_("Không kiểm tra được xác nhận của lần chấm công."), frappe.PermissionError)
-	if any((doc.get(field) or 0) != (previous.get(field) or 0) for field in fields):
-		frappe.throw(_("Không được đổi xác nhận đã lưu của lần chấm công."), frappe.PermissionError)
