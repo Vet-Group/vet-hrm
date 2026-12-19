@@ -158,6 +158,15 @@ def go_live(apply: int = 0) -> dict:
 		problems.append(_("Thiếu Shift Location {0}").format(LOCATION))
 	elif not (place.latitude and place.longitude and place.checkin_radius > 0):
 		problems.append(_("Shift Location {0} cần vĩ độ, kinh độ và bán kính").format(LOCATION))
+	# A row written while vet_erp did not certify check-ins may carry forged source or location fields, and workday
+	# counting would trust them once go-live passes. shortcut: any row blocks, also a re-go-live after `hold`; tell
+	# certified rows apart (creation after the registration) if HR needs to re-open with rows kept.
+	if stored := frappe.db.count("Employee Checkin"):
+		problems.append(
+			_(
+				"Đang có {0} lượt chấm công ghi trước khi ERP xác nhận vị trí; HR xem và xoá (void) trước"
+			).format(stored)
+		)
 	assigned = set(
 		frappe.get_all(
 			"Shift Assignment",
