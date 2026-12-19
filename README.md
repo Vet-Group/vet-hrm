@@ -41,9 +41,11 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Level 7 also covers the preferred
   e-mail (it copies the personal one), bio, reason for leaving and the education table. Amount fields leave list views
   and standard filters; Employee phone and personal e-mail leave global search (rebuilt for Employee when that changes).
-- Release blockers outside this app (the contract allows no fix here): form history stays on and Frappe returns raw
-  Version data without field levels (https://github.com/Vet-Group/erp/issues/1421; an asynchronous scrub is not a
-  secrecy boundary and is not implemented); Employee copies the date of birth, phone and bio to `User.birth_date`,
+- Form history stays on (the audit trail), and Frappe returns raw Version data without field levels. `RESTRICTED_HISTORY`
+  of `vet_contract.py` (contract 1.20, Vet-Group/erp#1421) lists the pay, bank and personal fields: vet_erp moves their
+  old and new values, and those of every field above level 0 of a registered DocType, out of the Version in the save
+  that makes it. A holder DocType that is not registered keeps its raw history and the inventory reports it.
+- Release blockers outside this app (the contract allows no fix here): Employee copies the date of birth, phone and bio to `User.birth_date`,
   `User.phone` and `User.bio` (level 0, User keeps its history), and ERPNext `get_contact_details` returns the phone and
   e-mails of any Employee its caller may read at level 0, so the User Permission on Employee is part of the boundary; the hrms birthday and profile responses and the heatmap do not apply field levels.
 - Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
@@ -67,8 +69,8 @@ Check a site (read-only; prints counts, flags and role names, never a user):
 (`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager reads everything in
 Frappe: review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
 level 7, 8 or 9 beyond the roles listed for that level, and `version_history_open` for each holder DocType whose form
-history shows a level-0 reader values it cannot read (Employee): that keeps every site unclean, and the release blocked,
-until Vet-Group/erp#1421. It also reports `developer_mode_on` (an unexpected error then stores request bodies and local variables in Error Log)
+history shows a level-0 reader values it cannot read (a holder with `track_changes` that `RESTRICTED_HISTORY` does not
+cover: none while every holder is registered). It also reports `developer_mode_on` (an unexpected error then stores request bodies and local variables in Error Log)
 and `journal_signature_invalid` (the rollback journal fails its signature, e.g. after a restore with another site key:
 `apply` carries on and `revert` is refused), both as problems.
 

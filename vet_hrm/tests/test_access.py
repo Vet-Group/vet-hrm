@@ -4,7 +4,6 @@ database (no controller): what is under test is who reads them, not how hrms com
 import io
 import json
 import re
-import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -713,10 +712,8 @@ class TestAccess(IntegrationTestCase):
 		self.assertFalse(any(log.success for log in logs))
 		self.assertIn("HR Manager only", json.dumps(logs, default=str))
 
-	# Vet-Group/erp#1421: Frappe's form history returns raw Version data with no field levels; vet_hrm keeps the audit
-	# trail (track_changes on) and the contract allows no fix here. Remove the decorator when the synchronous restricted
-	# history lands: the test must then pass.
-	@unittest.expectedFailure
+	# Frappe's form history returns raw Version data with no field levels: vet_erp (contract 1.20) takes the entries of
+	# `RESTRICTED_HISTORY` and of every field above level 0 out of the Version in the save that makes it.
 	def test_a_level_0_reader_gets_no_old_personal_value_from_the_form_history(self):
 		old_phone, old_address = fake_phone(), fake_words()
 		employee = frappe.get_doc("Employee", self.mine)
@@ -732,16 +729,13 @@ class TestAccess(IntegrationTestCase):
 
 	def test_inventory_prints_counts_only_and_keeps_the_marker(self):
 		out = io.StringIO()
-		# Until Vet-Group/erp#1421 the form history of Employee stays open, so no site is clean: that blocks release.
-		with redirect_stdout(io.StringIO()):
-			report = access.inventory()
-		self.assertEqual(report["version_history_open"].get("Employee"), True)
-		self.assertIn("version_history_open", report["problems"])
-		self.assertIsNone(access.clean_on())
-		# The rest of the clean path, with that one gate set aside.
+		# Employee is registered for restricted history, so its form history is closed; a holder that is not stays open.
+		self.assertEqual(access.version_history_open(), {})
+		self.assertFalse(frappe.get_meta("Employee").istable)
+		with patch.dict("vet_hrm.access.RESTRICTED_HISTORY", clear=True):
+			self.assertEqual(access.version_history_open().get("Employee"), True)
 		with (
 			patch("vet_hrm.lark_import._unrestricted_employee_readers", return_value=0),
-			patch("vet_hrm.access.version_history_open", return_value={}),
 			patch.dict(frappe.local.conf, {"developer_mode": 0}),  # a bench for tests may run with it on
 			redirect_stdout(out),
 		):
