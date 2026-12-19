@@ -514,6 +514,17 @@ accounting voucher from the imported sheet, so there is no voucher file.
   `PCTN`; every other earning is in "Phụ cấp khác"), and where a clawback (`TT`) should show (now only in the total of
   deductions).
 
+## Workspace space "Nhân sự"
+
+The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with four screens: overview, requests,
+payroll months and employees. The screens are in `frontend/` and are compiled into the Workspace shell when the erp image
+is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
+sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
+a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
+`tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
+has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
+`npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
+
 ## Not covered yet
 
 - HR workspaces are not hidden from other users (Module Profile), there is no report of who viewed a payslip, and

@@ -1,0 +1,41 @@
+{
+  "name": "vet-hrm-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The screens of the HR space of the Workspace (ADR-14). They are compiled into the Workspace shell of the erp repository when the image is built; this folder only checks them and writes the space's data.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "node scripts/erp-tsconfig.js && tsc --noEmit -p tsconfig.erp.json",
+    "test": "vitest run",
+    "build": "node scripts/emit-space.mjs",
+    "check:versions": "node scripts/check-versions.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "26.6.3",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vet/ui": "https://github.com/Vet-Group/vet-ui/releases/download/v0.1.10/vet-ui-0.1.10.tgz",
+    "@vitejs/plugin-react": "6.1.1",
+    "eslint": "9.39.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "frappe-react-sdk": "1.17.1",
+    "globals": "17.13.0",
+    "jsdom": "30.1.1",
+    "nuqs": "2.10.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-router-dom": "7.18.8",
+    "swr": "2.5.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.71.0",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}
