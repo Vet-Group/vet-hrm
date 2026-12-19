@@ -152,6 +152,17 @@ def month_overtime(employee: str, month) -> list[tuple]:
 	return rows
 
 
+def month_advance_amounts(month) -> list[dict]:
+	"""Approved salary advances dated in the month, of everyone: employee, kind and amount. Pay data, for the payroll run."""
+	first, last = R.month_bounds(month)
+	return frappe.get_all(
+		ADVANCE,
+		filters={"status": R.APPROVED, "advance_date": ["between", [first, last]]},
+		fields=["employee", "kind", "amount"],
+		order_by="advance_date asc, name asc",
+	)
+
+
 def month_advances(employee: str, month) -> list[str]:
 	"""Names of the approved salary advances dated in the month (the amount stays with the record)."""
 	first, last = R.month_bounds(month)

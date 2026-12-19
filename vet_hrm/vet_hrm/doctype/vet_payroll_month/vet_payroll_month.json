@@ -1,0 +1,114 @@
+{
+ "actions": [],
+ "autoname": "field:month",
+ "creation": "2026-12-19 14:00:00.000000",
+ "description": "Một tháng lương: khoá công, chuẩn bị đầu vào, lập phiếu lương, duyệt, nộp phiếu và chuyển khoản. Chỉ ghi số lượng và mã, không ghi số tiền.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "month",
+  "company",
+  "column_break_status",
+  "status",
+  "payroll_entry",
+  "section_run",
+  "month_days",
+  "column_break_run",
+  "report"
+ ],
+ "fields": [
+  {
+   "fieldname": "month",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tháng (YYYY-MM)",
+   "reqd": 1,
+   "set_only_once": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Công ty",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Trạng thái",
+   "options": "Draft\nCông locked\nInputs ready\nSlips drafted\nPublished\nConfirmed\nPaid\nClosed",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "payroll_entry",
+   "fieldtype": "Link",
+   "label": "Payroll Entry",
+   "options": "Payroll Entry",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "section_run",
+   "fieldtype": "Section Break",
+   "label": "Kết quả các bước"
+  },
+  {
+   "fieldname": "month_days",
+   "fieldtype": "Float",
+   "label": "Ngày công chuẩn của tháng",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_run",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "report",
+   "fieldtype": "Small Text",
+   "label": "Báo cáo bước gần nhất",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Số lượng và mã nhân viên theo từng lý do; không có số tiền."
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-19 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Payroll Month",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "month",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "month",
+ "track_changes": 1
+}
