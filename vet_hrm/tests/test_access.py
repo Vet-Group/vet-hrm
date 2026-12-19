@@ -784,6 +784,17 @@ class TestAccess(IntegrationTestCase):
 		access.apply()
 		self.assertEqual((access.properties_that_differ(), access.report_roles_that_differ()), ([], []))
 
+	def test_inventory_reports_the_org_chart_left_on_for_every_employee(self):
+		frappe.db.set_single_value("HR Settings", "show_org_chart_to_all_employees", 1)
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertEqual(report["settings_differ"], ["HR Settings.show_org_chart_to_all_employees"])
+		self.assertIn("settings_differ", report["problems"])
+		self.assertIsNone(access.clean_on())
+		access.apply()
+		self.assertEqual(access.settings_that_differ(), [])
+		self.assertEqual(frappe.db.get_single_value("HR Settings", "show_org_chart_to_all_employees"), 0)
+
 	def test_inventory_blocks_while_a_cost_rate_is_filled_and_prints_the_count_only(self):
 		out = io.StringIO()
 		with redirect_stdout(io.StringIO()):

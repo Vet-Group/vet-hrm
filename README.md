@@ -56,6 +56,7 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   level (Employee: HR Manager), so a share-key link or any other user gets the standard layout, which hides the levels
   they do not read. Global search drops the rows of a DocType whose personal field leaves it.
 - Settings: no payslip e-mail, payroll accounting entries not split per employee, no leave notification, no
+  org chart or profile page of other employees for the role Employee (`show_org_chart_to_all_employees`), no
   share-key link in desk e-mails (`attach_view_link`); views of Salary Slip and Salary Structure Assignment are logged.
 - Guards: a Data Import is refused for the pay and bank DocTypes and Employee Grievance (its file would be kept in R2
   and B2). An Employee Data Import is HR Manager only when it can carry a personal, pay or bank column (level 7 to 9,
