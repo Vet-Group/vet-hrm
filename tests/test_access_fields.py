@@ -22,7 +22,13 @@ def test_no_employee_role_reads_a_pay_report():
 
 def test_employee_keeps_no_pay_or_bank_value():
 	assert set(A.EMPLOYEE_NO_VALUE) == {"ctc", *A.FIELDS["Employee"][A.BANK]}
-	assert set(A.FULL_RULES) == {*A.PAY_DOCTYPES, *A.EXTRA_PAY_DOCTYPES, A.BANK_REQUEST, A.GRIEVANCE}
+	assert set(A.FULL_RULES) == {
+		*A.PAY_DOCTYPES,
+		*A.EXTRA_PAY_DOCTYPES,
+		A.BANK_REQUEST,
+		A.GRIEVANCE,
+		*A.OWN_PAY_DOCTYPES,
+	}
 
 
 def test_both_save_guards_stay_hooked_and_declared():
@@ -43,9 +49,21 @@ def test_both_save_guards_stay_hooked_and_declared():
 
 
 def test_every_pay_or_bank_doctype_refuses_a_data_import():
-	assert set(A.IMPORT_REFUSED) == {*A.PAY_DOCTYPES, *A.EXTRA_PAY_DOCTYPES, A.BANK_REQUEST, A.GRIEVANCE}
+	assert set(A.IMPORT_REFUSED) == set(A.FULL_RULES)
 
 
 def test_a_field_derived_from_the_birth_date_shares_its_level():
 	pii = A.FIELDS["Employee"][A.PII]
 	assert {"date_of_birth", "date_of_retirement"} <= set(pii)
+
+
+def test_imported_pay_sits_at_the_pay_and_bank_levels_for_its_own_readers():
+	# The account of an employee: HR Manager and the payer, no HR User and no viewer, every field at the bank level.
+	assert A.OWN_ROLES[A.EMPLOYEE_BANK] == ("HR Manager", A.PAYER)
+	assert set(A.OWN_ROLES[A.EMPLOYEE_BANK]) == set(A.LEVEL_ROLES[A.BANK])
+	assert A.FIELDS[A.EMPLOYEE_BANK] == {A.BANK: ("bank", "bank_account_no", "account_holder")}
+	# A closed month: HR and the viewer read it, every value of a line at the pay level, read views logged.
+	assert A.OWN_ROLES[A.PAYSLIP] == (*A.HR, A.VIEWER)
+	assert A.FIELDS[A.PAYSLIP_LINE] == {A.PAY: ("value",)}
+	assert A.PAYSLIP in A.TRACK_VIEWS
+	assert A.PAYSLIP in A.FULL_RULES and A.PAYSLIP_LINE not in A.FULL_RULES  # a child has no rules of its own

@@ -71,6 +71,8 @@ REQUIRED = ("employee_number", "first_name", "gender", "date_of_birth", "date_of
 HALF_SATURDAY_FROM = date(2026, 11, 1)
 # A dump holding fewer records of a table than this is empty or cut: the Base has staff.
 MIN_RECORDS = {F.EMPLOYEES: 1}
+# A pay dump without a salary row would cancel every assignment the import made.
+PAY_MIN_RECORDS = {F.HISTORY: 1}
 EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")  # only shapes ERPNext accepts
 PHONE = re.compile(r"[0-9 +_\-,.*#()]{1,20}")  # what Frappe accepts in a Phone field
 SUNDAY = "Chủ nhật"
@@ -79,18 +81,26 @@ SUNDAY = "Chủ nhật"
 # ---------------------------------------------------------------- dump and config
 
 
-def load_dump(path) -> dict:
+def load_dump(path, pay: bool = False) -> dict:
 	"""The records of every allow-listed table by table id, `dumped_at`, the number of dropped fields and the
 	allow-listed fields Lark did not know when the dump was made (`ignored_fields`, by table id). A dump whose record
-	counts differ from `_meta.json`, or that holds fewer than `MIN_RECORDS`, is refused."""
+	counts differ from `_meta.json`, or that holds fewer than `MIN_RECORDS`, is refused. `pay`: a pay dump
+	(`PAY_FIELDS`); a profile dump is never taken for one, nor the other way round."""
 	root = Path(path)
 	meta_file = root / "_meta.json"
 	if not meta_file.is_file():
 		raise ValueError("the dump has no _meta.json")
 	meta = json.loads(meta_file.read_text(encoding="utf-8"))
-	if meta.get("allow_list_version") != F.VERSION:
+	allow, version = (F.PAY_FIELDS, F.PAY_VERSION) if pay else (F.ALLOW, F.VERSION)
+	if bool(meta.get("pay")) != pay:
 		raise ValueError(
-			f"the dump was made with allow-list version {meta.get('allow_list_version')}, not {F.VERSION}"
+			"the folder holds a pay dump, not a profile dump"
+			if meta.get("pay")
+			else "the folder holds a profile dump, not a pay dump"
+		)
+	if meta.get("allow_list_version") != version:
+		raise ValueError(
+			f"the dump was made with allow-list version {meta.get('allow_list_version')}, not {version}"
 		)
 	dumped_at = moment(meta.get("dumped_at"))
 	if not dumped_at:
@@ -99,7 +109,7 @@ def load_dump(path) -> dict:
 	if not isinstance(counts, dict):
 		raise ValueError("_meta.json has no record counts: dump again")
 	tables, dropped = {}, 0
-	for table_id, allowed in F.ALLOW.items():
+	for table_id, allowed in allow.items():
 		file = root / f"{table_id}.json"
 		if not file.is_file():
 			raise ValueError(f"the dump has no {table_id}.json")
@@ -127,10 +137,9 @@ def load_dump(path) -> dict:
 				}
 			)
 		tables[table_id] = records
-		if len(records) < MIN_RECORDS.get(table_id, 0):
-			raise ValueError(
-				f"{table_id}.json holds fewer than {MIN_RECORDS[table_id]} records: the dump is cut"
-			)
+		minimum = (PAY_MIN_RECORDS if pay else MIN_RECORDS).get(table_id, 0)
+		if len(records) < minimum:
+			raise ValueError(f"{table_id}.json holds fewer than {minimum} records: the dump is cut")
 	ignored = {
 		table_id: sorted(names) for table_id, names in (meta.get("ignored_fields") or {}).items() if names
 	}

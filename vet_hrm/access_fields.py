@@ -45,7 +45,14 @@ EXTRA_PAY_DOCTYPES = (
 	"Employee Tax Exemption Proof Submission",
 )
 BANK_REQUEST = "Bank Details Change Request"
-FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE)
+# vet_hrm's own DocTypes of imported pay: a closed month of the Base as it was paid (a viewer reads it, nobody edits it),
+# and the bank account of an employee, off Employee (only HR Manager and the payer read it, at level 9).
+PAYSLIP, PAYSLIP_LINE, EMPLOYEE_BANK = "VET Lark Payslip", "VET Lark Payslip Line", "VET Employee Bank"
+OWN_ROLES = {PAYSLIP: (*HR, VIEWER), EMPLOYEE_BANK: ("HR Manager", PAYER)}
+OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK)
+# A closed Lark month is written by the import only (no permission check): nobody creates, edits or deletes one.
+READ_ONLY = (PAYSLIP,)
+FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, *OWN_PAY_DOCTYPES)
 
 FIELDS = {
 	"Employee": {
@@ -198,6 +205,9 @@ FIELDS = {
 	"Project": {PAY: ("total_costing_amount", "gross_margin", "per_gross_margin")},
 	# The amount of an advance on pay (vet_hrm's own DocType: the field is at level 8 in its definition).
 	"VET Salary Advance": {PAY: ("amount",)},
+	# Imported pay (`vet_hrm.lark_pay_import`): every line of a month, and the account of an employee.
+	PAYSLIP_LINE: {PAY: ("value",)},
+	EMPLOYEE_BANK: {BANK: ("bank", "bank_account_no", "account_holder")},
 }
 
 # (DocType, role, level) the inventory does not report: the role reads and writes the level on its own record only,
@@ -207,7 +217,7 @@ OWN_RECORD_GRANTS = {("VET Salary Advance", "Employee", PAY)}
 # Employee keeps no pay or bank value: any reader of an Employee record reads its Version rows, which have no field
 # levels (`desk/form/load.get_versions`).
 # DocTypes whose Data Import is refused: the file of an import is kept (R2, then the B2 backups).
-IMPORT_REFUSED = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE)
+IMPORT_REFUSED = FULL_RULES
 # An Employee import file may carry personal, pay or bank columns (these levels) only for this role.
 EMPLOYEE_IMPORT_ROLE = "HR Manager"
 EMPLOYEE_NO_VALUE = ("ctc", *FIELDS["Employee"][BANK])
@@ -256,4 +266,4 @@ SETTINGS = {
 	("System Settings", "attach_view_link"): 0,
 }
 
-TRACK_VIEWS = ("Salary Slip", "Salary Structure Assignment")
+TRACK_VIEWS = ("Salary Slip", "Salary Structure Assignment", PAYSLIP)
