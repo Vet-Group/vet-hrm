@@ -134,6 +134,11 @@ class TestPayrollStructure(IntegrationTestCase):
 			)
 			component.save(ignore_permissions=True)
 
+	def setUp(self):
+		super().setUp()
+		frappe.db.savepoint("payroll_structure_test")
+		self.addCleanup(frappe.db.rollback, save_point="payroll_structure_test")
+
 	@staticmethod
 	def _restore_region(value):
 		frappe.db.set_value("Custom Field", "Salary Slip-custom_vn_payroll_region", "default", value)
@@ -188,16 +193,18 @@ class TestPayrollStructure(IntegrationTestCase):
 		frappe.db.set_value(
 			"Salary Component", "Luong theo cong", {"formula": "base", "depends_on_payment_days": 1}
 		)
-		for setup in (payroll_structure.execute, install):
-			setup()
-			self.assertEqual(
-				tuple(
-					frappe.db.get_value(
-						"Salary Component", "Luong theo cong", ["formula", "depends_on_payment_days"]
-					)
-				),
-				("base", 1),
-			)
+		# Saving a changed Custom Field makes `updatedb` commit, which would drop the test's savepoint and keep its writes.
+		with patch.object(frappe.db, "updatedb"):
+			for setup in (payroll_structure.execute, install):
+				setup()
+				self.assertEqual(
+					tuple(
+						frappe.db.get_value(
+							"Salary Component", "Luong theo cong", ["formula", "depends_on_payment_days"]
+						)
+					),
+					("base", 1),
+				)
 
 	def test_structure_creation_refuses_incompatible_hr_flags_without_rewriting(self):
 		name = "Luong theo cong"
@@ -505,8 +512,8 @@ class TestPayrollStructure(IntegrationTestCase):
 			{
 				"doctype": "Employee",
 				"first_name": f"Payroll Test {i:02d}",
-				# Unique per call: the class shares one transaction, so the payroll entry test's people are still there,
-				# and a site naming Employees by their number would make a second VHPT-000 a duplicate.
+				# Unique per call: people an earlier run committed are still on a reused site, and a site naming
+				# Employees by their number would make a second VHPT-000 a duplicate.
 				"employee_number": f"VHPT-{i:03d}-{frappe.generate_hash(length=6)}",
 				"gender": "Female" if i % 2 else "Male",
 				"date_of_birth": date(1990, 1, 1),
