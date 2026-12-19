@@ -289,9 +289,12 @@ class TestApply(LarkImportCase):
 		self.assertEqual([(r.adjustment_type, r.leaves_to_adjust) for r in adjustment], [("Reduce", 1)])
 		self.assert_report_has_no_personal_value()
 
+		# Accounting set the dependants count in ERP: a later run never resets it to the Base's value.
+		frappe.db.set_value("Employee", "NV-T001", "custom_vn_dependants", 3, update_modified=False)
 		before = counts()
 		again = self.apply()
 		self.assertEqual(counts(), before)
+		self.assertEqual(frappe.db.get_value("Employee", "NV-T001", "custom_vn_dependants"), 3)
 		self.assertEqual(again["errors"], 0)
 		for step, result in again["steps"].items():
 			self.assertEqual(set(result) - {"unchanged"}, set(), step)
