@@ -316,10 +316,14 @@ then the same with `"apply": 1, "confirm": "<site>"` (site config `vet_hrm_impor
 dry-run lists in `planned` the employee ids it would bind, give a new User, permit and confirm: read it before the
 apply. The identity e-mail is the Lark user's e-mail when the dump carries one, else `company_email` (no domain list:
 staff use personal mailboxes); staff log in with the Lark button, which links by that e-mail. A new User gets no
-welcome mail and ERPNext may add the Employee role on bind; `user_id` comes with a User Permission on the Employee.
+welcome mail and ERPNext may add the Employee role on bind; `user_id` comes with one User Permission on the Employee
+for every DocType and with `hide_descendants` (Employee is a tree: without it the permission reaches every report below):
+that is what `vet_erp` counts as bound before it grants the Employee SSO role. A bound Employee whose permission
+differs (scoped to a DocType, without `hide_descendants`, a duplicate) is corrected in place on the next apply.
 Refused and listed by employee id: two e-mails that disagree (`email_mismatch`), no e-mail, an e-mail on two
 Employees, a disabled User, a User bound to another Employee, a User holding Administrator, System Manager, HR Manager
-or HR User (`user_privileged`). A bound `user_id` is never changed: a differing e-mail is listed as `drift` for HR. A
+or HR User (`user_privileged`), a User holding an Employee User Permission on another Employee
+(`employee_permission_elsewhere`; never deleted here). A bound `user_id` is never changed: a differing e-mail is listed as `drift` for HR. A
 `user_id` set by hand is listed in `needs_confirm` and confirmed only when its employee id is in `"confirm_manual":
 [...]`. The confirmation fields are at permlevel 6, which no role has a rule on (levels 7 to 9 belong to the access baseline). HR binds a joiner with the POST method
 `vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the

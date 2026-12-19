@@ -9,7 +9,11 @@ self-service through `employee_of`.
   (enabled, no welcome mail; staff log in with the Lark button, which links by e-mail), sets `user_id` with
   `create_user_permission` (a User Permission limits the user to their own Employee) and stamps
   `custom_vn_user_confirmed_on`. It refuses an e-mail on two Employees, a disabled User, a User bound to another
-  Employee and a User holding Administrator, System Manager, HR Manager or HR User, and lists them by employee id.
+  Employee, a User holding another Employee User Permission and a User holding Administrator, System Manager,
+  HR Manager or HR User, and lists them by employee id.
+- The one Employee User Permission of a bound user is what `vet_erp` calls bound (`employee_bound`): for every DocType
+  and with `hide_descendants` (Employee is a tree: without it the permission reaches every report below). A bound
+  Employee whose permission differs (scoped to a DocType, without `hide_descendants`, a duplicate) is corrected in place.
 - A bound `user_id` is never changed here: an identity e-mail that differs from it is listed as `drift`. A bound
   Employee missing its User Permission gets it (the Lark import refuses to run while an Employee-role user reads every
   profile). A `user_id` HR set by hand is listed in `needs_confirm` by employee id and confirmed only when the
@@ -191,6 +195,9 @@ def _bind_all(lark_emails: dict[str, str], only: str | None, confirm_manual: fro
 			if len(bound_to[row.user_id.lower()]) > 1:
 				report["refused"]["user_bound_elsewhere"].append(row.name)
 				continue
+			if _other_employee_permission(row.name, row.user_id):
+				report["refused"]["employee_permission_elsewhere"].append(row.name)
+				continue
 			if fix["confirm"] and row.name not in confirm_manual:
 				report["needs_confirm"].append(row.name)
 				fix["confirm"] = False
@@ -209,6 +216,8 @@ def _bind_all(lark_emails: dict[str, str], only: str | None, confirm_manual: fro
 			reason = "user_disabled"
 		elif enabled is not None and _privileged(address):
 			reason = "user_privileged"
+		elif _other_employee_permission(row.name, address):
+			reason = "employee_permission_elsewhere"
 		else:
 			create = enabled is None
 			report["to_bind"][row.name] = (address, create)
@@ -227,24 +236,56 @@ def _bind_all(lark_emails: dict[str, str], only: str | None, confirm_manual: fro
 
 
 def _permitted(employee: str, user: str) -> bool:
-	return any(
-		row.apply_to_all_doctypes or row.applicable_for == "Employee"
-		for row in frappe.get_all(
-			"User Permission",
-			{"allow": "Employee", "for_value": employee, "user": user},
-			["apply_to_all_doctypes", "applicable_for"],
+	"""What `vet_erp` accepts as bound (`employee_bound`): the user's only Employee User Permission, on `employee`, for
+	every DocType and without its reports."""
+	rows = frappe.get_all(
+		"User Permission",
+		{"allow": "Employee", "user": user},
+		["for_value", "apply_to_all_doctypes", "hide_descendants"],
+	)
+	return (
+		len(rows) == 1
+		and rows[0].for_value == employee
+		and bool(rows[0].apply_to_all_doctypes)
+		and bool(rows[0].hide_descendants)
+	)
+
+
+def _other_employee_permission(employee: str, user: str) -> bool:
+	"""An Employee User Permission of `user` on another Employee: the role would read it too, and `_permit` does not
+	delete what someone else granted."""
+	return bool(
+		frappe.db.exists(
+			"User Permission", {"allow": "Employee", "user": user, "for_value": ["!=", employee]}
 		)
 	)
 
 
+def _permit(employee: str, user: str) -> None:
+	"""Leave `user` with exactly one User Permission on `employee`, for every DocType and with `hide_descendants`: the
+	one that is already right, else the oldest one corrected in place, else a new one; duplicates are deleted."""
+	own = frappe.get_all(
+		"User Permission",
+		{"allow": "Employee", "user": user, "for_value": employee},
+		["name", "apply_to_all_doctypes", "hide_descendants"],
+		order_by="creation, name",
+	)
+	if not own:
+		add_user_permission("Employee", employee, user, ignore_permissions=True, hide_descendants=1)
+		return
+	keep = next((row for row in own if row.apply_to_all_doctypes and row.hide_descendants), own[0])
+	for row in own:
+		if row.name != keep.name:
+			frappe.delete_doc("User Permission", row.name, ignore_permissions=True, force=True)
+	permission = frappe.get_doc("User Permission", keep.name)
+	if not (permission.apply_to_all_doctypes and permission.hide_descendants) or permission.applicable_for:
+		permission.update({"apply_to_all_doctypes": 1, "applicable_for": None, "hide_descendants": 1})
+		permission.save(ignore_permissions=True)
+
+
 def _fix(employee: str, permit: bool, confirm: bool) -> None:
 	if permit:
-		add_user_permission(
-			"Employee",
-			employee,
-			frappe.db.get_value("Employee", employee, "user_id"),
-			ignore_permissions=True,
-		)
+		_permit(employee, frappe.db.get_value("Employee", employee, "user_id"))
 	if confirm:
 		frappe.db.set_value(
 			"Employee",
