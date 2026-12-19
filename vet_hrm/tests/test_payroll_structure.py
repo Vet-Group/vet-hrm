@@ -193,7 +193,9 @@ class TestPayrollStructure(IntegrationTestCase):
 		frappe.db.set_value(
 			"Salary Component", "Luong theo cong", {"formula": "base", "depends_on_payment_days": 1}
 		)
-		# Saving a changed Custom Field makes `updatedb` commit, which would drop the test's savepoint and keep its writes.
+		# Saving a changed Custom Field makes `updatedb` commit (its ALTER TABLE does too), which would drop the test's
+		# savepoint and keep its writes. The rollback does not clear the meta cache, so clear it again.
+		self.addCleanup(frappe.clear_cache, doctype="Salary Slip")
 		with patch.object(frappe.db, "updatedb"):
 			for setup in (payroll_structure.execute, install):
 				setup()
