@@ -342,8 +342,8 @@ Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 202
 - **VET Salary Advance**: the amount sits at level 8; only the requester, HR and `VET HR Viewer` read it. No Version
   rows, never in a list or a notification.
 - Who reads (`requests/approval.py`): a requester their own, an approver a request only while it waits on them, HR all;
-  an advance its requester, HR and `VET HR Viewer`. User Permissions on Employee do not decide this (the `employee`
-  link ignores them). Status and decision fields change only through the approval actions; a requester's text is
+  an advance its requester, HR and `VET HR Viewer`. A User Permission on Employee limits the link search of the `employee` field to the
+  requester's own Employee. Status and decision fields change only through the approval actions; a requester's text is
   frozen once the request is sent; the công overrides are HR only (level 1); a health type carries no reason. HR may keep a note in **VET HR Request Health Note** (HR roles only, no Version
   rows), so the request keeps its Version history of approver, override and decision changes without health text. A
   named direct manager reads and lists a request only while it waits on their step; the board reads advances but

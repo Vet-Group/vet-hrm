@@ -189,6 +189,7 @@ def wanted_properties() -> list[tuple[str, str | None, str, int]]:
 				if level == A.PII:
 					wanted.append((doctype, field, "in_global_search", 0))
 	wanted += [(doctype, None, "track_views", 1) for doctype in A.TRACK_VIEWS]
+	wanted += [(doctype, field, "ignore_user_permissions", 0) for doctype, field in A.NO_SEARCH_BYPASS]
 	return wanted
 
 

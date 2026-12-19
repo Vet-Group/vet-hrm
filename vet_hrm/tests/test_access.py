@@ -503,6 +503,61 @@ class TestAccess(IntegrationTestCase):
 			self.assertEqual(frappe.get_meta("Employee").get_field(field).permlevel, A.PII, field)
 		self.assertEqual(frappe.get_meta("Employee Education").get_field("school_univ").permlevel, A.PII)
 
+	def test_link_search_to_employee_keeps_the_user_permission_on_every_field_that_creates_a_record(self):
+		from frappe.desk.search import search_link
+
+		fields = (
+			("VET HR Request", "employee"),
+			("VET Salary Advance", "employee"),
+			("Employee Performance Feedback", "reviewer"),
+		)
+		other_number = frappe.db.get_value("Employee", self.other, "employee_number")
+		for doctype, field in fields:
+			self.assertFalse(
+				frappe.get_meta(doctype).get_field(field).ignore_user_permissions, (doctype, field)
+			)
+		self.assertEqual(access.properties_that_differ(), [])
+		frappe.set_user(LIMITED)
+		for doctype, field in fields:
+			with self.subTest(doctype=doctype, field=field):
+				kwargs = {"reference_doctype": doctype, "link_fieldname": field, "page_length": 100}
+				found = search_link("Employee", "", **kwargs)
+				self.assertEqual([row["value"] for row in found], [self.mine])
+				# A level-0 field of another Employee cannot be tested through the filter either.
+				found = search_link("Employee", "", filters={"employee_number": other_number}, **kwargs)
+				self.assertEqual(found, [])
+				# A request that asks to skip the User Permission is refused: no field here allows it.
+				with self.assertRaises(frappe.ValidationError):
+					search_link("Employee", "", ignore_user_permissions=1, **kwargs)
+		frappe.set_user(HR)  # HR has no User Permission and picks any Employee
+		for doctype, field in fields:
+			found = search_link(
+				"Employee",
+				"",
+				filters={"name": ["in", [self.mine, self.other]]},
+				reference_doctype=doctype,
+				link_fieldname=field,
+			)
+			self.assertEqual({row["value"] for row in found}, {self.mine, self.other}, (doctype, field))
+
+	def test_a_manager_with_a_user_permission_reads_the_request_that_waits_on_them(self):
+		from vet_hrm.requests import rules as R
+
+		request = raw_insert(
+			{
+				"doctype": "VET HR Request",
+				"employee": self.other,
+				"status": R.PENDING,
+				"waiting_on": R.QLTT,
+				"current_approver": LIMITED,
+			}
+		)
+		frappe.set_user(LIMITED)  # a bound Employee: one User Permission, on their own Employee
+		self.assertTrue(frappe.has_permission("VET HR Request", "read", doc=request))
+		self.assertEqual(
+			frappe.get_list("VET HR Request", filters={"name": request}, pluck="name"), [request]
+		)
+
 	def test_project_profitability_runs_only_for_hr(self):
 		from frappe.desk.query_report import get_report_doc
 

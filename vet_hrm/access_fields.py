@@ -210,6 +210,10 @@ FIELDS = {
 	EMPLOYEE_BANK: {BANK: ("bank", "bank_account_no", "account_holder")},
 }
 
+# Link fields to Employee of hrms that skip the User Permission, so a bound Employee could list every Employee through the
+# link search (it needs only the right to create the DocType). The baseline turns the flag off.
+NO_SEARCH_BYPASS = (("Employee Performance Feedback", "reviewer"),)
+
 # (DocType, role, level) the inventory does not report: the role reads and writes the level on its own record only,
 # which the DocType's `has_permission` hook enforces. The requester of a salary advance enters and reads their own amount.
 OWN_RECORD_GRANTS = {("VET Salary Advance", "Employee", PAY)}
