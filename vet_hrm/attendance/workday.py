@@ -405,7 +405,9 @@ def _is_hr(user: str) -> bool:
 
 def has_permission(doc, ptype=None, user=None) -> bool:
 	"""HR: every record. Anyone else: only the record of the Employee whose confirmed identity they are."""
-	from vet_hrm.identity import employee_of  # here: identity imports lark_import, which imports setup, which imports this
+	from vet_hrm.identity import (
+		employee_of,
+	)  # here: identity imports lark_import, which imports setup, which imports this
 
 	user = user or frappe.session.user
 	if not _is_hr(user) and (not doc.get("employee") or employee_of(user) != doc.get("employee")):
