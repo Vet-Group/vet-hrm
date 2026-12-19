@@ -27,6 +27,7 @@ def test_employee_keeps_no_pay_or_bank_value():
 		*A.EXTRA_PAY_DOCTYPES,
 		A.BANK_REQUEST,
 		A.GRIEVANCE,
+		A.APPRAISAL_CYCLE,
 		*A.OWN_PAY_DOCTYPES,
 	}
 

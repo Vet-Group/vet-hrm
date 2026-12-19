@@ -29,6 +29,9 @@ PAY_DOCTYPES = (
 	"Salary Withholding",
 )
 GRIEVANCE = "Employee Grievance"
+# The appraisees table lists employees with department, designation and branch, and the stock rule lets the role Employee
+# read every cycle: HR roles only.
+APPRAISAL_CYCLE = "Appraisal Cycle"
 # DocTypes whose permission rules vet_hrm writes in full: Custom DocPerm replaces every standard rule of a DocType, so
 # the role Employee (and Employee Self Service, which hrms re-adds on migrate) loses its read here.
 EXTRA_PAY_DOCTYPES = (
@@ -52,7 +55,7 @@ OWN_ROLES = {PAYSLIP: (*HR, VIEWER), EMPLOYEE_BANK: ("HR Manager", PAYER)}
 OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK)
 # A closed Lark month is written by the import only (no permission check): nobody creates, edits or deletes one.
 READ_ONLY = (PAYSLIP,)
-FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, *OWN_PAY_DOCTYPES)
+FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, APPRAISAL_CYCLE, *OWN_PAY_DOCTYPES)
 
 FIELDS = {
 	"Employee": {

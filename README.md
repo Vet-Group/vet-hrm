@@ -32,7 +32,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. The same HR-only
   rules cover the other DocTypes that hold pay or bank values: Employee Promotion, Employee Benefit Application, Claim
   and Ledger, Employee Other Income, Job Offer, Full and Final Statement, Gratuity, the tax exemption declaration and proof
-  submission, and Bank Details Change Request. Travel Request, Appointment Letter and the external work history keep
+  submission, and Bank Details Change Request. Appraisal Cycle has the same HR-only rules (its appraisees table lists
+  employees with department, designation and branch). Travel Request, Appointment Letter and the external work history keep
   the personal and pay values they copy or hold at levels 7 and 8. A test fails closed when an Employee field or a money
   field of a DocType with an Employee link is neither listed nor declared public. The role Employee and Employee Self Service read
   none of them (not even their own slip, benefit claim or bank change request until the self-service pages: employees
