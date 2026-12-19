@@ -503,6 +503,27 @@ class TestAccess(IntegrationTestCase):
 			self.assertEqual(frappe.get_meta("Employee").get_field(field).permlevel, A.PII, field)
 		self.assertEqual(frappe.get_meta("Employee Education").get_field("school_univ").permlevel, A.PII)
 
+	def test_the_role_employee_reads_no_appraisal_cycle_and_so_no_appraisee(self):
+		cycle = raw_insert(
+			{
+				"doctype": "Appraisal Cycle",
+				"cycle_name": f"Access {frappe.generate_hash(length=6)}",
+				"start_date": nowdate(),
+				"end_date": nowdate(),
+				"company": COMPANY,
+				"appraisees": [{"doctype": "Appraisee", "employee": self.other}],
+			}
+		)
+		frappe.set_user(LIMITED)
+		self.assertFalse(frappe.has_permission(A.APPRAISAL_CYCLE, "read"))
+		self.assertFalse(frappe.has_permission(A.APPRAISAL_CYCLE, "read", doc=cycle))
+		self.assertFalse(frappe.has_permission("Appraisee", "read", parent_doctype=A.APPRAISAL_CYCLE))
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_list(A.APPRAISAL_CYCLE, filters={"name": cycle})
+		frappe.set_user(HR)
+		self.assertTrue(frappe.has_permission(A.APPRAISAL_CYCLE, "read", doc=cycle))
+		self.assertEqual(frappe.get_list(A.APPRAISAL_CYCLE, filters={"name": cycle}, pluck="name"), [cycle])
+
 	def test_project_profitability_runs_only_for_hr(self):
 		from frappe.desk.query_report import get_report_doc
 
