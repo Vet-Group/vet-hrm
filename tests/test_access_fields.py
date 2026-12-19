@@ -31,6 +31,10 @@ def test_employee_keeps_no_pay_or_bank_value():
 	}
 
 
+def test_the_org_chart_is_not_shown_to_every_employee():
+	assert A.SETTINGS[("HR Settings", "show_org_chart_to_all_employees")] == 0
+
+
 def test_both_save_guards_stay_hooked_and_declared():
 	from vet_hrm import hooks, vet_contract
 

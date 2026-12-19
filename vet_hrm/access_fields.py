@@ -262,6 +262,9 @@ SETTINGS = {
 	("Payroll Settings", "email_salary_slip_to_employee"): 0,
 	("Payroll Settings", "process_payroll_accounting_entry_based_on_employee"): 0,
 	("HR Settings", "send_leave_notification"): 0,
+	# hrms ships it on and only a patch of existing sites turns it off: with it on, every Employee reads the company
+	# directory (name, manager, department, e-mail, leave status) through the org chart and the profile page.
+	("HR Settings", "show_org_chart_to_all_employees"): 0,
 	# With it on, a desk e-mail carries a Document Share Key link that opens the print view without a login.
 	("System Settings", "attach_view_link"): 0,
 }
