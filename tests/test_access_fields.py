@@ -44,3 +44,8 @@ def test_both_save_guards_stay_hooked_and_declared():
 
 def test_every_pay_or_bank_doctype_refuses_a_data_import():
 	assert set(A.IMPORT_REFUSED) == {*A.PAY_DOCTYPES, *A.EXTRA_PAY_DOCTYPES, A.BANK_REQUEST, A.GRIEVANCE}
+
+
+def test_a_field_derived_from_the_birth_date_shares_its_level():
+	pii = A.FIELDS["Employee"][A.PII]
+	assert {"date_of_birth", "date_of_retirement"} <= set(pii)
