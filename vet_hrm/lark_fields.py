@@ -273,7 +273,7 @@ PAYSLIP_LINES: dict[str, tuple[str, ...]] = {
 		"4M_LTT7-Lương OT 2 (manual)",
 		"2M_BHXH (manual)",
 		"2M_BHTN",
-		"2M_TL 2.4 (manual)",
+		"2M_TL 2.4 -Tổng lương (sau hoàn phép) (manual)",
 		"2M_Công 6-Công tính lương cho NS (paste)",
 		"2F_HR Chốt",
 	),
