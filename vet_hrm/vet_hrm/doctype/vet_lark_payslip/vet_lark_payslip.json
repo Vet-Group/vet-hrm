@@ -78,19 +78,15 @@
  "owner": "Administrator",
  "permissions": [
   {
-   "create": 1,
-   "delete": 1,
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "HR Manager",
-   "write": 1
+   "role": "HR Manager"
   },
   {
    "permlevel": 8,
    "read": 1,
-   "role": "HR Manager",
-   "write": 1
+   "role": "HR Manager"
   }
  ],
  "row_format": "Dynamic",

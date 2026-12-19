@@ -45,6 +45,7 @@ SSA = "Salary Structure Assignment"
 BANK = "Bank"
 KEY = lark_import.KEY
 DUMPS_APART = timedelta(hours=6)
+MAX_GONE_MIN = 3  # imported salary rows that may leave the dumps in one run; above it a tenth of them
 AMOUNTS = tuple(field for _, field in F.SALARY_COLUMNS)
 SSA_VALUES = (*AMOUNTS, "custom_vn_full_cong", "custom_vn_union_exempt")
 # Custom fields and DocTypes the import writes to: made by a patch, never inside the import's transaction.
@@ -56,7 +57,7 @@ def _structure_day():
 	return max(policy["from"] for policy in vn_payroll.VERIFIED_POLICIES)
 
 
-def _pay_problems(conf: dict, dump: dict, pay: dict) -> list[str]:
+def _pay_problems(conf: dict, dump: dict, pay: dict, plan: dict, allow_mass_cancel: bool) -> list[str]:
 	"""What an apply of the pay import needs besides the profile import's own conditions."""
 	problems = [f"pay dump: {problem}" for problem in lark_import.dump_problems(pay)]
 	if pay["ignored_fields"]:
@@ -76,6 +77,14 @@ def _pay_problems(conf: dict, dump: dict, pay: dict) -> list[str]:
 		for field in fields
 		if not frappe.get_meta(doctype).has_field(field)
 	]
+	known = [key for key in lark_import._known(SSA) if key.startswith(f"{F.HISTORY}:")]
+	gone = [key for key in known if key not in plan["present"]]
+	if len(gone) > max(MAX_GONE_MIN, len(known) // 10) and not allow_mass_cancel:
+		# A dump cut by row permissions, or of another Base, would cancel what was imported.
+		problems.append(
+			f"{len(gone)} of {len(known)} imported salary rows are in neither dump: the dump looks cut or wrong "
+			"(config allow_mass_cancel confirms a real deletion)"
+		)
 	if conf["company"] and (abbr := frappe.db.get_value("Company", conf["company"], "abbr")):
 		for regime in vn_payroll.STRUCTURES:
 			name = vn_payroll.structure_name(regime, _structure_day(), abbr, vn_payroll.PAYROLL_REGION)
@@ -122,11 +131,14 @@ def employee_banks(ctx: frappe._dict) -> None:
 			continue
 
 		def write(row=row, employee=employee) -> str:
-			values = {"bank_account_no": row["bank_account_no"], "account_holder": row["account_holder"]}
-			if row["bank_name"] and frappe.db.exists(BANK, row["bank_name"]):
-				values["bank"] = row["bank_name"]
-			elif row["bank_name"]:
-				lark_import._count(ctx, "employee_banks", "bank_not_found")
+			if row["bank_name"] and not frappe.db.exists(BANK, row["bank_name"]):
+				# Never an account beside the bank of an older dump: the record waits until the bank exists.
+				return "bank_not_found"
+			values = {
+				"bank": row["bank_name"] or None,
+				"bank_account_no": row["bank_account_no"],
+				"account_holder": row["account_holder"],
+			}
 			if not frappe.db.exists(A.EMPLOYEE_BANK, employee):
 				frappe.get_doc({"doctype": A.EMPLOYEE_BANK, "employee": employee, **values}).insert(
 					ignore_permissions=True
@@ -169,6 +181,15 @@ def _differs(doc, values: dict) -> list[str]:
 	return changed
 
 
+def _slip_since(employee: str, from_date) -> bool:
+	"""A Salary Slip of the employee starts on or after `from_date`: its assignment stays as it is."""
+	return bool(
+		frappe.db.exists(
+			"Salary Slip", {"employee": employee, "docstatus": ["<", 2], "start_date": [">=", from_date]}
+		)
+	)
+
+
 def assignments(ctx: frappe._dict) -> None:
 	known = lark_import._known(SSA)
 	for row in ctx.plan["assignments"]:
@@ -197,6 +218,8 @@ def assignments(ctx: frappe._dict) -> None:
 				)
 				return "skipped"
 			values = {
+				"employee": employee,
+				"company": company,
 				"salary_structure": structure,
 				"from_date": row["from_date"],
 				**{field: row[field] for field in SSA_VALUES},
@@ -206,6 +229,11 @@ def assignments(ctx: frappe._dict) -> None:
 				doc = frappe.get_doc(SSA, name)
 				if not (changed := _differs(doc, values)):
 					return "unchanged"
+				if _slip_since(doc.employee, doc.from_date):
+					ctx.report["skipped"].setdefault("assignments", []).append(
+						{"record": row[KEY], "reasons": ["slip_since_start"]}
+					)
+					return "blocked"
 				doc.cancel()
 				lark_import._changed(ctx, "assignments", row[KEY], changed)
 			# The key is unique: a cancelled assignment gives it up to the new one.
@@ -214,8 +242,6 @@ def assignments(ctx: frappe._dict) -> None:
 			doc = frappe.get_doc(
 				{
 					"doctype": SSA,
-					"employee": employee,
-					"company": company,
 					"currency": frappe.db.get_value("Salary Structure", structure, "currency"),
 					**values,
 					KEY: row[KEY],
@@ -237,10 +263,7 @@ def deleted_assignments(ctx: frappe._dict) -> None:
 			continue
 
 		def cancel(key=key, name=name) -> str:
-			employee, from_date = frappe.db.get_value(SSA, name, ["employee", "from_date"])
-			if frappe.db.exists(
-				"Salary Slip", {"employee": employee, "docstatus": ["<", 2], "start_date": [">=", from_date]}
-			):
+			if _slip_since(*frappe.db.get_value(SSA, name, ["employee", "from_date"])):
 				ctx.report["skipped"].setdefault("assignments_deleted", []).append(
 					{"record": key, "reasons": ["slip_since_start"]}
 				)
@@ -286,7 +309,8 @@ def payslips(ctx: frappe._dict) -> None:
 		lark_import._guarded(ctx, "payslips", row["key"], write)
 
 
-STEPS = (banks, employee_banks, assignments, deleted_assignments, payslips)
+# A row deleted and made again on the same day: the old assignment goes first, hrms allows one per day.
+STEPS = (banks, employee_banks, deleted_assignments, assignments, payslips)
 
 
 # ---------------------------------------------------------------- run
@@ -322,7 +346,10 @@ def _run(
 		raise ValueError("config.payslips_through must be a month as YYYY-MM")
 	conf = lark_map.config(data, dump["dumped_at"].astimezone(lark_map.TZ).date())
 	plan = lark_pay_map.plan(dump, pay, through)
-	problems = [*lark_import._problems(conf, confirm, dump), *_pay_problems(conf, dump, pay)]
+	problems = [
+		*lark_import._problems(conf, confirm, dump),
+		*_pay_problems(conf, dump, pay, plan, bool(data.get("allow_mass_cancel"))),
+	]
 	if apply and problems:
 		raise frappe.ValidationError("Lark pay import refused: " + "; ".join(problems))
 	report = {

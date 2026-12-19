@@ -205,6 +205,57 @@ class TestApply(PayImportCase):
 		# A row only one dump lacks is not a deletion.
 		self.assertEqual(summary["steps"]["assignments"].get("created", 0), 0)
 
+	def without_row(self, record_id: str) -> Path:
+		"""Dump again with a salary row gone from both dumps; the profile dump is replaced too."""
+		profile = copy.deepcopy(fake.TABLES)
+		profile[F.HISTORY] = [r for r in profile[F.HISTORY] if r["record_id"] != record_id]
+		pay = copy.deepcopy(fake_pay.TABLES)
+		pay[F.HISTORY] = [r for r in pay[F.HISTORY] if r["record_id"] != record_id]
+		self.dump = fake.write_dump(self.dump.parent / "profile2", profile)
+		return fake_pay.write_pay_dump(self.dump.parent / "pay2", pay)
+
+	def test_a_dump_that_loses_many_rows_is_refused_unless_the_deletion_is_confirmed(self):
+		self.apply()
+		pay = self.without_row("recHistTB1")
+		with patch.object(lark_pay_import, "MAX_GONE_MIN", 0):
+			with self.assertRaisesRegex(frappe.ValidationError, "in neither dump"):
+				self.apply_with(pay)
+			self.assertIn(B_ROW, self.ssas())
+			summary = self.run_pay(
+				{"company": COMPANY, "payslips_through": THROUGH, "allow_mass_cancel": 1},
+				pay=pay,
+				apply=1,
+				confirm=frappe.local.site,
+			)
+		self.assertEqual(summary["steps"]["assignments_deleted"], {"cancelled": 1})
+
+	def test_a_row_made_again_on_the_same_day_replaces_the_old_assignment(self):
+		self.apply()
+		profile = copy.deepcopy(fake.TABLES)
+		pay = copy.deepcopy(fake_pay.TABLES)
+		for tables in (profile, pay):
+			next(r for r in tables[F.HISTORY] if r["record_id"] == "recHistTB1")["record_id"] = "recHistTB9"
+		self.dump = fake.write_dump(self.dump.parent / "profile2", profile)
+		summary = self.apply_with(fake_pay.write_pay_dump(self.dump.parent / "pay2", pay))
+		self.assertEqual(summary["errors"], 0, self.report_text())
+		self.assertEqual(summary["steps"]["assignments_deleted"], {"cancelled": 1})
+		self.assertEqual(summary["steps"]["assignments"], {"created": 1, "unchanged": 2})
+		self.assertEqual(sorted(self.ssas()), sorted([A_OFFICIAL, A_PROBATION, f"{F.HISTORY}:recHistTB9"]))
+
+	def test_a_row_given_to_another_employee_is_amended(self):
+		self.apply()
+		profile = copy.deepcopy(fake.TABLES)
+		next(r for r in profile[F.HISTORY] if r["record_id"] == "recHistTB1")["fields"]["NV-ID"] = [
+			{"id": "recEmpTA"}
+		]
+		self.dump = fake.write_dump(self.dump.parent / "profile2", profile)
+		summary = self.apply_with(self.pay)
+		self.assertEqual(summary["steps"]["assignments"], {"amended": 1, "unchanged": 2})
+		self.assertEqual(
+			frappe.db.get_value("Employee", self.ssas()[B_ROW].employee, "employee_number"), "NV-T001"
+		)
+		self.assertIn("employee", json.loads(self.report_text())["changed"]["assignments"][0]["fields"])
+
 	def test_a_slip_since_the_start_blocks_the_cancelling(self):
 		self.apply()
 		employee = self.ssas()[B_ROW].employee
@@ -224,6 +275,23 @@ class TestApply(PayImportCase):
 		summary = self.apply_with(fake_pay.write_pay_dump(self.dump.parent / "pay2", pay))
 		self.assertEqual(summary["steps"]["assignments_deleted"], {"blocked": 1})
 		self.assertIn(B_ROW, self.ssas())
+
+	def test_a_slip_since_the_start_blocks_an_amendment_too(self):
+		self.apply()
+		employee = self.ssas()[A_OFFICIAL].employee
+		slip = frappe.get_doc({"doctype": "Salary Slip", "employee": employee, "company": COMPANY})
+		slip.name, slip.start_date, slip.end_date, slip.docstatus = (
+			"VHLT-TEST-SLIP",
+			"2027-01-01",
+			"2027-01-31",
+			0,
+		)
+		slip.db_insert()
+		changed = copy.deepcopy(fake_pay.TABLES)
+		changed[F.HISTORY][1]["fields"][F.SALARY_COLUMNS[2][0]] = fake_pay._money()
+		summary = self.apply_with(fake_pay.write_pay_dump(self.dump.parent / "pay2", changed))
+		self.assertEqual(summary["steps"]["assignments"], {"blocked": 1, "unchanged": 2})
+		self.assertIn("slip_since_start", self.report_text())
 
 	def test_two_rows_of_one_employee_and_day_are_reported_and_not_written(self):
 		profile = copy.deepcopy(fake.TABLES)
@@ -264,6 +332,20 @@ class TestApply(PayImportCase):
 		self.assertFalse(frappe.db.get_value("Employee", employee, "iban"))
 		self.assertEqual(self.apply()["steps"]["employee_banks"], {"unchanged": 1})
 		self.assertEqual(frappe.db.count(A.EMPLOYEE_BANK), 1)  # NV-T003 is not imported
+
+	def test_an_account_whose_bank_is_unknown_leaves_the_record_as_it_was(self):
+		self.apply()
+		employee = frappe.db.get_value("Employee", {"employee_number": "NV-T001"})
+		before = frappe.db.get_value(A.EMPLOYEE_BANK, employee, ["bank", "bank_account_no", "account_holder"])
+		changed = copy.deepcopy(fake_pay.TABLES)
+		changed[F.EMPLOYEES][0]["fields"][F.BANK_NAME] = "Nowhere Bank"
+		changed[F.EMPLOYEES][0]["fields"][F.BANK_ACCOUNT] = "99999"
+		summary = self.apply_with(fake_pay.write_pay_dump(self.dump.parent / "pay2", changed))
+		self.assertEqual(summary["steps"]["employee_banks"], {"bank_not_found": 1})
+		self.assertEqual(
+			frappe.db.get_value(A.EMPLOYEE_BANK, employee, ["bank", "bank_account_no", "account_holder"]),
+			before,
+		)
 
 	def test_closed_months_become_frozen_payslips(self):
 		summary = self.apply()
