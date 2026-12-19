@@ -18,7 +18,7 @@ TOTALS = ("punch_total", "day_total", "holiday_credit")
 # A month with check-ins of unknown provenance is blocked for that employee, with the count of those rows.
 BLOCK = ("blocked", "unverified_checkins")
 TIMEZONE = "Asia/Ho_Chi_Minh"
-# Employee Checkin fields the check-in module makes; vet_erp sets them server-side (vet_hrm/checkin.py).
+# Employee Checkin fields owned by the check-in module (its save guard sets them server-side).
 CHECKIN_SOURCE, CHECKIN_LOCATION_VALID = "custom_vet_source", "custom_vet_location_ok"
 
 

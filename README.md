@@ -412,28 +412,12 @@ Staff check in on the hrms PWA. Notes for the data-protection impact assessment 
   notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
 - The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
   button, or says the notice was already accepted and links to `/hrms`). The PWA itself is not patched.
-- `go_live` refuses while any Active employee with a user has not agreed to the current notice version, so geolocation
-  is enabled only after everyone has. After go-live no save refuses a punch for a missing agreement (vet_erp certifies
-  the location, not the consent), so the HR onboarding checklist carries it: a new joiner agrees on that page before
-  they get the PWA login.
-- Coordinates are never stored: vet_erp measures the position and clears it in the save of the check-in, once this app
-  registers `CHECKIN_LOCATION` (below). Until then check-in stays closed.
-
-vet_erp (contract 1.21, `vet_erp/vet_governance/checkin_location.py`) certifies every Employee Checkin for the app that
-registers `CHECKIN_LOCATION` in `vet_contract.py`: it measures the position against the registered offices, refuses one
-outside them or missing, clears it, writes `custom_vet_distance_m`, `custom_vet_location_ok` and `custom_vet_source`
-(self/hr/import), sets the time of a new punch to the server's, and refuses a punch for a colleague (except HR), a
-change of a stored punch (HR Manager may correct the employee, time, log type and a few hrms fields) and a delete by
-anyone but HR Manager. This app makes those three fields (read only, level 1) and adds no handler of its own on
-Employee Checkin: vet_erp forbids any other `validate` or `before_save` there.
-
-- Not registered yet: the office position is typed by HR in Shift Location `DD01`, not known in code. Until the
-  registration lands, `hold()` keeps mobile check-in and geolocation off in HR Settings, and `go_live` and
-  `assert_trusted_ingress` refuse, naming the missing registration; with it, they refuse whatever vet_erp's
-  `assert_location_ingress` reports. `go_live(apply=1)` turns on mobile check-in and geolocation together (vet_erp
-  refuses a punch without a position).
-- `vet_hrm.checkin.void(name, reason)` (HR Manager, plain Python) deletes a punch and keeps the reason as a Comment on
-  the Employee.
+- No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
+  message gives the page's address, and only real check-ins by the employee earn công. `go_live` refuses while any
+  Active employee with a user has not agreed to the current notice version, so geolocation is enabled only after
+  everyone has.
+- HR onboarding checklist: a new joiner agrees on that page before they get the PWA login.
+- Coordinates are never stored.
 
 ## Workday (công)
 
@@ -487,13 +471,13 @@ Where the app differs from the Base on purpose:
   punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
   Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch
   outside the employment dates.
-- Check-ins must have trusted server provenance. The check-in module makes `custom_vet_source` (self/hr/import),
-  `custom_vet_location_ok`, and `custom_vet_distance_m`, and vet_erp sets them. Missing or unknown provenance blocks only that employee's
+- Check-ins must have trusted server provenance. The check-in module owns `custom_vet_source` (self/hr/import),
+  `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks only that employee's
   month (the record is marked blocked with the count of such check-ins, and a month with a blocked record cannot be
   locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
-- Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`, which refuses until this app registers
-  `CHECKIN_LOCATION` and vet_erp's check-in certification is installed (see Check-in and location data). There is no
-  setting bypass.
+- Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. Its current implementation intentionally
+  refuses: asynchronous GPS cleanup is not trusted ingress. Until the synchronous check-in route and legacy audit
+  land, these operations are blocked even if the custom fields exist. There is no setting bypass.
 - A public holiday and a paid request cannot credit the same date twice.
 
 Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.

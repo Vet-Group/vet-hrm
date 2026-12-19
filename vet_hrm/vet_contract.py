@@ -4,7 +4,7 @@ Pure data, read by vet_erp and by erp's `scripts/child_app_contract.py` without 
 `CONTRACT` is the lowest version of the contract this app needs.
 """
 
-CONTRACT = "1.21"  # vet_hrm.checkin calls vet_erp.contract.checkin
+CONTRACT = "1.20"
 
 # Save guards on records of other apps (hooked in `doc_events` of hooks.py): they only check and raise.
 SAVE_GUARDS = {
@@ -23,6 +23,12 @@ SAVE_GUARDS = {
 		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
 	},
 	"Salary Slip": {"validate": ("vet_hrm.patches.payroll_structure.refuse_unverified_payroll",)},
+	"Employee Checkin": {
+		"before_insert": ("vet_hrm.checkin.refuse_punch_for_others",),
+		"validate": ("vet_hrm.checkin.refuse_punch_change",),
+		"before_save": ("vet_hrm.checkin.refuse_coordinates",),
+		"on_trash": ("vet_hrm.checkin.refuse_punch_delete",),
+	},  # check-in
 }
 
 # Fields whose old and new values the Version history must never show (vet_erp also treats every field above level 0 as
