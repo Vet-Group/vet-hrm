@@ -451,6 +451,11 @@ class TestAccess(IntegrationTestCase):
 	def test_inventory_reports_a_rule_on_the_identity_binding_level(self):
 		from vet_hrm.lark_import import BINDING_PERMLEVEL
 
+		def take_away():  # the class shares one transaction: the rollback tests must not see this rule
+			frappe.db.delete("Custom DocPerm", {"parent": "Employee", "permlevel": BINDING_PERMLEVEL})
+			frappe.clear_cache(doctype="Employee")
+
+		self.addCleanup(take_away)
 		frappe.get_doc(
 			{
 				"doctype": "Custom DocPerm",

@@ -293,7 +293,10 @@ class TestIdentity(IntegrationTestCase):
 
 		for field in (lark_import.CONFIRMED, lark_import.CONFIRMED_USER):  # a site that ran the earlier patch
 			frappe.db.set_value("Custom Field", {"dt": "Employee", "fieldname": field}, "permlevel", 8)
-		lark_binding_level.execute()
+		with patch.dict(
+			frappe.flags, {"in_patch": True}
+		):  # as in a migrate: no field validation that needs assets
+			lark_binding_level.execute()
 		frappe.clear_cache(doctype="Employee")
 		for field in (lark_import.CONFIRMED, lark_import.CONFIRMED_USER):
 			stored = frappe.db.get_value("Custom Field", {"dt": "Employee", "fieldname": field}, "permlevel")
