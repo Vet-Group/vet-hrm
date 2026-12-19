@@ -215,6 +215,29 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    `vet_hrm_import_after_cutover` is set. An Employee update writes a Version row; an empty education cell in Lark
    never clears the education rows of ERP.
 
+### Pay import (salary history, bank accounts, closed payslip months)
+
+`vet_hrm/lark_pay_import.py` reads a second dump, the pay dump, and writes: one submitted Salary Structure Assignment
+per Lark salary-history row (key `custom_lark_legacy_key`, structure of the stage's regime for the latest verified
+rule period, `from_date` of the row), the VietQR code of each Vietnamese bank (`Bank.custom_vietqr_code`), the account
+of each employee on the HR-only `VET Employee Bank` (Employee `bank_ac_no` and `iban` stay empty), and one
+`VET Lark Payslip` per employee and closed month from 2025-07 to config `payslips_through` (`YYYY-MM`; none when it is
+absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no GL, never edited.
+
+1. Dump with `--pay` (same variables as above, a different `--out`): `python scripts/dump_lark_hrm.py --pay --out <dir>`.
+   The pay allow-list `PAY_FIELDS` and the profile allow-list `ALLOW` share no field (a test checks it), so the import
+   takes both dumps and joins the salary rows by record id. A pay dump is not read as a profile dump or the reverse.
+2. Dry-run (the default, rolled back), then apply with `"apply": 1, "confirm": "<site>"`:
+   `bench --site <site> execute vet_hrm.lark_pay_import.run --kwargs '{"dump_dir": "<profile dump>", "pay_dir": "<pay dump>", "config": "<config.json>", "report_path": "<report.json>"}'`
+   The config is the profile import's plus `payslips_through`. An apply needs everything the profile import needs, site
+   config `vet_hrm_pay_import_allowed`, an access inventory of the same day (`vet_hrm.access.inventory` clean), the
+   structures of the company for the latest verified period, and two dumps less than 6 hours apart.
+3. Re-runs change nothing; a changed row amends its assignment (cancel and make again); a row deleted in Lark cancels
+   it, unless a Salary Slip exists since its date. Two rows of one employee and day are reported and none is written
+   (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never
+   rewritten. The report and every message hold counts, record keys and field names only, never an amount, a name or an
+   account number. Left out: the OT piece rates (37.6) and the exchange rates.
+
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
 and System Manager holds a role that reads Employee at permlevel 0 without a User Permission on Employee (for all

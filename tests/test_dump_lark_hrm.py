@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import stat
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -176,3 +177,48 @@ def test_an_empty_page_ends_the_table_even_with_has_more(tmp_path):
 	cli = FakeLarkCli(ignore=(), empty_page_has_more=True)
 	dump_lark_hrm.dump(tmp_path / "dump", BASE, run=cli)
 	assert sum(args[args.index("--table-id") + 1] == F.LEAVE for args in cli.calls) == 1
+
+
+def test_a_pay_dump_asks_for_the_pay_fields_only_and_is_marked_as_one(tmp_path):
+	cli = FakeLarkCli(ignore=())
+	out = tmp_path / "pay"
+	meta = dump_lark_hrm.dump(out, BASE, run=cli, pay=True)
+
+	assert (meta["pay"], meta["allow_list_version"], meta["tables"]) == (
+		True,
+		F.PAY_VERSION,
+		list(F.PAY_FIELDS),
+	)
+	for args in cli.calls:
+		table = args[args.index("--table-id") + 1]
+		asked = [args[i + 1] for i, arg in enumerate(args) if arg == "--field-id"]
+		assert asked == list(F.PAY_FIELDS[table])
+		assert not set(asked) & set(F.ALLOW.get(table, ()))  # the profile fields are the other dump's
+	assert "not-for-erp" not in "".join(path.read_text(encoding="utf-8") for path in out.glob("*.json"))
+	assert M.load_dump(out, pay=True)["dropped_fields"] == 0
+	with pytest.raises(ValueError, match="pay dump, not a profile dump"):
+		M.load_dump(out)
+
+
+def test_a_profile_dump_is_not_a_pay_dump(tmp_path):
+	out = tmp_path / "dump"
+	meta = dump_lark_hrm.dump(out, BASE, run=FakeLarkCli(ignore=()))
+	assert meta["pay"] is False
+	with pytest.raises(ValueError, match="profile dump, not a pay dump"):
+		M.load_dump(out, pay=True)
+
+
+def test_the_pay_switch_is_off_unless_given(monkeypatch, tmp_path):
+	seen = []
+	monkeypatch.setattr(dump_lark_hrm, "lark_cli", lambda: "lark-cli")
+	monkeypatch.setattr(
+		dump_lark_hrm,
+		"dump",
+		lambda out, base_args, **kwargs: seen.append(kwargs["pay"]) or {"ignored_fields": {}},
+	)
+	for extra in ([], ["--pay"]):
+		monkeypatch.setattr(
+			sys, "argv", ["dump", "--base-token", "FAKE", "--out", str(tmp_path / "x"), *extra]
+		)
+		dump_lark_hrm.main()
+	assert seen == [False, True]

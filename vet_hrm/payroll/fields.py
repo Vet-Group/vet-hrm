@@ -104,6 +104,12 @@ SSA_FIELDS = [
 		"insert_after": "custom_vn_responsibility",
 		"description": "Hưởng đủ công chuẩn, không cần chấm công",
 	},
+	{
+		"fieldname": "custom_vn_union_exempt",
+		"label": "Miễn đoàn phí",
+		"fieldtype": "Check",
+		"insert_after": "custom_vn_full_cong",
+	},
 	# The Lark salary row it was imported from, as `setup.LEGACY_KEY`.
 	{
 		"fieldname": "custom_lark_legacy_key",
@@ -112,8 +118,18 @@ SSA_FIELDS = [
 		"unique": 1,
 		"read_only": 1,
 		"no_copy": 1,
-		"insert_after": "custom_vn_full_cong",
+		"insert_after": "custom_vn_union_exempt",
 	},
+]
+
+# The code a Vietnamese bank has in the VietQR link of a transfer (table 3.1 of the Base); not secret.
+BANK_FIELDS = [
+	{
+		"fieldname": "custom_vietqr_code",
+		"label": "Mã VietQR",
+		"fieldtype": "Data",
+		"insert_after": "bank_name",
+	}
 ]
 
 EMPLOYMENT_TYPE_FIELDS = [
@@ -131,4 +147,5 @@ CUSTOM_FIELDS = {
 	"Salary Slip": SLIP_FIELDS,
 	"Salary Structure Assignment": SSA_FIELDS,
 	"Employment Type": EMPLOYMENT_TYPE_FIELDS,
+	"Bank": BANK_FIELDS,
 }

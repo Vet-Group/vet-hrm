@@ -1,0 +1,98 @@
+{
+ "actions": [],
+ "autoname": "format:VLP-{#####}",
+ "creation": "2026-12-19 14:00:00.000000",
+ "description": "Phiếu lương của một tháng đã chốt trên Lark, mọi dòng là giá trị cuối cùng. Chỉ để xem: không phải phiếu lương ERPNext, không có bút toán.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "month",
+  "column_break_source",
+  "ls_key",
+  "lark_legacy_key",
+  "section_lines",
+  "lines"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "ignore_user_permissions": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Nhân viên",
+   "options": "Employee",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "month",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Tháng",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_source",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Dòng lương (bảng 21) của Lark mà tháng này dùng",
+   "fieldname": "ls_key",
+   "fieldtype": "Data",
+   "label": "Mã dòng lương Lark",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lark_legacy_key",
+   "fieldtype": "Data",
+   "label": "Mã Lark",
+   "no_copy": 1,
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "section_lines",
+   "fieldtype": "Section Break",
+   "label": "Các dòng"
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Các dòng",
+   "options": "VET Lark Payslip Line",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-19 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Lark Payslip",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  },
+  {
+   "permlevel": 8,
+   "read": 1,
+   "role": "HR Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "track_views": 1
+}
