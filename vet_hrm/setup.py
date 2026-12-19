@@ -75,8 +75,8 @@ PERMLEVEL_ROLES = ("HR Manager", "HR User")
 
 _MEMO = {"do_not_include_in_total": 1, "do_not_include_in_accounts": 1}
 
-# PIT (TNCN, TNCN10) is a memo line like TNTT: owner decision 2026-12-18, accounting withholds and files it in MISA
-# AMIS, so the slip shows it for reference and never deducts it from net pay.
+# PIT (TNCN, TNCN10) is withheld on the slip from January 2027 (accounting decision): a real deduction that reduces net
+# pay and goes to the ledger; MISA AMIS only files the declarations. TNTT stays a memo line.
 # name, abbr, type, extra fields. The formulas come from `vn_payroll.formulas` (the latest rule period on the component,
 # the period of each structure on its rows); a component without one is entered by HR or the payroll run as Additional
 # Salary. A structure uses either TNCN (contract of 3 months or more) or TNCN10 (no contract or under 3 months).
@@ -142,9 +142,8 @@ SALARY_COMPONENTS = (
 		"TNCN",
 		"Deduction",
 		{
-			**_MEMO,
 			"is_income_tax_component": 1,
-			"description": "Thuế TNCN theo biểu lũy tiến tháng, cho hợp đồng từ 3 tháng; chỉ để xem, không trừ vào lương.",
+			"description": "Thuế TNCN theo biểu lũy tiến tháng, cho hợp đồng từ 3 tháng; khấu trừ vào lương.",
 		},
 	),
 	(
@@ -152,9 +151,8 @@ SALARY_COMPONENTS = (
 		"TNCN10",
 		"Deduction",
 		{
-			**_MEMO,
 			"is_income_tax_component": 1,
-			"description": "Thuế 10% cho người không ký hợp đồng hoặc hợp đồng dưới 3 tháng; chỉ để xem, không trừ vào lương.",
+			"description": "Thuế 10% cho người không ký hợp đồng hoặc hợp đồng dưới 3 tháng; khấu trừ vào lương.",
 		},
 	),
 	("Tam ung luong", "TU", "Deduction", {}),

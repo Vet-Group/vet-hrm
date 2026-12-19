@@ -26,6 +26,9 @@ class TestInstall(IntegrationTestCase):
 		)
 		self.assertEqual(tuple(memo), (1, 1))
 		self.assertIn("TNTT <= 10000000", frappe.db.get_value("Salary Component", "Thue TNCN", "formula"))
+		for name in ("Thue TNCN", "Thue TNCN 10%"):  # PIT is withheld on the slip, not a memo line
+			flags = ["do_not_include_in_total", "do_not_include_in_accounts", "is_income_tax_component"]
+			self.assertEqual(list(frappe.db.get_value("Salary Component", name, flags)), [0, 0, 1], name)
 
 	def test_lark_import_fields_and_hr_only_permlevel(self):
 		install()

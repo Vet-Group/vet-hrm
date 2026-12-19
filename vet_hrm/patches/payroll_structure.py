@@ -19,7 +19,7 @@ from vet_hrm.setup import SALARY_COMPONENTS
 # The month's days come from the slip fields, never from hrms payment days; holidays stay out of hrms working days so
 # its hourly rate (overtime) follows Decree 145/2020 Article 55.
 PAYROLL_SETTINGS = {"payroll_based_on": "Leave", "include_holidays_in_total_working_days": 0}
-# The PIT components: a real deduction in the first install, a memo line now.
+# The PIT components: withheld on the slip from January 2027. An earlier definition made them memo lines.
 PIT_COMPONENTS = ("TNCN", "TNCN10")
 MEMO_FLAGS = ("do_not_include_in_total", "do_not_include_in_accounts")
 # Defaults for new components and structure rows only; never overwrite an existing component.
@@ -54,7 +54,7 @@ def sync_components() -> None:
 		values = _owned(abbr, extra, formulas)
 		if frappe.db.exists("Salary Component", name):
 			if abbr in PIT_COMPONENTS:
-				_mark_legacy_pit_memo(name, formulas[abbr])
+				_make_pit_a_deduction(name, formulas[abbr])
 			continue
 		if frappe.db.exists("Salary Component", {"salary_component_abbr": abbr}):
 			# HR already uses this abbreviation for another component: leave theirs, the formulas need a rename.
@@ -76,15 +76,19 @@ def _legacy_formula(formula: str) -> str:
 	return formula.replace("floor(", "round(").replace(" + 0.5)", ")")
 
 
-def _mark_legacy_pit_memo(name: str, formula: str) -> None:
-	"""The first install made PIT a real deduction; make it a memo line again while it is still exactly that
-	definition (HR's own changes stay and payroll refuses them)."""
+def _make_pit_a_deduction(name: str, formula: str) -> None:
+	"""PIT is withheld on the slip (accounting decision): turn a memo line into a real deduction, in the totals and the
+	ledger, while it is still exactly the shipped definition (HR's own formula stays, and payroll refuses it)."""
 	stored = frappe.db.get_value("Salary Component", name, [*MEMO_FLAGS, "formula"], as_dict=True)
-	if stored and stored.formula == _legacy_formula(formula) and not any(stored[flag] for flag in MEMO_FLAGS):
-		frappe.db.set_value(
-			"Salary Component", name, {**dict.fromkeys(MEMO_FLAGS, 1), "is_income_tax_component": 1}
-		)
-		frappe.logger("vet_hrm").info(f"{name} marked as a memo line")
+	if not stored or not any(stored[flag] for flag in MEMO_FLAGS):
+		return
+	if stored.formula not in (formula, _legacy_formula(formula)):
+		frappe.logger("vet_hrm").info(f"{name} stays a memo line: its formula is not the shipped one")
+		return
+	frappe.db.set_value(
+		"Salary Component", name, {**dict.fromkeys(MEMO_FLAGS, 0), "is_income_tax_component": 1}
+	)
+	frappe.logger("vet_hrm").info(f"{name} made a real deduction")
 
 
 def _as_validation_message(function):

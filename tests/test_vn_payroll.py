@@ -2,6 +2,7 @@ import ast
 import math
 import random
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -294,3 +295,67 @@ def test_every_field_a_formula_reads_exists():
 	employee = {"custom_vn_dependants", "custom_vn_pit_commitment"}  # setup.EMPLOYEE_FIELDS
 	assert names <= made | employee
 	assert names - employee <= {df["fieldname"] for df in fields.SLIP_FIELDS + fields.SSA_FIELDS}
+
+
+def _net_pay(out: dict, extra: dict, regime: str) -> tuple[int, int, int]:
+	"""(gross, net, PIT) of a slip: net pay is gross less the deductions in the total: insurance and PIT. TNTT and the
+	employer's shares are memo lines."""
+	pit = out["TNCN" if regime == "progressive" else "TNCN10"]
+	gross = sum(out[a] for a in P.EARNINGS) + sum(extra.values())
+	return gross, gross - sum(out[a] for a in P.EMPLOYEE_INSURANCE) - pit, pit
+
+
+def test_pit_is_withheld_from_net_pay_above_the_deductions_and_zero_below_them():
+	rng = random.Random(6)
+	above = below = 0
+	for _ in range(300):
+		ssa, d = fake.assignment(rng), fake.days(rng)
+		values = ssa | d | {"custom_vn_insured": 1, "custom_vn_dependants": rng.randrange(0, 3)}
+		extra = {"TC": fake.amount(rng)}
+		out = P.evaluate("progressive", JAN, values, extra, region=1)
+		gross, net, pit = _net_pay(out, extra, "progressive")
+		assert net == gross - sum(out[a] for a in P.EMPLOYEE_INSURANCE) - pit
+		if out["TNTT"] > 1000:  # taxable income above the family deductions: tax is withheld
+			above += 1
+			assert pit > 0
+			assert net < gross - sum(out[a] for a in P.EMPLOYEE_INSURANCE)
+		elif out["TNTT"] == 0:  # at or below them: no PIT, net pay is gross less insurance
+			below += 1
+			assert pit == 0
+			assert net == gross - sum(out[a] for a in P.EMPLOYEE_INSURANCE)
+	assert above and below  # the sample holds both kinds of slip
+
+
+def test_a_short_contract_is_withheld_at_10_percent_of_the_pay_without_exempt_overtime():
+	rng = random.Random(7)
+	taxed = 0
+	for _ in range(300):
+		ssa, d = fake.assignment(rng), fake.days(rng)
+		extra = {"TC": fake.amount(rng)}
+		out = P.evaluate("flat10", JAN, ssa | d | {"custom_vn_pit_commitment": 0}, extra, region=1)
+		gross, net, pit = _net_pay(out, extra, "flat10")
+		base = gross - extra["TC"]
+		assert pit == (vn_pit.half_up(base * 0.1) if base >= vn_pit.WITHHOLDING_FROM else 0)
+		assert net == gross - sum(out[a] for a in P.EMPLOYEE_INSURANCE) - pit
+		taxed += pit > 0
+	assert taxed
+
+
+def test_the_pit_components_are_not_memo_lines():
+	"""setup.py needs Frappe, so its component table is read as source: no `**_MEMO` and no memo flag on PIT."""
+	source = Path(__file__).resolve().parents[1] / "vet_hrm" / "setup.py"
+	found = []
+	for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+		if (
+			isinstance(node, ast.Tuple)
+			and len(node.elts) == 4
+			and isinstance(node.elts[1], ast.Constant)
+			and node.elts[1].value in ("TNCN", "TNCN10")
+		):
+			extra = node.elts[3]
+			assert isinstance(extra, ast.Dict)
+			assert None not in extra.keys  # no `**_MEMO`
+			keys = {key.value for key in extra.keys}
+			assert "do_not_include_in_total" not in keys and "is_income_tax_component" in keys
+			found.append(node.elts[1].value)
+	assert sorted(found) == ["TNCN", "TNCN10"]

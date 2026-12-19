@@ -283,13 +283,19 @@ class TestPayrollStructure(IntegrationTestCase):
 		self.assertNotIsInstance(caught.exception, vn_payroll.UnverifiedPayrollPolicy)
 		self.assertIn("not verified", str(caught.exception))
 
-	def test_pit_components_of_the_first_install_become_memo_lines(self):
-		legacy = {}
+	def test_pit_components_are_real_deductions_on_a_new_site(self):
 		for abbr in payroll_structure.PIT_COMPONENTS:
 			name = next(n for n, a, _kind, _extra in SALARY_COMPONENTS if a == abbr)
-			formula = vn_payroll.common_formulas(vn_payroll.latest())[abbr]
-			legacy[name] = payroll_structure._legacy_formula(formula)
-			self.assertNotEqual(legacy[name], formula)
+			flags = ["do_not_include_in_total", "do_not_include_in_accounts", "is_income_tax_component"]
+			self.assertEqual(
+				[frappe.db.get_value("Salary Component", name, f) for f in flags], [0, 0, 1], abbr
+			)
+
+	def test_pit_memo_lines_become_deductions_only_while_the_formula_is_the_shipped_one(self):
+		shipped = {}
+		for abbr in payroll_structure.PIT_COMPONENTS:
+			name = next(n for n, a, _kind, _extra in SALARY_COMPONENTS if a == abbr)
+			shipped[name] = vn_payroll.common_formulas(vn_payroll.latest())[abbr]
 		fields = [
 			"formula",
 			"do_not_include_in_total",
@@ -297,23 +303,23 @@ class TestPayrollStructure(IntegrationTestCase):
 			"is_income_tax_component",
 		]
 		original = {
-			name: frappe.db.get_value("Salary Component", name, fields, as_dict=True) for name in legacy
+			name: frappe.db.get_value("Salary Component", name, fields, as_dict=True) for name in shipped
 		}
 		for name in original:
 			self.addCleanup(frappe.db.set_value, "Salary Component", name, original[name])
 		self.addCleanup(frappe.clear_cache, doctype="Salary Component")
-		first, second = legacy
-		for name, formula in legacy.items():
+		first, second = shipped
+		for name, formula in shipped.items():
 			frappe.db.set_value(
 				"Salary Component",
 				name,
-				{"formula": formula, "do_not_include_in_total": 0, "do_not_include_in_accounts": 0},
+				{"formula": formula, "do_not_include_in_total": 1, "do_not_include_in_accounts": 1},
 			)
 		frappe.db.set_value("Salary Component", second, "formula", "gross_pay * 0.1")  # HR's own change
 		payroll_structure.sync_components()
 		memo = ["do_not_include_in_total", "do_not_include_in_accounts", "is_income_tax_component"]
-		self.assertEqual([frappe.db.get_value("Salary Component", first, f) for f in memo], [1, 1, 1])
-		self.assertEqual([frappe.db.get_value("Salary Component", second, f) for f in memo[:2]], [0, 0])
+		self.assertEqual([frappe.db.get_value("Salary Component", first, f) for f in memo], [0, 0, 1])
+		self.assertEqual([frappe.db.get_value("Salary Component", second, f) for f in memo[:2]], [1, 1])
 
 	def test_company_scope_survives_renamed_structures_and_components(self):
 		# Same formula, all display names changed: the old name-based guard returned before checking policy.
@@ -392,7 +398,7 @@ class TestPayrollStructure(IntegrationTestCase):
 			self.assertEqual([r.abbr for r in doc.deductions], list(vn_payroll.STRUCTURES[regime][1]))
 			for r in doc.earnings + doc.deductions:
 				self.assertEqual((r.formula, r.depends_on_payment_days), (formulas[r.abbr], 0), r.abbr)
-				memo = r.abbr in ("TNTT", "TNCN", "TNCN10", *vn_payroll.EMPLOYER_MEMO)
+				memo = r.abbr in ("TNTT", *vn_payroll.EMPLOYER_MEMO)
 				self.assertEqual(
 					(r.do_not_include_in_total, r.do_not_include_in_accounts), (memo, memo), r.abbr
 				)
@@ -438,7 +444,7 @@ class TestPayrollStructure(IntegrationTestCase):
 		)
 
 		# The payroll run then sets the slip fields on a draft and saves it: the lines equal the pure rules.
-		pit_shown = 0
+		pit_withheld = 0
 		for person in people[:DRAFTED]:
 			slip = frappe.get_doc("Salary Slip", made[person.employee])
 			slip.update({**person.days, "custom_vn_insured": person.insured})
@@ -458,12 +464,16 @@ class TestPayrollStructure(IntegrationTestCase):
 			)
 			lines = {d.abbr: d.amount for d in slip.earnings + slip.deductions}
 			self.assertEqual(lines, {k: v for k, v in expected.items() if v}, person.employee)
-			# PIT is shown for reference only: accounting withholds it outside the payroll.
+			# PIT is withheld on the slip: it is in the total deduction and reduces net pay.
 			withheld = sum(d.amount for d in slip.deductions if not d.do_not_include_in_total)
+			pit = lines.get("TNCN", 0) + lines.get("TNCN10", 0)
 			self.assertEqual(slip.total_deduction, withheld, person.employee)
 			self.assertEqual(slip.net_pay, slip.gross_pay - withheld, person.employee)
-			pit_shown += lines.get("TNCN", 0) + lines.get("TNCN10", 0)
-		self.assertGreater(pit_shown, 0)  # some drafted slip shows PIT, so the net-pay checks above cover it
+			self.assertGreaterEqual(withheld, pit, person.employee)
+			pit_withheld += pit
+		self.assertGreater(
+			pit_withheld, 0
+		)  # some drafted slip withholds PIT, so the net-pay checks above cover it
 
 		with patch("frappe.enqueue", run_now):
 			entry.submit_salary_slips()

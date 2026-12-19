@@ -7,7 +7,7 @@ HRM and payroll of VET Group, a Frappe app on top of [frappe/hrms](https://githu
   monthly withholding on the 5-bracket schedule, family deductions and the 10% withholding for short contracts. Rules
   carry an effective date, so a later change is a new entry, not an edit.
 - `vet_hrm/setup.py`: at install, the Employee fields for dependants and the withholding commitment, and the salary
-  components for insurance, taxable income (a memo line kept out of totals and the ledger), PIT and overtime; and the
+  components for insurance, taxable income (a memo line kept out of totals and the ledger), PIT (withheld) and overtime; and the
   fields the Lark profile import matches and fills (below).
 
 hrms' own Income Tax Slab projects annual income and spreads the tax over the year; Vietnam withholds on each month's
@@ -99,6 +99,8 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - The account "Payroll Payable" must have the account type Payable, or Payroll Entry refuses it.
 - In a structure, TNTT comes before TNCN, and its row keeps `do_not_include_in_accounts` (the component sets it; a row
   added before that keeps its old value, and the memo amount is then posted to the ledger).
+- TNCN and TNCN10 are posted to the ledger as real deductions: accounting sets their account per company (a payable
+  account for tax withheld), as for the insurance components.
 - Deductions computed from `base` turn off "Depends on Payment Days", or the structure does not save.
 - One structure per rule period: a component formula is only the default a structure copies when a component is
   picked. When `vn_pit.RULES` gets a new entry, ship a patch that updates the components and make a new structure and
@@ -137,9 +139,15 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 - `vn_payroll.insured(...)`: official staff only, uninsured when 14 or more standard days are unpaid. The days of a
   salary row that starts in the month count only with `joiner=True` (a new joiner); a later row, such as a raise, never
   shortens the month. HR's flag wins either way.
-- Employer contributions, TNTT and PIT (TNCN, TNCN10) are memo lines, excluded from both totals and accounts. PIT is
-  for reference only (owner decision 2026-12-18): accounting withholds and files it in MISA AMIS, and the slip's net
-  pay never deducts it. The validation still recomputes and checks its amount.
+- Employer contributions and TNTT are memo lines, excluded from both totals and accounts. PIT (TNCN, TNCN10) is
+  withheld on the slip from January 2027 (accounting decision): a real deduction in the total deduction and the
+  ledger, so net pay is reduced by it; MISA AMIS only files the declarations. The monthly amount is the progressive
+  5-bracket table for a contract of 3 months or more, after the family deductions of 15,500,000 VND for the employee
+  and 6,200,000 VND per dependant (`custom_vn_dependants` of the Employee, 0 for everyone today), or a flat 10 % for
+  the others. The exempt parts already in the formulas (the cash lunch cap, the overtime within the legal limit) stay.
+  Accounting approves the formulas against the worked examples before 2027-12-28. On a site where PIT was a memo line,
+  the setup turns it into a real deduction only while its formula is still the shipped one: a formula HR edited is left
+  as it is, logged, and payroll refuses it. The validation recomputes and checks its amount.
 - One validation boundary runs on every covered slip save and submit (`refuse_unverified_payroll`): reviewed policy
   for the period and region; structure company, exact earning and deduction order, component identity, empty
   conditions, period formulas and flags; live Salary Component metadata; then the saved lines. Statutory deductions
@@ -156,7 +164,7 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
   period has its own `RULES` row and is **not** promoted, and a policy cannot span two rule rows. Laws 52/2026/QH16 and
   53/2026/QH16 amend the social insurance and employment laws from 2027-03-01: re-check them before approving any month
   from then. The 2028 base salary and minimum wages are unknown. Map the actual work location to a region.
-- Union member fee is not deducted (owner decision). If it is enabled later it is 0.5 % of the social insurance
+- Union member fee is not deducted until VET sets up a union in 2027. Then it is 0.5 % of the social insurance
   salary, at most 10 % of the base salary (Decision 61/QD-TLD, from 2025-07-01, trade-union members of private companies).
 - Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
   insufficient; non-resident withholding must not silently use resident rules.
