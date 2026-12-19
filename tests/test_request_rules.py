@@ -4,6 +4,8 @@ import pytest
 
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map
+from vet_hrm.attendance import base_rules
+from vet_hrm.attendance import engine as E
 from vet_hrm.requests import rules as R
 
 
@@ -192,3 +194,41 @@ def test_a_type_covers_leave_up_to_its_limit_only():
 	assert R.too_long(R.HALF_DAY_LEAVE, 1)
 	assert not R.too_long(R.OVER_3_DAYS, 30)  # the longest chain has no limit
 	assert set(R.MAX_LEAVE_DAYS) <= {kind["request_type"] for kind in R.REQUEST_TYPES}
+
+
+# One Monday of schedule V2 under the lawful rule: only the morning is worked (arrival 07:45, leave 11:35) and a
+# late-arrival request covers it. The request must not add a credit on top of what the engine pays the session.
+def _day_with_late_request(session, uses_annual_leave):
+	monday = D(2027, 1, 18)
+	counts = R.earns_cong("Đi trễ", False, uses_annual_leave)
+	rows = R.request_days(monday, monday, "2027-01", session, counts, None, set())
+	requests = [
+		E.RequestDay(
+			day, session, "Đi trễ", counts_as_workday=cong > 0, uses_annual_leave=uses_annual_leave, cong=cong
+		)
+		for day, cong in rows
+	]
+	punches = [E.Punch(datetime(2027, 1, 18, hour, minute)) for hour, minute in ((7, 45), (11, 35))]
+	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+	return E.compute(punches, requests, [], settings).days[0]
+
+
+@pytest.mark.parametrize("session", [R.MORNING, R.FULL_DAY])
+def test_a_late_request_with_annual_leave_pays_the_missed_time_once(session):
+	day = _day_with_late_request(session, uses_annual_leave=True)
+	assert (day.morning, day.afternoon, day.request_cong, day.final) == (0.5, 0.0, 0.0, 0.5)
+
+
+@pytest.mark.parametrize("session", [R.MORNING, R.FULL_DAY])
+def test_a_late_request_without_annual_leave_keeps_the_proportional_pay(session):
+	day = _day_with_late_request(session, uses_annual_leave=False)
+	assert (day.morning, day.request_cong, day.final) == (0.469, 0.0, 0.469)
+
+
+def test_only_types_that_do_not_excuse_lateness_earn_a_credit_of_their_own():
+	assert R.earns_cong("Giải trình công", True, False)
+	assert R.earns_cong(R.SHORT_LEAVE, False, True)  # a carried leave on annual leave is a paid day
+	assert not R.earns_cong(R.SHORT_LEAVE, False, False)
+	for label in ("Đi trễ", "Về sớm"):
+		assert not R.earns_cong(label, False, True)
+		assert not R.earns_cong(label, True, True)

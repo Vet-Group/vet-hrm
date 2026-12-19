@@ -745,13 +745,13 @@ class TestLeaveInvariants(ApprovalCase):
 		with self.assertRaises(frappe.PermissionError):
 			self.act(BOARD, approval.approve, REQUEST, own.name)
 
-	def test_a_late_arrival_on_annual_leave_earns_its_session(self):
+	def test_a_late_arrival_on_annual_leave_carries_no_credit_of_its_own(self):
 		doc = self.request(kind="Đi trễ", uses_annual_leave=1)
 		self.decide(doc, status=rules.APPROVED)
 		rows = [r for r in api.month_requests(self.requester, "2027-01") if r["type"] == "Đi trễ"]
 		self.assertEqual(
 			[(r["date"], r["uses_annual_leave"], r["cong"]) for r in rows],
-			[(frappe.utils.getdate("2027-01-04"), 1, 0.5)],
+			[(frappe.utils.getdate("2027-01-04"), 1, 0.0)],  # the engine pays the session once
 		)
 
 

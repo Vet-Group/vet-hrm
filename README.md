@@ -422,7 +422,8 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
   that did not change. Calculation is refused unless System Settings has the time zone Asia/Ho_Chi_Minh.
 - Requests come from `vet_hrm.requests.api.month_requests(employee, month)`: approved request days with `date`,
   `session` (Sáng, Chiều, Cả ngày), `type`, `counts_as_workday`, `voids_punch`, `uses_annual_leave` and `cong`. The
-  types "Đi trễ" and "Về sớm" excuse lateness and early leave. That module is its own pull request (the requests
+  types "Đi trễ" and "Về sớm" excuse lateness and early leave and carry no công of their own (with annual leave too:
+  the engine pays the missed time once, as leave). That module is its own pull request (the requests
   module, #13): merge it before this one, otherwise a calculation is refused with a message that says so.
 
 Where the app differs from the Base on purpose:
