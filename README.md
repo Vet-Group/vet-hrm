@@ -457,6 +457,31 @@ Integration status: the request API, trusted-ingress assertion and holidays are 
 The combined check-in/request/access-baseline bench has not been verified. H3 holiday handling and the missing-punch
 assumption of scheduled start/end are provisional policy choices, not HR sign-off. This draft is not payroll-ready.
 
+## MISA AMIS payroll export
+
+The accountant imports the monthly payroll into MISA AMIS Kế toán as the template "Bảng lương cố định"; MISA makes the
+accounting voucher from the imported sheet, so there is no voucher file.
+
+- Employee fields (a section "MISA AMIS", entered by HR, never written by the Lark import): `custom_misa_code` (unique;
+  a MISA code is `VET` and 3 digits and does not always equal the Employee id, so it is never derived from it),
+  `custom_misa_unit` (one of BOD, Design, DVKH, HCNS, KD, TCKT, TNKT, VH; ERP follows MISA) and
+  `custom_vn_scale_title` (the official title of HR's salary scale, for MISA and BHXH). `designation` stays the work
+  title from Lark. The patch `misa_fields` makes the fields on a site that had the app before.
+- `vet_hrm.payroll.misa_export.download(payroll_entry, allow_missing_code=0)` (GET) returns an .xlsx: the 23 headers of
+  the template in row 1, one row per submitted slip of the Payroll Entry. It needs the read right on the pay level of
+  Salary Slip (`access_fields.PAY`) and on the Payroll Entry, every slip of the entry must be readable by the caller, and
+  each download writes an Access Log row.
+- `vet_hrm/payroll/misa.py` holds the columns and `MAPPING`, the one place that says which salary components fill which
+  column. "Lương đóng BH" is the insured wage of the salary row in force at the end of the period; "Giảm trừ gia cảnh" and the
+  lunch exemption of "Tổng thu nhập chịu thuế" come from `vn_pit` and only for a slip taxed by the progressive scale.
+  The employer's occupational accident fund (0.5 %) is counted in "BHXH công ty đóng" (17.5 %), the union levy
+  "KPCĐ công ty đóng" is the slip's `KPCD_DN` line, and "KPCĐ nhân viên đóng" is always 0.
+- A slip whose employee has no MISA code stops the download and the error lists the employee ids; with
+  `allow_missing_code=1` the file is produced and those rows have an empty code. A slip with no salary row always stops it.
+- Open for the accountant: which allowances belong to "Phụ cấp thuộc quỹ lương" (now only the responsibility allowance
+  `PCTN`; every other earning is in "Phụ cấp khác"), and where a clawback (`TT`) should show (now only in the total of
+  deductions).
+
 ## Not covered yet
 
 - HR workspaces are not hidden from other users (Module Profile), there is no report of who viewed a payslip, and
