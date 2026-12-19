@@ -2,6 +2,7 @@
 drafts and submits through the month's Payroll Entry, the refusals, and that nothing it stores or says holds an amount.
 Overtime and advance records are stubbed with made-up lists; their own tests cover how they are filed and approved."""
 
+import io
 import json
 import random
 from datetime import date
@@ -10,12 +11,14 @@ from unittest.mock import patch
 import frappe
 from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from frappe.tests import IntegrationTestCase
+from openpyxl import load_workbook
 
 from vet_hrm import vn_payroll
+from vet_hrm.access_fields import PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError
 from vet_hrm.patches import payroll_structure
-from vet_hrm.payroll import misa_export, overtime, run
+from vet_hrm.payroll import bank_file, misa_export, overtime, run
 from vet_hrm.payroll import month as rules
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
@@ -442,14 +445,90 @@ class TestPayrollRun(IntegrationTestCase):
 			doc.save()
 		self.assertEqual(self._status(), rules.DRAFT)
 
-	def test_the_bank_file_waits_for_the_bank_records(self):
-		if frappe.db.exists("DocType", run.BANK_DOCTYPE):
-			self.skipTest("the bank DocType is installed: its own test covers the file")
+	def _bank_records(self) -> dict[str, dict]:
+		"""A fake bank record per employee; returns employee -> bank, account, holder as the sheet must show them."""
+		expected = {}
+		for person in (self.official, self.part_time):
+			record = fake_run.bank(self.rng, person.employee)
+			if not frappe.db.exists("Bank", record["bank"]):
+				frappe.get_doc({"doctype": "Bank", "bank_name": record["bank"]}).insert(
+					ignore_permissions=True
+				)
+			frappe.get_doc(
+				{
+					"doctype": "VET Employee Bank",
+					"employee": person.employee,
+					"bank": record["bank"],
+					"bank_account_no": record["account"],
+					"account_holder": record["holder"],
+				}
+			).insert(ignore_permissions=True)
+			expected[person.employee] = record
+		return expected
+
+	def _download(self, user: str):
+		frappe.set_user(user)
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.local.response.clear()
+		frappe.local.response_headers.clear()
+		run.download_bank_file(MONTH)
+		frappe.set_user("Administrator")
+		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
+		return list(sheet.iter_rows(values_only=True))
+
+	def test_the_bank_file_has_one_row_per_paid_slip_and_is_logged(self):
+		self._plan()
 		self._month()
 		self._go(rules.CONFIRMED)
+		expected = self._bank_records()
+		with self.assertRaises(frappe.ValidationError):
+			run.download_bank_file(MONTH)  # slips still draft: nothing to pay yet
+		run.submit_slips(MONTH)
+		logs = frappe.db.count("Access Log", {"reference_document": MONTH})
+		reader = make_user("payroll-run-hr@example.test", ensure_role("HR Manager"))
+		rows = self._download(reader)
+		self.assertEqual(frappe.db.count("Access Log", {"reference_document": MONTH}), logs + 1)
+		self.assertEqual(rows[0], bank_file.COLUMNS)
+		net = {
+			slip.employee: slip.net_pay
+			for slip in frappe.get_all(
+				"Salary Slip",
+				{"payroll_entry": frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")},
+				["employee", "net_pay"],
+			)
+		}
+		self.assertEqual(
+			rows[1:],
+			[
+				(
+					employee,
+					expected[employee]["bank"],
+					expected[employee]["account"],
+					expected[employee]["holder"],
+					net[employee],
+				)
+				for employee in sorted(expected)
+			],
+		)
+		# The payer reads the bank record at level 9 (the access rules of the bank DocType), and nobody else does.
+		payer = make_user("payroll-run-payer@example.test", ensure_role(PAYER))
+		self.assertEqual(len(self._download(payer)), 3)
+		other = make_user("payroll-run-other@example.test", ensure_role("HR User"))
+		frappe.set_user(other)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			run.download_bank_file(MONTH)
+
+	def test_an_employee_without_a_bank_record_blocks_the_file_unless_allowed(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		run.submit_slips(MONTH)
 		with self.assertRaises(VetHrmError) as caught:
 			run.download_bank_file(MONTH)
-		self.assertIn("not installed", str(caught.exception))
+		self.assertIn(self.official.employee, str(caught.exception))
+		with self.assertRaises(VetHrmError) as nothing:
+			run.download_bank_file(MONTH, allow_missing=1)
+		self.assertIn("nothing to transfer", str(nothing.exception))
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()
