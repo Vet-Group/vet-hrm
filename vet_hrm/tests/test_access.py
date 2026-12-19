@@ -63,7 +63,6 @@ PUBLIC_EMPLOYEE_FIELDS = {
 	"final_confirmation_date",
 	"contract_end_date",
 	"notice_number_of_days",
-	"date_of_retirement",
 	"department",
 	"designation",
 	"reports_to",
