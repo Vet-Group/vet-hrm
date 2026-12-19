@@ -48,6 +48,13 @@ class TestPayrollRun(IntegrationTestCase):
 		cls.scope_patch.start()
 		cls.addClassCleanup(cls.scope_patch.stop)
 		frappe.db.set_single_value("Payroll Settings", "email_salary_slip_to_employee", 0)
+		cls.structures = dict(
+			zip(
+				vn_payroll.STRUCTURES,
+				payroll_structure.make_structures(COMPANY, START, region=vn_payroll.PAYROLL_REGION),
+				strict=True,
+			)
+		)
 		company = frappe.get_doc("Company", COMPANY)
 		cls.payable = company.default_payroll_payable_account
 		frappe.db.set_value("Account", cls.payable, "account_type", "Payable")
@@ -82,13 +89,6 @@ class TestPayrollRun(IntegrationTestCase):
 				"accounts", {"company": COMPANY, "account": expense if kind == "Earning" else withheld}
 			)
 			component.save(ignore_permissions=True)
-		cls.structures = dict(
-			zip(
-				vn_payroll.STRUCTURES,
-				payroll_structure.make_structures(COMPANY, START, region=vn_payroll.PAYROLL_REGION),
-				strict=True,
-			)
-		)
 		employment_type(OFFICIAL, "CT")
 		employment_type(PART_TIME, "PT")
 
