@@ -203,6 +203,72 @@ class TestIdentity(IntegrationTestCase):
 		self.assertTrue(identity._permitted(name, user))
 		self.assertEqual(identity.employee_of(user), name)
 
+	def employee_permissions(self, user: str) -> list:
+		return frappe.get_all(
+			"User Permission",
+			{"allow": "Employee", "user": user},
+			["name", "for_value", "applicable_for", "apply_to_all_doctypes", "hide_descendants"],
+			order_by="creation, name",
+		)
+
+	def test_binding_makes_one_permission_without_reports_and_a_rerun_keeps_it(self):
+		user = "id-t81@example.test"
+		name = make_employee("ID-T81", user)
+		self.assertEqual(self.apply(employee=name)["errors"], [])
+		rows = self.employee_permissions(user)
+		self.assertEqual(
+			[(r.for_value, r.applicable_for, r.apply_to_all_doctypes, r.hide_descendants) for r in rows],
+			[(name, None, 1, 1)],
+		)
+		self.assertTrue(identity._permitted(name, user))
+
+		again = self.apply(employee=name)
+		self.assertEqual((again["errors"], again["counts"].get("permission_added", 0)), ([], 0))
+		self.assertEqual(identity.provision(employee=name)["planned"]["permit"], [])
+		self.assertEqual([r.name for r in self.employee_permissions(user)], [r.name for r in rows])
+
+	def test_a_permission_that_reaches_reports_is_corrected_in_place(self):
+		user = make_user("id-t82@example.test")
+		name = make_employee("ID-T82", user, user_id=user, create_user_permission=0)
+		add_user_permission("Employee", name, user, ignore_permissions=True)  # no hide_descendants
+		add_user_permission(
+			"Employee", name, user, applicable_for="Leave Application", ignore_permissions=True
+		)
+		self.assertFalse(identity._permitted(name, user))
+		self.assertEqual(identity.provision(employee=name)["planned"]["permit"], [name])
+		self.assertEqual(len(self.employee_permissions(user)), 2)  # a dry-run writes nothing
+
+		self.assertEqual(self.apply(employee=name, confirm_manual=[name])["errors"], [])
+		[row] = self.employee_permissions(user)
+		self.assertEqual(
+			(row.for_value, row.applicable_for, row.apply_to_all_doctypes, row.hide_descendants),
+			(name, None, 1, 1),
+		)
+		self.assertTrue(identity._permitted(name, user))
+		again = self.apply(employee=name, confirm_manual=[name])
+		self.assertEqual((again["errors"], again["counts"].get("permission_added", 0)), ([], 0))
+		self.assertEqual([r.name for r in self.employee_permissions(user)], [row.name])
+
+	def test_a_permission_on_another_employee_is_refused_and_left_alone(self):
+		other = make_employee("ID-T84")
+		fresh = make_user("id-t83@example.test")
+		new = make_employee("ID-T83", fresh)
+		add_user_permission("Employee", other, fresh, ignore_permissions=True)
+		by_hand = make_user("id-t85@example.test")
+		bound = make_employee("ID-T85", by_hand, user_id=by_hand, create_user_permission=0)
+		add_user_permission("Employee", bound, by_hand, ignore_permissions=True)
+		add_user_permission("Employee", other, by_hand, ignore_permissions=True)
+
+		report = self.apply(confirm_manual=[bound])
+		self.assertEqual(report["errors"], [])
+		self.assertEqual(mine(report["refused"]["employee_permission_elsewhere"]), sorted([new, bound]))
+		self.assertIsNone(frappe.db.get_value("Employee", new, "user_id"))
+		self.assertEqual([r.for_value for r in self.employee_permissions(fresh)], [other])
+		self.assertEqual(
+			sorted(r.for_value for r in self.employee_permissions(by_hand)), sorted([bound, other])
+		)
+		self.assertFalse(identity._permitted(bound, by_hand))
+
 	def test_identity_commit_keeps_the_shared_lock(self):
 		name = make_employee("ID-T56", "id-t56@example.test")
 
