@@ -13,6 +13,9 @@ from vet_hrm.tests.test_request_approvals import ApprovalCase
 from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, OTHER, REQUEST, REQUESTER
 
 HEALTH = "Nghỉ khám sức khoẻ định kỳ"
+# HR as provisioning leaves it: no Employee of their own, so no User Permission narrows the Leave Applications they post
+# (a bound HR user is refused here as in the Desk).
+HR_POSTER = "req-hr-poster@example.test"
 MORNING = {"start_at": "2027-01-04 07:30:00", "end_at": "2027-01-04 11:30:00", "session": rules.MORNING}
 
 
@@ -176,14 +179,15 @@ class TestLeave(ScreensCase):
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.APPROVED)
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(MANAGER, screens.leave_to_submit)
-		listed = self.as_user(HR, screens.leave_to_submit)
+		fake.make_user(HR_POSTER, "HR User")
+		listed = self.as_user(HR_POSTER, screens.leave_to_submit)
 		self.assertEqual([row["name"] for row in listed], [leave])
 		self.assertEqual(listed[0]["request_type"], rules.SHORT_LEAVE)
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(REQUESTER, screens.submit_leave, leave)
-		self.as_user(HR, screens.submit_leave, leave)
+		self.as_user(HR_POSTER, screens.submit_leave, leave)
 		self.assertEqual(frappe.db.get_value("Leave Application", leave, "docstatus"), 1)
-		self.assertEqual(self.as_user(HR, screens.leave_to_submit), [])
+		self.assertEqual(self.as_user(HR_POSTER, screens.leave_to_submit), [])
 
 	def test_a_withdrawn_or_rejected_leave_frees_its_days(self):
 		span = {"kind": rules.SHORT_LEAVE, "start_at": "2027-01-12 00:00:00", "end_at": "2027-01-12 23:59:59"}

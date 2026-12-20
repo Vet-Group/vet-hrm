@@ -14,7 +14,7 @@ from vet_hrm.requests import rules as R
 def _waiting(doc) -> set[str]:
 	if doc.status != R.PENDING:
 		return set()
-	return {user for user in approval.deciders(doc) if approval.waits_on(doc, user)}
+	return {user for user in approval.deciders(doc) if approval.may_decide(doc, user)}
 
 
 def sync(doc) -> None:
