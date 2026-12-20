@@ -1172,11 +1172,80 @@ class TestAccess(IntegrationTestCase):
 		doctypes = {*A.FULL_RULES, *(d for d in A.FIELDS if not frappe.get_meta(d).istable)}
 		reports = frappe.get_all("Report", {"ref_doctype": ["in", sorted(doctypes)]}, pluck="name")
 		self.assertTrue(reports)
-		self.assertEqual(sorted(set(reports) - set(A.REPORT_ROLES)), [])
+		self.assertEqual(sorted(set(reports) - set(A.REPORT_ROLES) - set(A.REPORTS_OF_VET_ERP)), [])
 		frappe.set_user(LIMITED)
-		self.assertFalse(frappe.get_doc("Report", "Employee Birthday").is_permitted())
+		self.assertFalse(frappe.get_doc("Report", "Employee Analytics").is_permitted())
 		frappe.set_user(VIEWER)
 		self.assertFalse(frappe.get_doc("Report", "Employee Information").is_permitted())
+
+	def custom_roles_of(self, report: str) -> list[list[str]]:
+		return [
+			sorted(frappe.get_all("Has Role", {"parenttype": "Custom Role", "parent": name}, pluck="role"))
+			for name in frappe.get_all("Custom Role", {"report": report}, pluck="name")
+		]
+
+	def custom_role(self, report: str, roles) -> str:
+		doc = frappe.get_doc(
+			{
+				"doctype": "Custom Role",
+				"report": report,
+				"ref_doctype": frappe.db.get_value("Report", report, "ref_doctype"),
+				"roles": [{"role": role} for role in roles],
+			}
+		).insert(ignore_permissions=True)
+		return doc.name
+
+	def baseline_wrote(self, report: str) -> str:
+		"""What the baseline did before vet_erp set the report's roles: keep the scope in the journal, write HR's roles."""
+		restore = access.access_restore
+		restore.remember("Custom Role", {"report": report})
+		name = frappe.db.get_value("Custom Role", {"report": report}) or self.custom_role(report, A.HR)
+		doc = frappe.get_doc("Custom Role", name)
+		doc.set("roles", [{"role": role} for role in A.HR])
+		doc.save(ignore_permissions=True)
+		restore.seal()
+		return name
+
+	def test_the_reports_of_vet_erp_get_no_custom_role_and_the_one_written_before_goes(self):
+		from vet_hrm.patches import birthday_report_to_vet_erp as handover
+
+		restore = access.access_restore
+		[report] = A.REPORTS_OF_VET_ERP
+		journal = lambda: [(e["doctype"], e["filters"]) for e in restore._load()]  # noqa: E731
+		access.apply()
+		self.assertEqual(self.custom_roles_of(report), [])
+		self.assertEqual(access.report_roles_that_differ(), [])
+		# Written over an administrator's Custom Role that opened the report to Employee: the kept rows are not put back.
+		self.custom_role(report, ["Employee"])
+		self.baseline_wrote(report)
+		self.assertIn(("Custom Role", {"report": report}), journal())
+		handover.execute()
+		self.assertEqual(self.custom_roles_of(report), [])
+		self.assertNotIn(("Custom Role", {"report": report}), journal())
+		handover.execute()  # again: nothing to do
+		self.assertEqual(self.custom_roles_of(report), [])
+		# Changed by an administrator since: left as it is, out of the journal, and reported.
+		name = self.baseline_wrote(report)
+		doc = frappe.get_doc("Custom Role", name)
+		doc.append("roles", {"role": "Accounts Manager"})
+		doc.save(ignore_permissions=True)
+		handover.execute()
+		self.assertEqual(self.custom_roles_of(report), [sorted([*A.HR, "Accounts Manager"])])
+		self.assertNotIn(("Custom Role", {"report": report}), journal())
+		self.assertIn(report, access.report_roles_that_differ())
+		frappe.delete_doc("Custom Role", name, ignore_permissions=True)
+		# No journal entry: deleted only when it holds exactly the roles the baseline wrote; another is reported.
+		self.custom_role(report, A.HR)
+		handover.execute()
+		self.assertEqual(self.custom_roles_of(report), [])
+		name = self.custom_role(report, ["HR Manager"])
+		handover.execute()
+		self.assertEqual(self.custom_roles_of(report), [["HR Manager"]])
+		self.assertIn(report, access.report_roles_that_differ())
+		frappe.delete_doc("Custom Role", name, ignore_permissions=True)
+		access.revert()  # the journal names no scope the baseline gave up
+		access.apply()
+		self.assertEqual(access.report_roles_that_differ(), [])
 
 	def test_pay_reports_have_their_roles_and_run_for_the_viewer(self):
 		from frappe.desk.query_report import get_report_doc, run
