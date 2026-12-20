@@ -1276,6 +1276,54 @@ class TestAccess(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			get_contact_details(self.other)
 
+	def test_tag_links_are_read_by_system_manager_and_hr_only(self):
+		from frappe.desk.doctype.tag.tag import get_documents_for_tag
+
+		no_submit = HR_MANAGER - {"submit", "cancel", "amend"}
+		self.assertEqual(
+			access.current_rules("Tag Link"),
+			{
+				("System Manager", 0, no_submit),
+				("HR Manager", 0, no_submit),
+				("HR User", 0, HR_USER - {"submit"}),
+			},
+		)
+		tag = "access-tag-" + frappe.generate_hash(length=8)
+		frappe.get_doc({"doctype": "Tag", "name": tag}).insert(ignore_permissions=True)
+		row = raw_insert(
+			{
+				"doctype": "Tag Link",
+				"document_type": "Employee",
+				"document_name": self.other,
+				"title": "Someone else",
+				"tag": tag,
+			}
+		)
+		for user in (LIMITED, OPEN, SELF_SERVICE):
+			frappe.set_user(user)
+			self.assertFalse(frappe.has_permission("Tag Link", "read"), user)
+			with self.assertRaises(frappe.PermissionError):
+				frappe.get_list("Tag Link", filters={"tag": tag})
+			with self.assertRaises(frappe.PermissionError):
+				get_documents_for_tag("#" + tag)
+			with self.assertRaises(frappe.PermissionError):
+				frappe.get_doc("Tag Link", row).check_permission("read")
+		for user in (HR, "Administrator"):
+			frappe.set_user(user)
+			self.assertEqual(
+				[found["name"] for found in get_documents_for_tag("#" + tag)], [self.other], user
+			)
+
+	def test_inventory_reports_tag_links_open_to_every_role_again(self):
+		frappe.db.delete("Custom DocPerm", {"parent": "Tag Link"})  # Frappe's own rules: the role All reads
+		frappe.clear_cache(doctype="Tag Link")
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertEqual(report["foreign_readers"].get("Tag Link"), ["All"])
+		self.assertIn("rules_differ", report["problems"])
+		access.apply()
+		self.assertEqual(access.current_rules("Tag Link"), access.rule_set("Tag Link"))
+
 	def test_a_journal_that_fails_its_signature_blocks_revert_but_not_apply(self):
 		restore = access.access_restore
 		signed = frappe.db.get_values_from_single(["journal", "mac"], None, restore.JOURNAL, as_dict=True)[0]

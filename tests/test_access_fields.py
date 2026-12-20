@@ -53,6 +53,15 @@ def test_both_save_guards_stay_hooked_and_declared():
 		assert vet_contract.SAVE_GUARDS[doctype][event] == paths, (doctype, event)
 
 
+def test_tag_link_is_for_system_manager_and_hr_only():
+	# The role All reads Tag Link by default: its rows hold the id, name and tags of every document, per DocType.
+	assert A.OWN_ROLES[A.TAG_LINK] == ("System Manager", *A.HR)
+	assert A.RULE_DOCTYPES == (*A.FULL_RULES, A.TAG_LINK)
+	assert (
+		A.TAG_LINK not in A.FULL_RULES
+	)  # not a pay DocType: no import refusal, field levels or print formats
+
+
 def test_every_pay_or_bank_doctype_refuses_a_data_import():
 	assert set(A.IMPORT_REFUSED) == set(A.FULL_RULES)
 
