@@ -39,6 +39,7 @@ vet_hrm.patches.lark_binding_level
 # --- lark binding level (end) ---
 # --- access and secrecy (begin) ---
 vet_hrm.patches.access_baseline
+vet_hrm.patches.birthday_report_to_vet_erp
 # --- access and secrecy (end) ---
 # --- misa employee fields (begin) ---
 vet_hrm.patches.misa_fields

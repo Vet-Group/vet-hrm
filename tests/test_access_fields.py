@@ -81,3 +81,9 @@ def test_imported_pay_sits_at_the_pay_and_bank_levels_for_its_own_readers():
 	assert A.FIELDS[A.PAYSLIP_LINE] == {A.PAY: ("value",)}
 	assert A.PAYSLIP in A.TRACK_VIEWS
 	assert A.PAYSLIP in A.FULL_RULES and A.PAYSLIP_LINE not in A.FULL_RULES  # a child has no rules of its own
+
+
+def test_the_reports_of_vet_erp_get_no_custom_role():
+	# A Custom Role overrides the roles vet_erp sets on these reports.
+	assert A.REPORTS_OF_VET_ERP == ("Employee Birthday",)
+	assert not set(A.REPORTS_OF_VET_ERP) & set(A.REPORT_ROLES)

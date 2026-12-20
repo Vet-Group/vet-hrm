@@ -237,13 +237,12 @@ EMPLOYEE_IMPORT_ROLE = "HR Manager"
 EMPLOYEE_NO_VALUE = ("ctc", *FIELDS["Employee"][BANK])
 
 # Report -> the roles that may run it (a Custom Role, which wins over the report's own roles that hrms re-syncs). Every
-# report over a DocType of FIELDS or FULL_RULES is listed (a test checks it).
+# report over a DocType of FIELDS or FULL_RULES is listed here or in REPORTS_OF_VET_ERP (a test checks it).
 _PAY_READERS = (*HR, VIEWER)
 _BANK_READERS = ("HR Manager", PAYER)
 REPORT_ROLES = {
 	# Over Employee: they show personal data (birthdays, contacts) or every profile.
 	"Employee Analytics": HR,
-	"Employee Birthday": HR,
 	"Employee Information": HR,
 	"Employee Leave Balance": HR,
 	"Employee Leave Balance Summary": HR,
@@ -270,6 +269,11 @@ REPORT_ROLES = {
 	"Bank Remittance": _BANK_READERS,
 	"Salary Payments via ECS": _BANK_READERS,
 }
+
+# Reports whose roles vet_erp sets: a Custom Role here would override them. "Employee Birthday" runs for the roles that
+# read the level of the date of birth (vet_erp's `hr_read_path.restrict_birthday_report`, after each migrate and each
+# permission change), which here are HR's.
+REPORTS_OF_VET_ERP = ("Employee Birthday",)
 
 # (Single DocType, field) -> value, written again on every migrate.
 SETTINGS = {
