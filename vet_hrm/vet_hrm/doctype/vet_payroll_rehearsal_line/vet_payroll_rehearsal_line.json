@@ -1,0 +1,80 @@
+{
+ "actions": [],
+ "creation": "2026-12-20 22:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "line",
+  "lark_line",
+  "lark_value",
+  "erp_value",
+  "difference",
+  "differs",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "line",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Dòng",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lark_line",
+   "fieldtype": "Data",
+   "label": "Cột Lark",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lark_value",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Lark",
+   "permlevel": 8,
+   "read_only": 1
+  },
+  {
+   "fieldname": "erp_value",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "ERP",
+   "permlevel": 8,
+   "read_only": 1
+  },
+  {
+   "fieldname": "difference",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Chênh lệch (ERP - Lark)",
+   "permlevel": 8,
+   "read_only": 1
+  },
+  {
+   "fieldname": "differs",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Lệch",
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Data",
+   "label": "Ghi chú",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-20 22:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Payroll Rehearsal Line",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

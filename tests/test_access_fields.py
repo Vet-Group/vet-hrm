@@ -83,6 +83,14 @@ def test_imported_pay_sits_at_the_pay_and_bank_levels_for_its_own_readers():
 	assert A.PAYSLIP in A.FULL_RULES and A.PAYSLIP_LINE not in A.FULL_RULES  # a child has no rules of its own
 
 
+def test_the_payroll_rehearsal_is_read_like_a_closed_month():
+	assert A.OWN_ROLES[A.REHEARSAL] == A.OWN_ROLES[A.PAYSLIP]
+	assert A.FIELDS[A.REHEARSAL_LINE] == {A.PAY: ("lark_value", "erp_value", "difference")}
+	assert A.REHEARSAL in A.READ_ONLY and A.REHEARSAL in A.TRACK_VIEWS and A.REHEARSAL in A.IMPORT_REFUSED
+	assert A.REHEARSAL in A.FULL_RULES and A.REHEARSAL_LINE not in A.FULL_RULES
+	assert A.REPORT_ROLES["VET Payroll Rehearsal Summary"] == (*A.HR, A.VIEWER)
+
+
 def test_the_reports_of_vet_erp_get_no_custom_role():
 	# A Custom Role overrides the roles vet_erp sets on these reports.
 	assert A.REPORTS_OF_VET_ERP == ("Employee Birthday",)
