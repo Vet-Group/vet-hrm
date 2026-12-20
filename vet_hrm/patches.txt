@@ -45,3 +45,6 @@ vet_hrm.patches.misa_fields
 # --- lark pay import (begin) ---
 vet_hrm.patches.lark_pay_setup
 # --- lark pay import (end) ---
+# --- request todos (begin) ---
+vet_hrm.patches.request_todos
+# --- request todos (end) ---

@@ -31,7 +31,7 @@ class ScreensCase(ApprovalCase):
 		return set(
 			frappe.get_all(
 				"ToDo",
-				filters={"reference_type": REQUEST, "reference_name": name, "status": "Open"},
+				filters={"reference_name": name, "status": "Open"},
 				pluck="allocated_to",
 			)
 		)
@@ -95,6 +95,8 @@ class TestDecisions(ScreensCase):
 		self.assertIn(HR, self.todos(name))
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(MANAGER, screens.request_detail, name)  # no longer waits on the manager
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(OTHER, screens.decide, name, "reject")  # refused before any reason is asked
 		self.assertEqual(self.as_user(HR, screens.decide, name, "approve")["status"], rules.APPROVED)
 		self.assertEqual(self.todos(name), set())
 		history = self.as_user(REQUESTER, screens.request_detail, name)["history"]
@@ -148,6 +150,12 @@ class TestPrivacy(ScreensCase):
 		for answer in (mine, detail, self.as_user(REQUESTER, screens.request_detail, name)):
 			self.assertNotIn(str(fake.FAKE_AMOUNT), frappe.as_json(answer))
 			self.assertNotIn("amount", frappe.as_json(answer))
+		# Its deciders find it in My Work too; the ToDo names no amount.
+		self.assertIn(HR, self.todos(name))
+		texts = frappe.get_all("ToDo", {"reference_name": name, "status": "Open"}, pluck="description")
+		self.assertFalse([text for text in texts if str(fake.FAKE_AMOUNT) in text])
+		self.as_user(REQUESTER, approval.cancel, approval.ADVANCE, name)
+		self.assertEqual(self.todos(name), set())
 
 
 class TestLeave(ScreensCase):
@@ -176,6 +184,18 @@ class TestLeave(ScreensCase):
 		self.assertEqual(frappe.db.get_value("Leave Application", leave, "docstatus"), 1)
 		self.assertEqual(self.as_user(HR, screens.leave_to_submit), [])
 
+	def test_a_withdrawn_or_rejected_leave_frees_its_days(self):
+		span = {"kind": rules.SHORT_LEAVE, "start_at": "2027-01-12 00:00:00", "end_at": "2027-01-12 23:59:59"}
+		first = self.file(session=rules.FULL_DAY, **span)
+		self.as_user(REQUESTER, approval.cancel, REQUEST, first)
+		leave = frappe.db.get_value(REQUEST, first, "leave_application")
+		self.assertEqual(frappe.db.get_value("Leave Application", leave, "status"), "Cancelled")
+		second = self.file(session=rules.FULL_DAY, **span)  # hrms counts an Open draft as an overlap
+		self.as_user(MANAGER, screens.decide, second, "reject", "Trùng lịch kiểm kê")
+		leave = frappe.db.get_value(REQUEST, second, "leave_application")
+		self.assertEqual(frappe.db.get_value("Leave Application", leave, "status"), "Rejected")
+		self.assertTrue(self.file(session=rules.FULL_DAY, **span))
+
 	def test_a_half_day_is_one_day(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.file(
@@ -184,6 +204,18 @@ class TestLeave(ScreensCase):
 				end_at="2027-01-06 23:59:59",
 				session=rules.MORNING,
 			)
+
+
+class TestBackfill(ScreensCase):
+	def test_the_patch_gives_a_waiting_request_its_todo_once(self):
+		from vet_hrm.patches import request_todos
+
+		name = self.file()
+		frappe.db.delete("ToDo", {"reference_name": name})  # sent before My Work had its ToDo
+		request_todos.execute()
+		request_todos.execute()
+		self.assertEqual(self.todos(name), {MANAGER})
+		self.assertEqual(frappe.db.count("ToDo", {"reference_name": name, "status": "Open"}), 1)
 
 
 class TestCheckinCard(ScreensCase):

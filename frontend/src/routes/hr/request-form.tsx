@@ -20,6 +20,7 @@ import type { RequestType, RequestTypes } from '../../types/hr'
 import { Panel } from './table'
 
 const SESSIONS = ['Cả ngày', 'Sáng', 'Chiều'] as const
+const HALF_DAY_SESSIONS = ['Sáng', 'Chiều'] as const
 const ADVANCE = 'advance:'
 const TYPE = 'type:'
 
@@ -97,7 +98,9 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const kind = values.choice.startsWith(TYPE) ? data.types.find((row) => `${TYPE}${row.name}` === values.choice) ?? null : null
   const advance = values.choice.startsWith(ADVANCE) ? values.choice.slice(ADVANCE.length) : null
   const leave = kind?.target_doctype === 'Leave Application'
-  const oneDay = leave && values.from !== '' && (values.to === '' || values.to === values.from)
+  // A half-day type is one day and one session: morning or afternoon.
+  const halfDay = leave && kind?.max_days === 0.5
+  const oneDay = leave && values.from !== '' && (halfDay || values.to === '' || values.to === values.from)
   const busy = fileRequest.busy || fileAdvance.busy
 
   function problem(): string | null {
@@ -119,12 +122,12 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       if (advance) {
         answer = await fileAdvance.run({ kind: advance, advance_date: values.from, amount: Number(values.amount), ...who })
       } else if (kind && leave) {
-        const to = values.to || values.from
+        const to = halfDay ? values.from : values.to || values.from
         answer = await fileRequest.run({
           request_type: kind.name,
           start_at: `${values.from} 00:00:00`,
           end_at: `${to} 23:59:59`,
-          session: oneDay ? values.session || 'Cả ngày' : 'Cả ngày',
+          session: halfDay ? values.session || 'Sáng' : oneDay ? values.session || 'Cả ngày' : 'Cả ngày',
           reason: kind.is_health ? '' : values.reason,
           ...who,
         })
@@ -186,14 +189,20 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       {kind && leave ? (
         <>
           <div className="grid grid-cols-2 gap-3 mobile:grid-cols-1">
-            <Field label="Từ ngày">
+            <Field label={halfDay ? 'Ngày nghỉ' : 'Từ ngày'}>
               <Input type="date" value={values.from} onChange={(event) => set({ from: event.target.value, to: values.to && values.to < event.target.value ? event.target.value : values.to })} />
             </Field>
-            <Field label="Đến ngày">
-              <Input type="date" value={values.to || values.from} min={values.from || undefined} onChange={(event) => set({ to: event.target.value })} />
-            </Field>
+            {halfDay ? null : (
+              <Field label="Đến ngày">
+                <Input type="date" value={values.to || values.from} min={values.from || undefined} onChange={(event) => set({ to: event.target.value })} />
+              </Field>
+            )}
           </div>
-          {oneDay ? <SessionField value={values.session || 'Cả ngày'} onChange={(session) => set({ session })} options={SESSIONS} /> : null}
+          {halfDay ? (
+            <SessionField value={values.session || 'Sáng'} onChange={(session) => set({ session })} options={HALF_DAY_SESSIONS} />
+          ) : oneDay ? (
+            <SessionField value={values.session || 'Cả ngày'} onChange={(session) => set({ session })} options={SESSIONS} />
+          ) : null}
         </>
       ) : null}
 

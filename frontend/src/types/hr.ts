@@ -119,6 +119,8 @@ export interface RequestType {
   is_health: 0 | 1
   is_overtime: 0 | 1
   steps: string[]
+  /** The most leave days the type takes, where it has a limit (0.5: one day, one session). */
+  max_days: number | null
 }
 
 export interface RequestTypes {

@@ -3,8 +3,9 @@ deciding the step it waits on, and HR's leave to submit. Plus the punch card of 
 
 Who may do what stays in `approval` (the permission hooks, `send`, `approve`, `reject`, `cancel`): every read here
 checks the record's read right first, every write goes through those actions. The answers carry fixed fields only:
-no amount (an advance's amount is level 8 and never read here), no pay field, and for a health type neither the type
-nor a reason to anyone but HR and the requester.
+no amount (an advance's amount is level 8 and never read here), no pay field, and for a health type no reason to
+anyone but HR. These screens also leave a health type, and the notes of its decisions, out of what a decider reads;
+the record itself still names its type to its deciders, as the permission rules of `approval` always did.
 """
 
 import json
@@ -65,7 +66,8 @@ def advance_route(name: str) -> str:
 
 
 def _full_name(user: str | None) -> str | None:
-	return (frappe.db.get_value("User", user, "full_name") or user) if user else None
+	# No login name in its place: it is an email address.
+	return frappe.db.get_value("User", user, "full_name") if user else None
 
 
 def _own_employee() -> str | None:
@@ -168,6 +170,8 @@ def request_types(employee: str | None = None) -> dict:
 	)
 	for row in types:
 		row["steps"] = list(R.steps(row.pop("approval_chain")))
+		# The most leave days a type takes, where it has a limit (half a day: one day, one session).
+		row["max_days"] = R.MAX_LEAVE_DAYS.get(row["name"])
 	manager = approval.first_approver(employee)
 	return {
 		"employee": employee,
@@ -378,6 +382,10 @@ def request_detail(name: str) -> dict:
 		return answer | {"label": doc.kind, "start": doc.advance_date, "is_advance": True}
 	is_health = cint(doc.is_health)
 	knows_type = hr or own or not is_health
+	if not knows_type:
+		# A decision's note may name the health type the reader is not told.
+		answer["decision_note"] = None
+		answer["history"] = [{**event, "note": None} for event in answer["history"]]
 	return answer | {
 		"label": doc.request_type if knows_type else PRIVATE,
 		"is_health": bool(is_health) if knows_type else False,
@@ -478,7 +486,7 @@ def submit_leave(name: str) -> dict:
 	"""HR posts an approved leave to the ledger: the Leave Application is marked approved and submitted. The submit
 	guard (`guards.approved_leave`) still checks that its approval matches its current details."""
 	if not approval.is_hr():
-		frappe.throw(_("Only HR reads this list."), frappe.PermissionError)
+		frappe.throw(_("Only HR posts leave."), frappe.PermissionError)
 	leave = frappe.get_doc(LEAVE, name, for_update=True)
 	leave.check_permission("submit")
 	if leave.docstatus != 0:

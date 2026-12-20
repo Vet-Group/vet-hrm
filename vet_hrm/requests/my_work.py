@@ -2,7 +2,7 @@
 `approval.waits_on` names, so the list, the bell and the request page never disagree. Every write of a request's
 status goes through `approval._save`, which calls `sync` after it: the ToDo follow the request at once.
 
-An advance is decided in the Desk (its deciders read the amount there), so it has no ToDo.
+An advance gets one too; its deciders open it from the request page into the Desk, where its amount is.
 """
 
 import frappe
@@ -12,7 +12,7 @@ from vet_hrm.requests import rules as R
 
 
 def _waiting(doc) -> set[str]:
-	if doc.doctype != approval.REQUEST or doc.status != R.PENDING:
+	if doc.status != R.PENDING:
 		return set()
 	return {user for user in approval.deciders(doc) if approval.waits_on(doc, user)}
 
@@ -20,7 +20,7 @@ def _waiting(doc) -> set[str]:
 def sync(doc) -> None:
 	"""Open a ToDo for each person `doc` now waits on and close the others, as documents (the request's `_assign`
 	follows)."""
-	if doc.doctype != approval.REQUEST:
+	if doc.doctype not in (approval.REQUEST, approval.ADVANCE):
 		return
 	want = _waiting(doc)
 	for row in frappe.get_all(
@@ -35,7 +35,8 @@ def sync(doc) -> None:
 		todo.status = "Closed"
 		todo.save(ignore_permissions=True)
 	# The request's name and the requester only: no type (a health type is HR's to know) and nothing they wrote.
-	text = f"Duyệt đơn {doc.name} của {doc.employee_name or doc.employee}"
+	what = "đơn" if doc.doctype == approval.REQUEST else "đề nghị tạm ứng"
+	text = f"Duyệt {what} {doc.name} của {doc.employee_name or doc.employee}"
 	for user in sorted(want):
 		todo = frappe.get_doc(
 			{

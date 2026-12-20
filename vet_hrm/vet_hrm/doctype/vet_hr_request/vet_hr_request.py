@@ -32,6 +32,12 @@ class VETHRRequest(Document):
 			frappe.throw(_("A health request carries no reason: leave the reason empty."))
 		if get_datetime(self.end_at) < get_datetime(self.start_at):
 			frappe.throw(_("The end is before the start."))
+		# A year at most: the day counts of a request walk its days one by one.
+		if (
+			not carried
+			and (get_datetime(self.end_at) - get_datetime(self.start_at)).days > rules.MAX_SPAN_DAYS
+		):
+			frappe.throw(_("A request spans at most {0} days.").format(rules.MAX_SPAN_DAYS))
 
 	def on_trash(self):
 		approval.check_delete(self)

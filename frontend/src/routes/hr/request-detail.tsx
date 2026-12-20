@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import {
   Button,
   ChangeBlock,
@@ -42,8 +42,31 @@ const STEP_STATE = { done: 'Đã duyệt', current: 'Đang chờ', next: 'Chưa 
  */
 export function HrRequestDetail() {
   const { name = '' } = useParams()
+  // A new request starts with nothing done and no reason typed.
+  return <RequestPage key={name} name={name} />
+}
+
+/** Where a decider goes after a decision: their own work, as the request may no longer be theirs to read. */
+const AFTER_DECISION = '/my-work'
+
+function RequestPage({ name }: { name: string }) {
   const query = useRequestDetail(name)
   const [done, setDone] = useState<string | null>(null)
+  const [decided, setDecided] = useState<string | null>(null)
+  if (decided) {
+    // No reload: a decider reads a request only while it waits on them, so the server refuses it now.
+    return (
+      <div className="flex min-w-0 max-w-[720px] flex-col gap-4">
+        <PageHeader title={name} />
+        <Notice tone="success" title={decided} />
+        <div>
+          <Button size="touch" asChild>
+            <Link to={AFTER_DECISION}>Về Việc của tôi</Link>
+          </Button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="flex min-w-0 max-w-[720px] flex-col gap-4">
       <QueryState query={query}>
@@ -53,7 +76,8 @@ export function HrRequestDetail() {
             {done ? <Notice tone="success" title={done} /> : null}
             <DecisionBox
               doc={doc}
-              onDone={(message) => {
+              onDone={(message, isDecision) => {
+                if (isDecision) return setDecided(message)
                 setDone(message)
                 query.reload()
               }}
@@ -83,7 +107,7 @@ function asked(doc: RequestDetail): ChangeField[] {
   return fields
 }
 
-function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: string) => void }) {
+function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: string, isDecision: boolean) => void }) {
   return (
     <Panel label={`Đơn ${doc.name}`}>
       <div className="flex flex-col gap-3 p-3">
@@ -118,7 +142,7 @@ function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: st
 }
 
 /** The note and the buttons: decide, withdraw, cancel, or open an advance in the Desk where its deciders read it. */
-function Actions({ doc, onDone }: { doc: RequestDetail; onDone: (message: string) => void }) {
+function Actions({ doc, onDone }: { doc: RequestDetail; onDone: (message: string, isDecision: boolean) => void }) {
   const decide = useMutation<{ name: string; action: string; note?: string }, { status: string; message: string }>(REQUEST_METHOD.decide)
   const cancel = useMutation<{ doctype: string; name: string }, string>(REQUEST_METHOD.cancel)
   const [rejecting, setRejecting] = useState(false)
@@ -128,10 +152,10 @@ function Actions({ doc, onDone }: { doc: RequestDetail; onDone: (message: string
   const [error, setError] = useState<UiError | null>(null)
   const busy = decide.busy || cancel.busy
 
-  async function run(action: () => Promise<string>) {
+  async function run(action: () => Promise<string>, isDecision = false) {
     setError(null)
     try {
-      onDone(await action())
+      onDone(await action(), isDecision)
       setRejecting(false)
       setConfirm(null)
       setNote('')
@@ -143,7 +167,7 @@ function Actions({ doc, onDone }: { doc: RequestDetail; onDone: (message: string
   function reject() {
     if (!note.trim()) return setNoteError('Nhập lý do từ chối.')
     setNoteError(null)
-    void run(async () => (await decide.run({ name: doc.name, action: 'reject', note: note.trim() })).message)
+    void run(async () => (await decide.run({ name: doc.name, action: 'reject', note: note.trim() })).message, true)
   }
 
   const hasAction = doc.can_decide || doc.decide_in_desk || doc.can_withdraw || doc.can_cancel
@@ -155,7 +179,7 @@ function Actions({ doc, onDone }: { doc: RequestDetail; onDone: (message: string
       <div className="flex flex-wrap gap-2">
         {doc.can_decide && !rejecting ? (
           <>
-            <Button variant="primary" size="touch" disabled={busy} onClick={() => void run(async () => (await decide.run({ name: doc.name, action: 'approve' })).message)}>
+            <Button variant="primary" size="touch" disabled={busy} onClick={() => void run(async () => (await decide.run({ name: doc.name, action: 'approve' })).message, true)}>
               Duyệt
             </Button>
             <Button variant="danger" size="touch" disabled={busy} onClick={() => setRejecting(true)}>

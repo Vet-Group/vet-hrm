@@ -128,6 +128,8 @@ REQUEST_TYPES = (
 # The most leave days (hrms `total_leave_days`: deducted days, holidays aside) a type's approval chain covers. A
 # longer leave needs the longer type and its longer chain; a short leave may still take the stricter type.
 MAX_LEAVE_DAYS = {HALF_DAY_LEAVE: 0.5, SHORT_LEAVE: 3}
+# The longest span of a request filed now (carried Lark requests keep theirs).
+MAX_SPAN_DAYS = 366
 
 
 def too_long(request_type: str, leave_days: float) -> bool:

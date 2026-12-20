@@ -219,4 +219,4 @@ NOTICE_SUBJECTS = {
 	"VET Salary Advance": ("hr.self", "vet_hrm.requests.self_service.advance_route"),
 }
 # A ToDo on a request (`requests.my_work`, one per person its current step waits on) is this kind in My Work.
-MY_WORK_KINDS = {"VET HR Request": "hr_request"}
+MY_WORK_KINDS = {"VET HR Request": "hr_request", "VET Salary Advance": "hr_request"}

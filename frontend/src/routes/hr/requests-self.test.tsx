@@ -110,8 +110,9 @@ describe('the request form', () => {
     manager_name: 'Le Van Quan',
     advance_kinds: ['Ứng lương', 'Ứng thưởng'],
     types: [
-      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'] },
-      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'] },
+      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'], max_days: null },
+      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], max_days: null },
+      { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], max_days: 0.5 },
     ],
   }
 
@@ -160,6 +161,26 @@ describe('the request form', () => {
     expect(screen.queryByLabelText('Buổi')).toBeNull()
   })
 
+  it('files a half-day type for one day and one session, the morning first', async () => {
+    run.mockResolvedValue({ name: 'VHR-00010' })
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Nghỉ phép nửa ngày')
+    expect(screen.queryByLabelText('Đến ngày')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
+    expect(screen.queryByRole('option', { name: 'Cả ngày' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Buổi'), { target: { value: 'Chiều' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith({
+        request_type: 'Nghỉ phép nửa ngày',
+        start_at: '2027-01-05 00:00:00',
+        end_at: '2027-01-05 23:59:59',
+        session: 'Chiều',
+        reason: '',
+      }),
+    )
+  })
+
   it('shows a server refusal in its own words', async () => {
     run.mockRejectedValue({ kind: 'server', title: 'Không gửi được', detail: 'Thứ Bảy là nửa ngày công' })
     page(<HrRequestForm />)
@@ -204,8 +225,10 @@ describe('one request', () => {
     overtime: { day: 120, night: 0 },
   }
 
+  const reload = vi.fn()
   const open = (doc: RequestDetail) => {
-    vi.mocked(api.useRequestDetail).mockReturnValue(answer(doc))
+    reload.mockReset()
+    vi.mocked(api.useRequestDetail).mockReturnValue({ ...answer(doc), reload })
     page(<HrRequestDetail />, `/requests/${doc.name}`, 'requests/:name')
   }
 
@@ -239,6 +262,9 @@ describe('one request', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Duyệt' }))
     expect(await screen.findByText('Đã duyệt. Đơn chuyển sang bước HR.')).toBeTruthy()
     expect(run).toHaveBeenCalledWith({ name: 'VHR-00002', action: 'approve' })
+    // The request is no longer the decider's to read: no reload, the way back to their work instead.
+    expect(reload).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Về Việc của tôi' }).getAttribute('href')).toBe('/my-work')
   })
 
   it('names a health request it may not know generically, with no reason', () => {
@@ -255,6 +281,8 @@ describe('one request', () => {
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rút đơn' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith({ doctype: 'VET HR Request', name: 'VHR-00002' }))
+    expect(await screen.findByText('Đã rút đơn.')).toBeTruthy()
+    expect(reload).toHaveBeenCalled()
   })
 
   it('sends the decider of an advance to the Desk, where its amount is', () => {
