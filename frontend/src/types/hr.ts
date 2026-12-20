@@ -85,3 +85,106 @@ export interface HrOverviewData {
   employees_active: number | null
   latest_payroll_month: Pick<PayrollMonthRow, 'name' | 'month' | 'status'> | null
 }
+
+/** One row of "Đơn từ của tôi" (`vet_hrm.requests.self_service.my_requests`): a request or an advance, never an amount. */
+export interface MyRequestRow {
+  doctype: 'VET HR Request' | 'VET Salary Advance'
+  name: string
+  /** The request type, or the kind of an advance. */
+  label: string
+  session: string | null
+  start: string | null
+  end: string | null
+  status: string
+  /** The step a pending request waits on ("Quản lý trực tiếp", "HCNS", "CEO"); null for an advance. */
+  waiting_on: string | null
+  /** The direct manager the first step waits on, when one is named. */
+  approver_name: string | null
+  creation: string
+}
+
+export interface MyRequests {
+  /** false: the login is not bound to an Employee, so there is nothing to list or file. */
+  employee: boolean
+  /** Days of annual leave left today; null when not set up. */
+  annual_leave: number | null
+  rows: MyRequestRow[]
+}
+
+export interface RequestType {
+  name: string
+  request_group: string
+  target_doctype: 'VET HR Request' | 'Leave Application'
+  may_use_annual_leave: 0 | 1
+  is_health: 0 | 1
+  is_overtime: 0 | 1
+  steps: string[]
+}
+
+export interface RequestTypes {
+  employee: string
+  employee_name: string
+  /** The direct manager of the first step; null: HR decides it. */
+  manager_name: string | null
+  types: RequestType[]
+  advance_kinds: string[]
+}
+
+export interface RequestStep {
+  step: string
+  state: 'done' | 'current' | 'next'
+}
+
+export interface RequestEvent {
+  action: 'created' | 'sent' | 'approved' | 'rejected' | 'cancelled'
+  step?: string | null
+  by: string | null
+  at: string | null
+  note?: string | null
+}
+
+/** One request or advance for a reader of it (`request_detail`). */
+export interface RequestDetail {
+  doctype: 'VET HR Request' | 'VET Salary Advance'
+  name: string
+  /** null: a health type the reader may not know. */
+  label: string | null
+  employee: string | null
+  employee_name: string
+  status: string
+  creation: string
+  history: RequestEvent[]
+  mine: boolean
+  can_decide: boolean
+  /** An advance waits on the reader: it is decided in the Desk, where its amount is. */
+  decide_in_desk: boolean
+  can_withdraw: boolean
+  can_cancel: boolean
+  decision_note: string | null
+  start: string | null
+  is_advance?: boolean
+  is_health?: boolean
+  group?: string | null
+  session?: string | null
+  end?: string | null
+  uses_annual_leave?: boolean
+  reason?: string | null
+  waiting_on?: string | null
+  approver_name?: string | null
+  decided_by?: string | null
+  decided_on?: string | null
+  steps?: RequestStep[]
+  leave_application?: string | null
+  /** Minutes of an overtime request, by day and night. */
+  overtime?: { day: number; night: number } | null
+}
+
+/** An approved leave HR has still to post to the ledger (`leave_to_submit`). */
+export interface LeaveToSubmit {
+  name: string
+  employee_name: string
+  request_type: string
+  from_date: string
+  to_date: string
+  days: number
+}

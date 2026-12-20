@@ -1,0 +1,262 @@
+import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Button,
+  ErrorNotice,
+  Field,
+  FieldRow,
+  Input,
+  PageHeader,
+  QueryState,
+  Select,
+  Textarea,
+  fromDatetimeLocal,
+  todayInVietnam,
+  useMutation,
+  type UiError,
+} from '@vet/ui'
+import { REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestTypes } from '../../lib/hr-api'
+import type { RequestType, RequestTypes } from '../../types/hr'
+import { Panel } from './table'
+
+const SESSIONS = ['Cả ngày', 'Sáng', 'Chiều'] as const
+const ADVANCE = 'advance:'
+const TYPE = 'type:'
+
+interface Values {
+  choice: string
+  from: string
+  to: string
+  start: string
+  end: string
+  session: string
+  annual: boolean
+  reason: string
+  amount: string
+}
+
+const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', session: '', annual: false, reason: '', amount: '' }
+
+/**
+ * "Tạo đơn": the type first, then only that type's fields (from `VET Request Type`), and who will approve it. HR files
+ * for someone else from "Tạo thay" (`onBehalf`), choosing the employee first. The server checks every field again.
+ */
+export function HrRequestForm({ onBehalf = false }: { onBehalf?: boolean }) {
+  const [employee, setEmployee] = useState<string | null>(null)
+  const types = useRequestTypes(employee, !onBehalf || employee !== null)
+  return (
+    <div className="flex min-w-0 max-w-[560px] flex-col gap-4">
+      <PageHeader title={onBehalf ? 'Tạo thay' : 'Tạo đơn'} />
+      {onBehalf ? <EmployeePicker value={employee} onChange={setEmployee} /> : null}
+      {onBehalf && !employee ? null : (
+        <QueryState query={types}>{(data) => <RequestFields key={data.employee} data={data} onBehalf={onBehalf} />}</QueryState>
+      )}
+    </div>
+  )
+}
+
+/** HR's choice of the person a request is filed for: a name to search, then one of the working employees. */
+function EmployeePicker({ value, onChange }: { value: string | null; onChange: (employee: string | null) => void }) {
+  const [search, setSearch] = useState('')
+  const employees = useHrEmployees('Active', search.trim())
+  return (
+    <div className="flex flex-col gap-3">
+      <Field label="Tìm nhân viên">
+        <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tên nhân viên" />
+      </Field>
+      <Field label="Nhân viên">
+        <Select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)} disabled={!employees.data}>
+          <option value="">{employees.loading ? 'Đang tải…' : 'Chọn nhân viên'}</option>
+          {(employees.data ?? []).map((row) => (
+            <option key={row.name} value={row.name}>
+              {row.employee_name}
+              {row.department ? ` · ${row.department}` : ''}
+            </option>
+          ))}
+        </Select>
+      </Field>
+    </div>
+  )
+}
+
+/** The types grouped as the catalogue groups them, and the advances last. */
+function groups(data: RequestTypes): [string, RequestType[]][] {
+  const found = new Map<string, RequestType[]>()
+  for (const row of data.types) found.set(row.request_group, [...(found.get(row.request_group) ?? []), row])
+  return [...found.entries()]
+}
+
+function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boolean }) {
+  const navigate = useNavigate()
+  const [values, setValues] = useState<Values>(EMPTY)
+  const [missing, setMissing] = useState<string | null>(null)
+  const [error, setError] = useState<UiError | null>(null)
+  const fileRequest = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.file)
+  const fileAdvance = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.fileAdvance)
+  const set = (patch: Partial<Values>) => setValues((old) => ({ ...old, ...patch }))
+  const kind = values.choice.startsWith(TYPE) ? data.types.find((row) => `${TYPE}${row.name}` === values.choice) ?? null : null
+  const advance = values.choice.startsWith(ADVANCE) ? values.choice.slice(ADVANCE.length) : null
+  const leave = kind?.target_doctype === 'Leave Application'
+  const oneDay = leave && values.from !== '' && (values.to === '' || values.to === values.from)
+  const busy = fileRequest.busy || fileAdvance.busy
+
+  function problem(): string | null {
+    if (!kind && !advance) return 'Chọn loại đơn.'
+    if (advance) return !values.from ? 'Chọn ngày ứng.' : Number(values.amount) > 0 ? null : 'Nhập số tiền đề nghị.'
+    if (leave) return values.from ? null : 'Chọn ngày nghỉ.'
+    return values.start && values.end ? null : 'Chọn giờ bắt đầu và kết thúc.'
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const why = problem()
+    setMissing(why)
+    setError(null)
+    if (why) return
+    const who = onBehalf ? { employee: data.employee } : {}
+    try {
+      let answer: { name: string }
+      if (advance) {
+        answer = await fileAdvance.run({ kind: advance, advance_date: values.from, amount: Number(values.amount), ...who })
+      } else if (kind && leave) {
+        const to = values.to || values.from
+        answer = await fileRequest.run({
+          request_type: kind.name,
+          start_at: `${values.from} 00:00:00`,
+          end_at: `${to} 23:59:59`,
+          session: oneDay ? values.session || 'Cả ngày' : 'Cả ngày',
+          reason: kind.is_health ? '' : values.reason,
+          ...who,
+        })
+      } else if (kind) {
+        answer = await fileRequest.run({
+          request_type: kind.name,
+          start_at: fromDatetimeLocal(values.start),
+          end_at: fromDatetimeLocal(values.end),
+          session: kind.is_overtime ? '' : values.session,
+          uses_annual_leave: values.annual ? 1 : 0,
+          reason: kind.is_health ? '' : values.reason,
+          ...who,
+        })
+      } else return
+      navigate(requestPath(answer.name, !onBehalf))
+    } catch (failure) {
+      setError(failure as UiError)
+    }
+  }
+
+  const chain = advance ? ['HR hoặc Ban giám đốc'] : kind ? kind.steps.map(stepLabel) : []
+  const manager = kind?.steps[0] === 'Quản lý trực tiếp' ? (data.manager_name ?? 'HR (chưa có quản lý trực tiếp)') : null
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      {onBehalf ? <FieldRow label="Nhân viên">{data.employee_name}</FieldRow> : null}
+      <Field label="Loại đơn">
+        <Select value={values.choice} onChange={(event) => setValues({ ...EMPTY, choice: event.target.value })}>
+          <option value="">Chọn loại đơn</option>
+          {groups(data).map(([group, rows]) => (
+            <optgroup key={group} label={group}>
+              {rows.map((row) => (
+                <option key={row.name} value={`${TYPE}${row.name}`}>
+                  {row.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+          <optgroup label="Tạm ứng">
+            {data.advance_kinds.map((name) => (
+              <option key={name} value={`${ADVANCE}${name}`}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
+        </Select>
+      </Field>
+
+      {advance ? (
+        <>
+          <Field label="Ngày ứng">
+            <Input type="date" value={values.from} min={todayInVietnam()} onChange={(event) => set({ from: event.target.value })} />
+          </Field>
+          <Field label="Số tiền đề nghị (đồng)">
+            <Input type="number" inputMode="numeric" min={1} step={1000} value={values.amount} onChange={(event) => set({ amount: event.target.value })} />
+          </Field>
+        </>
+      ) : null}
+
+      {kind && leave ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 mobile:grid-cols-1">
+            <Field label="Từ ngày">
+              <Input type="date" value={values.from} onChange={(event) => set({ from: event.target.value, to: values.to && values.to < event.target.value ? event.target.value : values.to })} />
+            </Field>
+            <Field label="Đến ngày">
+              <Input type="date" value={values.to || values.from} min={values.from || undefined} onChange={(event) => set({ to: event.target.value })} />
+            </Field>
+          </div>
+          {oneDay ? <SessionField value={values.session || 'Cả ngày'} onChange={(session) => set({ session })} options={SESSIONS} /> : null}
+        </>
+      ) : null}
+
+      {kind && !leave ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 mobile:grid-cols-1">
+            <Field label="Bắt đầu">
+              <Input type="datetime-local" value={values.start} onChange={(event) => set({ start: event.target.value, end: values.end || event.target.value })} />
+            </Field>
+            <Field label="Kết thúc">
+              <Input type="datetime-local" value={values.end} min={values.start || undefined} onChange={(event) => set({ end: event.target.value })} />
+            </Field>
+          </div>
+          {kind.is_overtime ? null : <SessionField value={values.session} onChange={(session) => set({ session })} options={['', ...SESSIONS]} />}
+          {kind.may_use_annual_leave ? (
+            <label className="flex items-center gap-2 text-[13.5px]">
+              <input type="checkbox" className="size-4" checked={values.annual} onChange={(event) => set({ annual: event.target.checked })} />
+              Dùng phép năm
+            </label>
+          ) : null}
+        </>
+      ) : null}
+
+      {kind && !kind.is_health ? (
+        <Field label="Lý do">
+          <Textarea value={values.reason} onChange={(event) => set({ reason: event.target.value })} rows={3} maxLength={500} />
+        </Field>
+      ) : null}
+
+      {chain.length ? (
+        <Panel label="Người duyệt">
+          <div className="flex flex-col gap-1 p-2">
+            <FieldRow label="Duyệt">{chain.join(' → ')}</FieldRow>
+            {manager ? <FieldRow label="Quản lý">{manager}</FieldRow> : null}
+          </div>
+        </Panel>
+      ) : null}
+
+      {error ? <ErrorNotice error={error} /> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="primary" size="touch" disabled={busy}>
+          {busy ? 'Đang gửi…' : 'Gửi'}
+        </Button>
+        {missing ? (
+          <span role="alert" className="text-[13px] text-danger-strong">
+            {missing}
+          </span>
+        ) : null}
+      </div>
+    </form>
+  )
+}
+
+function SessionField({ value, onChange, options }: { value: string; onChange: (value: string) => void; options: readonly string[] }) {
+  return (
+    <Field label="Buổi">
+      <Select value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {option || 'Không chọn'}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  )
+}

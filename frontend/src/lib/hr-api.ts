@@ -1,8 +1,24 @@
-import { useQuery, type Query } from '@vet/ui'
-import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, PayrollMonths, Upcoming } from '../types/hr'
+import { formatDate, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
+import type {
+  Absences,
+  EmployeeRow,
+  HrOverviewData,
+  HrRequestRow,
+  HrRequestSummary,
+  LeaveToSubmit,
+  MyRequests,
+  PayrollMonths,
+  RequestDetail,
+  RequestTypes,
+  Upcoming,
+} from '../types/hr'
 
-/** The feature key of every screen of the space. */
+/** The feature key of the HR screens (HR roles and the board). */
 export const HR_FEATURE = 'hr.page'
+/** The feature key of a person's own screens: every role that files or decides a request. */
+export const HR_SELF_FEATURE = 'hr.self'
+/** The feature key of HR's actions: file on behalf, post leave, the masters in the Desk. */
+export const HR_OPS_FEATURE = 'hr.ops'
 
 const API = 'vet_hrm.workspace'
 
@@ -17,15 +33,39 @@ export const HR_METHOD = {
   employees: `${API}.employee_list`,
 } as const
 
+const SELF = 'vet_hrm.requests.self_service'
+const APPROVAL = 'vet_hrm.requests.approval'
+
+/** Server methods of the request screens (`vet_hrm/requests/self_service.py`, `approval.py`). */
+export const REQUEST_METHOD = {
+  mine: `${SELF}.my_requests`,
+  types: `${SELF}.request_types`,
+  detail: `${SELF}.request_detail`,
+  file: `${SELF}.file_request`,
+  fileAdvance: `${SELF}.file_advance`,
+  decide: `${SELF}.decide`,
+  leaveToSubmit: `${SELF}.leave_to_submit`,
+  submitLeave: `${SELF}.submit_leave`,
+  cancel: `${APPROVAL}.cancel`,
+} as const
+
 export const HR_PATH = {
   overview: '/hr/overview',
   requests: '/hr/requests',
   payroll: '/hr/payroll',
   employees: '/hr/employees',
+  myRequests: '/hr/my/requests',
+  newRequest: '/hr/my/requests/new',
+  fileOnBehalf: '/hr/requests/new',
+  leaveToSubmit: '/hr/requests/to-submit',
+  settings: '/hr/settings',
 } as const
 
+/** The page of one request: the requester's own, or the page its deciders and HR open. */
+export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
+
 /** A record in the Desk, which the Workspace does not replace: its form, or a list of a DocType. */
-export const deskForm = (doctype: 'vet-hr-request' | 'vet-payroll-month' | 'employee', name: string): string =>
+export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee', name: string): string =>
   `/desk/${doctype}/${encodeURIComponent(name)}`
 export const deskList = (doctype: 'vet-salary-advance', filters: Record<string, string>): string =>
   `/desk/${doctype}?${new URLSearchParams(filters).toString()}`
@@ -77,3 +117,51 @@ export const usePayrollMonths = (): Query<PayrollMonths> => useQuery(HR_METHOD.p
 
 export const useHrEmployees = (status: string, search: string): Query<EmployeeRow[]> =>
   useQuery(HR_METHOD.employees, { status, ...(search ? { search } : {}) }, true, { keepPrevious: true })
+
+/** Whether the person works HR's actions (`hr.ops`): file on behalf, post leave, the Desk masters. */
+export const useHrOps = (): boolean => hasFeature(useBoot().data, HR_OPS_FEATURE)
+
+export const useMyRequests = (): Query<MyRequests> => useQuery(REQUEST_METHOD.mine, undefined)
+
+export const useRequestTypes = (employee: string | null, enabled = true): Query<RequestTypes> =>
+  useQuery(REQUEST_METHOD.types, employee ? { employee } : undefined, enabled)
+
+export const useRequestDetail = (name: string): Query<RequestDetail> => useQuery(REQUEST_METHOD.detail, { name })
+
+export const useLeaveToSubmit = (): Query<LeaveToSubmit[]> => useQuery(REQUEST_METHOD.leaveToSubmit, undefined)
+
+/** The steps of an approval chain as people say them. */
+export const STEP_LABEL: Record<string, string> = {
+  'Quản lý trực tiếp': 'Quản lý trực tiếp',
+  HCNS: 'HR',
+  CEO: 'Ban giám đốc',
+}
+
+export const stepLabel = (step: string): string => STEP_LABEL[step] ?? step
+
+/** "Chờ Quản lý trực tiếp (Tên)", "Chờ HR": where a pending request waits. */
+export const waitingLabel = (step: string | null | undefined, approver: string | null | undefined): string =>
+  step ? `Chờ ${stepLabel(step)}${approver ? ` (${approver})` : ''}` : statusLabel(REQUEST_STATUS_LABEL, 'Pending')
+
+/** The label of a request whose type the reader may not know. */
+export const PRIVATE_LABEL = 'Đơn riêng tư'
+
+const WHOLE_DAY = /^(\d{4}-\d{2}-\d{2})( 00:00:00(\.0+)?)?$/
+const END_OF_DAY = /^(\d{4}-\d{2}-\d{2}) 23:59:59(\.\d+)?$/
+
+/**
+ * When a request runs, in Vietnam time: days alone for whole days ("05/01/2027", "05/01/2027 – 07/01/2027"), else
+ * the times ("04/01/2027 07:30 – 11:30"), and the session after a dot.
+ */
+export function spanText(start: string | null | undefined, end: string | null | undefined, session?: string | null): string {
+  if (!start) return '—'
+  const tail = session ? ` · ${session}` : ''
+  const startDay = WHOLE_DAY.exec(start)?.[1]
+  const endDay = end ? (END_OF_DAY.exec(end)?.[1] ?? WHOLE_DAY.exec(end)?.[1]) : startDay
+  if (startDay && endDay) return `${formatDate(startDay)}${endDay === startDay ? '' : ` – ${formatDate(endDay)}`}${tail}`
+  const from = formatServerDayTime(start)
+  if (!end) return `${from}${tail}`
+  const to = formatServerDayTime(end)
+  const sameDay = from.slice(0, 10) === to.slice(0, 10)
+  return `${from} – ${sameDay ? to.slice(11) : to}${tail}`
+}

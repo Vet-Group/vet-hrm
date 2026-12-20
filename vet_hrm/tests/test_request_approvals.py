@@ -624,7 +624,9 @@ class TestLeaveInvariants(ApprovalCase):
 		name = self.ask(leave)
 		leave.to_date = "2027-02-10"
 		leave.save(ignore_permissions=True)
-		self.assertEqual(self.act(MANAGER, approval.reject, REQUEST, name), rules.REJECTED)
+		self.assertEqual(
+			self.act(MANAGER, approval.reject, REQUEST, name, note="made-up note"), rules.REJECTED
+		)
 
 	def test_short_leaves_back_to_back_over_the_limit_need_the_long_type(self):
 		first = self.leave(from_date="2027-01-25", to_date="2027-01-27").insert(ignore_permissions=True)

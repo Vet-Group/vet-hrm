@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseAppSpace } from '@vet/ui'
-import { HR_FEATURE } from './lib/hr-api'
+import { HR_FEATURE, HR_OPS_FEATURE, HR_SELF_FEATURE } from './lib/hr-api'
 import HrSpace from './space'
 import { SPACE } from './space-data'
 
@@ -11,6 +11,11 @@ vi.mock('./routes/hr/overview', () => ({ HrOverview: () => <h1>screen overview</
 vi.mock('./routes/hr/requests', () => ({ HrRequests: () => <h1>screen requests</h1> }))
 vi.mock('./routes/hr/payroll', () => ({ HrPayroll: () => <h1>screen payroll</h1> }))
 vi.mock('./routes/hr/employees', () => ({ HrEmployees: () => <h1>screen employees</h1> }))
+vi.mock('./routes/hr/my-requests', () => ({ HrMyRequests: () => <h1>screen my-requests</h1> }))
+vi.mock('./routes/hr/settings', () => ({ HrSettings: () => <h1>screen settings</h1> }))
+vi.mock('./routes/hr/request-form', () => ({ HrRequestForm: ({ onBehalf }: { onBehalf?: boolean }) => <h1>{onBehalf ? 'screen file on behalf' : 'screen new request'}</h1> }))
+vi.mock('./routes/hr/request-detail', () => ({ HrRequestDetail: () => <h1>screen request</h1> }))
+vi.mock('./routes/hr/leave-to-submit', () => ({ HrLeaveToSubmit: () => <h1>screen leave to submit</h1> }))
 
 afterEach(cleanup)
 
@@ -51,8 +56,9 @@ describe('the data of the space', () => {
     for (const path of paths) expect(paths.filter((other) => other.startsWith(`${path}/`))).toEqual([])
   })
 
-  it('shows every screen to the one feature of the space', () => {
-    for (const screen of SPACE.sub) expect(screen.features).toEqual([HR_FEATURE])
+  it('shows a person their own entries first and keeps the HR entries to the HR keys', () => {
+    expect(SPACE.sub[0]).toMatchObject({ path: '/hr/my/requests', features: [HR_SELF_FEATURE] })
+    for (const screen of SPACE.sub.slice(1)) expect([[HR_FEATURE], [HR_OPS_FEATURE]]).toContainEqual(screen.features)
   })
 })
 
@@ -60,6 +66,17 @@ describe('the routes of the space', () => {
   it.each(SPACE.sub.map((entry) => [entry.path, entry.id.replace('hr-', '')] as const))('open %s', (path, name) => {
     open(path)
     expect(screen.getByRole('heading', { name: `screen ${name}` })).toBeTruthy()
+  })
+
+  it.each([
+    ['/hr/my/requests/new', 'screen new request'],
+    ['/hr/my/requests/VHR-00001', 'screen request'],
+    ['/hr/requests/VHR-00001', 'screen request'],
+    ['/hr/requests/new', 'screen file on behalf'],
+    ['/hr/requests/to-submit', 'screen leave to submit'],
+  ])('open %s', (path, heading) => {
+    open(path)
+    expect(screen.getByRole('heading', { name: heading })).toBeTruthy()
   })
 
   it('have no page at /hr itself, nor under an unknown name', () => {

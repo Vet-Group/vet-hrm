@@ -211,3 +211,12 @@ RESTRICTED_HISTORY = {
 	"VET Lark Payslip Line": ("value",),
 	"VET Payroll Month": ("report",),
 }
+
+# The Workspace bell (`notices.notify_record` from `requests.approval.bell`): the feature that hears of a request or an
+# advance (every role that files or decides one), and the route of its page in the HR space.
+NOTICE_SUBJECTS = {
+	"VET HR Request": ("hr.self", "vet_hrm.requests.self_service.request_route"),
+	"VET Salary Advance": ("hr.self", "vet_hrm.requests.self_service.advance_route"),
+}
+# A ToDo on a request (`requests.my_work`, one per person its current step waits on) is this kind in My Work.
+MY_WORK_KINDS = {"VET HR Request": "hr_request"}

@@ -35,3 +35,6 @@ class VETHRRequest(Document):
 
 	def on_trash(self):
 		approval.check_delete(self)
+
+	def onload(self):
+		self.set_onload("vet_actions", approval.actions(self))

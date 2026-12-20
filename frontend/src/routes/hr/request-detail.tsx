@@ -1,0 +1,259 @@
+import { useState } from 'react'
+import { useParams } from 'react-router-dom'
+import {
+  Button,
+  ChangeBlock,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  ErrorNotice,
+  FieldRow,
+  Notice,
+  PageHeader,
+  QueryState,
+  ReasonField,
+  formatNumber,
+  formatServerDayTime,
+  useMutation,
+  type ChangeField,
+  type UiError,
+} from '@vet/ui'
+import { PRIVATE_LABEL, REQUEST_METHOD, deskForm, spanText, stepLabel, useRequestDetail } from '../../lib/hr-api'
+import type { RequestDetail, RequestEvent } from '../../types/hr'
+import { Panel, RequestStatus } from './table'
+
+const ACTION_LABEL: Record<RequestEvent['action'], string> = {
+  created: 'Tạo đơn',
+  sent: 'Gửi duyệt',
+  approved: 'Duyệt',
+  rejected: 'Từ chối',
+  cancelled: 'Huỷ',
+}
+
+const STEP_STATE = { done: 'Đã duyệt', current: 'Đang chờ', next: 'Chưa tới' } as const
+
+/**
+ * One request: what it asks, where it waits, what happened. Its requester withdraws it while it is open; the decider
+ * of the step it waits on approves or rejects it (the decision box, reached from My Work and the bell); HR cancels it.
+ * The server answers what the reader may do (`can_*`) and checks again on every action.
+ */
+export function HrRequestDetail() {
+  const { name = '' } = useParams()
+  const query = useRequestDetail(name)
+  const [done, setDone] = useState<string | null>(null)
+  return (
+    <div className="flex min-w-0 max-w-[720px] flex-col gap-4">
+      <QueryState query={query}>
+        {(doc) => (
+          <>
+            <PageHeader title={doc.label ?? PRIVATE_LABEL} subtitle={`${doc.name} · ${doc.employee_name}`} />
+            {done ? <Notice tone="success" title={done} /> : null}
+            <DecisionBox
+              doc={doc}
+              onDone={(message) => {
+                setDone(message)
+                query.reload()
+              }}
+            />
+            <Steps doc={doc} />
+            <History events={doc.history} />
+          </>
+        )}
+      </QueryState>
+    </div>
+  )
+}
+
+/** What the request asks, as the decision box of the Workspace orders it: the request, its reason, people and times. */
+function asked(doc: RequestDetail): ChangeField[] {
+  const fields: ChangeField[] = [{ field: 'label', label: 'Loại đơn', value: doc.label ?? PRIVATE_LABEL, state: 'unknown-before' }]
+  if (doc.is_advance) {
+    fields.push({ field: 'start', label: 'Ngày ứng', value: spanText(doc.start, null), state: 'unknown-before' })
+    return fields
+  }
+  fields.push({ field: 'span', label: 'Thời gian', value: spanText(doc.start, doc.end, doc.session), state: 'unknown-before' })
+  if (doc.overtime) {
+    const { day, night } = doc.overtime
+    fields.push({ field: 'overtime', label: 'Tăng ca', value: `${formatNumber(day)} phút ngày · ${formatNumber(night)} phút đêm`, state: 'unknown-before' })
+  }
+  if (doc.uses_annual_leave) fields.push({ field: 'annual', label: 'Phép năm', value: 'Dùng phép năm', state: 'unknown-before' })
+  return fields
+}
+
+function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: string) => void }) {
+  const waiting = doc.status === 'Pending' ? (doc.waiting_on ? stepLabel(doc.waiting_on) + (doc.approver_name ? ` (${doc.approver_name})` : '') : null) : null
+  return (
+    <Panel label={`Đơn ${doc.name}`}>
+      <div className="flex flex-col gap-3 p-3">
+        <div>
+          <RequestStatus status={doc.status} waitingOn={doc.waiting_on} approver={doc.approver_name} />
+        </div>
+        <ChangeBlock title="Đơn" fields={asked(doc)} />
+        {doc.reason ? (
+          <FieldRow as="section" aria-label="Lý do" label="Lý do" tone="info" valueClassName="whitespace-pre-line">
+            {doc.reason}
+          </FieldRow>
+        ) : null}
+        <div className="flex flex-col gap-1">
+          <FieldRow label="Người yêu cầu">{doc.employee_name}</FieldRow>
+          <FieldRow label="Lúc yêu cầu">{formatServerDayTime(doc.creation)}</FieldRow>
+          {waiting ? <FieldRow label="Bước">{waiting}</FieldRow> : null}
+          {doc.decided_by ? (
+            <FieldRow label="Người duyệt">
+              {doc.decided_by}
+              {doc.decided_on ? <span className="text-muted"> · {formatServerDayTime(doc.decided_on)}</span> : null}
+            </FieldRow>
+          ) : null}
+          {doc.status === 'Rejected' && doc.decision_note ? (
+            <FieldRow label="Lý do từ chối" valueClassName="whitespace-pre-line">
+              {doc.decision_note}
+            </FieldRow>
+          ) : null}
+        </div>
+        <Actions doc={doc} onDone={onDone} />
+      </div>
+    </Panel>
+  )
+}
+
+/** The note and the buttons: decide, withdraw, cancel, or open an advance in the Desk where its deciders read it. */
+function Actions({ doc, onDone }: { doc: RequestDetail; onDone: (message: string) => void }) {
+  const decide = useMutation<{ name: string; action: string; note?: string }, { status: string; message: string }>(REQUEST_METHOD.decide)
+  const cancel = useMutation<{ doctype: string; name: string }, string>(REQUEST_METHOD.cancel)
+  const [rejecting, setRejecting] = useState(false)
+  const [note, setNote] = useState('')
+  const [noteError, setNoteError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<'withdraw' | 'cancel' | null>(null)
+  const [error, setError] = useState<UiError | null>(null)
+  const busy = decide.busy || cancel.busy
+
+  async function run(action: () => Promise<string>) {
+    setError(null)
+    try {
+      onDone(await action())
+      setRejecting(false)
+      setConfirm(null)
+      setNote('')
+    } catch (failure) {
+      setError(failure as UiError)
+    }
+  }
+
+  function reject() {
+    if (!note.trim()) return setNoteError('Nhập lý do từ chối.')
+    setNoteError(null)
+    void run(async () => (await decide.run({ name: doc.name, action: 'reject', note: note.trim() })).message)
+  }
+
+  const hasAction = doc.can_decide || doc.decide_in_desk || doc.can_withdraw || doc.can_cancel
+  if (!hasAction) return null
+  return (
+    <div className="flex flex-col gap-3 border-t border-divider pt-3">
+      {rejecting ? <ReasonField label="Lý do từ chối" value={note} onChange={setNote} error={noteError} /> : null}
+      {error ? <ErrorNotice error={error} /> : null}
+      <div className="flex flex-wrap gap-2">
+        {doc.can_decide && !rejecting ? (
+          <>
+            <Button variant="primary" size="touch" disabled={busy} onClick={() => void run(async () => (await decide.run({ name: doc.name, action: 'approve' })).message)}>
+              Duyệt
+            </Button>
+            <Button variant="danger" size="touch" disabled={busy} onClick={() => setRejecting(true)}>
+              Từ chối
+            </Button>
+          </>
+        ) : null}
+        {rejecting ? (
+          <>
+            <Button variant="danger" size="touch" disabled={busy} onClick={reject}>
+              Xác nhận từ chối
+            </Button>
+            <Button size="touch" disabled={busy} onClick={() => setRejecting(false)}>
+              Thôi
+            </Button>
+          </>
+        ) : null}
+        {doc.decide_in_desk ? (
+          <Button variant="primary" size="touch" asChild>
+            <a href={deskForm('vet-salary-advance', doc.name)}>Mở trong Desk để duyệt</a>
+          </Button>
+        ) : null}
+        {doc.can_withdraw ? (
+          <Button variant="danger" size="touch" disabled={busy} onClick={() => setConfirm('withdraw')}>
+            Rút đơn
+          </Button>
+        ) : null}
+        {doc.can_cancel ? (
+          <Button variant="danger" size="touch" disabled={busy} onClick={() => setConfirm('cancel')}>
+            Huỷ đơn
+          </Button>
+        ) : null}
+      </div>
+      <Dialog open={confirm !== null} onOpenChange={(open) => (open ? undefined : setConfirm(null))}>
+        <DialogContent title={confirm === 'withdraw' ? 'Rút đơn này?' : 'Huỷ đơn này?'}>
+          <DialogBody>
+            <p className="m-0 text-[13.5px]">{confirm === 'withdraw' ? 'Đơn không còn chờ duyệt nữa.' : 'Đơn chuyển sang Đã huỷ.'}</p>
+            {error ? <ErrorNotice error={error} /> : null}
+          </DialogBody>
+          <DialogFooter>
+            <Button size="touch" onClick={() => setConfirm(null)}>
+              Thôi
+            </Button>
+            <Button
+              variant="danger"
+              size="touch"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await cancel.run({ doctype: doc.doctype, name: doc.name })
+                  return confirm === 'withdraw' ? 'Đã rút đơn.' : 'Đã huỷ đơn.'
+                })
+              }
+            >
+              {confirm === 'withdraw' ? 'Rút đơn' : 'Huỷ đơn'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+function Steps({ doc }: { doc: RequestDetail }) {
+  if (!doc.steps?.length) return null
+  return (
+    <Panel label="Các bước duyệt">
+      <ol aria-label="Các bước duyệt" className="m-0 flex list-none flex-col gap-1 p-2">
+        {doc.steps.map(({ step, state }, index) => (
+          <li key={step}>
+            <FieldRow label={`Bước ${index + 1}`}>
+              {stepLabel(step)}
+              <span className="text-muted"> · {doc.status === 'Pending' || state === 'done' ? STEP_STATE[state] : '—'}</span>
+            </FieldRow>
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  )
+}
+
+function History({ events }: { events: RequestEvent[] }) {
+  return (
+    <Panel label="Lịch sử">
+      <h2 className="m-0 px-4 pt-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">Lịch sử</h2>
+      <ol className="m-0 flex list-none flex-col p-0">
+        {events.map((event, index) => (
+          <li key={index} className="flex flex-wrap gap-x-2 px-4 py-2 text-[13.5px]">
+            <span className="font-medium">
+              {ACTION_LABEL[event.action]}
+              {event.step ? ` · ${stepLabel(event.step)}` : ''}
+            </span>
+            {event.by ? <span>{event.by}</span> : null}
+            {event.at ? <span className="text-muted">{formatServerDayTime(event.at)}</span> : null}
+            {event.note ? <span className="basis-full text-fg-2 [overflow-wrap:anywhere]">{event.note}</span> : null}
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  )
+}

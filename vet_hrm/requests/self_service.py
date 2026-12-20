@@ -1,0 +1,521 @@
+"""The requests in the Workspace (the HR space of ADR-14): a person's own requests and advances, filing one, reading one,
+deciding the step it waits on, and HR's leave to submit. Plus the punch card of the home page.
+
+Who may do what stays in `approval` (the permission hooks, `send`, `approve`, `reject`, `cancel`): every read here
+checks the record's read right first, every write goes through those actions. The answers carry fixed fields only:
+no amount (an advance's amount is level 8 and never read here), no pay field, and for a health type neither the type
+nor a reason to anyone but HR and the requester.
+"""
+
+import json
+from urllib.parse import quote
+
+import frappe
+from frappe import _
+from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
+
+from vet_hrm import checkin
+from vet_hrm.identity import employee_of
+from vet_hrm.requests import approval
+from vet_hrm.requests import rules as R
+
+REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
+LEAVE = R.LEAVE_APPLICATION
+ADVANCE_KINDS = ("Ứng lương", "Ứng thưởng")
+MAX_ROWS = 200
+# What a person reads of their own request in the list; `is_health` and `current_approver` only shape the row.
+MY_REQUEST_FIELDS = (
+	"name",
+	"request_type",
+	"session",
+	"start_at",
+	"end_at",
+	"status",
+	"waiting_on",
+	"current_approver",
+	"creation",
+)
+MY_ADVANCE_FIELDS = ("name", "kind", "advance_date", "status", "creation")
+# The form of a type: what the screen asks for it, from `VET Request Type`.
+TYPE_FIELDS = (
+	"name",
+	"request_group",
+	"approval_chain",
+	"target_doctype",
+	"may_use_annual_leave",
+	"is_health",
+	"is_overtime",
+)
+PRIVATE = None  # the type of a health request, for a reader who may not know it
+
+
+def _route(name: str, mine: bool) -> str:
+	return f"/hr/{'my/' if mine else ''}requests/{quote(name, safe='')}"
+
+
+def request_route(name: str) -> str:
+	"""Where the bell and My Work open a request (`NOTICE_SUBJECTS`): the requester's own page, else the decision page."""
+	employee = frappe.db.get_value(REQUEST, name, "employee")
+	return _route(name, bool(employee) and employee == employee_of(frappe.session.user))
+
+
+def advance_route(name: str) -> str:
+	employee = frappe.db.get_value(ADVANCE, name, "employee")
+	return _route(name, bool(employee) and employee == employee_of(frappe.session.user))
+
+
+def _full_name(user: str | None) -> str | None:
+	return (frappe.db.get_value("User", user, "full_name") or user) if user else None
+
+
+def _own_employee() -> str | None:
+	return employee_of(frappe.session.user)
+
+
+def _target_employee(employee: str | None) -> str:
+	"""The Employee a filing is for: one's own, or any active one for HR ("Tạo thay")."""
+	own = _own_employee()
+	if employee and employee != own:
+		if not approval.is_hr():
+			frappe.throw(_("You can only file for yourself."), frappe.PermissionError)
+		if frappe.db.get_value("Employee", employee, "status") != "Active":
+			frappe.throw(_("Chỉ tạo đơn cho nhân viên đang làm."))
+		return employee
+	if not own:
+		frappe.throw(_("Tài khoản chưa gắn với hồ sơ nhân viên."), frappe.PermissionError)
+	return own
+
+
+def _annual_leave(employee: str) -> float | None:
+	"""Days of annual leave left today, as hrms counts them; None when the type is not set up."""
+	if not frappe.db.exists("Leave Type", R.ANNUAL_LEAVE):
+		return None
+	from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
+
+	return flt(get_leave_balance_on(employee, R.ANNUAL_LEAVE, nowdate()), 2)
+
+
+def _health_types() -> set[str]:
+	return set(frappe.get_all("VET Request Type", filters={"is_health": 1}, pluck="name"))
+
+
+# ---------------------------------------------------------------- staff: own requests
+
+
+@frappe.whitelist(methods=["GET"])
+def my_requests(limit: int = 100) -> dict:
+	"""The session user's own requests and advances, newest first, and the annual leave left. No amount."""
+	employee = _own_employee()
+	if not employee:
+		return {"employee": False, "annual_leave": None, "rows": []}
+	limit = max(1, min(cint(limit) or 100, MAX_ROWS))
+	requests = frappe.get_list(
+		REQUEST,
+		filters={"employee": employee},
+		fields=list(MY_REQUEST_FIELDS),
+		order_by="creation desc",
+		limit_page_length=limit,
+	)
+	advances = frappe.get_list(
+		ADVANCE,
+		filters={"employee": employee},
+		fields=list(MY_ADVANCE_FIELDS),
+		order_by="creation desc",
+		limit_page_length=limit,
+	)
+	rows = [
+		{
+			"doctype": REQUEST,
+			"name": row.name,
+			"label": row.request_type,
+			"session": row.session,
+			"start": row.start_at,
+			"end": row.end_at,
+			"status": row.status,
+			"waiting_on": row.waiting_on,
+			"approver_name": _full_name(row.current_approver) if row.waiting_on == R.QLTT else None,
+			"creation": row.creation,
+		}
+		for row in requests
+	] + [
+		{
+			"doctype": ADVANCE,
+			"name": row.name,
+			"label": row.kind,
+			"session": None,
+			"start": row.advance_date,
+			"end": None,
+			"status": row.status,
+			"waiting_on": None,
+			"approver_name": None,
+			"creation": row.creation,
+		}
+		for row in advances
+	]
+	rows.sort(key=lambda row: row["creation"], reverse=True)
+	return {"employee": True, "annual_leave": _annual_leave(employee), "rows": rows[:limit]}
+
+
+@frappe.whitelist(methods=["GET"])
+def request_types(employee: str | None = None) -> dict:
+	"""The types a person may file, with the steps of each and the name of the direct manager the first step goes to."""
+	employee = _target_employee(employee)
+	types = frappe.get_all(
+		"VET Request Type",
+		filters={"disabled": 0},
+		fields=list(TYPE_FIELDS),
+		order_by="request_group asc, name asc",
+	)
+	for row in types:
+		row["steps"] = list(R.steps(row.pop("approval_chain")))
+	manager = approval.first_approver(employee)
+	return {
+		"employee": employee,
+		"employee_name": frappe.db.get_value("Employee", employee, "employee_name"),
+		"manager_name": _full_name(manager),
+		"types": types,
+		"advance_kinds": list(ADVANCE_KINDS),
+	}
+
+
+def _day(value) -> str:
+	return str(getdate(value))
+
+
+@frappe.whitelist(methods=["POST"])
+def file_request(
+	request_type: str,
+	start_at: str,
+	end_at: str,
+	session: str | None = None,
+	uses_annual_leave: int = 0,
+	reason: str | None = None,
+	employee: str | None = None,
+) -> dict:
+	"""File and send a request of `request_type`: a Leave Application with its approval for a leave type, else a VET HR
+	Request. Answers the request's name: the page the screen opens next."""
+	employee = _target_employee(employee)
+	kind = frappe.get_doc("VET Request Type", request_type)
+	if kind.disabled:
+		frappe.throw(_("Loại đơn {0} đã ngừng dùng.").format(request_type))
+	if session and session not in (R.MORNING, R.AFTERNOON, R.FULL_DAY):
+		frappe.throw(_("Buổi không hợp lệ."))
+	reason = (reason or "").strip() or None
+	if kind.is_health and reason:
+		frappe.throw(_("A health request carries no reason: leave the reason empty."))
+	if get_datetime(end_at) < get_datetime(start_at):
+		frappe.throw(_("The end is before the start."))
+	if kind.target_doctype == LEAVE:
+		return {"name": _file_leave(kind, employee, start_at, end_at, session, reason)}
+	doc = frappe.get_doc(
+		{
+			"doctype": REQUEST,
+			"employee": employee,
+			"request_type": kind.name,
+			"session": session,
+			"start_at": start_at,
+			"end_at": end_at,
+			"uses_annual_leave": cint(uses_annual_leave),
+			"reason": reason,
+		}
+	).insert()
+	approval.send(REQUEST, doc.name)
+	return {"name": doc.name}
+
+
+def _file_leave(
+	kind, employee: str, start_at: str, end_at: str, session: str | None, reason: str | None
+) -> str:
+	start, end = _day(start_at), _day(end_at)
+	half = session in (R.MORNING, R.AFTERNOON)
+	if half and start != end:
+		frappe.throw(_("Nghỉ nửa ngày chỉ trong một ngày: chọn Cả ngày hoặc cùng một ngày."))
+	leave = frappe.get_doc(
+		{
+			"doctype": LEAVE,
+			"employee": employee,
+			"leave_type": kind.leave_type,
+			"custom_request_type": kind.name,
+			"from_date": start,
+			"to_date": end,
+			"half_day": int(half),
+			"half_day_date": start if half else None,
+			"custom_session": session if half else R.FULL_DAY,
+			"description": reason,
+		}
+	).insert()
+	return approval.request_leave_approval(leave.name)
+
+
+@frappe.whitelist(methods=["POST"])
+def file_advance(kind: str, advance_date: str, amount: float, employee: str | None = None) -> dict:
+	"""File and send a salary or bonus advance. The amount is written, never read back by any screen."""
+	employee = _target_employee(employee)
+	if kind not in ADVANCE_KINDS:
+		frappe.throw(_("Loại tạm ứng không hợp lệ."))
+	if flt(amount) <= 0:
+		frappe.throw(_("Số tiền đề nghị phải lớn hơn 0."))
+	doc = frappe.get_doc(
+		{
+			"doctype": ADVANCE,
+			"employee": employee,
+			"kind": kind,
+			"advance_date": advance_date,
+			"amount": flt(amount),
+		}
+	).insert()
+	approval.send(ADVANCE, doc.name)
+	return {"name": doc.name}
+
+
+# ---------------------------------------------------------------- one request
+
+
+def _doctype_of(name: str) -> str:
+	for doctype in (REQUEST, ADVANCE):
+		if frappe.db.exists(doctype, name):
+			return doctype
+	frappe.throw(_("Không tìm thấy đơn {0}.").format(name), frappe.DoesNotExistError)
+
+
+def _history(doc) -> list[dict]:
+	"""What happened to `doc`, oldest first: filed, sent, each step approved, rejected or cancelled, from its Versions
+	(the advance keeps none: its decision fields alone)."""
+	events = [{"action": "created", "by": _full_name(doc.owner), "at": doc.creation}]
+	if doc.doctype == ADVANCE:
+		if doc.status != R.DRAFT:
+			events.append({"action": "sent", "by": None, "at": None})
+		if doc.status in (R.APPROVED, R.REJECTED):
+			action = "approved" if doc.status == R.APPROVED else "rejected"
+			events.append(
+				{
+					"action": action,
+					"by": _full_name(doc.decided_by),
+					"at": doc.decided_on,
+					"note": doc.decision_note,
+				}
+			)
+		elif doc.status == R.CANCELLED:
+			events.append({"action": "cancelled", "by": None, "at": None})
+		return events
+	for version in frappe.get_all(
+		"Version",
+		filters={"ref_doctype": REQUEST, "docname": doc.name},
+		fields=["owner", "creation", "data"],
+		order_by="creation asc",
+	):
+		try:
+			changed = {
+				row[0]: (row[1], row[2]) for row in json.loads(version.data or "{}").get("changed", [])
+			}
+		except (ValueError, TypeError, IndexError):
+			continue
+		status = changed.get("status")
+		step = changed.get("waiting_on", (None, None))[0]
+		note = changed.get("decision_note", (None, None))[1]
+		by = _full_name(version.owner)
+		if status and status[1] == R.PENDING:
+			events.append({"action": "sent", "by": by, "at": version.creation})
+		elif status and status[1] in (R.REJECTED, R.CANCELLED):
+			action = "rejected" if status[1] == R.REJECTED else "cancelled"
+			events.append({"action": action, "step": step, "by": by, "at": version.creation, "note": note})
+		elif "decided_by" in changed or (step and "waiting_on" in changed):
+			events.append(
+				{"action": "approved", "step": step, "by": by, "at": version.creation, "note": note}
+			)
+	return events
+
+
+def _steps(doc) -> list[dict]:
+	"""The chain of a request, each step marked done, current or next (all next for a draft)."""
+	try:
+		chain = R.steps(
+			doc.approval_chain or frappe.db.get_value("VET Request Type", doc.request_type, "approval_chain")
+		)
+	except ValueError:
+		return []
+	if doc.status == R.APPROVED:
+		at = len(chain)
+	elif doc.status == R.PENDING and doc.waiting_on in chain:
+		at = chain.index(doc.waiting_on)
+	else:
+		at = None
+	steps = []
+	for index, step in enumerate(chain):
+		state = "next" if at is None else ("done" if index < at else ("current" if index == at else "next"))
+		steps.append({"step": step, "state": state})
+	return steps
+
+
+@frappe.whitelist(methods=["GET"])
+def request_detail(name: str) -> dict:
+	"""One request or advance for a reader of it: what it asks, where it waits, what happened, and what the reader may
+	do now. Refused to anyone the record's read rule refuses."""
+	doctype = _doctype_of(name)
+	doc = frappe.get_doc(doctype, name)
+	doc.check_permission("read")
+	user = frappe.session.user
+	hr = approval.is_hr(user)
+	own = approval.is_requester(doc, user)
+	may_decide = approval.may_decide(doc, user)
+	answer = {
+		"doctype": doctype,
+		"name": doc.name,
+		"employee": doc.employee if hr else None,
+		"employee_name": doc.employee_name,
+		"status": doc.status,
+		"creation": doc.creation,
+		"history": _history(doc),
+		"mine": own,
+		# An advance is decided in the Desk, where its deciders read the amount; the screens never show it.
+		"can_decide": may_decide and doctype == REQUEST,
+		"decide_in_desk": may_decide and doctype == ADVANCE,
+		"can_withdraw": own and doc.status in R.OPEN,
+		"can_cancel": hr and doc.status != R.CANCELLED and not (own and doc.status in R.OPEN),
+		"decision_note": doc.decision_note,
+	}
+	if doctype == ADVANCE:
+		return answer | {"label": doc.kind, "start": doc.advance_date, "is_advance": True}
+	is_health = cint(doc.is_health)
+	knows_type = hr or own or not is_health
+	return answer | {
+		"label": doc.request_type if knows_type else PRIVATE,
+		"is_health": bool(is_health) if knows_type else False,
+		"group": doc.request_group if knows_type else None,
+		"session": doc.session,
+		"start": doc.start_at,
+		"end": doc.end_at,
+		"uses_annual_leave": bool(doc.uses_annual_leave),
+		# A health request has no reason (its save refuses one); the guard here keeps it so for any other reader too.
+		"reason": doc.reason if (not is_health or hr) else None,
+		"waiting_on": doc.waiting_on,
+		"approver_name": _full_name(doc.current_approver) if doc.waiting_on == R.QLTT else None,
+		"decided_by": _full_name(doc.decided_by),
+		"decided_on": doc.decided_on,
+		"steps": _steps(doc),
+		"leave_application": doc.leave_application if hr else None,
+		"overtime": _overtime(doc) if knows_type else None,
+	}
+
+
+def _overtime(doc) -> dict | None:
+	if not frappe.db.get_value("VET Request Type", doc.request_type, "is_overtime"):
+		return None
+	minutes = R.overtime_minutes(get_datetime(doc.start_at), get_datetime(doc.end_at))
+	return {"day": minutes[0], "night": minutes[1]} if minutes else {"day": 0, "night": 0}
+
+
+# ---------------------------------------------------------------- decisions
+
+
+@frappe.whitelist(methods=["POST"])
+def decide(name: str, action: str, note: str | None = None) -> dict:
+	"""The decider of the step a request waits on approves or rejects it; a rejection needs a reason. Answers the new
+	status and the sentence the screen shows as it is."""
+	if action not in ("approve", "reject"):
+		frappe.throw(_("Unknown action."))
+	before = frappe.db.get_value(REQUEST, name, ["waiting_on", "approval_chain"], as_dict=True)
+	if not before:
+		frappe.throw(_("Không tìm thấy đơn {0}.").format(name), frappe.DoesNotExistError)
+	if action == "reject":
+		status = approval.reject(REQUEST, name, note=note)
+		return {"status": status, "message": _("Đã từ chối đơn.")}
+	status = approval.approve(REQUEST, name)
+	return {"status": status, "message": _approved_message(name, before)}
+
+
+def _approved_message(name: str, before) -> str:
+	try:
+		chain = R.steps(before.approval_chain)
+		start = chain.index(before.waiting_on)
+	except ValueError:
+		return _("Đã duyệt.")
+	waiting_on = frappe.db.get_value(REQUEST, name, "waiting_on")
+	end = chain.index(waiting_on) if waiting_on in chain else len(chain)
+	label = {R.QLTT: _("Quản lý trực tiếp"), R.HCNS: _("HR"), R.CEO: _("Ban giám đốc")}
+	if end - start > 1:
+		done = ", ".join(label[step] for step in chain[start:end])
+		head = _("Đã duyệt {0} bước liền nhau ({1}) vì bạn là người duyệt của các bước này.").format(
+			end - start, done
+		)
+	else:
+		head = _("Đã duyệt.")
+	if waiting_on in chain:
+		return f"{head} {_('Đơn chuyển sang bước {0}.').format(label[waiting_on])}"
+	return f"{head} {_('Đơn đã được duyệt xong.')}"
+
+
+# ---------------------------------------------------------------- HR: leave to submit
+
+
+@frappe.whitelist(methods=["GET"])
+def leave_to_submit() -> list[dict]:
+	"""`approval.leave_awaiting_submit` with who and which type, for the HR tab "Phép chờ ghi sổ"."""
+	rows = approval.leave_awaiting_submit()  # refuses anyone but HR
+	if not rows:
+		return []
+	extra = {
+		row.name: row
+		for row in frappe.get_all(
+			LEAVE,
+			filters={"name": ["in", [row["name"] for row in rows]]},
+			fields=["name", "employee_name", "custom_request_type", "total_leave_days"],
+		)
+	}
+	return [
+		row
+		| {
+			"employee_name": extra[row["name"]].employee_name,
+			"request_type": extra[row["name"]].custom_request_type,
+			"days": flt(extra[row["name"]].total_leave_days),
+		}
+		for row in rows
+	]
+
+
+@frappe.whitelist(methods=["POST"])
+def submit_leave(name: str) -> dict:
+	"""HR posts an approved leave to the ledger: the Leave Application is marked approved and submitted. The submit
+	guard (`guards.approved_leave`) still checks that its approval matches its current details."""
+	if not approval.is_hr():
+		frappe.throw(_("Only HR reads this list."), frappe.PermissionError)
+	leave = frappe.get_doc(LEAVE, name, for_update=True)
+	leave.check_permission("submit")
+	if leave.docstatus != 0:
+		frappe.throw(_("Phép này đã được ghi sổ hoặc đã huỷ."))
+	leave.status = "Approved"
+	leave.submit()
+	return {"name": leave.name, "message": _("Đã ghi sổ phép {0}.").format(leave.name)}
+
+
+# ---------------------------------------------------------------- home card
+
+
+@frappe.whitelist(methods=["GET"])
+def checkin_today() -> dict:
+	"""The home card "Chấm công" of the session user: whether they agreed to the location notice, and their punches
+	of today (count and the last time). Their own Employee only; no position is read."""
+	employee = _own_employee()
+	pages = {"punch_page": "/hrms", "consent_page": checkin.CONSENT_PAGE}
+	if not employee:
+		return {"employee": False, "consent": False, "punches": 0, "last_punch": None, **pages}
+	consent = frappe.db.get_value(checkin.CONSENT, employee, "notice_version") == checkin.NOTICE_VERSION
+	today = getdate(now_datetime())
+	times = frappe.get_all(
+		"Employee Checkin",
+		filters=[
+			["employee", "=", employee],
+			["time", ">=", f"{today} 00:00:00"],
+			["time", "<", f"{add_days(today, 1)} 00:00:00"],
+		],
+		fields=["time"],
+		order_by="time desc",
+		limit_page_length=MAX_ROWS,
+	)
+	return {
+		"employee": True,
+		"consent": bool(consent),
+		"punches": len(times),
+		"last_punch": times[0].time if times else None,
+		**pages,
+	}
