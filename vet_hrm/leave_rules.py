@@ -3,13 +3,15 @@ every rule is tested without a site; `leave_opening` writes what they decide.
 
 - Carried in: the closing balance of the employee's row of the year before. Automation 26.W1 archives the balance at
   31/12 23:30 into `1M_Phép tồn cũ 1 (Lưu trữ)` and 26.W2 copies that archive into the new row at 01/01 08:00, so the
-  archive wins when set; before it runs the live `4F_Phép4 Số phép tồn` is the same number. The days are usable until
-  31 March (owner 02/11): what is left is paid in the March payroll.
+  archive wins when set; before it runs the live `4F_Phép4 Số phép tồn` is the same number, and after the new year the
+  Base shows the archive as the balance of a past row, so a later correction reaches ERP only through the archive
+  cell. The days are usable until 31 March (owner 02/11): what is left is paid in the March payroll.
 - A joiner's balance is already pro rata (the Base accrues one day a month from the official contract), so it is
   carried as it is.
-- Seniority: one day when the calendar years since joining exceed five (Base `1F_2. Thâm niên trên 5 năm`), or one day
-  per full five years of work on 1 January (Labour Code 2019, Article 114), whichever is more. Fixed on 1 January as
-  the Base does: an anniversary later in the year adds nothing until the next year.
+- Seniority: one day per full five years of work on 1 January (Labour Code 2019, Article 114). It covers the Base's one
+  day when the calendar years since joining exceed five (`1F_2. Thâm niên trên 5 năm`), which means five full years by
+  1 January, and adds the Base's missing ten-year step. Fixed on 1 January as the Base does: an anniversary later in
+  the year adds nothing until the next year. The monthly close sets `new_leaves_allocated` to these days plus accrual.
 """
 
 from datetime import date
@@ -28,7 +30,7 @@ def seniority_days(joined: date | None, year: int) -> int:
 	if not joined:
 		return 0
 	full_years = year - joined.year - ((joined.month, joined.day) > (1, 1))
-	return max(int(year - joined.year > 5), max(full_years, 0) // 5)
+	return max(full_years, 0) // 5
 
 
 def carry_until(year: int) -> date:

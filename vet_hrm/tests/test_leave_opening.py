@@ -147,6 +147,22 @@ class TestLeaveOpening(IntegrationTestCase):
 
 	def test_an_apply_opens_the_year_with_the_base_balance_carried_until_31_march(self):
 		hr = self.hr_allocation()
+		# ERP's own 2026 allocation says 8 days left: the Base's 4.5 is what carries.
+		last_year = (
+			frappe.get_doc(
+				{
+					"doctype": "Leave Allocation",
+					"employee": self.senior,
+					"leave_type": ANNUAL_LEAVE,
+					"from_date": "2026-01-01",
+					"to_date": "2026-12-31",
+					"new_leaves_allocated": 8,
+					"docstatus": 1,
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
 		report = self.run_opening(self.dump(), apply=True)
 
 		senior = self.allocation(self.senior)
@@ -159,6 +175,10 @@ class TestLeaveOpening(IntegrationTestCase):
 		self.assertEqual(
 			[(flt(r.leaves), getdate(r.to_date)) for r in self.carry_rows(senior.name)],
 			[(4.5, getdate("2027-03-31"))],
+		)
+		self.assertEqual(
+			frappe.db.get_value("Leave Allocation", last_year, ["expired", "carry_forwarded_leaves_count"]),
+			(1, 4.5),
 		)
 		joiner = self.allocation(self.joiner)
 		self.assertEqual((flt(joiner.unused_leaves), flt(joiner.new_leaves_allocated)), (3.0, 0.0))
@@ -199,6 +219,11 @@ class TestLeaveOpening(IntegrationTestCase):
 		senior = self.allocation(self.senior)
 		self.assertEqual((flt(senior.unused_leaves), flt(senior.total_leaves_allocated)), (6.0, 7.0))
 		self.assertEqual([flt(r.leaves) for r in self.carry_rows(senior.name)], [6.0])
+		self.assertTrue(
+			frappe.db.exists(
+				"Comment", {"reference_doctype": "Leave Allocation", "reference_name": senior.name}
+			)
+		)
 
 	def test_carried_days_reach_an_allocation_that_opened_without_any(self):
 		frappe.db.set_value(

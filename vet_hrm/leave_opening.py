@@ -18,7 +18,10 @@ Base makes its own new-year rows only at 01/01 08:00). The rules are `leave_rule
   listed under `errors` by Employee id and error type). `bench execute` commits.
 - A second apply creates nothing. An opening allocation whose Base balance changed since (the final run after the
   December Base payroll) gets its carried days set again while they have not expired. An allocation of the year that
-  the opening did not make (HR's) is left alone and listed.
+  the opening did not make (HR's) is left alone and listed. Each change of carried days leaves a comment on the
+  allocation with the old and new number.
+- Order on 1 January: the last Lark import of the year before first. A carry-forward allocation closes ERP's
+  allocation of the year before, and hrms then refuses any later change to it (back-dated allocation).
 - The result holds counts, Employee ids and Lark record ids, never a name.
 """
 
@@ -254,6 +257,7 @@ def _write(errors: list, employee: str, work) -> bool:
 	except Exception as e:
 		frappe.db.rollback(save_point="leave_opening_row")
 		errors.append({"employee": employee, "error": type(e).__name__})
+		frappe.log_error(title="Leave opening", reference_doctype="Employee", reference_name=employee)
 		return False
 	return True
 
@@ -288,6 +292,7 @@ def _set_carry(name: str, carry: float, until) -> None:
 	carry-forward ledger row, neither editable after submit, and offers no other way: both are set here, before
 	the row expires (the caller checks), so every balance hrms sums stays consistent."""
 	doc = frappe.get_doc(ALLOCATION, name)
+	old = flt(doc.unused_leaves)
 	row = frappe.db.get_value(
 		LEDGER,
 		{"transaction_type": ALLOCATION, "transaction_name": name, "is_carry_forward": 1, "docstatus": 1},
@@ -307,3 +312,4 @@ def _set_carry(name: str, carry: float, until) -> None:
 		}
 	)
 	doc.set_carry_forwarded_leaves_in_previous_allocation()
+	doc.add_comment("Info", f"Phép tồn chuyển sang đổi từ {old:g} thành {carry:g} ngày theo số dư Base.")
