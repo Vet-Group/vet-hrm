@@ -51,6 +51,8 @@ def test_the_registration_names_the_three_fields_the_app_creates_and_one_office(
 		assert f'"fieldname": "{name}"' in text
 	[fence] = registered["geofences"]
 	assert (fence["name"], fence["radius_m"]) == ("DD01", 200)
+	# The office of the Lark Base HRM (Nha Trang), not the not-registered marker.
+	assert 12.0 < fence["lat"] < 12.6 and 109.0 < fence["lng"] < 109.4
 	assert 'LOCATION = "DD01"' in text and "RADIUS_M = 200" in text
 
 

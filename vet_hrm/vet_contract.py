@@ -33,11 +33,11 @@ SAVE_GUARDS = {
 }
 
 # Where a check-in may be made: vet_erp measures the position of a new check-in against these offices in the save,
-# writes the three fields (created by `checkin.FIELDS`) and never stores the position. DD01's coordinates are not in
-# this repository yet: until they replace the placeholder (latitude `checkin.UNSET_LAT`, the North Pole) and equal the
-# Shift Location DD01 HR typed, `checkin.ingress_problems` keeps check-in closed.
+# writes the three fields (created by `checkin.FIELDS`) and never stores the position. DD01 is the office position of
+# the Lark Base HRM (table 2.6, the point staff punch at today). `checkin.install` copies it into an empty Shift Location
+# DD01; while the two differ, `checkin.ingress_problems` keeps check-in closed.
 CHECKIN_LOCATION = {
-	"geofences": ({"name": "DD01", "lat": 90.0, "lng": 0.0, "radius_m": 200},),
+	"geofences": ({"name": "DD01", "lat": 12.2984222, "lng": 109.2118042, "radius_m": 200},),
 	"fields": {
 		"distance": "custom_vet_distance_m",
 		"ok": "custom_vet_location_ok",
