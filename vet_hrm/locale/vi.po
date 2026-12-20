@@ -1,0 +1,338 @@
+# Vietnamese translations for vet_hrm.
+msgid ""
+msgstr ""
+"Project-Id-Version: vet_hrm VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-20 16:25+0700\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: vi\n"
+"Language-Team: vi <LL@li.org>\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "A health note belongs to a request of a health type."
+msgstr "Ghi chú sức khỏe chỉ thuộc về đơn từ loại sức khỏe."
+
+msgid "A health request carries no reason: leave the reason empty."
+msgstr "Đơn sức khỏe không ghi lý do: hãy để trống lý do."
+
+#, python-brace-format
+msgid "A payroll month cannot move from {0} to {1}."
+msgstr "Tháng lương không thể chuyển từ {0} sang {1}."
+
+#, python-brace-format
+msgid "A payroll month starts empty, as {0}."
+msgstr "Tháng lương mới tạo phải ở trạng thái {0}."
+
+msgid "A reason is required for HR's extra credit or total."
+msgstr "Cần có lý do khi HR cộng thêm công hoặc nhập tổng công."
+
+msgid "A reason is required to go back to the inputs."
+msgstr "Cần có lý do để quay lại bước đầu vào."
+
+msgid "A reason is required to unlock a month."
+msgstr "Cần có lý do để mở khoá tháng."
+
+#, python-brace-format
+msgid "A request spans at most {0} days."
+msgstr "Một đơn kéo dài tối đa {0} ngày."
+
+msgid "A request type filed as a Leave Application needs its Leave Type."
+msgstr "Loại đơn từ nộp bằng Leave Application cần có Leave Type."
+
+msgid "Approval chain at submission"
+msgstr "Luồng phê duyệt lúc gửi"
+
+msgid "Back to inputs"
+msgstr "Quay lại đầu vào"
+
+msgid "Bank transfer file"
+msgstr "Tệp chuyển khoản ngân hàng"
+
+msgid "Calculated workdays can only be changed by recomputing the month."
+msgstr "Công tự tính chỉ thay đổi được bằng cách tính lại tháng."
+
+msgid "Cancel the record instead of deleting it."
+msgstr "Hãy huỷ bản ghi thay vì xoá."
+
+msgid "Cancel the submitted Leave Application before cancelling its approval."
+msgstr "Hãy huỷ Leave Application đã gửi trước khi huỷ phê duyệt."
+
+msgid "Choose a request type before saving leave."
+msgstr "Hãy chọn loại đơn từ trước khi lưu đơn nghỉ phép."
+
+msgid "Forgotten check-out tolerance must be between zero and two."
+msgstr "Số lần quên OUT được du di phải từ 0 đến 2."
+
+#, python-brace-format
+msgid "HR's extra credit and total must lie between 0 and the standard days of the month ({0})."
+msgstr "Công cộng thêm và tổng công do HR nhập phải nằm trong khoảng từ 0 đến số ngày công chuẩn của tháng ({0})."
+
+msgid "Health leave carries no reason; keep medical notes with HR only."
+msgstr "Nghỉ vì sức khỏe không ghi lý do; ghi chú y tế chỉ giữ ở HR."
+
+msgid "Inputs ready"
+msgstr "Đã có đầu vào"
+
+msgid "Journal"
+msgstr "Nhật ký"
+
+msgid "Leave already carried"
+msgstr "Nghỉ phép đã được ghi nhận"
+
+msgid "Leave approval binding"
+msgstr "Mã đối chiếu duyệt nghỉ phép"
+
+msgid "Leave details changed; request approval again."
+msgstr "Chi tiết nghỉ phép đã thay đổi; hãy gửi duyệt lại."
+
+msgid "Leave type too short"
+msgstr "Loại nghỉ quá ngắn"
+
+#, python-brace-format
+msgid "Locked by {0}."
+msgstr "Đã khoá bởi {0}."
+
+msgid "Locked workdays cannot be deleted."
+msgstr "Không được xoá công đã khoá."
+
+#, python-brace-format
+msgid "Moved to {0} by {1}."
+msgstr "Đã chuyển sang {0} bởi {1}."
+
+msgid "No permission to read bank accounts."
+msgstr "Không có quyền xem tài khoản ngân hàng."
+
+#, python-brace-format
+msgid "No permission to read every slip of {0}."
+msgstr "Không có quyền xem tất cả phiếu lương của {0}."
+
+msgid "No permission to read pay."
+msgstr "Không có quyền xem lương."
+
+msgid "Not a request DocType."
+msgstr "Không phải DocType đơn từ."
+
+msgid "Only HR posts leave."
+msgstr "Chỉ HR mới ghi nhận nghỉ phép."
+
+msgid "Only HR reads this list."
+msgstr "Chỉ HR xem được danh sách này."
+
+msgid "Only a draft Leave Application can request approval."
+msgstr "Chỉ Leave Application nháp mới gửi duyệt được."
+
+msgid "Only a draft is sent."
+msgstr "Chỉ gửi được đơn nháp."
+
+#, python-brace-format
+msgid "Only a payroll month still in {0} can be deleted."
+msgstr "Chỉ xoá được tháng lương còn ở trạng thái {0}."
+
+msgid "Only an active employee can send a request."
+msgstr "Chỉ nhân viên đang làm việc mới gửi được đơn."
+
+msgid "Payroll not verified"
+msgstr "Bảng lương chưa được xác minh"
+
+msgid "Recompute the month before locking it."
+msgstr "Hãy tính lại công của tháng trước khi khoá."
+
+msgid "Same approver as the previous step"
+msgstr "Cùng người duyệt với bước trước"
+
+msgid "Saturday credit cap must be between zero and one."
+msgstr "Công tối đa ngày thứ 7 phải từ 0 đến 1."
+
+msgid "Select a supported missed-time policy."
+msgstr "Hãy chọn cách tính được hỗ trợ khi đi trễ, về sớm, quên chấm."
+
+msgid "Slips drafted"
+msgstr "Đã lập phiếu lương"
+
+#, python-brace-format
+msgid "The bank file needs the month in {0} or {1}."
+msgstr "Tệp ngân hàng cần tháng ở trạng thái {0} hoặc {1}."
+
+msgid "The company of a payroll month cannot change after its first step."
+msgstr "Không đổi được công ty của tháng lương sau bước đầu tiên."
+
+msgid "The employee and month cannot be changed."
+msgstr "Không được đổi nhân viên và tháng."
+
+msgid "The end date is before the start date."
+msgstr "Ngày kết thúc trước ngày bắt đầu."
+
+msgid "The end is before the start."
+msgstr "Ngày kết thúc trước ngày bắt đầu."
+
+msgid "The month is written YYYY-MM."
+msgstr "Tháng ghi theo dạng YYYY-MM."
+
+#, python-brace-format
+msgid "The payroll month {0} is closed."
+msgstr "Tháng lương {0} đã đóng."
+
+msgid "The request has no valid approval chain; cancel and file it again."
+msgstr "Đơn không có luồng phê duyệt hợp lệ; hãy huỷ và nộp lại."
+
+msgid "The request is not waiting on a valid approval step."
+msgstr "Đơn không đang chờ một bước duyệt hợp lệ."
+
+msgid "The request type does not match this Leave Type."
+msgstr "Loại đơn từ không khớp với Leave Type này."
+
+#, python-brace-format
+msgid "The request type {0} has no valid approval chain."
+msgstr "Loại đơn từ {0} không có luồng phê duyệt hợp lệ."
+
+msgid "The requests module is not installed; workday calculation is blocked."
+msgstr "Chưa cài mô-đun requests; không thể tính công."
+
+#, python-brace-format
+msgid "The slips of {0} are already being submitted."
+msgstr "Phiếu lương của {0} đang được nộp."
+
+#, python-brace-format
+msgid "The system time zone must be {0}; workday calculation is blocked."
+msgstr "Múi giờ hệ thống phải là {0}; không thể tính công."
+
+msgid "The workday month is locked."
+msgstr "Công của tháng đã bị khoá."
+
+#, python-brace-format
+msgid "The workdays of {0} are locked."
+msgstr "Công của {0} đã bị khoá."
+
+msgid "This leave needs approval for its current employee, type, dates and duration before submission."
+msgstr "Đơn nghỉ này cần được duyệt theo đúng nhân viên, loại nghỉ, ngày và thời lượng hiện tại trước khi gửi."
+
+msgid "This request does not wait on you."
+msgstr "Đơn này không chờ bạn duyệt."
+
+#, python-brace-format
+msgid "This step needs the month in status {0}; it is {1}."
+msgstr "Bước này cần tháng ở trạng thái {0}; hiện đang là {1}."
+
+msgid "Trusted check-in ingress is not installed; workday calculation is blocked."
+msgstr "Chưa cài cổng nhận chấm công tin cậy; không thể tính công."
+
+msgid "Unknown action."
+msgstr "Thao tác không xác định."
+
+msgid "Unknown status"
+msgstr "Trạng thái không xác định."
+
+#, python-brace-format
+msgid "Unlocked by {0}: {1}"
+msgstr "Đã mở khoá bởi {0}: {1}"
+
+msgid "VET Access Journal"
+msgstr "Nhật ký truy cập"
+
+msgid "VET Checkin Consent"
+msgstr "Đồng ý chấm công"
+
+msgid "VET Employee Bank"
+msgstr "Tài khoản ngân hàng nhân viên"
+
+msgid "VET Employee Dependant"
+msgstr "Người phụ thuộc"
+
+msgid "VET Employment Contract"
+msgstr "Hợp đồng lao động"
+
+msgid "VET HR Request"
+msgstr "Đơn từ"
+
+msgid "VET HR Request Health Note"
+msgstr "Ghi chú sức khỏe của đơn từ"
+
+msgid "VET HR Settings"
+msgstr "Cài đặt nhân sự"
+
+msgid "VET Lark Payslip"
+msgstr "Phiếu lương Lark"
+
+msgid "VET Lark Payslip Line"
+msgstr "Dòng phiếu lương Lark"
+
+msgid "VET Monthly Workday"
+msgstr "Công tháng"
+
+msgid "VET Payroll Month"
+msgstr "Tháng lương"
+
+msgid "VET Request Type"
+msgstr "Loại đơn từ"
+
+msgid "VET Salary Advance"
+msgstr "Tạm ứng lương"
+
+msgid "VET Schedule Rule"
+msgstr "Quy tắc giờ check"
+
+msgid "VET Score Rule"
+msgstr "Quy tắc công ghi nhận"
+
+msgid "VET Workday Day"
+msgstr "Ngày công"
+
+msgid "Workday schedule is not installed."
+msgstr "Chưa cài lịch tính công."
+
+msgid "Working session end"
+msgstr "Giờ kết thúc buổi làm"
+
+msgid "Working session start"
+msgstr "Giờ bắt đầu buổi làm"
+
+msgid "You can only file for yourself."
+msgstr "Bạn chỉ được nộp đơn cho chính mình."
+
+msgid "You cannot cancel this request."
+msgstr "Bạn không thể huỷ đơn này."
+
+msgid "Your login is not linked to an active Employee."
+msgstr "Tài khoản đăng nhập của bạn chưa liên kết với nhân viên đang làm việc."
+
+#, python-brace-format
+msgid "{0} already carries leave from Lark on these days."
+msgstr "{0} đã có nghỉ phép từ Lark vào những ngày này."
+
+#, python-brace-format
+msgid "{0} cannot change after the record was sent."
+msgstr "{0} không thể thay đổi sau khi đơn đã được gửi."
+
+#, python-brace-format
+msgid "{0} cannot use annual leave."
+msgstr "{0} không được dùng phép năm."
+
+#, python-brace-format
+msgid "{0} change only through the approval actions."
+msgstr "{0} chỉ thay đổi qua các thao tác phê duyệt."
+
+#, python-brace-format
+msgid "{0} changes only through the payroll steps."
+msgstr "{0} chỉ thay đổi qua các bước tính lương."
+
+#, python-brace-format
+msgid "{0} covers at most {1} leave days; this leave and the leave next to it count {2}. Choose the longer leave type."
+msgstr "{0} chỉ áp dụng tối đa {1} ngày nghỉ; đơn nghỉ này cùng với đợt nghỉ liền kề là {2} ngày. Hãy chọn loại nghỉ dài hơn."
+
+#, python-brace-format
+msgid "{0} has no draft slip."
+msgstr "{0} chưa có phiếu lương nháp."
+
+#, python-brace-format
+msgid "{0} is not filed as a VET HR Request."
+msgstr "{0} không được nộp bằng Đơn từ."
+
+#, python-brace-format
+msgid "{0} workday records of {1} are blocked by unverified check-ins."
+msgstr "{0} bản ghi công của {1} bị chặn do chấm công chưa xác thực."
+
