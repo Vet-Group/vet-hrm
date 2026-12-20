@@ -13,7 +13,7 @@ from frappe.utils import get_datetime, now_datetime
 from hrms.hr.doctype.shift_type.shift_type import process_auto_attendance_for_all_shifts
 
 from vet_hrm import checkin, vet_contract
-from vet_hrm.patches import checkin_setup
+from vet_hrm.patches import checkin_office_position, checkin_setup
 
 COMPANY = "VET HRM Checkin Test Company"
 # A made-up office position, nowhere near a real office of VET.
@@ -148,6 +148,21 @@ class TestCheckin(IntegrationTestCase):
 			tuple(frappe.db.get_value("Shift Location", checkin.LOCATION, ["latitude", "longitude"])), OFFICE
 		)
 
+	def test_install_fills_an_office_without_coordinates_and_keeps_typed_ones(self):
+		frappe.db.set_value("Shift Location", checkin.LOCATION, {"latitude": 0, "longitude": 0})
+		with patch.dict(vet_contract.CHECKIN_LOCATION, {"geofences": (FENCE,)}):
+			checkin_office_position.execute()
+			self.assertEqual(
+				tuple(frappe.db.get_value("Shift Location", checkin.LOCATION, ["latitude", "longitude"])),
+				OFFICE,
+			)
+			frappe.db.set_value("Shift Location", checkin.LOCATION, {"latitude": 2.0, "longitude": 101.0})
+			checkin_office_position.execute()
+			self.assertEqual(
+				tuple(frappe.db.get_value("Shift Location", checkin.LOCATION, ["latitude", "longitude"])),
+				(2.0, 101.0),
+			)
+
 	def test_go_live_refuses_while_an_employee_with_an_account_has_not_agreed(self):
 		user = make_user("checkin.waiting@example.com", "Employee")
 		frappe.db.set_value("Employee", self.people[0], "user_id", user)
@@ -213,6 +228,11 @@ class TestCheckin(IntegrationTestCase):
 		self.assertEqual([r.shift_type for r in self.assignments(self.people[1])], [other.name])
 
 	def test_go_live_and_readiness_stay_blocked_while_the_registered_office_is_the_placeholder(self):
+		placeholder = patch.dict(
+			vet_contract.CHECKIN_LOCATION, {"geofences": ({**FENCE, "lat": checkin.UNSET_LAT},)}
+		)
+		placeholder.start()
+		self.addCleanup(placeholder.stop)
 		self.set_office()
 		self.assertTrue(any("chưa được xếp ca" in problem for problem in checkin.go_live()["problems"]))
 		with self.assertRaisesRegex(frappe.ValidationError, "chưa được xếp ca"):

@@ -26,8 +26,8 @@ from vet_hrm import vet_contract
 SHIFT = "VET Hanh chinh"
 LOCATION = "DD01"
 RADIUS_M = 200
-# The latitude `vet_contract.CHECKIN_LOCATION` gives DD01 until its real coordinates are typed there: the North Pole,
-# where nobody punches. `ingress_problems` reports it, so check-in stays closed.
+# A latitude that marks DD01 as not registered (the North Pole, where nobody punches): `ingress_problems` reports it,
+# so check-in stays closed.
 UNSET_LAT = 90.0
 START = date(2027, 1, 1)
 
@@ -88,7 +88,8 @@ FIELDS = {
 
 
 def install():
-	"""Create what is missing, never change what exists (HR may have typed the coordinates or edited the shift)."""
+	"""Create what is missing, never change what exists (HR may have typed the coordinates or edited the shift). An
+	office without coordinates gets the registered ones."""
 	create_custom_fields(FIELDS, update=True)
 	if not frappe.db.exists("Shift Type", SHIFT):
 		frappe.get_doc({"doctype": "Shift Type", "name": SHIFT, **SHIFT_TYPE}).insert(ignore_permissions=True)
@@ -96,6 +97,10 @@ def install():
 		frappe.get_doc(
 			{"doctype": "Shift Location", "location_name": LOCATION, "checkin_radius": RADIUS_M}
 		).insert(ignore_permissions=True)
+	[fence] = vet_contract.CHECKIN_LOCATION["geofences"]
+	place = frappe.db.get_value("Shift Location", LOCATION, ["latitude", "longitude"], as_dict=True)
+	if fence["lat"] != UNSET_LAT and not (place.latitude or place.longitude):
+		frappe.db.set_value("Shift Location", LOCATION, {"latitude": fence["lat"], "longitude": fence["lng"]})
 	if frappe.flags.in_install == "vet_hrm":
 		hold()
 
