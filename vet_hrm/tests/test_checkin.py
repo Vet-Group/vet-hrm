@@ -393,7 +393,8 @@ class TestStaffPunch(IntegrationTestCase):
 		values = stored(row.name)
 		self.assertEqual((values.custom_vet_source, values.custom_vet_location_ok), ("self", 1))
 		self.assertAlmostEqual(values.custom_vet_distance_m, 33, delta=2)
-		self.assertEqual((values.latitude, values.longitude, values.geolocation), (None, None, None))
+		# A Float column stores an emptied value as 0.
+		self.assertEqual((values.latitude, values.longitude, values.geolocation or None), (0, 0, None))
 
 	def test_the_server_time_replaces_the_time_a_client_sends(self):
 		open_ingress(self)
