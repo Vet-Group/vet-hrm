@@ -31,6 +31,8 @@ const ACTION_LABEL: Record<RequestEvent['action'], string> = {
   cancelled: 'Huỷ',
 }
 
+const HEADING = 'm-0 px-4 pt-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted'
+
 const STEP_STATE = { done: 'Đã duyệt', current: 'Đang chờ', next: 'Chưa tới' } as const
 
 /**
@@ -82,7 +84,6 @@ function asked(doc: RequestDetail): ChangeField[] {
 }
 
 function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: string) => void }) {
-  const waiting = doc.status === 'Pending' ? (doc.waiting_on ? stepLabel(doc.waiting_on) + (doc.approver_name ? ` (${doc.approver_name})` : '') : null) : null
   return (
     <Panel label={`Đơn ${doc.name}`}>
       <div className="flex flex-col gap-3 p-3">
@@ -98,7 +99,6 @@ function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: st
         <div className="flex flex-col gap-1">
           <FieldRow label="Người yêu cầu">{doc.employee_name}</FieldRow>
           <FieldRow label="Lúc yêu cầu">{formatServerDayTime(doc.creation)}</FieldRow>
-          {waiting ? <FieldRow label="Bước">{waiting}</FieldRow> : null}
           {doc.decided_by ? (
             <FieldRow label="Người duyệt">
               {doc.decided_by}
@@ -178,12 +178,12 @@ function Actions({ doc, onDone }: { doc: RequestDetail; onDone: (message: string
             <a href={deskForm('vet-salary-advance', doc.name)}>Mở trong Desk để duyệt</a>
           </Button>
         ) : null}
-        {doc.can_withdraw ? (
+        {doc.can_withdraw && !rejecting ? (
           <Button variant="danger" size="touch" disabled={busy} onClick={() => setConfirm('withdraw')}>
             Rút đơn
           </Button>
         ) : null}
-        {doc.can_cancel ? (
+        {doc.can_cancel && !rejecting ? (
           <Button variant="danger" size="touch" disabled={busy} onClick={() => setConfirm('cancel')}>
             Huỷ đơn
           </Button>
@@ -223,7 +223,8 @@ function Steps({ doc }: { doc: RequestDetail }) {
   if (!doc.steps?.length) return null
   return (
     <Panel label="Các bước duyệt">
-      <ol aria-label="Các bước duyệt" className="m-0 flex list-none flex-col gap-1 p-2">
+      <h2 className={HEADING}>Các bước duyệt</h2>
+      <ol className="m-0 flex list-none flex-col gap-1 p-2">
         {doc.steps.map(({ step, state }, index) => (
           <li key={step}>
             <FieldRow label={`Bước ${index + 1}`}>
@@ -240,7 +241,7 @@ function Steps({ doc }: { doc: RequestDetail }) {
 function History({ events }: { events: RequestEvent[] }) {
   return (
     <Panel label="Lịch sử">
-      <h2 className="m-0 px-4 pt-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">Lịch sử</h2>
+      <h2 className={HEADING}>Lịch sử</h2>
       <ol className="m-0 flex list-none flex-col p-0">
         {events.map((event, index) => (
           <li key={index} className="flex flex-wrap gap-x-2 px-4 py-2 text-[13.5px]">

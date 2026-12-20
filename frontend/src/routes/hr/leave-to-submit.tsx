@@ -3,7 +3,7 @@ import { Button, ErrorNotice, Notice, PageHeader, QueryState, formatDate, format
 import { REQUEST_METHOD, useLeaveToSubmit } from '../../lib/hr-api'
 import type { LeaveToSubmit } from '../../types/hr'
 import { RequestTabs } from './requests'
-import { Empty, Panel, TABLE, TD, TH } from './table'
+import { Empty, Panel } from './table'
 
 /** "Phép chờ ghi sổ": approved leave HR posts to the ledger, one row at a time, oldest first. */
 export function HrLeaveToSubmit() {
@@ -28,45 +28,37 @@ export function HrLeaveToSubmit() {
       <RequestTabs />
       {done ? <Notice tone="success" title={done} /> : null}
       {error ? <ErrorNotice error={error} /> : null}
-      <QueryState query={query}>{(rows) => <LeaveTable rows={rows} busy={submit.busy} onSubmit={post} />}</QueryState>
+      <QueryState query={query}>{(rows) => <LeaveList rows={rows} busy={submit.busy} onSubmit={post} />}</QueryState>
     </div>
   )
 }
 
-function LeaveTable({ rows, busy, onSubmit }: { rows: LeaveToSubmit[]; busy: boolean; onSubmit: (name: string) => void }) {
+/** One row per leave: who and what on the left, when and the button on the right; on a phone they stack. */
+function LeaveList({ rows, busy, onSubmit }: { rows: LeaveToSubmit[]; busy: boolean; onSubmit: (name: string) => void }) {
   if (!rows.length) return <Panel label="Phép chờ ghi sổ"><Empty>Không có phép chờ ghi sổ.</Empty></Panel>
   return (
     <Panel label="Phép chờ ghi sổ">
-      <table aria-label="Phép chờ ghi sổ" className={TABLE}>
-        <thead>
-          <tr>
-            <th className={TH}>Nhân viên</th>
-            <th className={TH}>Loại đơn</th>
-            <th className={TH}>Từ</th>
-            <th className={TH}>Đến</th>
-            <th className={TH}>Số ngày</th>
-            <th className={TH}>
-              <span className="sr-only">Thao tác</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.name} className="border-t border-divider">
-              <td className={TD}>{row.employee_name}</td>
-              <td className={TD}>{row.request_type}</td>
-              <td className={TD}>{formatDate(row.from_date)}</td>
-              <td className={TD}>{formatDate(row.to_date)}</td>
-              <td className={`${TD} tabular-nums`}>{formatNumber(row.days)}</td>
-              <td className={`${TD} text-right`}>
-                <Button size="sm" disabled={busy} onClick={() => onSubmit(row.name)}>
-                  Ghi sổ phép
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ul aria-label="Phép chờ ghi sổ" className="m-0 list-none p-0">
+        {rows.map((row) => (
+          <li
+            key={row.name}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t border-divider px-4 py-3 first:border-t-0 mobile:grid-cols-1"
+          >
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[13.5px] font-medium">{row.employee_name}</span>
+              <span className="text-[12.5px] text-muted">
+                {row.request_type} · {formatDate(row.from_date)}
+                {row.to_date === row.from_date ? '' : ` – ${formatDate(row.to_date)}`} · {formatNumber(row.days)} ngày
+              </span>
+            </span>
+            <span>
+              <Button size="touch" disabled={busy} onClick={() => onSubmit(row.name)}>
+                Ghi sổ phép
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ul>
     </Panel>
   )
 }
