@@ -8,8 +8,9 @@ punch and only HR saves one (`before_validate`, which vet_erp leaves running for
 only through `void`, with a reason (`on_trash`). No asynchronous cleanup certifies a punch.
 
 Until `ingress_problems()` is empty (vet_erp's ingress installed with this app's registration, and the registered office
-equal to the Shift Location HR typed) every insert stays as closed as before the ingress: HR Manager only, no position,
-no certificate; `go_live` and `assert_trusted_ingress` refuse.
+equal to Shift Location DD01, which `install` fills when empty) `go_live` and `assert_trusted_ingress` refuse. Until
+`go_live` has opened mobile check-in in HR Settings, every insert stays as closed as before the ingress: HR Manager only,
+no position, no certificate (hrms itself does not check that setting on insert).
 """
 
 from datetime import date
@@ -313,7 +314,7 @@ def refuse_punch_for_others(doc, method=None):
 			),
 			frappe.PermissionError,
 		)
-	if ingress_problems():
+	if ingress_problems() or not frappe.db.get_single_value("HR Settings", MOBILE):
 		_refuse_certification(doc)
 		_refuse_position(doc)
 		if not _is_hr_manager():

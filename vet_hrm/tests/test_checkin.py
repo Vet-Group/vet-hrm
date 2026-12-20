@@ -1,7 +1,8 @@
 """Office setup and check-in safety on fictional employees only.
 
-Two states are tested: closed (the office registered with vet_erp is still the placeholder, as shipped) and open
-(`open_ingress`: the registered office is a made-up one and Shift Location DD01 equals it, so vet_erp certifies).
+Two states are tested: closed (mobile check-in not opened by `go_live`, or the registered office patched to the
+placeholder) and open (`open_ingress`: the registered office is a made-up one, Shift Location DD01 equals it so vet_erp
+certifies, and mobile check-in is on as `go_live` leaves it).
 """
 
 import importlib
@@ -39,6 +40,7 @@ def open_ingress(case) -> None:
 	office.start()
 	case.addCleanup(office.stop)
 	case.assertEqual(checkin.ingress_problems(), [])
+	frappe.db.set_single_value("HR Settings", checkin.MOBILE, 1)  # what go_live sets
 
 
 def stored(name: str) -> frappe._dict:
@@ -162,6 +164,16 @@ class TestCheckin(IntegrationTestCase):
 				tuple(frappe.db.get_value("Shift Location", checkin.LOCATION, ["latitude", "longitude"])),
 				(2.0, 101.0),
 			)
+			frappe.db.set_value("Shift Location", checkin.LOCATION, {"latitude": 3.0, "longitude": 0})
+			checkin_office_position.execute()  # one value typed: kept as HR left it
+			self.assertEqual(
+				tuple(frappe.db.get_value("Shift Location", checkin.LOCATION, ["latitude", "longitude"])),
+				(3.0, 0.0),
+			)
+		frappe.db.set_value("Shift Location", checkin.LOCATION, {"latitude": 0, "longitude": 0})
+		with patch.dict(vet_contract.CHECKIN_LOCATION, {"geofences": ({**FENCE, "lat": checkin.UNSET_LAT},)}):
+			checkin_office_position.execute()  # the not-registered marker is never written
+		self.assertEqual(frappe.db.get_value("Shift Location", checkin.LOCATION, "latitude"), 0)
 
 	def test_go_live_refuses_while_an_employee_with_an_account_has_not_agreed(self):
 		user = make_user("checkin.waiting@example.com", "Employee")
@@ -259,7 +271,9 @@ class TestCheckin(IntegrationTestCase):
 				checkin.assert_trusted_ingress()
 			with self.assertRaisesRegex(frappe.ValidationError, "đường nhận chấm công"):
 				checkin.go_live(apply=1)
-		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.MOBILE), 0)
+		self.assertEqual(
+			frappe.db.get_single_value("HR Settings", checkin.GEOLOCATION), 0
+		)  # go_live set nothing
 
 	def test_go_live_and_readiness_refuse_when_shift_location_differs_from_the_registered_office(self):
 		open_ingress(self)
