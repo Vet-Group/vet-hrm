@@ -51,11 +51,22 @@ BANK_REQUEST = "Bank Details Change Request"
 # vet_hrm's own DocTypes of imported pay: a closed month of the Base as it was paid (a viewer reads it, nobody edits it),
 # and the bank account of an employee, off Employee (only HR Manager and the payer read it, at level 9).
 PAYSLIP, PAYSLIP_LINE, EMPLOYEE_BANK = "VET Lark Payslip", "VET Lark Payslip Line", "VET Employee Bank"
-OWN_ROLES = {PAYSLIP: (*HR, VIEWER), EMPLOYEE_BANK: ("HR Manager", PAYER)}
+TAG_LINK = "Tag Link"
+OWN_ROLES = {
+	PAYSLIP: (*HR, VIEWER),
+	EMPLOYEE_BANK: ("HR Manager", PAYER),
+	TAG_LINK: ("System Manager", *HR),
+}
 OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK)
 # A closed Lark month is written by the import only (no permission check): nobody creates, edits or deletes one.
 READ_ONLY = (PAYSLIP,)
 FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, APPRAISAL_CYCLE, *OWN_PAY_DOCTYPES)
+# Frappe's Tag Link is read by the role All, per DocType and not per document: `document_name` is a Dynamic Link, so no
+# User Permission narrows it, and each row keeps the title of its document. A staff user would list the ids, names and
+# tags of every Employee and of every other DocType they read. The rules are written in full, as for `FULL_RULES`, but
+# for System Manager and the HR roles only (a hook of this app on a DocType it does not own is refused by the contract);
+# staff then cannot tag a document: `update_tags` reads Tag Link.
+RULE_DOCTYPES = (*FULL_RULES, TAG_LINK)
 
 FIELDS = {
 	"Employee": {

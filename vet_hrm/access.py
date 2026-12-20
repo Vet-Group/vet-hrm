@@ -1,6 +1,6 @@
 """The walls around pay and personal data, from the lists of `access_fields`.
 
-- `apply`: roles, the full permission rules of the pay DocTypes, Employee Grievance and Appraisal Cycle, field levels, list, filter and
+- `apply`: roles, the full permission rules of the pay DocTypes, Employee Grievance, Appraisal Cycle and Tag Link, field levels, list, filter and
   global-search flags, report roles (Custom Role), print format roles, settings and read tracking. Run by a patch, at install and after
   every migrate (hrms re-syncs its standard records on migrate); it writes only what differs.
 - `revert`: puts back the rules, Property Setters, report roles and print-format roles kept before `apply` first
@@ -38,6 +38,7 @@ RIGHTS = {
 		"export",
 	),
 	"HR User": ("read", "write", "create", "submit", "print", "report", "export"),
+	"System Manager": ("read", "write", "create", "delete", "print", "report", "export"),
 	A.VIEWER: ("read", "print", "report"),
 	A.PAYER: ("read",),
 }
@@ -80,7 +81,7 @@ def _roles(doctype: str) -> tuple[str, ...]:
 
 
 def rule_set(doctype: str) -> set[tuple]:
-	"""The full rules of a DocType of `FULL_RULES`: (role, level, rights)."""
+	"""The full rules of a DocType of `RULE_DOCTYPES`: (role, level, rights)."""
 	submittable = frappe.get_meta(doctype).is_submittable
 	roles = _roles(doctype)
 	read_only = doctype in A.READ_ONLY
@@ -303,7 +304,7 @@ def apply() -> None:
 			frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(
 				ignore_permissions=True
 			)
-	for doctype in A.FULL_RULES:
+	for doctype in A.RULE_DOCTYPES:
 		_write_rules(doctype)
 	_add_level_rules()
 	# Rebuilding drops the rows that hold the fields just taken out (a child's: its parents').
@@ -320,7 +321,7 @@ def apply() -> None:
 def managed_scopes() -> dict[str, set]:
 	"""The configuration scopes this baseline writes, which alone a rollback may write back."""
 	return {
-		"Custom DocPerm": {*A.FULL_RULES, *(doctype for doctype, _ in level_rules_elsewhere())},
+		"Custom DocPerm": {*A.RULE_DOCTYPES, *(doctype for doctype, _ in level_rules_elsewhere())},
 		"Property Setter": {(doctype, field, prop) for doctype, field, prop, _ in wanted_properties()},
 		"Custom Role": set(A.REPORT_ROLES),
 		"Has Role": set(_print_formats()),
@@ -418,7 +419,7 @@ def projects_costing_in_use() -> int:
 def inventory() -> dict:
 	from vet_hrm.lark_import import _unrestricted_employee_readers
 
-	effective = {doctype: current_rules(doctype, _table(doctype)) for doctype in A.FULL_RULES}
+	effective = {doctype: current_rules(doctype, _table(doctype)) for doctype in A.RULE_DOCTYPES}
 	foreign = {
 		doctype: sorted(roles)
 		for doctype, rules in effective.items()
