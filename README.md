@@ -425,7 +425,16 @@ Staff check in on the hrms PWA. Notes for the data-protection impact assessment 
   Active employee with a user has not agreed to the current notice version, so geolocation is enabled only after
   everyone has.
 - HR onboarding checklist: a new joiner agrees on that page before they get the PWA login.
-- Coordinates are never stored.
+- Coordinates are never stored. vet_erp certifies each new check-in in its save (child-app contract 1.21, this app's
+  `CHECKIN_LOCATION` in `vet_contract.py`): it measures the position against office DD01, writes
+  `custom_vet_distance_m`, `custom_vet_location_ok` and `custom_vet_source`, clears the position, takes the server's time
+  and keeps a stored row fixed. This app keeps per-punch consent and no punching for a colleague (`before_insert`),
+  HR-only saves of a stored punch with no change of who, when or which way (`before_validate`), and deletion only
+  through `checkin.void` with a reason (`on_trash`).
+- DD01's coordinates are not in the repository yet: `CHECKIN_LOCATION` registers a placeholder (the North Pole). Until
+  the real coordinates replace it there and equal the Shift Location DD01 HR typed, `checkin.ingress_problems()` is not
+  empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
+  `assert_trusted_ingress` refuse.
 
 ## Workday (công)
 
@@ -483,9 +492,9 @@ Where the app differs from the Base on purpose:
   `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks only that employee's
   month (the record is marked blocked with the count of such check-ins, and a month with a blocked record cannot be
   locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
-- Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. Its current implementation intentionally
-  refuses: asynchronous GPS cleanup is not trusted ingress. Until the synchronous check-in route and legacy audit
-  land, these operations are blocked even if the custom fields exist. There is no setting bypass.
+- Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. It refuses (fail closed) unless vet_erp's
+  `assert_location_ingress()` passes with this app's registration and the registered office equals Shift Location DD01
+  (`checkin.ingress_problems()`). There is no setting bypass.
 - A public holiday and a paid request cannot credit the same date twice.
 
 Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.
