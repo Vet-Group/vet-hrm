@@ -168,29 +168,24 @@ def restore(allowed: dict[str, set]) -> list[str]:
 			drifted.append(f"{doctype} {json.dumps(filters, sort_keys=True)}")
 			kept.append(entry)
 			continue
-		_put_back(entry)
+		# Configuration rows, written as they were (names and flags included).
+		for name in frappe.get_all(doctype, filters, pluck="name"):
+			for child in CHILDREN.get(doctype, {}).values():
+				frappe.db.delete(child, {"parent": name, "parenttype": doctype})
+		frappe.db.delete(doctype, filters)
+		for values in entry["rows"]:
+			doc = frappe.get_doc(values)
+			doc.db_insert()
+			for child in doc.get_all_children():
+				child.db_insert()
 	_store(list(reversed(kept)))
 	return drifted
 
 
-def _put_back(entry: dict) -> None:
-	"""Configuration rows of one scope, written as they were (names and flags included)."""
-	doctype, filters = entry["doctype"], entry["filters"]
-	for name in frappe.get_all(doctype, filters, pluck="name"):
-		for child in CHILDREN.get(doctype, {}).values():
-			frappe.db.delete(child, {"parent": name, "parenttype": doctype})
-	frappe.db.delete(doctype, filters)
-	for values in entry["rows"]:
-		doc = frappe.get_doc(values)
-		doc.db_insert()
-		for child in doc.get_all_children():
-			child.db_insert()
-
-
-def give_back(doctype: str, filters: dict) -> str:
-	"""Stop managing one scope the baseline no longer writes: put back the rows kept before `apply` first changed it,
-	unless they changed since `apply` (then they stay as they are), and drop the scope from the journal so a later
-	rollback does not refuse it. Returns "restored", "changed since" or "not kept" (no trusted journal entry)."""
+def forget(doctype: str, filters: dict) -> str:
+	"""Drop one scope the baseline no longer manages from the journal, so a later rollback does not refuse it; nothing is
+	written back. Returns "unchanged" (it still holds what `apply` wrote), "changed since" or "not kept" (no trusted
+	journal entry)."""
 	if not signature_ok():
 		return "not kept"
 	entries = _load()
@@ -198,8 +193,5 @@ def give_back(doctype: str, filters: dict) -> str:
 	if entry is None:
 		return "not kept"
 	check([entry], {doctype: {_scope_key(doctype, filters)}})
-	unchanged = entry.get("after") == _fingerprint(doctype, filters)
-	if unchanged:
-		_put_back(entry)
 	_store([e for e in entries if e is not entry])
-	return "restored" if unchanged else "changed since"
+	return "unchanged" if entry.get("after") == _fingerprint(doctype, filters) else "changed since"

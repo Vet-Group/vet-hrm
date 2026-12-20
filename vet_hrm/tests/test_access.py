@@ -1184,11 +1184,7 @@ class TestAccess(IntegrationTestCase):
 			for name in frappe.get_all("Custom Role", {"report": report}, pluck="name")
 		]
 
-	def custom_role(self, report: str, roles, journal: bool) -> str:
-		"""A Custom Role as the baseline wrote it before vet_erp set the report's roles (with its journal entry)."""
-		restore = access.access_restore
-		if journal:
-			restore.remember("Custom Role", {"report": report})
+	def custom_role(self, report: str, roles) -> str:
 		doc = frappe.get_doc(
 			{
 				"doctype": "Custom Role",
@@ -1197,11 +1193,20 @@ class TestAccess(IntegrationTestCase):
 				"roles": [{"role": role} for role in roles],
 			}
 		).insert(ignore_permissions=True)
-		if journal:
-			restore.seal()
 		return doc.name
 
-	def test_the_reports_of_vet_erp_get_no_custom_role_and_one_written_before_is_given_back(self):
+	def baseline_wrote(self, report: str) -> str:
+		"""What the baseline did before vet_erp set the report's roles: keep the scope in the journal, write HR's roles."""
+		restore = access.access_restore
+		restore.remember("Custom Role", {"report": report})
+		name = frappe.db.get_value("Custom Role", {"report": report}) or self.custom_role(report, A.HR)
+		doc = frappe.get_doc("Custom Role", name)
+		doc.set("roles", [{"role": role} for role in A.HR])
+		doc.save(ignore_permissions=True)
+		restore.seal()
+		return name
+
+	def test_the_reports_of_vet_erp_get_no_custom_role_and_the_one_written_before_goes(self):
 		from vet_hrm.patches import birthday_report_to_vet_erp as handover
 
 		restore = access.access_restore
@@ -1209,30 +1214,34 @@ class TestAccess(IntegrationTestCase):
 		journal = lambda: [(e["doctype"], e["filters"]) for e in restore._load()]  # noqa: E731
 		access.apply()
 		self.assertEqual(self.custom_roles_of(report), [])
-		# Written by the old baseline: the journal puts back what was there before it (nothing), then forgets the scope.
-		self.custom_role(report, A.HR, journal=True)
+		self.assertEqual(access.report_roles_that_differ(), [])
+		# Written over an administrator's Custom Role that opened the report to Employee: the kept rows are not put back.
+		self.custom_role(report, ["Employee"])
+		self.baseline_wrote(report)
 		self.assertIn(("Custom Role", {"report": report}), journal())
 		handover.execute()
 		self.assertEqual(self.custom_roles_of(report), [])
 		self.assertNotIn(("Custom Role", {"report": report}), journal())
 		handover.execute()  # again: nothing to do
 		self.assertEqual(self.custom_roles_of(report), [])
-		# Changed by an administrator since: left as it is, and out of the journal so a rollback is not refused.
-		name = self.custom_role(report, A.HR, journal=True)
+		# Changed by an administrator since: left as it is, out of the journal, and reported.
+		name = self.baseline_wrote(report)
 		doc = frappe.get_doc("Custom Role", name)
 		doc.append("roles", {"role": "Accounts Manager"})
 		doc.save(ignore_permissions=True)
 		handover.execute()
 		self.assertEqual(self.custom_roles_of(report), [sorted([*A.HR, "Accounts Manager"])])
 		self.assertNotIn(("Custom Role", {"report": report}), journal())
+		self.assertIn(report, access.report_roles_that_differ())
 		frappe.delete_doc("Custom Role", name, ignore_permissions=True)
-		# No journal entry: deleted only when it holds exactly the roles the baseline wrote.
-		self.custom_role(report, A.HR, journal=False)
+		# No journal entry: deleted only when it holds exactly the roles the baseline wrote; another is reported.
+		self.custom_role(report, A.HR)
 		handover.execute()
 		self.assertEqual(self.custom_roles_of(report), [])
-		name = self.custom_role(report, ["HR Manager"], journal=False)
+		name = self.custom_role(report, ["HR Manager"])
 		handover.execute()
 		self.assertEqual(self.custom_roles_of(report), [["HR Manager"]])
+		self.assertIn(report, access.report_roles_that_differ())
 		frappe.delete_doc("Custom Role", name, ignore_permissions=True)
 		access.revert()  # the journal names no scope the baseline gave up
 		access.apply()
