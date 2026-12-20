@@ -244,7 +244,7 @@ def _file_leave(
 			"to_date": end,
 			"half_day": int(half),
 			"half_day_date": start if half else None,
-			"custom_session": session if half else R.FULL_DAY,
+			"custom_session": session if half else None,  # the field names a half day's session only
 			"description": reason,
 		}
 	).insert()

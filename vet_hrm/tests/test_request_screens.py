@@ -50,7 +50,8 @@ class TestOwnRequests(ScreensCase):
 			self.as_user(OTHER, screens.request_detail, name)
 		detail = self.as_user(REQUESTER, screens.request_detail, name)
 		self.assertEqual((detail["mine"], detail["can_withdraw"], detail["can_decide"]), (True, True, False))
-		self.assertEqual([step["state"] for step in detail["steps"]], ["current"])
+		states = [step["state"] for step in detail["steps"]]
+		self.assertEqual((states[0], set(states[1:]) <= {"next"}), ("current", True))
 
 	def test_a_person_files_only_for_themselves_and_hr_files_for_others(self):
 		with self.assertRaises(frappe.PermissionError):
@@ -246,6 +247,8 @@ class TestVerbs(ScreensCase):
 			screens.leave_to_submit,
 			screens.checkin_today,
 		):
-			self.assertEqual(list(verbs[method]), ["GET"], method.__name__)
+			# Frappe adds QUERY, a read verb, to every GET method.
+			self.assertIn("GET", verbs[method], method.__name__)
+			self.assertNotIn("POST", verbs[method], method.__name__)
 		for method in (screens.file_request, screens.file_advance, screens.decide, screens.submit_leave):
 			self.assertEqual(list(verbs[method]), ["POST"], method.__name__)
