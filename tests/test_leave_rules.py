@@ -68,6 +68,7 @@ def test_the_opening_of_each_kind_of_employee():
 		"recEmpS": [{"record": "recLvS1", "balance": 1.0}, {"record": "recLvS2", "balance": 2.0}],
 		"recEmpE": [{"record": "recLvE", "balance": None}],
 		"recEmpR": [{"record": "recLvR", "balance": 500.0}],
+		"recEmpB": [{"record": "recLvB", "balance": 3.0}],
 	}
 	employees = [
 		_employee("EMP-A", date(2020, 6, 1), "recEmpA"),
@@ -78,6 +79,7 @@ def test_the_opening_of_each_kind_of_employee():
 		_employee("EMP-R", date(2025, 1, 1), "recEmpR"),
 		_employee("EMP-OLD", date(2015, 3, 1), None),  # made in ERP: no Base row
 		_employee("EMP-NEW", date(2027, 2, 1), None),
+		_employee("EMP-BACK", date(2027, 2, 1), "recEmpB"),  # rejoins in 2027 with a 2026 row
 	]
 	out = L.opening(2027, employees, rows_of)
 	by_employee = {row["employee"]: row for row in out["open"]}
@@ -98,6 +100,7 @@ def test_the_opening_of_each_kind_of_employee():
 		"several_previous_rows": ["EMP-S"],
 		"no_balance": ["EMP-E"],
 		"balance_out_of_range": ["EMP-R"],
+		"previous_row_but_joins_later": ["EMP-BACK"],
 	}
 
 

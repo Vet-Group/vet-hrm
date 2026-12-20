@@ -74,6 +74,10 @@ def opening(year: int, employees: list[dict], rows_of: dict[str, list[dict]]) ->
 			if rows and balance is None
 			else "balance_out_of_range"
 			if rows and abs(balance) > MAX_DAYS
+			# A row of the year before for someone who (re)joins after 1 January: hrms would date the carry expiry from
+			# the joining day, past 31 March, so HR settles this person by hand.
+			else "previous_row_but_joins_later"
+			if rows and e["joined"] and e["joined"] > start
 			else None
 		)
 		if reason:
