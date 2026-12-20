@@ -333,10 +333,8 @@ def _close_leave(doc, status: str) -> None:
 	if doc.doctype != REQUEST or not doc.leave_application:
 		return
 	if frappe.db.get_value("Leave Application", doc.leave_application, "docstatus") == 0:
-		# Not `modified`: a form opened before still saves, and its own guards still refuse it.
-		frappe.db.set_value(
-			"Leave Application", doc.leave_application, "status", status, update_modified=False
-		)
+		# `modified` moves on, so a form opened before cannot save its old Open status back.
+		frappe.db.set_value("Leave Application", doc.leave_application, "status", status)
 
 
 def _enter(doc, step: str | None) -> dict:

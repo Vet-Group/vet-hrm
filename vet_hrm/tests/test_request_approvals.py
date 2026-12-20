@@ -726,8 +726,10 @@ class TestLeaveInvariants(ApprovalCase):
 	def test_a_cancelled_approval_blocks_the_submit(self):
 		leave, name = self.approved_leave(from_date="2027-01-11", to_date="2027-01-12")
 		self.act(HR, approval.cancel, REQUEST, name)
+		with self.assertRaises(frappe.TimestampMismatchError):
+			leave.save(ignore_permissions=True)  # a form opened before the cancel cannot reopen the draft
 		with self.assertRaisesRegex(frappe.ValidationError, "needs approval"):
-			leave.submit()
+			leave.reload().submit()
 
 	def test_an_approved_leave_counts_nothing_until_hr_submits_it(self):
 		leave, _name = self.approved_leave(from_date="2027-01-11", to_date="2027-01-12")

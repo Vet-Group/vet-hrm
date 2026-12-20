@@ -211,6 +211,32 @@ class TestLeave(ScreensCase):
 				)
 		self.assertEqual((frappe.db.count("Leave Application"), frappe.db.count(REQUEST)), (leaves, requests))
 
+	def test_a_full_day_range_over_a_saturday_takes_its_morning_only(self):
+		name = self.file(
+			kind=rules.SHORT_LEAVE, start_at="2027-01-08 00:00:00", end_at="2027-01-09 23:59:59", session=None
+		)  # Friday and Saturday
+		leave = frappe.db.get_value(
+			"Leave Application",
+			frappe.db.get_value(REQUEST, name, "leave_application"),
+			["half_day", "half_day_date", "custom_session", "total_leave_days"],
+			as_dict=True,
+		)
+		self.assertEqual(
+			(leave.half_day, str(leave.half_day_date), leave.custom_session, leave.total_leave_days),
+			(1, "2027-01-09", rules.MORNING, 1.5),
+		)
+
+	def test_a_leave_shows_its_reason_to_the_requester_and_the_decider(self):
+		name = self.file(
+			kind=rules.SHORT_LEAVE,
+			start_at="2027-01-05 00:00:00",
+			end_at="2027-01-05 23:59:59",
+			session=None,
+			reason="Việc gia đình",
+		)
+		for user in (REQUESTER, MANAGER):
+			self.assertEqual(self.as_user(user, screens.request_detail, name)["reason"], "Việc gia đình")
+
 	def test_a_half_day_is_one_day(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.file(

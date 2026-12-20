@@ -19,6 +19,7 @@ from vet_hrm import checkin
 from vet_hrm.identity import employee_of
 from vet_hrm.requests import approval
 from vet_hrm.requests import rules as R
+from vet_hrm.requests.guards import work_saturdays
 
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
 LEAVE = R.LEAVE_APPLICATION
@@ -230,6 +231,13 @@ def file_request(
 	return {"name": doc.name}
 
 
+def _reason(doc) -> str | None:
+	"""The reason of a request; a leave keeps it on its Leave Application (the request's reader is checked already)."""
+	if doc.reason or not doc.leave_application:
+		return doc.reason
+	return frappe.db.get_value(LEAVE, doc.leave_application, "description")
+
+
 def _file_leave(
 	kind, employee: str, start_at: str, end_at: str, session: str | None, reason: str | None
 ) -> str:
@@ -237,6 +245,12 @@ def _file_leave(
 	half = session in (R.MORNING, R.AFTERNOON)
 	if half and start != end:
 		frappe.throw(_("Nghỉ nửa ngày chỉ trong một ngày: chọn Cả ngày hoặc cùng một ngày."))
+	half_date, half_session = (start, session) if half else (None, None)
+	# As the carry-over does: a Saturday is a half workday, so a full-day range names its first one as the half day
+	# (hrms would deduct it whole). shortcut: hrms takes one half day per leave, a range over two Saturdays still
+	# deducts the second whole; split such a range when that matters.
+	if not half and (saturdays := work_saturdays(employee, kind.leave_type, start, end)):
+		half_date, half_session = saturdays[0], R.MORNING
 	leave = frappe.get_doc(
 		{
 			"doctype": LEAVE,
@@ -245,9 +259,9 @@ def _file_leave(
 			"custom_request_type": kind.name,
 			"from_date": start,
 			"to_date": end,
-			"half_day": int(half),
-			"half_day_date": start if half else None,
-			"custom_session": session if half else None,  # the field names a half day's session only
+			"half_day": int(bool(half_date)),
+			"half_day_date": half_date,
+			"custom_session": half_session,  # the field names a half day's session only
 			"description": reason,
 		}
 	).insert()
@@ -398,7 +412,7 @@ def request_detail(name: str) -> dict:
 		"end": doc.end_at,
 		"uses_annual_leave": bool(doc.uses_annual_leave),
 		# A health request has no reason (its save refuses one); the guard here keeps it so for any other reader too.
-		"reason": doc.reason if (not is_health or hr) else None,
+		"reason": _reason(doc) if (not is_health or hr) else None,
 		"waiting_on": doc.waiting_on,
 		"approver_name": _full_name(doc.current_approver) if doc.waiting_on == R.QLTT else None,
 		"decided_by": _full_name(doc.decided_by),
