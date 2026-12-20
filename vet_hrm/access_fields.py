@@ -51,15 +51,19 @@ BANK_REQUEST = "Bank Details Change Request"
 # vet_hrm's own DocTypes of imported pay: a closed month of the Base as it was paid (a viewer reads it, nobody edits it),
 # and the bank account of an employee, off Employee (only HR Manager and the payer read it, at level 9).
 PAYSLIP, PAYSLIP_LINE, EMPLOYEE_BANK = "VET Lark Payslip", "VET Lark Payslip Line", "VET Employee Bank"
+# The payroll rehearsal of 2026 (`payroll.rehearsal`): ERP's figures beside a closed Lark month, read like the month.
+REHEARSAL, REHEARSAL_LINE = "VET Payroll Rehearsal", "VET Payroll Rehearsal Line"
 TAG_LINK = "Tag Link"
 OWN_ROLES = {
 	PAYSLIP: (*HR, VIEWER),
+	REHEARSAL: (*HR, VIEWER),
 	EMPLOYEE_BANK: ("HR Manager", PAYER),
 	TAG_LINK: ("System Manager", *HR),
 }
-OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK)
-# A closed Lark month is written by the import only (no permission check): nobody creates, edits or deletes one.
-READ_ONLY = (PAYSLIP,)
+OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK, REHEARSAL)
+# A closed Lark month is written by the import only, a rehearsal by its run (no permission check): nobody creates, edits
+# or deletes one by hand.
+READ_ONLY = (PAYSLIP, REHEARSAL)
 FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, APPRAISAL_CYCLE, *OWN_PAY_DOCTYPES)
 # Frappe's Tag Link is read by the role All, per DocType and not per document: `document_name` is a Dynamic Link, so no
 # User Permission narrows it, and each row keeps the title of its document. A staff user would list the ids, names and
@@ -221,6 +225,7 @@ FIELDS = {
 	"VET Salary Advance": {PAY: ("amount",)},
 	# Imported pay (`vet_hrm.lark_pay_import`): every line of a month, and the account of an employee.
 	PAYSLIP_LINE: {PAY: ("value",)},
+	REHEARSAL_LINE: {PAY: ("lark_value", "erp_value", "difference")},
 	EMPLOYEE_BANK: {BANK: ("bank", "bank_account_no", "account_holder")},
 }
 
@@ -266,6 +271,8 @@ REPORT_ROLES = {
 	# Over Employee Benefit Ledger, which the viewer does not read.
 	"Accrued Earnings Report": HR,
 	# These two list bank accounts.
+	# Over the payroll rehearsal: counts per month and line, read like the rehearsal itself.
+	"VET Payroll Rehearsal Summary": _PAY_READERS,
 	"Bank Remittance": _BANK_READERS,
 	"Salary Payments via ECS": _BANK_READERS,
 }
@@ -287,4 +294,4 @@ SETTINGS = {
 	("System Settings", "attach_view_link"): 0,
 }
 
-TRACK_VIEWS = ("Salary Slip", "Salary Structure Assignment", PAYSLIP)
+TRACK_VIEWS = ("Salary Slip", "Salary Structure Assignment", PAYSLIP, REHEARSAL)

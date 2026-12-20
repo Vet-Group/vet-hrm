@@ -1,0 +1,116 @@
+{
+ "actions": [],
+ "autoname": "format:DIEN-TAP-{#####}",
+ "creation": "2026-12-20 22:00:00.000000",
+ "description": "Diễn tập tính lương 2026: số ERP tự tính đặt cạnh phiếu lương Lark đã chốt. Chỉ để so sánh: không phải phiếu lương, không có bút toán, không vào file ngân hàng hay MISA.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "month",
+  "status",
+  "column_break_result",
+  "differing_lines",
+  "skip_reason",
+  "lark_payslip",
+  "section_lines",
+  "lines"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "ignore_user_permissions": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Nhân viên",
+   "options": "Employee",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "month",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Tháng",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Trạng thái",
+   "options": "Đã so sánh\nBỏ qua",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_result",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Số dòng mà số của ERP khác số của Lark (không tính các dòng tham khảo)",
+   "fieldname": "differing_lines",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Số dòng lệch",
+   "read_only": 1
+  },
+  {
+   "fieldname": "skip_reason",
+   "fieldtype": "Data",
+   "label": "Lý do bỏ qua",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lark_payslip",
+   "fieldtype": "Link",
+   "label": "Phiếu lương Lark",
+   "options": "VET Lark Payslip",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_lines",
+   "fieldtype": "Section Break",
+   "label": "Các dòng"
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Các dòng",
+   "options": "VET Payroll Rehearsal Line",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-20 22:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Payroll Rehearsal",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  },
+  {
+   "permlevel": 8,
+   "read": 1,
+   "role": "HR Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "employee",
+ "track_changes": 0,
+ "track_views": 1
+}

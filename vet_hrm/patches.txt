@@ -50,3 +50,6 @@ vet_hrm.patches.lark_pay_setup
 # --- request todos (begin) ---
 vet_hrm.patches.request_todos
 # --- request todos (end) ---
+# --- payroll rehearsal (begin) ---
+vet_hrm.patches.payroll_rehearsal_setup
+# --- payroll rehearsal (end) ---

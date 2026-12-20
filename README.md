@@ -246,6 +246,28 @@ absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no G
    rewritten. The report and every message hold counts, record keys and field names only, never an amount, a name or an
    account number. Left out: the OT piece rates (37.6) and the exchange rates.
 
+### Payroll rehearsal of 2026 (ERP beside the closed Lark months)
+
+`vet_hrm/payroll/rehearsal.py` recomputes each imported `VET Lark Payslip` of 2026 with ERP's own rules and stores one
+`VET Payroll Rehearsal` per employee and month: per line the Lark value, ERP's value and the difference (pay level,
+read like a closed month: HR Manager, HR User, VET HR Viewer). The report "VET Payroll Rehearsal Summary" counts per
+month the employees compared, skipped and differing, and per line the employees that differ.
+
+    bench --site <site> execute vet_hrm.payroll.rehearsal.run --kwargs '{"months": ["2026-01"], "apply": 0, "confirm": "<site>"}'
+    bench --site <site> execute vet_hrm.payroll.rehearsal.clear --kwargs '{"confirm": "<site>"}'
+
+- Dry-run by default (rolled back); `apply: 1` needs a clean access inventory of the same day. A month run again
+  replaces its records; `clear` deletes them all. Output: counts, months and line names only.
+- Inputs: the Base's workdays for pay and the Salary Structure Assignment in force (structure earnings with the formula
+  strings of real slips; insurance from the 2026 rows of `vn_payroll.RULES`, region II). Overtime (the Base keeps its
+  pay, not its hours), bonuses, advances and other Base-only items are carried from the Base, so gross and net before tax
+  differ only where ERP's own lines do. Compared: the six structure earnings, gross, employee insurance (the Base has
+  only its total), net before tax. Reference only, never a difference: overtime, each insurance fund, the employer lines
+  (not in the Base), the union member fee (ERP deducts none) and the income tax.
+- Skipped (counted, kept as a record without lines): no VET salary row, a month with two salary rows, no workdays.
+- Writes nothing of real payroll: no Salary Slip, Additional Salary, Payroll Entry, ledger entry, payroll month status,
+  bank file or MISA export; `VERIFIED_POLICIES` and the slip guards are untouched, so 2026 stays refused for real pay.
+
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
 and System Manager holds a role that reads Employee at permlevel 0 without a User Permission on Employee (for all

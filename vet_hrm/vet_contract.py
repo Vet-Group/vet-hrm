@@ -219,10 +219,11 @@ RESTRICTED_HISTORY = {
 	# Not listed: the costing fields of erpnext's Activity Cost, Timesheet, Task and Project. vet_erp lets an app restrict
 	# only its own DocTypes, those of hrms and erpnext's Employee records; those four do not track changes, and
 	# `access.version_history_open` reports any of them that starts to.
-	# vet_hrm's own pay records: advances, imported Lark payslip lines, and the payroll month report, which lists the
-	# employees whose net pay is negative or whose bank account is missing.
+	# vet_hrm's own pay records: advances, imported Lark payslip lines, the lines of the payroll rehearsal, and the payroll
+	# month report, which lists the employees whose net pay is negative or whose bank account is missing.
 	"VET Salary Advance": ("amount",),
 	"VET Lark Payslip Line": ("value",),
+	"VET Payroll Rehearsal Line": ("lark_value", "erp_value", "difference"),
 	"VET Payroll Month": ("report",),
 }
 
