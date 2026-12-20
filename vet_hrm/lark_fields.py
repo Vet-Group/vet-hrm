@@ -7,7 +7,7 @@ reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the e
 Raise `VERSION` whenever `ALLOW` changes: the import refuses a dump made with another version.
 """
 
-VERSION = 3
+VERSION = 4
 
 DEPARTMENTS = "tbldkNcY0J8nSI5K"  # 53. Trung tâm - Phòng ban
 EMPLOYEES = "tblgNBVSQCa3vGnv"  # 20. Danh sách nhân sự
@@ -106,6 +106,9 @@ ALLOW: dict[str, tuple[str, ...]] = {
 		# Lark's own accrual, read only to count where the import's recompute differs.
 		"1F_Số phép từ đầu năm 3 (final)",
 		"1F_2. Thâm niên trên 5 năm",
+		# The closing balance the next year opens with (`leave_opening`): the 26.W1 archive, else the live balance.
+		"1M_Phép tồn cũ 1 (Lưu trữ)",
+		"4F_Phép4 Số phép tồn",
 	),
 	USERS: ("NV-ID", "2M_User Lark"),
 	STAGES: (

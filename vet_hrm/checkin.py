@@ -1,7 +1,16 @@
-"""Office shift setup and check-in refusal guards for the existing hrms app.
+"""Office shift setup and check-in guards for the existing hrms app.
 
-Go-live remains blocked until a versioned contract permits synchronous coordinate
-sanitization and trusted provenance. No asynchronous cleanup certifies a punch.
+vet_erp certifies where a check-in is made (child-app contract 1.21, `CHECKIN_LOCATION` of `vet_contract.py`): in the
+save, it measures the position against the registered office, writes the three fields of `FIELDS`, clears the position
+and keeps a stored row fixed. This module keeps what vet_erp does not do: a person punches only for their own employee
+and only after agreeing to the location notice (`before_insert`), nobody retypes who, when or which way of a stored
+punch and only HR saves one (`before_validate`, which vet_erp leaves running for a stored row), and a punch is deleted
+only through `void`, with a reason (`on_trash`). No asynchronous cleanup certifies a punch.
+
+Until `ingress_problems()` is empty (vet_erp's ingress installed with this app's registration, and the registered office
+equal to Shift Location DD01, which `install` fills when empty) `go_live` and `assert_trusted_ingress` refuse. Until
+`go_live` has opened mobile check-in in HR Settings, every insert stays as closed as before the ingress: HR Manager only,
+no position, no certificate (hrms itself does not check that setting on insert).
 """
 
 from datetime import date
@@ -10,11 +19,17 @@ import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.utils import get_datetime, get_url, getdate, now_datetime
+from vet_erp.contract.checkin import IngressMissing, assert_location_ingress
 from vet_erp.contract.guards import save_guard
+
+from vet_hrm import vet_contract
 
 SHIFT = "VET Hanh chinh"
 LOCATION = "DD01"
 RADIUS_M = 200
+# A latitude that marks DD01 as not registered (the North Pole, where nobody punches): `ingress_problems` reports it,
+# so check-in stays closed.
+UNSET_LAT = 90.0
 START = date(2027, 1, 1)
 
 # The Base counts a punch at any time of the day (OUT up to 23:54), so the shift window spans the whole day: a punch
@@ -39,6 +54,7 @@ NOTICE = (
 	"bản đồ tải. Nếu không đồng ý, bạn không chấm công được và không có công."
 )
 INGRESS_BLOCKED = "Chưa có đường nhận chấm công đáng tin cậy: chưa mở chấm công và chưa tính công tháng được."
+POSITION = ("latitude", "longitude", "geolocation")
 VOID_REASON = "vet_checkin_void_reason"  # frappe.flags key `void` sets for the delete guard
 # Level 1 of Employee Checkin: the Employee role reads it and only HR writes it, so a person cannot mark a punch valid.
 FIELDS = {
@@ -73,7 +89,8 @@ FIELDS = {
 
 
 def install():
-	"""Create what is missing, never change what exists (HR may have typed the coordinates or edited the shift)."""
+	"""Create what is missing, never change what exists (HR may have typed the coordinates or edited the shift). An
+	office without coordinates gets the registered ones."""
 	create_custom_fields(FIELDS, update=True)
 	if not frappe.db.exists("Shift Type", SHIFT):
 		frappe.get_doc({"doctype": "Shift Type", "name": SHIFT, **SHIFT_TYPE}).insert(ignore_permissions=True)
@@ -81,6 +98,10 @@ def install():
 		frappe.get_doc(
 			{"doctype": "Shift Location", "location_name": LOCATION, "checkin_radius": RADIUS_M}
 		).insert(ignore_permissions=True)
+	[fence] = vet_contract.CHECKIN_LOCATION["geofences"]
+	place = frappe.db.get_value("Shift Location", LOCATION, ["latitude", "longitude"], as_dict=True)
+	if fence["lat"] != UNSET_LAT and not (place.latitude or place.longitude):
+		frappe.db.set_value("Shift Location", LOCATION, {"latitude": fence["lat"], "longitude": fence["lng"]})
 	if frappe.flags.in_install == "vet_hrm":
 		hold()
 
@@ -140,7 +161,11 @@ def assign_all(apply: int = 0, start: str | None = None) -> dict:
 
 def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	"""Open mobile check-in (with the geofence unless `geolocation=0`); refuses while the location is not set up."""
-	problems = [INGRESS_BLOCKED]
+	problems = []
+	if missing := ingress_problems():
+		problems.append(_blocked(missing))
+	if not geolocation:
+		problems.append(_("vet_erp cần bật allow_geolocation_tracking để nhận vị trí chấm công"))
 	if not frappe.db.exists("Shift Type", SHIFT):
 		problems.append(_("Thiếu Shift Type {0}").format(SHIFT))
 	place = frappe.db.get_value(
@@ -185,9 +210,42 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	return report
 
 
+def ingress_problems() -> list[str]:
+	"""Why check-ins are not yet certified by vet_erp with this app's registration, one line each; empty when they are.
+	The registration is this app's when vet_erp's ingress passes: it then has exactly one, and this app has one."""
+	problems = []
+	if "vet_hrm" not in frappe.get_installed_apps():
+		problems.append("vet_hrm is not installed on this site")
+	try:
+		assert_location_ingress()
+	except IngressMissing as error:
+		problems.append(str(error))
+	[fence] = vet_contract.CHECKIN_LOCATION["geofences"]
+	if fence["lat"] == UNSET_LAT:
+		problems.append(f"the coordinates of {LOCATION} are not registered in vet_hrm.vet_contract yet")
+	place = frappe.db.get_value(
+		"Shift Location", LOCATION, ["latitude", "longitude", "checkin_radius"], as_dict=True
+	)
+	if not (
+		place
+		and place.latitude
+		and place.longitude
+		and abs(place.latitude - fence["lat"]) < 1e-6
+		and abs(place.longitude - fence["lng"]) < 1e-6
+		and place.checkin_radius == fence["radius_m"]
+	):
+		problems.append(f"Shift Location {LOCATION} differs from the registered geofence {fence['name']}")
+	return problems
+
+
+def _blocked(problems: list[str]) -> str:
+	return f"{_(INGRESS_BLOCKED)} ({'; '.join(problems)})"
+
+
 def assert_trusted_ingress() -> None:
-	"""Fail closed until synchronous sanitization, provenance guards and legacy-row audit exist."""
-	frappe.throw(_(INGRESS_BLOCKED))
+	"""Fail closed unless vet_erp certifies check-ins with this app's registration and office (`ingress_problems`)."""
+	if problems := ingress_problems():
+		frappe.throw(_blocked(problems))
 
 
 def _is_hr() -> bool:
@@ -234,31 +292,45 @@ def give_consent(version: str) -> dict:
 	return {"version": NOTICE_VERSION, "given": True}
 
 
+def _refuse_position(doc):
+	if any(doc.get(field) for field in POSITION):
+		frappe.throw(
+			_("Chưa lưu được tọa độ: chấm công có tọa độ bị chặn cho tới khi có bước làm sạch đồng bộ.")
+		)
+
+
 @save_guard
 def refuse_punch_for_others(doc, method=None):
-	"""Before the insert: until the trusted ingress exists, only HR Manager inserts a punch, never a certified one."""
-	_refuse_certification(doc)
-	if not _is_hr_manager():
-		frappe.throw(_("Chưa mở chấm công: chỉ HR Manager được thêm lần chấm công."), frappe.PermissionError)
+	"""Before the insert: a person punches only for their own employee (HR for anyone), and for their own only after
+	agreeing to the current location notice. Until the trusted ingress is in place only HR Manager inserts, never with a
+	position or a certificate."""
+	own = (
+		bool(doc.employee) and frappe.db.get_value("Employee", doc.employee, "user_id") == frappe.session.user
+	)
+	if own and frappe.db.get_value(CONSENT, doc.employee, "notice_version") != NOTICE_VERSION:
+		frappe.throw(
+			_("Chưa đồng ý thông báo về vị trí và Google: không chấm công được. Hãy đồng ý tại {0}.").format(
+				get_url(CONSENT_PAGE)
+			),
+			frappe.PermissionError,
+		)
+	if ingress_problems() or not frappe.db.get_single_value("HR Settings", MOBILE):
+		_refuse_certification(doc)
+		_refuse_position(doc)
+		if not _is_hr_manager():
+			frappe.throw(
+				_("Chưa mở chấm công: chỉ HR Manager được thêm lần chấm công."), frappe.PermissionError
+			)
+		return
+	if not own and not _is_hr():
+		frappe.throw(_("Chỉ được chấm công cho chính mình."), frappe.PermissionError)
 
 
 @save_guard
 def refuse_punch_change(doc, method=None):
-	"""A punch of the session user's own employee uses the current server time; nobody retypes who, when or which way."""
-	_refuse_certification(doc)
+	"""Before validating a stored punch (vet_erp skips `validate` and `before_save` of one): nobody retypes who, when
+	or which way, nobody sets a position or a certificate, and only HR saves it."""
 	if doc.is_new():
-		own = frappe.db.get_value("Employee", doc.employee, "user_id") == frappe.session.user
-		if own and doc.time and abs((get_datetime(doc.time) - now_datetime()).total_seconds()) > 120:
-			frappe.throw(
-				_("Chấm công của chính mình phải dùng giờ hiện tại của máy chủ."), frappe.PermissionError
-			)
-		if own and frappe.db.get_value(CONSENT, doc.employee, "notice_version") != NOTICE_VERSION:
-			frappe.throw(
-				_(
-					"Chưa đồng ý thông báo về vị trí và Google: không chấm công được. Hãy đồng ý tại {0}."
-				).format(get_url(CONSENT_PAGE)),
-				frappe.PermissionError,
-			)
 		return
 	previous = frappe.db.get_value(
 		"Employee Checkin", doc.name, ["employee", "time", "log_type"], as_dict=True
@@ -272,6 +344,8 @@ def refuse_punch_change(doc, method=None):
 			_("Không được đổi nhân viên, giờ hay chiều của lần chấm công; sửa công qua yêu cầu đã duyệt."),
 			frappe.PermissionError,
 		)
+	_refuse_certification(doc)
+	_refuse_position(doc)
 	if not _is_hr():
 		frappe.throw(_("Không được sửa lần chấm công đã lưu."), frappe.PermissionError)
 
@@ -305,15 +379,6 @@ def void(name: str, reason: str) -> None:
 		"Comment",
 		_("Đã xoá lần chấm công {0} ({1}, {2}): {3}").format(name, punch.log_type, punch.time, reason),
 	)
-
-
-@save_guard
-def refuse_coordinates(doc, method=None):
-	"""Until synchronous sanitization is available, never persist a phone's position."""
-	if doc.latitude or doc.longitude or doc.geolocation:
-		frappe.throw(
-			_("Chưa lưu được tọa độ: chấm công có tọa độ bị chặn cho tới khi có bước làm sạch đồng bộ.")
-		)
 
 
 def _refuse_certification(doc):

@@ -45,7 +45,7 @@ def punch(employee: str, moment: str, source: str | None = "self", location_vali
 		.insert(ignore_permissions=True)
 		.name
 	)
-	# A direct write: the check-in module refuses a source or location on a new punch, only it certifies one.
+	# A direct write: only vet_erp certifies a source or location, in an insert these tests leave out (see setUp).
 	frappe.db.set_value(
 		"Employee Checkin",
 		name,
@@ -95,6 +95,18 @@ class TestWorkday(IntegrationTestCase):
 		for stub in stubs:
 			stub.start()
 			self.addCleanup(stub.stop)
+		# These tests count stored punches; how a punch is admitted (vet_erp's location ingress, which replaces the time
+		# and needs a position, and this app's guards) is tested in test_checkin.py. Only for the length of each test,
+		# the fixture's inserts run the Employee Checkin hooks of frappe, erpnext and hrms alone.
+		core = ("frappe.", "erpnext.", "hrms.")
+		hooks = dict(frappe.get_doc_hooks())
+		hooks["Employee Checkin"] = {
+			event: [h for h in handlers if h.startswith(core)]
+			for event, handlers in hooks.get("Employee Checkin", {}).items()
+		}
+		only_core = patch.object(frappe.local, "doc_events_hooks", hooks, create=True)
+		only_core.start()
+		self.addCleanup(only_core.stop)
 
 	def record(self, employee: str):
 		return frappe.get_doc(workday.DOCTYPE, {"employee": employee, "month": MONTH})

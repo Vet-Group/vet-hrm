@@ -282,12 +282,14 @@ def _set_print_format_roles(roles_of=print_roles) -> None:
 
 
 def report_roles_that_differ() -> list[str]:
+	"""Reports whose Custom Role is not the one listed, and reports of vet_erp that have one (it would override the roles
+	vet_erp sets)."""
 	return [
 		report
 		for report, roles in A.REPORT_ROLES.items()
 		if frappe.db.exists("Report", report)
 		and sorted(get_custom_allowed_roles("report", report)) != sorted(roles)
-	]
+	] + [report for report in A.REPORTS_OF_VET_ERP if frappe.db.exists("Custom Role", {"report": report})]
 
 
 def settings_that_differ() -> list[str]:

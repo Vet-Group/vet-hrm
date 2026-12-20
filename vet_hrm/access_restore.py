@@ -180,3 +180,18 @@ def restore(allowed: dict[str, set]) -> list[str]:
 				child.db_insert()
 	_store(list(reversed(kept)))
 	return drifted
+
+
+def forget(doctype: str, filters: dict) -> str:
+	"""Drop one scope the baseline no longer manages from the journal, so a later rollback does not refuse it; nothing is
+	written back. Returns "unchanged" (it still holds what `apply` wrote), "changed since" or "not kept" (no trusted
+	journal entry)."""
+	if not signature_ok():
+		return "not kept"
+	entries = _load()
+	entry = next((e for e in entries if e["doctype"] == doctype and e["filters"] == filters), None)
+	if entry is None:
+		return "not kept"
+	check([entry], {doctype: {_scope_key(doctype, filters)}})
+	_store([e for e in entries if e is not entry])
+	return "unchanged" if entry.get("after") == _fingerprint(doctype, filters) else "changed since"

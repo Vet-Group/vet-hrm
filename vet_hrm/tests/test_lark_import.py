@@ -87,14 +87,27 @@ def make_user(email: str, *roles: str) -> str:
 	return email
 
 
+REAL_READERS = lark_import._unrestricted_employee_readers
+
+
 class LarkImportCase(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
 		ensure_company()
+		# Users the bench already had before these tests (erp's child-apps job runs other apps' tests on the same
+		# site first): the import checks count only the readers a test adds.
+		cls.readers_before = REAL_READERS()
 
 	def setUp(self):
 		super().setUp()
+		readers = patch.object(
+			lark_import,
+			"_unrestricted_employee_readers",
+			side_effect=lambda: max(0, REAL_READERS() - self.readers_before),
+		)
+		readers.start()
+		self.addCleanup(readers.stop)
 		folder = Path(tempfile.mkdtemp())
 		self.addCleanup(shutil.rmtree, folder, True)
 		self.dump = fake.write_dump(folder / "dump")

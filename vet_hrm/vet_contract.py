@@ -4,7 +4,7 @@ Pure data, read by vet_erp and by erp's `scripts/child_app_contract.py` without 
 `CONTRACT` is the lowest version of the contract this app needs.
 """
 
-CONTRACT = "1.20"
+CONTRACT = "1.21"
 
 # Save guards on records of other apps (hooked in `doc_events` of hooks.py): they only check and raise.
 SAVE_GUARDS = {
@@ -23,12 +23,26 @@ SAVE_GUARDS = {
 		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
 	},
 	"Salary Slip": {"validate": ("vet_hrm.patches.payroll_structure.refuse_unverified_payroll",)},
+	# vet_erp skips `validate` and `before_save` of a stored check-in and forbids them here: a stored punch is guarded in
+	# `before_validate`.
 	"Employee Checkin": {
 		"before_insert": ("vet_hrm.checkin.refuse_punch_for_others",),
-		"validate": ("vet_hrm.checkin.refuse_punch_change",),
-		"before_save": ("vet_hrm.checkin.refuse_coordinates",),
+		"before_validate": ("vet_hrm.checkin.refuse_punch_change",),
 		"on_trash": ("vet_hrm.checkin.refuse_punch_delete",),
 	},  # check-in
+}
+
+# Where a check-in may be made: vet_erp measures the position of a new check-in against these offices in the save,
+# writes the three fields (created by `checkin.FIELDS`) and never stores the position. DD01 is the office position of
+# the Lark Base HRM (table 2.6, the point staff punch at today). `checkin.install` copies it into an empty Shift Location
+# DD01; while the two differ, `checkin.ingress_problems` keeps check-in closed.
+CHECKIN_LOCATION = {
+	"geofences": ({"name": "DD01", "lat": 12.2984222, "lng": 109.2118042, "radius_m": 200},),
+	"fields": {
+		"distance": "custom_vet_distance_m",
+		"ok": "custom_vet_location_ok",
+		"source": "custom_vet_source",
+	},
 }
 
 # Fields whose old and new values the Version history must never show (vet_erp also treats every field above level 0 as
