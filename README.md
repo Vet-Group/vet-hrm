@@ -409,6 +409,18 @@ early leave using annual leave are carried as requests; the monthly leave close 
 ones included. `overlaps_native_leave` lists carried records that overlap another Leave
 Application. An apply that fails with an unexpected error part way writes nothing.
 
+## Leave year opening
+
+`bench --site <site> execute vet_hrm.leave_opening.run --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` previews the
+annual leave of the year (`leave_rules`, `leave_opening`): one Leave Allocation of the annual Leave Type per active
+employee, carrying the closing balance of the employee's Base row of the year before (table 26, the 31/12 archive when
+set) as its hrms carry-forward, which expires after 31 March, plus the seniority days fixed on 1 January. Monthly
+accrual is not part of it. A dry-run only reads; `apply=1, confirm="<site>"` on or after 1 January, with a dump at most
+48 hours old, sets the Leave Type's carry-forward expiry, creates the Leave Period per company when missing and the
+allocations. A rerun creates nothing and sets the carried days again where the Base balance changed (before 31 March).
+The report lists Employee ids and Lark record ids only: negative balances zeroed, employees without a row of the year
+before, `nothing_to_open`, HR's own allocations of the year (left alone), and errors by type.
+
 ## Check-in and location data
 
 Staff check in on the hrms PWA. Notes for the data-protection impact assessment (Decree 13/2023):

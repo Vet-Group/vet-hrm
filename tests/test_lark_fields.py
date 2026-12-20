@@ -95,6 +95,8 @@ SNAPSHOT = {
 		"2M_Ngày phép đã dùng thêm 2 (manual)",
 		"1F_Số phép từ đầu năm 3 (final)",
 		"1F_2. Thâm niên trên 5 năm",
+		"1M_Phép tồn cũ 1 (Lưu trữ)",
+		"4F_Phép4 Số phép tồn",
 	),
 	"tbl3sAQeONUtWV2Y": (
 		"NV-ID",

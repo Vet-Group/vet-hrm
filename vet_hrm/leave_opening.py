@@ -1,0 +1,309 @@
+"""Open a leave year in ERP from the Base's closing balances: one Leave Allocation of annual leave per active employee.
+
+    bench --site <site> execute vet_hrm.leave_opening.run --kwargs '{"year": 2027, "dump_dir": "<dir>"}'
+    bench --site <site> execute vet_hrm.leave_opening.run \
+        --kwargs '{"year": 2027, "dump_dir": "<dir>", "apply": 1, "confirm": "<site>"}'
+
+`dump_dir` is a profile dump of `scripts/dump_lark_hrm.py` taken after the last Base change of the year before (the
+Base makes its own new-year rows only at 01/01 08:00). The rules are `leave_rules`'.
+
+- The allocation runs from 1 January (or the first day of work) to 31 December. Its carry-forward (`unused_leaves`)
+  is the Base's closing balance, which hrms expires after 31 March; its new days are the seniority days. Monthly
+  accrual belongs to the month close, which owns `new_leaves_allocated` from then on: a later run never changes it.
+- A negative balance carries 0 and is listed with its days for HR. An employee with nothing to carry and no seniority
+  day gets no allocation (hrms refuses an empty one) and is listed under `nothing_to_open`.
+- A dry-run (the default) only reads: no write, no DDL, no job. An apply needs `confirm` equal to the site name and a
+  dump at most 48 hours old that holds the balance fields, on or after 1 January of the year. It sets the carry-forward expiry of the Leave Type, creates
+  the Leave Period of the year per company when missing, then the allocations, each in its own savepoint (a refusal is
+  listed under `errors` by Employee id and error type). `bench execute` commits.
+- A second apply creates nothing. An opening allocation whose Base balance changed since (the final run after the
+  December Base payroll) gets its carried days set again while they have not expired. An allocation of the year that
+  the opening did not make (HR's) is left alone and listed.
+- The result holds counts, Employee ids and Lark record ids, never a name.
+"""
+
+from datetime import datetime
+
+import frappe
+from frappe.utils import cint, flt, getdate
+from hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry import create_leave_ledger_entry
+
+from vet_hrm import lark_fields as F
+from vet_hrm import lark_map
+from vet_hrm import leave_rules as L
+from vet_hrm.lark_import import KEY
+from vet_hrm.requests.rules import ANNUAL_LEAVE
+
+ALLOCATION = "Leave Allocation"
+LEDGER = "Leave Ledger Entry"
+
+
+def note(year: int) -> str:
+	"""The description that marks an allocation made by the opening (shown on the allocation)."""
+	return f"Mở phép năm {year}: phép tồn {year - 1} chuyển sang (dùng đến 31/03) và phép thâm niên"
+
+
+def run(year: int = 2027, dump_dir: str | None = None, apply: int = 0, confirm: str | None = None) -> dict:
+	"""Plan (and with `apply`, make) the opening allocations of `year`; returns the report."""
+	year, apply = cint(year), bool(cint(apply))
+	if not dump_dir:
+		raise ValueError("dump_dir is required: the days carried in are the Base's closing balances")
+	dump = lark_map.load_dump(dump_dir)
+	problems = _problems(dump, confirm, year)
+	if apply and problems:
+		raise frappe.ValidationError("Leave opening refused: " + "; ".join(problems))
+
+	employees = frappe.get_all(
+		"Employee", filters={"status": "Active"}, fields=["name", "date_of_joining", "company", KEY]
+	)
+	lark_of = {e.name: _lark_id(e.get(KEY)) for e in employees}
+	rows_of, orphans = L.closing_balances(dump["tables"][F.LEAVE], year - 1)
+	plan = L.opening(
+		year,
+		[
+			{
+				"employee": e.name,
+				"joined": getdate(e.date_of_joining) if e.date_of_joining else None,
+				"lark_id": lark_of[e.name],
+			}
+			for e in employees
+		],
+		rows_of,
+	)
+	company_of = {e.name: e.company for e in employees}
+	known = set(lark_of.values())
+
+	ours, theirs = _existing(year)
+	expired = _expired_carry(list(ours.values()))
+	until = L.carry_until(year)
+	skipped = {reason: list(ids) for reason, ids in plan["skipped"].items()}
+	create, update, unchanged = [], [], []
+	for row in plan["open"]:
+		employee = row["employee"]
+		if employee in theirs:
+			skipped.setdefault("allocation_of_hr", []).append(employee)
+		elif employee not in ours:
+			if row["carry"] or row["seniority"]:
+				create.append(row)
+			else:
+				skipped.setdefault("nothing_to_open", []).append(employee)
+		elif flt(ours[employee].unused_leaves) == row["carry"]:
+			unchanged.append(employee)
+		elif ours[employee].name in expired or _today() > until:
+			skipped.setdefault("carry_expired", []).append(employee)
+		else:
+			update.append((ours[employee].name, row))
+
+	start, end = f"{year}-01-01", f"{year}-12-31"
+	companies = sorted({company_of[row["employee"]] for row in create})
+	periods = {c: _period(c, start, end) for c in companies}
+	missing = [c for c in companies if not periods[c]]
+	leave_type = _leave_type_changes(year)
+	errors = []
+	if apply:
+		if leave_type:
+			frappe.get_doc("Leave Type", ANNUAL_LEAVE).update(leave_type).save(ignore_permissions=True)
+		for company in companies:
+			periods[company] = periods[company] or _make_period(company, start, end)
+		for row in list(create):
+			period = periods[company_of[row["employee"]]]
+			if not _write(errors, row["employee"], lambda r=row, p=period: _create(r, p, note(year))):
+				create.remove(row)
+		for name, row in list(update):
+			if not _write(errors, row["employee"], lambda n=name, r=row: _set_carry(n, r["carry"], until)):
+				update.remove((name, row))
+
+	opened = [row for row in plan["open"] if row["employee"] not in skipped.get("allocation_of_hr", ())]
+	return {
+		"site": frappe.local.site,
+		"mode": "apply" if apply else "dry-run",
+		"year": year,
+		"dumped_at": dump["dumped_at"].isoformat(),
+		"apply_problems": problems,
+		"counts": {
+			"employees": len(employees),
+			"create": len(create),
+			"update_carry": len(update),
+			"unchanged": len(unchanged),
+			"skipped": sum(len(ids) for ids in skipped.values()),
+			"errors": len(errors),
+		},
+		"create": sorted(row["employee"] for row in create),
+		"update_carry": sorted(row["employee"] for _, row in update),
+		"unchanged": sorted(unchanged),
+		"carry_days": {
+			"total": round(sum(row["carry"] for row in opened), L.P),
+			"buckets": L.buckets([row["carry"] for row in opened]),
+		},
+		"seniority_days": sum(row["seniority"] for row in opened),
+		"negative_zeroed": {
+			"employees": sorted(plan["negative"]),
+			"days": round(sum(plan["negative"].values()), L.P),
+		},
+		"no_previous_row": sorted(plan["no_previous_row"]),
+		"skipped": {reason: sorted(ids) for reason, ids in skipped.items()},
+		# Base rows of the year before that no active employee takes: leavers, or an employee not imported.
+		"lark_rows_not_opened": sorted(
+			row["record"] for lark_id, rows in rows_of.items() if lark_id not in known for row in rows
+		)
+		+ sorted(orphans),
+		"leave_periods_created" if apply else "leave_periods_to_create": missing,
+		"leave_type_changes": leave_type,
+		"errors": errors,
+	}
+
+
+def _lark_id(key: str | None) -> str | None:
+	"""The Lark record id of an Employee imported from table 20."""
+	prefix = f"{F.EMPLOYEES}:"
+	return key.removeprefix(prefix) if key and key.startswith(prefix) else None
+
+
+def _problems(dump: dict, confirm: str | None, year: int) -> list[str]:
+	"""What an apply needs; a dry-run reports them and goes on."""
+	problems = []
+	if _today().year < year:
+		# The carry-forward closes ERP's allocation of the year before, which the Lark import still updates until then.
+		problems.append(f"the leave year {year} has not started")
+	if datetime.now(lark_map.TZ) - dump["dumped_at"] > lark_map.MAX_DUMP_AGE:
+		problems.append("the dump is older than 48 hours, dump again")
+	if {L.ARCHIVED, L.BALANCE} & set(dump["ignored_fields"].get(F.LEAVE, ())):
+		problems.append("the dump lacks the leave balance fields (ignored_fields)")
+	if confirm != frappe.local.site:
+		problems.append("confirm must be the site name")
+	return problems
+
+
+def _existing(year: int) -> tuple[dict, set]:
+	"""Submitted annual leave allocations touching `year`: the opening's by employee, and the employees with another."""
+	rows = frappe.get_all(
+		ALLOCATION,
+		filters={
+			"leave_type": ANNUAL_LEAVE,
+			"docstatus": 1,
+			"from_date": ["<=", f"{year}-12-31"],
+			"to_date": [">=", f"{year}-01-01"],
+		},
+		fields=["name", "employee", "unused_leaves", "description"],
+	)
+	ours = {row.employee: row for row in rows if row.description == note(year)}
+	theirs = {row.employee for row in rows if row.description != note(year)}
+	return {e: row for e, row in ours.items() if e not in theirs}, theirs
+
+
+def _expired_carry(allocations: list) -> set[str]:
+	"""The allocations whose carried days hrms has already expired."""
+	if not allocations:
+		return set()
+	return set(
+		frappe.get_all(
+			LEDGER,
+			filters={
+				"transaction_type": ALLOCATION,
+				"transaction_name": ["in", [a.name for a in allocations]],
+				"is_carry_forward": 1,
+				"is_expired": 1,
+				"docstatus": 1,
+			},
+			pluck="transaction_name",
+		)
+	)
+
+
+def _leave_type_changes(year: int) -> dict:
+	"""What the annual Leave Type needs so hrms carries days in and expires them after 31 March of `year`."""
+	days = (L.carry_until(year) - getdate(f"{year}-01-01")).days + 1
+	wanted = {"is_carry_forward": 1, "expire_carry_forwarded_leaves_after_days": days}
+	current = frappe.db.get_value("Leave Type", ANNUAL_LEAVE, list(wanted), as_dict=True)
+	if current is None:
+		raise frappe.DoesNotExistError(f"Leave Type {ANNUAL_LEAVE} is missing: run the requests setup first")
+	return {field: value for field, value in wanted.items() if cint(current[field]) != value}
+
+
+def _period(company: str, start: str, end: str) -> str | None:
+	return frappe.db.get_value(
+		"Leave Period", {"company": company, "from_date": ["<=", start], "to_date": [">=", end]}, "name"
+	)
+
+
+def _make_period(company: str, start: str, end: str) -> str:
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Leave Period",
+				"company": company,
+				"from_date": start,
+				"to_date": end,
+				"is_active": 1,
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
+def _today():
+	return getdate()
+
+
+def _write(errors: list, employee: str, work) -> bool:
+	"""Run one employee's writes in a savepoint: a refusal rolls them back and is listed, the run goes on."""
+	frappe.db.savepoint("leave_opening_row")
+	try:
+		work()
+	except Exception as e:
+		frappe.db.rollback(save_point="leave_opening_row")
+		errors.append({"employee": employee, "error": type(e).__name__})
+		return False
+	return True
+
+
+def _create(row: dict, period: str, description: str) -> None:
+	doc = frappe.get_doc(
+		{
+			"doctype": ALLOCATION,
+			"employee": row["employee"],
+			"leave_type": ANNUAL_LEAVE,
+			"from_date": row["from_date"],
+			"to_date": row["to_date"],
+			"leave_period": period,
+			"new_leaves_allocated": row["seniority"],
+			"carry_forward": int(row["carry"] > 0),
+			"description": description,
+		}
+	)
+
+	def carry_base_balance():
+		# hrms would carry the balance of ERP's own ledger of last year, which is not the Base's: keep the Base's.
+		doc.unused_leaves = row["carry"]
+		doc.total_leaves_allocated = flt(row["carry"] + flt(doc.new_leaves_allocated), L.P)
+
+	doc.calculate_total_leaves_allocated = carry_base_balance
+	doc.docstatus = 1  # submitted on insert, as the Lark import does
+	doc.insert(ignore_permissions=True)
+
+
+def _set_carry(name: str, carry: float, until) -> None:
+	"""Set the days a submitted opening allocation carries in. hrms keeps them in `unused_leaves` and in one
+	carry-forward ledger row, neither editable after submit, and offers no other way: both are set here, before
+	the row expires (the caller checks), so every balance hrms sums stays consistent."""
+	doc = frappe.get_doc(ALLOCATION, name)
+	row = frappe.db.get_value(
+		LEDGER,
+		{"transaction_type": ALLOCATION, "transaction_name": name, "is_carry_forward": 1, "docstatus": 1},
+		"name",
+	)
+	if row:
+		frappe.db.set_value(LEDGER, row, "leaves", carry, update_modified=False)
+	else:
+		create_leave_ledger_entry(
+			doc, {"leaves": carry, "from_date": doc.from_date, "to_date": until, "is_carry_forward": 1}
+		)
+	doc.db_set(
+		{
+			"carry_forward": 1,
+			"unused_leaves": carry,
+			"total_leaves_allocated": flt(carry + flt(doc.new_leaves_allocated), L.P),
+		}
+	)
+	doc.set_carry_forwarded_leaves_in_previous_allocation()
