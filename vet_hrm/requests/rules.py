@@ -132,6 +132,12 @@ MAX_LEAVE_DAYS = {HALF_DAY_LEAVE: 0.5, SHORT_LEAVE: 3}
 MAX_SPAN_DAYS = 366
 
 
+def span_too_wide(start, end) -> bool:
+	"""Whether a request from `start` to `end` (datetimes) is longer than a filed request may be. Checked before
+	anything walks its days: the day counts of a request and of its Leave Application go one day at a time."""
+	return (end - start).days > MAX_SPAN_DAYS
+
+
 def too_long(request_type: str, leave_days: float) -> bool:
 	limit = MAX_LEAVE_DAYS.get(request_type)
 	return limit is not None and leave_days > limit

@@ -197,6 +197,16 @@ class TestLeave(ScreensCase):
 		self.assertEqual(frappe.db.get_value("Leave Application", leave, "status"), "Rejected")
 		self.assertTrue(self.file(session=rules.FULL_DAY, **span))
 
+	def test_a_span_over_a_year_is_refused_before_anything_is_built(self):
+		leaves = frappe.db.count("Leave Application")
+		requests = frappe.db.count(REQUEST)
+		for kind in (rules.SHORT_LEAVE, "Giải trình công"):
+			with self.assertRaises(frappe.ValidationError):
+				self.file(
+					kind=kind, start_at="1900-01-01 00:00:00", end_at="9999-12-31 23:59:59", session=None
+				)
+		self.assertEqual((frappe.db.count("Leave Application"), frappe.db.count(REQUEST)), (leaves, requests))
+
 	def test_a_half_day_is_one_day(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.file(

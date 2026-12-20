@@ -209,6 +209,9 @@ def file_request(
 		frappe.throw(_("A health request carries no reason: leave the reason empty."))
 	if get_datetime(end_at) < get_datetime(start_at):
 		frappe.throw(_("The end is before the start."))
+	# Before the Leave Application or the request is built: both count the days one by one.
+	if R.span_too_wide(get_datetime(start_at), get_datetime(end_at)):
+		frappe.throw(_("A request spans at most {0} days.").format(R.MAX_SPAN_DAYS))
 	if kind.target_doctype == LEAVE:
 		return {"name": _file_leave(kind, employee, start_at, end_at, session, reason)}
 	doc = frappe.get_doc(

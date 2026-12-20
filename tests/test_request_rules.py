@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -233,3 +233,10 @@ def test_only_types_that_do_not_excuse_lateness_earn_a_credit_of_their_own():
 	for label in ("Đi trễ", "Về sớm"):
 		assert not R.earns_cong(label, False, True)
 		assert not R.earns_cong(label, True, True)
+
+
+def test_a_filed_request_spans_a_year_at_most():
+	start = datetime(2027, 1, 1)
+	assert not R.span_too_wide(start, start + timedelta(days=R.MAX_SPAN_DAYS))
+	assert R.span_too_wide(start, start + timedelta(days=R.MAX_SPAN_DAYS + 1))
+	assert R.span_too_wide(datetime(1900, 1, 1), datetime(9999, 12, 31, 23, 59, 59))
