@@ -204,3 +204,23 @@ def test_the_regime_comes_from_the_structure_label():
 @pytest.mark.parametrize("month", ["2025-12", "2027-01", "2026-13", "2026-1"])
 def test_only_months_of_2026_are_rehearsed(month):
 	assert not R.MONTH.fullmatch(month)
+
+
+def test_a_month_takes_the_stage_of_its_own_salary_row():
+	# Official now, on a 10 % row earlier in 2026 (probation): that month carries no insurance.
+	assert R.stage_in_month(FLAT, OFFICIAL) is None
+	# On probation now, on an official row earlier in 2026: that month is official and insured.
+	assert R.stage_in_month(PROGRESSIVE, "TV") == OFFICIAL
+	# The current stage stands when it has the row's regime (a part-time row keeps its day deduction).
+	assert R.stage_in_month(FLAT, "PT") == "PT"
+	assert R.stage_in_month(PROGRESSIVE, OFFICIAL) == OFFICIAL
+	rng = random.Random(6)
+	month = "2026-02"
+	ssa = assignment(rng)
+	days = calendar.standard_days(month)
+	earlier = R.erp_amounts(month, FLAT, ssa, R.stage_in_month(FLAT, OFFICIAL), days, False, EMPLOYEE, {})
+	assert {earlier[abbr] for abbr in vn_payroll.CAP_OF} == {0}
+	later = R.erp_amounts(
+		month, PROGRESSIVE, ssa, R.stage_in_month(PROGRESSIVE, "TV"), days, False, EMPLOYEE, {}
+	)
+	assert later["BHXH"] > 0

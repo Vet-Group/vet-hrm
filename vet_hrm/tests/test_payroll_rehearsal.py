@@ -6,6 +6,7 @@ import io
 import json
 import random
 from contextlib import redirect_stdout
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -163,3 +164,13 @@ class TestPayrollRehearsal(IntegrationTestCase):
 		frappe.db.set_global(access.MARKER, "")
 		with self.assertRaisesRegex(frappe.ValidationError, "access inventory is not clean today"):
 			rehearsal.run([MONTH], apply=1, confirm=frappe.local.site)
+		frappe.db.set_global(access.MARKER, nowdate())
+		with patch.object(frappe, "in_test", False):
+			report, _ = self.run_quietly()  # a dry-run lists what an apply lacks
+			self.assertEqual(report["apply_problems"], [f"site config {rehearsal.FLAG} is not set"])
+			for call in (
+				lambda: rehearsal.run([MONTH], apply=1, confirm=frappe.local.site),
+				lambda: rehearsal.clear(confirm=frappe.local.site),
+			):
+				with self.assertRaisesRegex(frappe.ValidationError, rehearsal.FLAG):
+					call()

@@ -72,6 +72,17 @@ def regime_of(structure: str) -> str | None:
 	)
 
 
+def stage_in_month(regime: str, current: str | None) -> str | None:
+	"""The stage of a month whose salary row has `regime`. The pay import keeps per row only the regime of its stage (the
+	structure), so the employee's current stage is used only when it has that regime; otherwise official staff ("CT")
+	for the progressive regime and no stage (no day deduction, not official) for the 10 % one. shortcut: a past
+	part-time or intern month of someone now in another stage loses its standard-day deduction; keep the stage code on
+	the assignment at import to fix it."""
+	if vn_payroll.regime_of_stage(current) == regime:
+		return current
+	return "CT" if regime == "progressive" else None
+
+
 def contribution_formula(abbr: str, entry: dict, region: int = REGION) -> str:
 	"""The insurance formula of a real slip (`vn_payroll._contribution_formula`), with the caps and rates of `entry`."""
 	cap = entry["caps"][region][vn_payroll.CAP_OF[abbr]]

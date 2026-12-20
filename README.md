@@ -256,9 +256,12 @@ month the employees compared, skipped and differing, and per line the employees 
     bench --site <site> execute vet_hrm.payroll.rehearsal.run --kwargs '{"months": ["2026-01"], "apply": 0, "confirm": "<site>"}'
     bench --site <site> execute vet_hrm.payroll.rehearsal.clear --kwargs '{"confirm": "<site>"}'
 
-- Dry-run by default (rolled back); `apply: 1` needs a clean access inventory of the same day. A month run again
-  replaces its records; `clear` deletes them all. Output: counts, months and line names only.
-- Inputs: the Base's workdays for pay and the Salary Structure Assignment in force (structure earnings with the formula
+- Dry-run by default (rolled back, lists `apply_problems`); `apply: 1` and `clear` need site config
+  `vet_hrm_payroll_rehearsal_allowed`, an apply also a clean access inventory of the same day. A month run again
+  replaces its records; `clear` deletes them all; one run at a time (a file lock). Output: counts, months and line
+  names only.
+- Inputs: the Base's workdays for pay and the Salary Structure Assignment in force (the month's stage from its
+  structure's regime; structure earnings with the formula
   strings of real slips; insurance from the 2026 rows of `vn_payroll.RULES`, region II). Overtime (the Base keeps its
   pay, not its hours), bonuses, advances and other Base-only items are carried from the Base, so gross and net before tax
   differ only where ERP's own lines do. Compared: the six structure earnings, gross, employee insurance (the Base has

@@ -270,9 +270,9 @@ REPORT_ROLES = {
 	"Employee CTC Break-up": _PAY_READERS,
 	# Over Employee Benefit Ledger, which the viewer does not read.
 	"Accrued Earnings Report": HR,
-	# These two list bank accounts.
 	# Over the payroll rehearsal: counts per month and line, read like the rehearsal itself.
 	"VET Payroll Rehearsal Summary": _PAY_READERS,
+	# These two list bank accounts.
 	"Bank Remittance": _BANK_READERS,
 	"Salary Payments via ECS": _BANK_READERS,
 }

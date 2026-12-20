@@ -7,9 +7,11 @@ differ before ERP runs real payroll.
         --kwargs '{"months": ["2026-01", "2026-02"], "apply": 0, "confirm": "<site>"}'
     bench --site <site> execute vet_hrm.payroll.rehearsal.clear --kwargs '{"confirm": "<site>"}'
 
-- A dry-run is the default: the months are computed and written in one transaction, then rolled back. `apply=1` keeps
-  them (bench commits after the call) and needs a clean `vet_hrm.access.inventory` of the same day. A month run again
-  replaces its records. `clear` deletes every rehearsal record.
+- A dry-run is the default: the months are computed and written in one transaction, then rolled back, and the report
+  lists what an apply would still need (`apply_problems`). `apply=1` keeps them (bench commits after the call) and needs
+  site config `vet_hrm_payroll_rehearsal_allowed` and a clean `vet_hrm.access.inventory` of the same day. A month run
+  again replaces its records. `clear` deletes every rehearsal record and needs the same site config. Both take one lock: a
+  second run at the same time fails at once.
 - Writes nothing but `VET Payroll Rehearsal`: no Salary Slip, Additional Salary, Payroll Entry, ledger entry, `VET
   Payroll Month` status, bank file or MISA export, and no ToDo, notification or e-mail.
 - Output: counts, months and line names only, never an amount, a name or an account.
@@ -19,6 +21,7 @@ import json
 
 import frappe
 from frappe.utils import cint, getdate, nowdate
+from frappe.utils.synchronization import filelock
 
 from vet_hrm import access
 from vet_hrm import access_fields as A
@@ -29,11 +32,17 @@ from vet_hrm.payroll import rehearsal_rules as R
 DOCTYPE, LINE = A.REHEARSAL, A.REHEARSAL_LINE
 SSA = "Salary Structure Assignment"
 COMPARED, SKIPPED = "Đã so sánh", "Bỏ qua"
+FLAG = "vet_hrm_payroll_rehearsal_allowed"
+LOCK = "vet_hrm_payroll_rehearsal"
 
 
 def _check(confirm: str | None) -> None:
 	if confirm != frappe.local.site:
 		raise frappe.ValidationError("confirm must be the site name")
+
+
+def _flag_problems() -> list[str]:
+	return [] if frappe.conf.get(FLAG) or frappe.in_test else [f"site config {FLAG} is not set"]
 
 
 def _delete(filters: dict) -> int:
@@ -99,7 +108,7 @@ def _month(month: str) -> dict:
 				lines,
 				{field: current.get(field) or 0 for field in R.SSA_VALUES},
 				regime,
-				stages.get(person.employment_type),
+				R.stage_in_month(regime, stages.get(person.employment_type)),
 				joiner,
 				{
 					"custom_vn_dependants": cint(person.custom_vn_dependants),
@@ -133,18 +142,32 @@ def run(months: list[str] | str, apply: int = 0, confirm: str | None = None) -> 
 		raise frappe.ValidationError("months must be a list of months of 2026 as YYYY-MM")
 	_check(confirm)
 	apply = bool(cint(apply))
-	if apply and access.clean_on() != nowdate():
-		raise frappe.ValidationError("the access inventory is not clean today: run vet_hrm.access.inventory")
-	report = {"site": frappe.local.site, "mode": "apply" if apply else "dry-run", "months": {}}
-	try:
-		for month in sorted(set(months)):
-			report["months"][month] = _month(month)
-	except Exception as error:
-		frappe.db.rollback()
-		# A database error quotes the row it refused: only its class leaves here.
-		raise safe_error(error, DOCTYPE, "rehearsal") from None
-	if not apply:
-		frappe.db.rollback()
+	problems = _flag_problems()
+	if access.clean_on() != nowdate():
+		problems.append("the access inventory is not clean today: run vet_hrm.access.inventory")
+	if apply and problems:
+		raise frappe.ValidationError("Payroll rehearsal refused: " + "; ".join(problems))
+	report = {
+		"site": frappe.local.site,
+		"mode": "apply" if apply else "dry-run",
+		"apply_problems": problems,
+		"months": {},
+	}
+	failure = None
+	with filelock(LOCK, timeout=0):
+		try:
+			for month in sorted(set(months)):
+				report["months"][month] = _month(month)
+		except Exception as error:
+			frappe.db.rollback()
+			# A database error quotes the row it refused: only its class leaves here, raised outside this block so
+			# the original is neither a frame local nor the context of what is raised.
+			failure = safe_error(error, DOCTYPE, "rehearsal")
+			del error
+		if failure is not None:
+			raise failure from None
+		if not apply:
+			frappe.db.rollback()
 	print(json.dumps(report, ensure_ascii=False, indent=1, sort_keys=True))
 	return report
 
@@ -152,6 +175,9 @@ def run(months: list[str] | str, apply: int = 0, confirm: str | None = None) -> 
 def clear(confirm: str | None = None) -> dict:
 	"""Delete every rehearsal record (bench commits after the call)."""
 	_check(confirm)
-	report = {"site": frappe.local.site, "deleted": _delete({})}
+	if problems := _flag_problems():
+		raise frappe.ValidationError("Payroll rehearsal clear refused: " + "; ".join(problems))
+	with filelock(LOCK, timeout=0):
+		report = {"site": frappe.local.site, "deleted": _delete({})}
 	print(json.dumps(report, indent=1))
 	return report
