@@ -1,4 +1,8 @@
-"""Office setup and fail-closed check-in safety on fictional employees only."""
+"""Office setup and check-in safety on fictional employees only.
+
+Two states are tested: closed (the office registered with vet_erp is still the placeholder, as shipped) and open
+(`open_ingress`: the registered office is a made-up one and Shift Location DD01 equals it, so vet_erp certifies).
+"""
 
 import importlib
 from unittest.mock import patch
@@ -6,10 +10,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import get_datetime, now_datetime
-from hrms.hr.doctype.employee_checkin.employee_checkin import CheckinRadiusExceededError
 from hrms.hr.doctype.shift_type.shift_type import process_auto_attendance_for_all_shifts
 
-from vet_hrm import checkin
+from vet_hrm import checkin, vet_contract
 from vet_hrm.patches import checkin_setup
 
 COMPANY = "VET HRM Checkin Test Company"
@@ -17,6 +20,31 @@ COMPANY = "VET HRM Checkin Test Company"
 OFFICE = (1.0, 100.0)
 NEAR = (1.0003, 100.0)  # about 33 m north
 FAR = (1.01, 100.0)  # about 1.1 km north
+FENCE = {"name": checkin.LOCATION, "lat": OFFICE[0], "lng": OFFICE[1], "radius_m": checkin.RADIUS_M}
+CERTIFIED = (
+	"latitude",
+	"longitude",
+	"geolocation",
+	"custom_vet_distance_m",
+	"custom_vet_location_ok",
+	"custom_vet_source",
+)
+
+
+def open_ingress(case) -> None:
+	"""For the test: vet_erp certifies against a made-up office registered by this app, and HR typed the same office in
+	Shift Location DD01. The registry holds the module's own dict, so the patch reaches vet_erp."""
+	frappe.db.set_value("Shift Location", checkin.LOCATION, {"latitude": OFFICE[0], "longitude": OFFICE[1]})
+	office = patch.dict(vet_contract.CHECKIN_LOCATION, {"geofences": (FENCE,)})
+	office.start()
+	case.addCleanup(office.stop)
+	case.assertEqual(checkin.ingress_problems(), [])
+
+
+def stored(name: str) -> frappe._dict:
+	return frappe.db.get_value(
+		"Employee Checkin", name, ["employee", "time", "log_type", *CERTIFIED], as_dict=True
+	)
 
 
 def ensure_company() -> None:
@@ -184,14 +212,14 @@ class TestCheckin(IntegrationTestCase):
 		self.assertIn(self.people[1], report["other_shift"])
 		self.assertEqual([r.shift_type for r in self.assignments(self.people[1])], [other.name])
 
-	def test_go_live_and_readiness_remain_blocked_even_with_complete_configuration(self):
+	def test_go_live_and_readiness_stay_blocked_while_the_registered_office_is_the_placeholder(self):
 		self.set_office()
 		self.assertTrue(any("chưa được xếp ca" in problem for problem in checkin.go_live()["problems"]))
 		with self.assertRaisesRegex(frappe.ValidationError, "chưa được xếp ca"):
 			checkin.go_live(apply=1)
 		checkin.assign_all(apply=1)
 		self.assertEqual(checkin.go_live()["active_without_assignment"], 0)
-		self.assertIn(checkin.INGRESS_BLOCKED, checkin.go_live()["problems"])
+		self.assertTrue(any("not registered" in p for p in checkin.ingress_problems()))
 		for geolocation in (0, 1):
 			with self.assertRaisesRegex(frappe.ValidationError, "đường nhận chấm công"):
 				checkin.go_live(apply=1, geolocation=geolocation)
@@ -200,31 +228,66 @@ class TestCheckin(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.MOBILE), 0)
 		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.GEOLOCATION), 0)
 
-	def test_stock_geofence_refuses_offsite_and_the_guard_refuses_onsite_storage(self):
+	def test_go_live_and_readiness_refuse_when_vet_erp_reports_the_ingress_missing(self):
+		checkin.assign_all(apply=1)
+		open_ingress(self)
+		checkin.assert_trusted_ingress()
+		# A registered field that Employee Checkin does not have: vet_erp's own check reports the ingress missing.
+		with patch.dict(vet_contract.CHECKIN_LOCATION["fields"], {"ok": "custom_vet_nowhere"}):
+			self.assertTrue(any("custom_vet_nowhere" in p for p in checkin.ingress_problems()))
+			with self.assertRaisesRegex(frappe.ValidationError, "đường nhận chấm công"):
+				checkin.assert_trusted_ingress()
+			with self.assertRaisesRegex(frappe.ValidationError, "đường nhận chấm công"):
+				checkin.go_live(apply=1)
+		self.assertEqual(frappe.db.get_single_value("HR Settings", checkin.MOBILE), 0)
+
+	def test_go_live_and_readiness_refuse_when_shift_location_differs_from_the_registered_office(self):
+		open_ingress(self)
+		frappe.db.set_value("Shift Location", checkin.LOCATION, "latitude", NEAR[0])
+		self.assertTrue(any("differs" in p for p in checkin.ingress_problems()))
+		with self.assertRaisesRegex(frappe.ValidationError, "đường nhận chấm công"):
+			checkin.assert_trusted_ingress()
+
+	def test_go_live_needs_geolocation_tracking_once_the_ingress_is_open(self):
+		checkin.assign_all(apply=1)
+		open_ingress(self)
+		self.assertFalse(any("đường nhận chấm công" in p for p in checkin.go_live()["problems"]))
+		problems = checkin.go_live(geolocation=0)["problems"]
+		self.assertTrue(any("allow_geolocation_tracking" in p for p in problems))
+
+	def test_while_closed_no_punch_is_stored_with_or_without_a_position(self):
 		self.set_office()
 		checkin.assign_all(apply=1)
-		frappe.db.set_single_value("HR Settings", checkin.GEOLOCATION, 1)
 		before = {dt: frappe.db.count(dt) for dt in ("Employee Checkin", "Version", "Error Log")}
-		with self.assertRaises(CheckinRadiusExceededError):
-			self.punch(self.people[0], FAR)
 		with self.assertRaisesRegex(frappe.ValidationError, "tọa độ bị chặn"):
 			self.punch(self.people[0], NEAR)
-		with self.assertRaisesRegex(frappe.ValidationError, "Latitude and longitude"):
-			self.punch(self.people[0], (0, 0))
+		with self.assertRaises(frappe.ValidationError):  # vet_erp: no position, no check-in
+			self.punch(self.people[0], (None, None))
 		self.assertEqual(before, {dt: frappe.db.count(dt) for dt in before})
+
+	def test_once_open_an_offsite_or_missing_position_is_refused_and_leaves_no_row(self):
+		checkin.assign_all(apply=1)
+		open_ingress(self)
+		before = frappe.db.count("Employee Checkin")
+		with self.assertRaises(frappe.ValidationError):
+			self.punch(self.people[0], FAR)
+		with self.assertRaises(frappe.ValidationError):
+			self.punch(self.people[0], (None, None))
+		self.assertEqual(frappe.db.count("Employee Checkin"), before)
 
 	def test_distance_fields_are_read_only_for_staff(self):
 		meta = frappe.get_meta("Employee Checkin")
 		for field in ("custom_vet_distance_m", "custom_vet_location_ok", "custom_vet_source"):
 			self.assertEqual((meta.get_field(field).permlevel, meta.get_field(field).read_only), (1, 1))
 
-	def test_direct_import_cannot_certify_location_or_source(self):
+	def test_a_client_cannot_certify_location_or_source(self):
+		before = frappe.db.count("Employee Checkin")
 		for field, value in (
 			("custom_vet_source", "self"),
 			("custom_vet_location_ok", 1),
 			("custom_vet_distance_m", 10),
 		):
-			with self.assertRaisesRegex(frappe.PermissionError, "không được xác nhận"):
+			with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):
 				frappe.get_doc(
 					{
 						"doctype": "Employee Checkin",
@@ -233,10 +296,28 @@ class TestCheckin(IntegrationTestCase):
 						field: value,
 					}
 				).insert(ignore_permissions=True)
+		self.assertEqual(frappe.db.count("Employee Checkin"), before)
+		open_ingress(self)
+		# Once open, what a client sends in the three fields is replaced by vet_erp's measure (HR punched: source hr).
+		row = frappe.get_doc(
+			{
+				"doctype": "Employee Checkin",
+				"employee": self.people[1],
+				"log_type": "IN",
+				"latitude": NEAR[0],
+				"longitude": NEAR[1],
+				"custom_vet_source": "self",
+				"custom_vet_distance_m": 1,
+			}
+		).insert(ignore_permissions=True)
+		values = stored(row.name)
+		self.assertEqual((values.custom_vet_source, values.custom_vet_location_ok), ("hr", 1))
+		self.assertAlmostEqual(values.custom_vet_distance_m, 33, delta=2)
 
 	def test_auto_attendance_makes_no_attendance(self):
 		checkin.assign_all(apply=1)
-		self.punch(self.people[0], (0, 0))
+		open_ingress(self)
+		self.punch(self.people[0], NEAR)
 		before = frappe.db.count("Attendance")
 		with patch.object(frappe.db, "commit"):
 			process_auto_attendance_for_all_shifts()
@@ -280,42 +361,72 @@ class TestStaffPunch(IntegrationTestCase):
 			),
 		)
 
-	def punch(self, employee: str, time=None):
+	def punch(self, employee: str, time=None, position=NEAR):
 		values = {"doctype": "Employee Checkin", "employee": employee, "log_type": "IN"}
 		if time:
 			values["time"] = time
+		if position:
+			values.update(latitude=position[0], longitude=position[1])
 		return frappe.get_doc(values).insert()
 
-	def hr_punch(self, employee: str, time="2027-01-04 07:40:00"):
-		frappe.set_user(self.hr_manager)
-		return self.punch(employee, time=time)
+	def agree(self, user: str) -> None:
+		frappe.set_user(user)
+		checkin.give_consent(checkin.NOTICE_VERSION)
 
-	def test_nobody_but_hr_manager_may_insert_a_punch(self):
+	def my_punch(self):
+		"""A punch the staff member made themselves, certified by vet_erp."""
+		open_ingress(self)
+		self.agree(self.staff)
+		return self.punch(self.me)
+
+	def test_while_closed_nobody_but_hr_manager_may_insert_a_punch(self):
+		self.agree(self.staff)
 		for user in (self.staff, self.hr):
 			frappe.set_user(user)
 			for employee in (self.me, self.colleague):
 				with self.assertRaisesRegex(frappe.PermissionError, "chỉ HR Manager"):
-					self.punch(employee)
+					self.punch(employee, position=None)
 
-	def test_a_punch_for_my_own_employee_must_use_server_time_whatever_the_role(self):
-		frappe.set_user(self.hr_manager)
-		with self.assertRaisesRegex(frappe.PermissionError, "giờ hiện tại"):
-			self.punch(self.boss, time="2026-01-05 07:25:00")
-		checkin.give_consent(checkin.NOTICE_VERSION)
-		mine = self.punch(self.boss, time=now_datetime())
-		stored = get_datetime(frappe.db.get_value("Employee Checkin", mine.name, "time"))
-		self.assertLess(abs((stored - now_datetime()).total_seconds()), 120)
-		self.assertFalse(mine.custom_vet_source)  # no ingress has certified this row
+	def test_once_open_a_consented_own_punch_inside_the_office_is_certified_and_no_position_stored(self):
+		row = self.my_punch()
+		frappe.set_user("Administrator")
+		values = stored(row.name)
+		self.assertEqual((values.custom_vet_source, values.custom_vet_location_ok), ("self", 1))
+		self.assertAlmostEqual(values.custom_vet_distance_m, 33, delta=2)
+		self.assertEqual((values.latitude, values.longitude, values.geolocation), (None, None, None))
+
+	def test_the_server_time_replaces_the_time_a_client_sends(self):
+		open_ingress(self)
+		self.agree(self.hr_manager)
+		mine = self.punch(self.boss, time="2026-01-05 07:25:00")
+		stored_time = get_datetime(frappe.db.get_value("Employee Checkin", mine.name, "time"))
+		self.assertLess(abs((stored_time - now_datetime()).total_seconds()), 120)
 
 	def test_no_consent_means_no_punch_for_my_own_employee(self):
-		frappe.set_user(self.hr_manager)
-		before = frappe.db.count("Employee Checkin")
-		with self.assertRaisesRegex(frappe.PermissionError, "Chưa đồng ý.*dong-y-cham-cong"):
-			self.punch(self.boss, time=now_datetime())
-		self.assertEqual(frappe.db.count("Employee Checkin"), before)
+		for opened in (False, True):
+			if opened:
+				open_ingress(self)
+			for user, employee in ((self.staff, self.me), (self.hr_manager, self.boss)):
+				frappe.set_user(user)
+				before = frappe.db.count("Employee Checkin")
+				with self.assertRaisesRegex(frappe.PermissionError, "Chưa đồng ý.*dong-y-cham-cong"):
+					self.punch(employee)
+				self.assertEqual(frappe.db.count("Employee Checkin"), before)
 		self.assertTrue(
-			self.punch(self.colleague, time="2027-01-04 07:40:00")
-		)  # no location read, no consent needed
+			self.punch(self.colleague)
+		)  # HR punching for a colleague: no location of theirs is read
+
+	def test_staff_cannot_punch_for_a_colleague_but_hr_can(self):
+		open_ingress(self)
+		self.agree(self.staff)
+		before = frappe.db.count("Employee Checkin")
+		with self.assertRaisesRegex(frappe.PermissionError, "chính mình"):
+			self.punch(self.colleague)
+		self.assertEqual(frappe.db.count("Employee Checkin"), before)
+		frappe.set_user(self.hr)
+		theirs = self.punch(self.colleague)
+		frappe.set_user("Administrator")
+		self.assertEqual(stored(theirs.name).custom_vet_source, "hr")
 
 	def test_consent_is_recorded_once_and_readable_by_hr_manager_only(self):
 		frappe.set_user(self.hr_manager)
@@ -372,28 +483,34 @@ class TestStaffPunch(IntegrationTestCase):
 			checkin.give_consent(page.version)
 		self.assertFalse(frappe.db.count(checkin.CONSENT))
 
-	def test_hr_manager_may_enter_a_past_punch_for_a_colleague_without_certifying_it(self):
-		theirs = self.hr_punch(self.colleague)
-		self.assertEqual(str(theirs.time), "2027-01-04 07:40:00")
-		self.assertFalse(theirs.custom_vet_source)
-
 	def test_staff_cannot_change_or_delete_a_saved_punch(self):
-		mine = self.hr_punch(self.me)
+		row = self.my_punch()
+		frappe.set_user("Administrator")
+		kept = stored(row.name)
 		frappe.set_user(self.staff)
-		doc = frappe.get_doc("Employee Checkin", mine.name)
-		doc.skip_auto_attendance = 1
-		with self.assertRaises(frappe.PermissionError):
-			doc.save()
-		with self.assertRaises(frappe.PermissionError):
-			frappe.delete_doc("Employee Checkin", mine.name)
+		for field, value in (
+			("skip_auto_attendance", 1),
+			("time", "2027-01-04 07:00:00"),
+			("employee", self.colleague),
+			("log_type", "OUT"),
+		):
+			doc = frappe.get_doc("Employee Checkin", row.name)
+			doc.set(field, value)
+			with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):
+				doc.save()
+		with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):
+			frappe.delete_doc("Employee Checkin", row.name)
+		frappe.set_user("Administrator")
+		self.assertEqual(stored(row.name), kept)
 
 	def test_nobody_retypes_who_when_or_which_way_but_other_fields_may_change(self):
-		row = self.hr_punch(self.colleague, time="2027-01-04 08:00:00")
-		# A certified row, as the future ingress makes it.
-		frappe.db.set_value(
-			"Employee Checkin", row.name, {"custom_vet_source": "self", "custom_vet_location_ok": 1}
-		)
-		for field, value in (("employee", self.me), ("time", "2027-01-04 08:02:00"), ("log_type", "OUT")):
+		row = self.my_punch()
+		frappe.set_user(self.hr_manager)
+		for field, value in (
+			("employee", self.colleague),
+			("time", "2027-01-04 08:02:00"),
+			("log_type", "OUT"),
+		):
 			doc = frappe.get_doc("Employee Checkin", row.name)
 			doc.set(field, value)
 			with self.assertRaisesRegex(frappe.PermissionError, "Không được đổi nhân viên"):
@@ -402,22 +519,29 @@ class TestStaffPunch(IntegrationTestCase):
 		doc.skip_auto_attendance = 1  # what hrms itself touches
 		doc.save()
 		self.assertEqual(frappe.db.get_value("Employee Checkin", row.name, "skip_auto_attendance"), 1)
+		self.assertEqual(stored(row.name).custom_vet_location_ok, 1)
 
-	def test_hr_cannot_certify_an_existing_punch_by_update(self):
-		row = self.hr_punch(self.colleague, time="2027-01-04 08:00:00")
+	def test_hr_cannot_certify_or_place_an_existing_punch_by_update(self):
+		row = self.my_punch()
+		frappe.set_user(self.hr_manager)
+		kept = stored(row.name)
 		for field, value in (
 			("custom_vet_source", "hr"),
-			("custom_vet_location_ok", 1),
+			("custom_vet_location_ok", 0),
 			("custom_vet_distance_m", 10),
+			("latitude", OFFICE[0]),
+			("longitude", OFFICE[1]),
 		):
 			doc = frappe.get_doc("Employee Checkin", row.name)
 			doc.set(field, value)
-			with self.assertRaisesRegex(frappe.PermissionError, "đổi xác nhận"):
+			with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):
 				doc.save()
-			self.assertFalse(frappe.db.get_value("Employee Checkin", row.name, field))
+		self.assertEqual(stored(row.name), kept)
 
 	def test_a_punch_is_deleted_only_by_hr_manager_with_a_reason_kept_as_a_comment(self):
-		row = self.hr_punch(self.colleague, time="2027-01-04 08:03:00")
+		open_ingress(self)
+		frappe.set_user(self.hr_manager)
+		row = self.punch(self.colleague)
 		with self.assertRaisesRegex(frappe.PermissionError, "bằng vet_hrm.checkin.void"):
 			frappe.delete_doc("Employee Checkin", row.name)
 		with self.assertRaisesRegex(frappe.ValidationError, "lý do"):
