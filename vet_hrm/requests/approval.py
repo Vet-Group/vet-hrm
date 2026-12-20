@@ -15,6 +15,7 @@ from pathlib import Path
 
 import frappe
 from frappe import _
+from vet_erp.contract.notices import notify_record
 
 from vet_hrm.identity import employee_of
 from vet_hrm.requests import rules as R
@@ -238,6 +239,18 @@ def deciders(doc) -> list[str]:
 	return [user for user in _enabled_holders("HR Manager") if user != own]
 
 
+def actions(doc, user: str | None = None) -> dict:
+	"""Which approval actions `user` may take on `doc` now: the buttons of the Desk form (`onload`); the actions check
+	again."""
+	user = user or frappe.session.user
+	own = is_requester(doc, user)
+	return {
+		"send": doc.status == R.DRAFT and (own or is_hr(user)),
+		"decide": may_decide(doc, user),
+		"cancel": doc.status != R.CANCELLED and (is_hr(user) or (own and doc.status in R.OPEN)),
+	}
+
+
 def may_decide(doc, user: str | None = None) -> bool:
 	user = user or frappe.session.user
 	if doc.doctype == REQUEST:
@@ -268,26 +281,20 @@ def requester_user(doc) -> str | None:
 
 
 def subject(doc, event: str) -> str:
-	"""The bell's sentence: the kind of record, its state and the requester's name; never an amount or a reason."""
-	what = _("Đề nghị tạm ứng") if doc.doctype == ADVANCE else doc.request_type
+	"""The bell's sentence: the kind of record, its state and the requester's name; never an amount or a reason, and
+	never a health type (HR's to know: the bell of a manager or the board says "Đơn từ")."""
+	if doc.doctype == ADVANCE:
+		what = _("Đề nghị tạm ứng")
+	else:
+		what = _("Đơn từ") if doc.get("is_health") else doc.request_type
 	return f"{what} — {doc.employee_name or doc.employee}: {event}"
 
 
 def bell(doc, users, text: str) -> None:
-	"""An in-app notice (Notification Log) about `doc` to each of `users` who may read it, never to oneself."""
+	"""A notice in the Workspace bell (`NOTICE_SUBJECTS` of vet_contract.py) about `doc` to each of `users` who may read
+	it, never to oneself: `notify_record` checks both again and opens the request's page."""
 	for user in sorted(set(filter(None, users)) - {frappe.session.user}):
-		if frappe.has_permission(doc.doctype, "read", doc=doc, user=user):
-			frappe.get_doc(
-				{
-					"doctype": "Notification Log",
-					"type": "Alert",
-					"for_user": user,
-					"from_user": frappe.session.user,
-					"document_type": doc.doctype,
-					"document_name": doc.name,
-					"subject": text,
-				}
-			).insert(ignore_permissions=True)
+		notify_record(doc.doctype, user, doc.name, text)
 
 
 # ---------------------------------------------------------------- actions
@@ -306,6 +313,28 @@ def _save(doc, **values) -> None:
 		doc.save(ignore_permissions=True, ignore_version=False)
 	finally:
 		doc.flags.pop(DECISION_FLAG, None)
+	if not doc.flags.get(HOLD_TODO_FLAG):
+		_sync_todo(doc)
+
+
+# Set while `approve` walks several steps of one approver: the ToDo follow the last step only.
+HOLD_TODO_FLAG = "vet_hold_todo"
+
+
+def _sync_todo(doc) -> None:
+	from vet_hrm.requests import my_work
+
+	my_work.sync(doc)
+
+
+def _close_leave(doc, status: str) -> None:
+	"""A rejected or cancelled leave request leaves no open draft Leave Application behind: hrms counts an Open
+	draft in its overlap check, so the person could not file the same days again."""
+	if doc.doctype != REQUEST or not doc.leave_application:
+		return
+	if frappe.db.get_value("Leave Application", doc.leave_application, "docstatus") == 0:
+		# `modified` moves on, so a form opened before cannot save its old Open status back.
+		frappe.db.set_value("Leave Application", doc.leave_application, "status", status)
 
 
 def _enter(doc, step: str | None) -> dict:
@@ -364,9 +393,14 @@ def approve(doctype: str, name: str) -> str:
 	if not may_decide(doc):
 		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
 	if doctype == REQUEST:
-		_advance(doc)
-		while doc.status == R.PENDING and waits_on(doc):
-			_advance(doc, _("Same approver as the previous step"))
+		doc.flags[HOLD_TODO_FLAG] = True
+		try:
+			_advance(doc)
+			while doc.status == R.PENDING and waits_on(doc):
+				_advance(doc, _("Same approver as the previous step"))
+		finally:
+			doc.flags.pop(HOLD_TODO_FLAG, None)
+		_sync_todo(doc)
 	else:
 		_save(doc, status=R.APPROVED, decided_by=frappe.session.user, decided_on=frappe.utils.now_datetime())
 	if doc.status == R.PENDING:
@@ -378,12 +412,16 @@ def approve(doctype: str, name: str) -> str:
 
 @frappe.whitelist(methods=["POST"])
 def reject(doctype: str, name: str, note: str | None = None) -> str:
-	"""The decider of the current step rejects; the requester is told."""
+	"""The decider of the current step rejects, with a reason (owner rule: no rejection without one); the requester is
+	told, without the reason."""
 	doc = _load(doctype, name)
 	if doctype == REQUEST:
 		pending_chain(doc)
 	if not may_decide(doc):
 		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
+	note = (note or "").strip()
+	if not note:
+		frappe.throw(_("Nhập lý do từ chối."))
 	values = {
 		"status": R.REJECTED,
 		"decided_by": frappe.session.user,
@@ -393,6 +431,7 @@ def reject(doctype: str, name: str, note: str | None = None) -> str:
 	if doctype == REQUEST:
 		values |= _enter(doc, None)
 	_save(doc, **values)
+	_close_leave(doc, "Rejected")
 	bell(doc, [requester_user(doc)], subject(doc, _("bị từ chối")))
 	return doc.status
 
@@ -417,6 +456,7 @@ def cancel(doctype: str, name: str) -> str:
 	if doctype == REQUEST:
 		values |= _enter(doc, None)
 	_save(doc, **values)
+	_close_leave(doc, "Cancelled")
 	return doc.status
 
 

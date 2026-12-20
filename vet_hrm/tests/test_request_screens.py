@@ -1,0 +1,294 @@
+"""The methods behind the request screens of the Workspace (`requests.self_service`) and the ToDo of My Work
+(`requests.my_work`), on the made-up people of `fake_requests`: a person reads and files only their own, only the
+decider of the current step decides, a health type and its reason stay with HR and the requester, and no amount is
+ever answered. Each test is rolled back to a savepoint."""
+
+import frappe
+
+from vet_hrm import checkin
+from vet_hrm.requests import approval, rules
+from vet_hrm.requests import self_service as screens
+from vet_hrm.tests import fake_requests as fake
+from vet_hrm.tests.test_request_approvals import ApprovalCase
+from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, OTHER, REQUEST, REQUESTER
+
+HEALTH = "Nghỉ khám sức khoẻ định kỳ"
+# HR as provisioning leaves it: no Employee of their own, so no User Permission narrows the Leave Applications they post
+# (a bound HR user is refused here as in the Desk).
+HR_POSTER = "req-hr-poster@example.test"
+MORNING = {"start_at": "2027-01-04 07:30:00", "end_at": "2027-01-04 11:30:00", "session": rules.MORNING}
+
+
+class ScreensCase(ApprovalCase):
+	def as_user(self, user: str, method, *args, **kwargs):
+		frappe.set_user(user)
+		try:
+			return method(*args, **kwargs)
+		finally:
+			frappe.set_user("Administrator")
+
+	def file(self, user: str = REQUESTER, kind: str = "Giải trình công", **values) -> str:
+		return self.as_user(user, screens.file_request, kind, **(MORNING | values))["name"]
+
+	def todos(self, name: str) -> set[str]:
+		return set(
+			frappe.get_all(
+				"ToDo",
+				filters={"reference_name": name, "status": "Open"},
+				pluck="allocated_to",
+			)
+		)
+
+
+class TestOwnRequests(ScreensCase):
+	def test_a_person_files_and_reads_only_their_own(self):
+		name = self.file()
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.PENDING)
+		mine = self.as_user(REQUESTER, screens.my_requests)
+		self.assertTrue(mine["employee"])
+		self.assertEqual([row["name"] for row in mine["rows"]], [name])
+		self.assertEqual(mine["rows"][0]["waiting_on"], rules.QLTT)
+		self.assertNotIn(name, [row["name"] for row in self.as_user(OTHER, screens.my_requests)["rows"]])
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(OTHER, screens.request_detail, name)
+		detail = self.as_user(REQUESTER, screens.request_detail, name)
+		self.assertEqual((detail["mine"], detail["can_withdraw"], detail["can_decide"]), (True, True, False))
+		states = [step["state"] for step in detail["steps"]]
+		self.assertEqual((states[0], set(states[1:]) <= {"next"}), ("current", True))
+
+	def test_a_person_files_only_for_themselves_and_hr_files_for_others(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.file(employee=self.other)
+		name = self.file(HR, employee=self.other)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "employee"), self.other)
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(REQUESTER, screens.request_types, self.other)
+		types = self.as_user(REQUESTER, screens.request_types)
+		self.assertEqual(types["employee"], self.requester)
+		self.assertIn("Tăng ca", {row.name for row in types["types"]})
+
+	def test_a_login_without_an_employee_files_nothing(self):
+		self.assertEqual(self.as_user(BOARD, screens.my_requests)["employee"], False)
+		with self.assertRaises(frappe.PermissionError):
+			self.file(BOARD)
+
+	def test_the_requester_withdraws_a_pending_request_and_its_todo_closes(self):
+		name = self.file()
+		self.assertEqual(self.todos(name), {MANAGER})
+		self.as_user(REQUESTER, approval.cancel, REQUEST, name)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.CANCELLED)
+		self.assertEqual(self.todos(name), set())
+
+
+class TestDecisions(ScreensCase):
+	def test_only_the_decider_of_the_current_step_decides_and_my_work_follows(self):
+		name = self.file(
+			kind="Tăng ca", start_at="2027-01-04 18:00:00", end_at="2027-01-04 20:00:00", session=None
+		)
+		self.assertEqual(self.todos(name), {MANAGER})
+		for intruder in (OTHER, REQUESTER, HR):
+			with self.assertRaises(frappe.PermissionError):
+				self.as_user(intruder, screens.decide, name, "approve")
+		detail = self.as_user(MANAGER, screens.request_detail, name)
+		self.assertTrue(detail["can_decide"])
+		self.assertEqual(detail["overtime"], {"day": 120, "night": 0})
+		answer = self.as_user(MANAGER, screens.decide, name, "approve")
+		self.assertEqual(answer["status"], rules.PENDING)
+		self.assertIn("HR", answer["message"])
+		self.assertNotIn(MANAGER, self.todos(name))
+		self.assertIn(HR, self.todos(name))
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(MANAGER, screens.request_detail, name)  # no longer waits on the manager
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(OTHER, screens.decide, name, "reject")  # refused before any reason is asked
+		self.assertEqual(self.as_user(HR, screens.decide, name, "approve")["status"], rules.APPROVED)
+		self.assertEqual(self.todos(name), set())
+		history = self.as_user(REQUESTER, screens.request_detail, name)["history"]
+		self.assertEqual([event["action"] for event in history], ["created", "sent", "approved", "approved"])
+
+	def test_a_rejection_needs_a_reason(self):
+		name = self.file()
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(MANAGER, screens.decide, name, "reject", "  ")
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(MANAGER, approval.reject, REQUEST, name)
+		answer = self.as_user(MANAGER, screens.decide, name, "reject", "made-up reason")
+		self.assertEqual(answer["status"], rules.REJECTED)
+		self.assertEqual(self.todos(name), set())
+		# The requester's bell says it was rejected, never why.
+		self.assertFalse([s for s in self.bells(REQUESTER, name) if "made-up reason" in s])
+
+	def test_an_unknown_action_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(MANAGER, screens.decide, self.file(), "delete")
+
+
+class TestPrivacy(ScreensCase):
+	def test_a_health_type_and_reason_stay_with_hr_and_the_requester(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.file(kind=HEALTH, reason="made-up symptom")
+		name = self.file(kind=HEALTH)
+		manager = self.as_user(MANAGER, screens.request_detail, name)
+		self.assertIsNone(manager["label"])
+		self.assertIsNone(manager["reason"])
+		self.assertTrue(manager["can_decide"])
+		self.assertEqual(self.as_user(REQUESTER, screens.request_detail, name)["label"], HEALTH)
+		self.assertEqual(self.as_user(HR, screens.request_detail, name)["label"], HEALTH)
+		self.assertTrue(self.bells(MANAGER, name))
+		self.assertFalse([s for s in self.bells(MANAGER, name) if HEALTH in s])
+		self.assertFalse(
+			[t for t in frappe.get_all("ToDo", {"reference_name": name}, pluck="description") if HEALTH in t]
+		)
+
+	def test_an_advance_answers_no_amount(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(REQUESTER, screens.file_advance, "Ứng lương", "2027-01-10", 0)
+		name = self.as_user(REQUESTER, screens.file_advance, "Ứng lương", "2027-01-10", fake.FAKE_AMOUNT)[
+			"name"
+		]
+		self.assertEqual(frappe.db.get_value(approval.ADVANCE, name, "status"), rules.PENDING)
+		mine = self.as_user(REQUESTER, screens.my_requests)
+		detail = self.as_user(HR, screens.request_detail, name)
+		self.assertTrue(detail["decide_in_desk"])
+		self.assertFalse(detail["can_decide"])
+		for answer in (mine, detail, self.as_user(REQUESTER, screens.request_detail, name)):
+			self.assertNotIn(str(fake.FAKE_AMOUNT), frappe.as_json(answer))
+			self.assertNotIn("amount", frappe.as_json(answer))
+		# Its deciders find it in My Work too; the ToDo names no amount.
+		self.assertIn(HR, self.todos(name))
+		texts = frappe.get_all("ToDo", {"reference_name": name, "status": "Open"}, pluck="description")
+		self.assertFalse([text for text in texts if str(fake.FAKE_AMOUNT) in text])
+		self.as_user(REQUESTER, approval.cancel, approval.ADVANCE, name)
+		self.assertEqual(self.todos(name), set())
+
+
+class TestLeave(ScreensCase):
+	def test_a_leave_is_filed_with_its_approval_and_hr_posts_it(self):
+		name = self.file(
+			kind=rules.SHORT_LEAVE,
+			start_at="2027-01-05 00:00:00",
+			end_at="2027-01-05 23:59:59",
+			session=rules.FULL_DAY,
+		)
+		leave = frappe.db.get_value(REQUEST, name, "leave_application")
+		self.assertTrue(leave)
+		self.assertEqual(
+			frappe.db.get_value("Leave Application", leave, "custom_request_type"), rules.SHORT_LEAVE
+		)
+		self.as_user(MANAGER, screens.decide, name, "approve")
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.APPROVED)
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(MANAGER, screens.leave_to_submit)
+		fake.make_user(HR_POSTER, "HR User")
+		listed = self.as_user(HR_POSTER, screens.leave_to_submit)
+		self.assertEqual([row["name"] for row in listed], [leave])
+		self.assertEqual(listed[0]["request_type"], rules.SHORT_LEAVE)
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(REQUESTER, screens.submit_leave, leave)
+		self.as_user(HR_POSTER, screens.submit_leave, leave)
+		self.assertEqual(frappe.db.get_value("Leave Application", leave, "docstatus"), 1)
+		self.assertEqual(self.as_user(HR_POSTER, screens.leave_to_submit), [])
+
+	def test_a_withdrawn_or_rejected_leave_frees_its_days(self):
+		span = {"kind": rules.SHORT_LEAVE, "start_at": "2027-01-12 00:00:00", "end_at": "2027-01-12 23:59:59"}
+		first = self.file(session=rules.FULL_DAY, **span)
+		self.as_user(REQUESTER, approval.cancel, REQUEST, first)
+		leave = frappe.db.get_value(REQUEST, first, "leave_application")
+		self.assertEqual(frappe.db.get_value("Leave Application", leave, "status"), "Cancelled")
+		second = self.file(session=rules.FULL_DAY, **span)  # hrms counts an Open draft as an overlap
+		self.as_user(MANAGER, screens.decide, second, "reject", "Trùng lịch kiểm kê")
+		leave = frappe.db.get_value(REQUEST, second, "leave_application")
+		self.assertEqual(frappe.db.get_value("Leave Application", leave, "status"), "Rejected")
+		self.assertTrue(self.file(session=rules.FULL_DAY, **span))
+
+	def test_a_span_over_a_year_is_refused_before_anything_is_built(self):
+		leaves = frappe.db.count("Leave Application")
+		requests = frappe.db.count(REQUEST)
+		for kind in (rules.SHORT_LEAVE, "Giải trình công"):
+			with self.assertRaises(frappe.ValidationError):
+				self.file(
+					kind=kind, start_at="1900-01-01 00:00:00", end_at="9999-12-31 23:59:59", session=None
+				)
+		self.assertEqual((frappe.db.count("Leave Application"), frappe.db.count(REQUEST)), (leaves, requests))
+
+	def test_a_full_day_range_over_a_saturday_takes_its_morning_only(self):
+		name = self.file(
+			kind=rules.SHORT_LEAVE, start_at="2027-01-08 00:00:00", end_at="2027-01-09 23:59:59", session=None
+		)  # Friday and Saturday
+		leave = frappe.db.get_value(
+			"Leave Application",
+			frappe.db.get_value(REQUEST, name, "leave_application"),
+			["half_day", "half_day_date", "custom_session", "total_leave_days"],
+			as_dict=True,
+		)
+		self.assertEqual(
+			(leave.half_day, str(leave.half_day_date), leave.custom_session, leave.total_leave_days),
+			(1, "2027-01-09", rules.MORNING, 1.5),
+		)
+
+	def test_a_leave_shows_its_reason_to_the_requester_and_the_decider(self):
+		name = self.file(
+			kind=rules.SHORT_LEAVE,
+			start_at="2027-01-05 00:00:00",
+			end_at="2027-01-05 23:59:59",
+			session=None,
+			reason="Việc gia đình",
+		)
+		for user in (REQUESTER, MANAGER):
+			self.assertEqual(self.as_user(user, screens.request_detail, name)["reason"], "Việc gia đình")
+
+	def test_a_half_day_is_one_day(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.file(
+				kind=rules.SHORT_LEAVE,
+				start_at="2027-01-05 00:00:00",
+				end_at="2027-01-06 23:59:59",
+				session=rules.MORNING,
+			)
+
+
+class TestBackfill(ScreensCase):
+	def test_the_patch_gives_a_waiting_request_its_todo_once(self):
+		from vet_hrm.patches import request_todos
+
+		name = self.file()
+		frappe.db.delete("ToDo", {"reference_name": name})  # sent before My Work had its ToDo
+		request_todos.execute()
+		request_todos.execute()
+		self.assertEqual(self.todos(name), {MANAGER})
+		self.assertEqual(frappe.db.count("ToDo", {"reference_name": name, "status": "Open"}), 1)
+
+
+class TestCheckinCard(ScreensCase):
+	def test_the_card_reads_the_own_consent_and_punches_only(self):
+		self.assertEqual(self.as_user(BOARD, screens.checkin_today)["employee"], False)
+		card = self.as_user(REQUESTER, screens.checkin_today)
+		self.assertEqual((card["employee"], card["consent"], card["punches"]), (True, False, 0))
+		frappe.get_doc(
+			{
+				"doctype": checkin.CONSENT,
+				"employee": self.requester,
+				"user": REQUESTER,
+				"notice_version": checkin.NOTICE_VERSION,
+				"consented_on": frappe.utils.now_datetime(),
+			}
+		).insert(ignore_permissions=True)
+		self.assertTrue(self.as_user(REQUESTER, screens.checkin_today)["consent"])
+		self.assertFalse(self.as_user(OTHER, screens.checkin_today)["consent"])
+
+
+class TestVerbs(ScreensCase):
+	def test_reads_are_get_and_writes_are_post(self):
+		verbs = frappe.allowed_http_methods_for_whitelisted_func
+		for method in (
+			screens.my_requests,
+			screens.request_types,
+			screens.request_detail,
+			screens.leave_to_submit,
+			screens.checkin_today,
+		):
+			# Frappe adds QUERY, a read verb, to every GET method.
+			self.assertIn("GET", verbs[method], method.__name__)
+			self.assertNotIn("POST", verbs[method], method.__name__)
+		for method in (screens.file_request, screens.file_advance, screens.decide, screens.submit_leave):
+			self.assertEqual(list(verbs[method]), ["POST"], method.__name__)

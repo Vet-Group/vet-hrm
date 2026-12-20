@@ -19,6 +19,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrRequests: vi.fn(),
   usePayrollMonths: vi.fn(),
   useHrEmployees: vi.fn(),
+  useHrOps: vi.fn(() => false),
 }))
 
 afterEach(cleanup)
@@ -170,12 +171,12 @@ describe('the requests', () => {
     vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
   })
 
-  it('lists a request with a link to its Desk form and reads the status of the address', () => {
+  it('lists a request with a link to its page and reads the status of the address', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
     page(<HrRequests />, '/hr/requests?status=Pending')
     expect(api.useHrRequests).toHaveBeenLastCalledWith('Pending')
     const table = screen.getByRole('table', { name: 'Đơn từ' })
-    expect(within(table).getByRole('link', { name: 'Nguyen Van Thu' }).getAttribute('href')).toBe('/desk/vet-hr-request/VHR-00001')
+    expect(within(table).getByRole('link', { name: 'Nguyen Van Thu' }).getAttribute('href')).toBe('/hr/requests/VHR-00001')
     expect(within(table).getByText('Chờ duyệt')).toBeTruthy()
   })
 

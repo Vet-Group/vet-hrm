@@ -1,0 +1,322 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as ui from '@vet/ui'
+import type { Query } from '@vet/ui'
+import * as api from '../../lib/hr-api'
+import type { LeaveToSubmit, MyRequests, RequestDetail, RequestTypes } from '../../types/hr'
+import { HrLeaveToSubmit } from './leave-to-submit'
+import { HrMyRequests } from './my-requests'
+import { HrRequestDetail } from './request-detail'
+import { HrRequestForm } from './request-form'
+import { HrSettings } from './settings'
+
+vi.mock('../../lib/hr-api', async (original) => ({
+  ...(await original<typeof import('../../lib/hr-api')>()),
+  useMyRequests: vi.fn(),
+  useRequestTypes: vi.fn(),
+  useRequestDetail: vi.fn(),
+  useLeaveToSubmit: vi.fn(),
+  useHrEmployees: vi.fn(),
+  useHrOps: vi.fn(() => true),
+}))
+
+vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
+
+const run = vi.fn()
+beforeEach(() => {
+  run.mockReset()
+  vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
+})
+afterEach(cleanup)
+
+const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, offline: false, reload: () => {} })
+
+const page = (element: React.ReactNode, path = '/', route = '*') =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path={route} element={element} />
+        <Route path="*" element={<h1>elsewhere</h1>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+
+describe('my requests', () => {
+  const data: MyRequests = {
+    employee: true,
+    annual_leave: 5.5,
+    rows: [
+      {
+        doctype: 'VET HR Request',
+        name: 'VHR-00002',
+        label: 'Tăng ca',
+        session: null,
+        start: '2027-01-04 18:00:00',
+        end: '2027-01-04 20:00:00',
+        status: 'Pending',
+        waiting_on: 'Quản lý trực tiếp',
+        approver_name: 'Le Van Quan',
+        creation: '2027-01-04 09:00:00',
+      },
+      {
+        doctype: 'VET HR Request',
+        name: 'VHR-00001',
+        label: 'Nghỉ phép (≤ 3 ngày)',
+        session: 'Cả ngày',
+        start: '2027-01-05 00:00:00',
+        end: '2027-01-06 23:59:59',
+        status: 'Approved',
+        waiting_on: null,
+        approver_name: null,
+        creation: '2027-01-03 09:00:00',
+      },
+    ],
+  }
+
+  it('lists the own requests with where each waits, and the annual leave left', () => {
+    vi.mocked(api.useMyRequests).mockReturnValue(answer(data))
+    page(<HrMyRequests />)
+    expect(screen.getByText('5,5 ngày')).toBeTruthy()
+    const list = screen.getByRole('list', { name: 'Đơn từ của tôi' })
+    const first = within(list).getAllByRole('link')[0]
+    expect(first?.getAttribute('href')).toBe('/hr/my/requests/VHR-00002')
+    expect(first?.textContent).toContain('Chờ Quản lý trực tiếp (Le Van Quan)')
+    expect(first?.textContent).toContain('04/01/2027 18:00 – 20:00')
+    expect(within(list).getAllByRole('link')[1]?.textContent).toContain('05/01/2027 – 06/01/2027 · Cả ngày')
+    expect(screen.getByRole('link', { name: 'Tạo đơn' }).getAttribute('href')).toBe('/hr/my/requests/new')
+  })
+
+  it('says so when there is none, with the button to file one', () => {
+    vi.mocked(api.useMyRequests).mockReturnValue(answer({ ...data, rows: [] }))
+    page(<HrMyRequests />)
+    expect(screen.getByText('Chưa có đơn nào.')).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: 'Tạo đơn' })).toHaveLength(2)
+  })
+
+  it('files nothing for a login without an employee', () => {
+    vi.mocked(api.useMyRequests).mockReturnValue(answer({ employee: false, annual_leave: null, rows: [] }))
+    page(<HrMyRequests />)
+    expect(screen.getByText('Tài khoản của bạn chưa gắn với hồ sơ nhân viên.')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Tạo đơn' })).toBeNull()
+  })
+})
+
+describe('the request form', () => {
+  const types: RequestTypes = {
+    employee: 'HR-EMP-00001',
+    employee_name: 'Nguyen Van Thu',
+    manager_name: 'Le Van Quan',
+    advance_kinds: ['Ứng lương', 'Ứng thưởng'],
+    types: [
+      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'], max_days: null },
+      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], max_days: null },
+      { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], max_days: 0.5 },
+    ],
+  }
+
+  beforeEach(() => vi.mocked(api.useRequestTypes).mockReturnValue(answer(types)))
+
+  const choose = (value: string) => fireEvent.change(screen.getByLabelText('Loại đơn'), { target: { value } })
+
+  it('asks for the type first and says what is missing', () => {
+    page(<HrRequestForm />)
+    expect(screen.queryByLabelText('Lý do')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    expect(screen.getByRole('alert').textContent).toBe('Chọn loại đơn.')
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('shows an overtime request its times, its reason and its two steps, and sends them', async () => {
+    run.mockResolvedValue({ name: 'VHR-00009' })
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Tăng ca')
+    expect(screen.queryByLabelText('Buổi')).toBeNull()
+    expect(screen.getByText('Quản lý trực tiếp → HR')).toBeTruthy()
+    expect(screen.getByText('Le Van Quan')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
+    fireEvent.change(screen.getByLabelText('Kết thúc'), { target: { value: '2027-01-04T20:00' } })
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Giao hàng gấp' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() => expect(run).toHaveBeenCalled())
+    expect(run).toHaveBeenCalledWith({
+      request_type: 'Tăng ca',
+      start_at: '2027-01-04 18:00:00',
+      end_at: '2027-01-04 20:00:00',
+      session: '',
+      uses_annual_leave: 0,
+      reason: 'Giao hàng gấp',
+    })
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'elsewhere' })).toBeTruthy())
+  })
+
+  it('asks a health leave for no reason, and a half day only on one day', () => {
+    page(<HrRequestForm />)
+    choose('type:Nghỉ Ốm đau (Bản thân)')
+    expect(screen.queryByLabelText('Lý do')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-05' } })
+    expect(screen.getByLabelText('Buổi')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2027-01-07' } })
+    expect(screen.queryByLabelText('Buổi')).toBeNull()
+  })
+
+  it('files a half-day type for one day and one session, the morning first', async () => {
+    run.mockResolvedValue({ name: 'VHR-00010' })
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Nghỉ phép nửa ngày')
+    expect(screen.queryByLabelText('Đến ngày')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
+    expect(screen.queryByRole('option', { name: 'Cả ngày' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Buổi'), { target: { value: 'Chiều' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith({
+        request_type: 'Nghỉ phép nửa ngày',
+        start_at: '2027-01-05 00:00:00',
+        end_at: '2027-01-05 23:59:59',
+        session: 'Chiều',
+        reason: '',
+      }),
+    )
+  })
+
+  it('shows a server refusal in its own words', async () => {
+    run.mockRejectedValue({ kind: 'server', title: 'Không gửi được', detail: 'Thứ Bảy là nửa ngày công' })
+    page(<HrRequestForm />)
+    choose('advance:Ứng lương')
+    fireEvent.change(screen.getByLabelText('Ngày ứng'), { target: { value: '2027-01-10' } })
+    fireEvent.change(screen.getByLabelText('Số tiền đề nghị (đồng)'), { target: { value: '1000000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    expect(await screen.findByText('Thứ Bảy là nửa ngày công')).toBeTruthy()
+    expect(run).toHaveBeenCalledWith({ kind: 'Ứng lương', advance_date: '2027-01-10', amount: 1000000 })
+  })
+})
+
+describe('one request', () => {
+  const pending: RequestDetail = {
+    doctype: 'VET HR Request',
+    name: 'VHR-00002',
+    label: 'Tăng ca',
+    employee: null,
+    employee_name: 'Nguyen Van Thu',
+    status: 'Pending',
+    creation: '2027-01-04 09:00:00',
+    history: [
+      { action: 'created', by: 'Nguyen Van Thu', at: '2027-01-04 09:00:00' },
+      { action: 'sent', by: 'Nguyen Van Thu', at: '2027-01-04 09:00:01' },
+    ],
+    mine: false,
+    can_decide: true,
+    decide_in_desk: false,
+    can_withdraw: false,
+    can_cancel: false,
+    decision_note: null,
+    start: '2027-01-04 18:00:00',
+    end: '2027-01-04 20:00:00',
+    session: null,
+    reason: 'Giao hàng gấp',
+    waiting_on: 'Quản lý trực tiếp',
+    approver_name: 'Le Van Quan',
+    steps: [
+      { step: 'Quản lý trực tiếp', state: 'current' },
+      { step: 'HCNS', state: 'next' },
+    ],
+    overtime: { day: 120, night: 0 },
+  }
+
+  const reload = vi.fn()
+  const open = (doc: RequestDetail) => {
+    reload.mockReset()
+    vi.mocked(api.useRequestDetail).mockReturnValue({ ...answer(doc), reload })
+    page(<HrRequestDetail />, `/requests/${doc.name}`, 'requests/:name')
+  }
+
+  it('shows the decider what is asked, the reason, the people, then the buttons', () => {
+    open(pending)
+    const box = screen.getByRole('region', { name: 'Đơn VHR-00002' })
+    const text = box.textContent ?? ''
+    expect(text.indexOf('Tăng ca')).toBeLessThan(text.indexOf('Giao hàng gấp'))
+    expect(text.indexOf('Giao hàng gấp')).toBeLessThan(text.indexOf('Người yêu cầu'))
+    expect(text).toContain('120 phút ngày · 0 phút đêm')
+    expect(within(box).getByRole('button', { name: 'Duyệt' })).toBeTruthy()
+    expect(within(box).getByRole('button', { name: 'Từ chối' })).toBeTruthy()
+  })
+
+  it('asks a reason before it rejects, and shows the answer of the server', async () => {
+    run.mockResolvedValue({ status: 'Rejected', message: 'Đã từ chối đơn.' })
+    open(pending)
+    fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }))
+    expect(screen.getByText('Nhập lý do từ chối.')).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Lý do từ chối'), { target: { value: 'Trùng lịch' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }))
+    expect(await screen.findByText('Đã từ chối đơn.')).toBeTruthy()
+    expect(run).toHaveBeenCalledWith({ name: 'VHR-00002', action: 'reject', note: 'Trùng lịch' })
+  })
+
+  it('approves in one click and shows the sentence of the server', async () => {
+    run.mockResolvedValue({ status: 'Pending', message: 'Đã duyệt. Đơn chuyển sang bước HR.' })
+    open(pending)
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt' }))
+    expect(await screen.findByText('Đã duyệt. Đơn chuyển sang bước HR.')).toBeTruthy()
+    expect(run).toHaveBeenCalledWith({ name: 'VHR-00002', action: 'approve' })
+    // The request is no longer the decider's to read: no reload, the way back to their work instead.
+    expect(reload).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Về Việc của tôi' }).getAttribute('href')).toBe('/my-work')
+  })
+
+  it('names a health request it may not know generically, with no reason', () => {
+    open({ ...pending, label: null, reason: null, overtime: null })
+    expect(screen.getByRole('heading', { name: 'Đơn riêng tư' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Lý do' })).toBeNull()
+  })
+
+  it('lets the requester withdraw an open request after a confirmation', async () => {
+    run.mockResolvedValue('Cancelled')
+    open({ ...pending, mine: true, can_decide: false, can_withdraw: true })
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Rút đơn' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rút đơn' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ doctype: 'VET HR Request', name: 'VHR-00002' }))
+    expect(await screen.findByText('Đã rút đơn.')).toBeTruthy()
+    expect(reload).toHaveBeenCalled()
+  })
+
+  it('sends the decider of an advance to the Desk, where its amount is', () => {
+    open({ ...pending, doctype: 'VET Salary Advance', name: 'VSA-00001', label: 'Ứng lương', is_advance: true, can_decide: false, decide_in_desk: true, steps: [], overtime: null, reason: null })
+    expect(screen.getByRole('link', { name: 'Mở trong Desk để duyệt' }).getAttribute('href')).toBe('/desk/vet-salary-advance/VSA-00001')
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
+  })
+})
+
+describe('leave to submit', () => {
+  const rows: LeaveToSubmit[] = [{ name: 'HR-LAP-00001', employee_name: 'Nguyen Van Thu', request_type: 'Nghỉ phép (≤ 3 ngày)', from_date: '2027-01-05', to_date: '2027-01-06', days: 2 }]
+
+  it('lists approved leave and posts one', async () => {
+    run.mockResolvedValue({ name: 'HR-LAP-00001', message: 'Đã ghi sổ phép HR-LAP-00001.' })
+    vi.mocked(api.useLeaveToSubmit).mockReturnValue(answer(rows))
+    page(<HrLeaveToSubmit />)
+    const list = screen.getByRole('list', { name: 'Phép chờ ghi sổ' })
+    expect(within(list).getByText(/05\/01\/2027 – 06\/01\/2027 · 2 ngày/)).toBeTruthy()
+    fireEvent.click(within(list).getByRole('button', { name: 'Ghi sổ phép' }))
+    expect(await screen.findByText('Đã ghi sổ phép HR-LAP-00001.')).toBeTruthy()
+    expect(run).toHaveBeenCalledWith({ name: 'HR-LAP-00001' })
+  })
+
+  it('says so when nothing waits', () => {
+    vi.mocked(api.useLeaveToSubmit).mockReturnValue(answer([]))
+    page(<HrLeaveToSubmit />)
+    expect(screen.getByText('Không có phép chờ ghi sổ.')).toBeTruthy()
+  })
+})
+
+describe('the settings', () => {
+  it('links each master to its Desk list', () => {
+    page(<HrSettings />)
+    expect(screen.getByRole('link', { name: /Loại đơn/ }).getAttribute('href')).toBe('/desk/vet-request-type')
+    expect(screen.getByRole('link', { name: /Cài đặt công/ }).getAttribute('href')).toBe('/desk/vet-hr-settings')
+  })
+})

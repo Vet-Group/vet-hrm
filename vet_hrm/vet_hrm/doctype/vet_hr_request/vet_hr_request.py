@@ -8,6 +8,11 @@ from vet_hrm.requests import approval, rules
 
 class VETHRRequest(Document):
 	def validate(self):
+		# First, before anything walks the request's days.
+		if not self.lark_legacy_key and rules.span_too_wide(
+			get_datetime(self.start_at), get_datetime(self.end_at)
+		):
+			frappe.throw(_("A request spans at most {0} days.").format(rules.MAX_SPAN_DAYS))
 		approval.check_save(self)
 		kind = frappe.get_cached_doc("VET Request Type", self.request_type)
 		carried = bool(self.lark_legacy_key)
@@ -35,3 +40,6 @@ class VETHRRequest(Document):
 
 	def on_trash(self):
 		approval.check_delete(self)
+
+	def onload(self):
+		self.set_onload("vet_actions", approval.actions(self))
