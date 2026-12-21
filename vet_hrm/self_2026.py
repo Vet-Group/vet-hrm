@@ -222,6 +222,7 @@ def _lark_slips(employee: str) -> dict[str, dict]:
 		LARK_PAYSLIP,
 		filters={"employee": employee, "month": ["between", [FIRST_DAY, LAST_DAY]]},
 		fields=["name", "month"],
+		order_by="month asc, creation asc",
 		limit_page_length=12,
 	)
 	if not slips:
@@ -306,6 +307,7 @@ def payslips() -> dict:
 	employee = _own()
 	if not employee:
 		return {"employee": False, "year": YEAR, "erp_ready": False, "months": []}
+	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 	lark = _lark_slips(employee)
 	erp = _erp_slips(employee)
 	if lark:

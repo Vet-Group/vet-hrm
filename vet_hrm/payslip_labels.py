@@ -90,26 +90,23 @@ LINES = {
 	"4F_TL-Tổng lương 1 (chưa thưởng)": ("Tổng lương chưa thưởng", VND),
 }
 _ORDER = {column: index for index, column in enumerate(LINES)}
-_PREFIX = re.compile(r"^\d[A-Z]_\s*")
 _PART = re.compile(r"^(?P<table>[\d.]+)(?:#(?P<part>\d+))?$")
-
-
-def describe(column: str) -> tuple[str, str]:
-	"""The label and unit of a column; a column the Base gained since gets its own name without the Base's prefix."""
-	return LINES.get(column) or (_PREFIX.sub("", column), NUMBER)
 
 
 def sections(lines: list[dict]) -> list[dict]:
 	"""A payslip's `{source, line, value}` rows as the sections a person reads, each with `{label, unit, value}` rows.
 
 	Sections follow `SOURCE_TITLES` (the old and new salary row of a split month are "phần 1" and "phần 2"), rows follow
-	the order of the Base's columns. A source that is not a known table is skipped, so a malformed row shows nothing."""
+	the order of the Base's columns. A source that is not a known table and a column without a label are skipped, so a
+	malformed row or a column the Base gained shows nothing."""
 	grouped: dict[tuple[str, int], list[dict]] = {}
 	for row in lines:
 		match = _PART.match(str(row.get("source") or ""))
 		if not match or match["table"] not in SOURCE_TITLES:
 			continue
-		label, unit = describe(row["line"])
+		if row["line"] not in LINES:  # a column the Base gained since: HR adds its label before staff see it
+			continue
+		label, unit = LINES[row["line"]]
 		key = (match["table"], int(match["part"] or 0))
 		grouped.setdefault(key, []).append(
 			{

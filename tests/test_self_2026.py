@@ -30,6 +30,7 @@ class _Frappe(types.ModuleType):
 		self.rows = {}
 		self.has_flag = True
 		self.session = types.SimpleNamespace(user="own@example.test")
+		self.local = types.SimpleNamespace(response_headers={})
 		self.db = types.SimpleNamespace(
 			get_value=lambda doctype, filters: f"{filters['employee']}-{filters['month']}"
 		)
@@ -237,6 +238,7 @@ def test_the_two_payslips_of_a_month_are_side_by_side_and_each_read_is_logged(ow
 		],
 	}
 	answer = module.payslips()
+	assert fake.local.response_headers["Cache-Control"] == "private, no-store"
 	assert answer["erp_ready"] is True
 	assert [row["month"] for row in answer["months"]] == ["2026-03", "2026-02"]
 	march, february = answer["months"]

@@ -1,5 +1,7 @@
 """The readable labels of a Lark payslip (`vet_hrm.payslip_labels`): every column of the Base has one, in a known unit."""
 
+import re
+
 from vet_hrm import lark_fields as F
 from vet_hrm import payslip_labels as P
 
@@ -25,7 +27,7 @@ def test_a_label_is_written_once_per_table():
 def test_the_labels_are_vietnamese_without_the_prefix_of_the_base():
 	for label, _ in P.LINES.values():
 		assert label == label.strip() and label[0].isupper()
-		assert not P._PREFIX.match(label)
+		assert not re.match(r"^\d[A-Z]_", label)
 
 
 def test_the_take_home_line_is_a_column_of_table_41():
@@ -62,6 +64,7 @@ def test_the_parts_of_a_split_month_are_two_sections_and_a_foreign_source_is_dro
 	assert [section["lines"][0]["value"] for section in out] == [12.0, 10.0]
 
 
-def test_a_column_the_base_gained_shows_its_name_without_the_prefix():
-	assert P.describe("4F_Cột mới") == ("Cột mới", P.NUMBER)
+def test_a_column_the_base_gained_shows_nothing_until_it_has_a_label():
+	lines = [{"source": "40", "line": "4F_Cột mới", "value": 1.0}]
+	assert P.sections(lines) == []
 	assert P.paid([]) is None
