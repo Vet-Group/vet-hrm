@@ -95,7 +95,7 @@ def _month(month: str) -> dict:
 		reason = None
 		if regime is None:
 			reason = "no_salary_assignment"
-		elif len(inside) > joiner or any(source.startswith(R.SPLIT) for source, _ in lines):
+		elif len(inside) > joiner or R.split_month(lines):
 			reason = "split_month"  # two salary rows in the month: HR settles it by hand, as in a real run
 		elif R.WORKDAYS not in lines:
 			reason = "no_workdays"
