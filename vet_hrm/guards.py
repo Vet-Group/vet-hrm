@@ -6,6 +6,7 @@ from vet_erp.contract.guards import save_guard
 
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
 from vet_hrm.errors import VetHrmError
+from vet_hrm.vet_contract import RESTRICTED_HISTORY
 
 
 @save_guard
@@ -107,3 +108,19 @@ def refuse_money_on_employee(doc, method=None):
 	roles and by code that loads it whole; Version rows have no field levels."""
 	if filled := [field for field in EMPLOYEE_NO_VALUE if doc.get(field)]:
 		raise VetHrmError(f"Employee {doc.name}: {', '.join(filled)} must stay empty")
+
+
+@save_guard
+def refuse_restricted_property(doc, method=None):
+	"""A promotion or transfer keeps the old and the new value of an Employee field in its Employee Property History rows,
+	at level 0, and Frappe returns them in the form history of the document: never a personal, pay or bank field, which the
+	Employee itself keeps at a higher level or empty."""
+	named = {
+		row.fieldname
+		for table in doc.meta.get_table_fields()
+		if table.options == "Employee Property History"
+		for row in doc.get(table.fieldname)
+		if row.fieldname
+	}
+	if found := sorted(f for f in named if _restricted("Employee", f) or f in RESTRICTED_HISTORY["Employee"]):
+		raise VetHrmError(f"{doc.doctype} {doc.name}: {', '.join(found)} cannot be a property of this record")

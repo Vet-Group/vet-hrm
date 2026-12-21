@@ -101,6 +101,9 @@ FIELDS = {
 			"current_accommodation_type",
 			"feedback",
 			"new_workplace",
+			# hrms custom fields of Employee (`hrms/setup.py`), level 0 there.
+			"health_insurance_provider",
+			"health_insurance_no",
 		),
 		PAY: ("ctc", "salary_mode"),
 		BANK: ("bank_name", "bank_ac_no", "iban"),
@@ -108,6 +111,8 @@ FIELDS = {
 	"Employee Education": {
 		PII: ("school_univ", "qualification", "level", "year_of_passing", "class_per", "maj_opt_subj")
 	},
+	# The identity papers of hrms (its `documents` table on Employee): the number, the scan and the remarks.
+	"Employee Document": {PII: ("document_number", "attachment", "remarks")},
 	# Copied from the Employee by fetch_from, so the copy needs the level of the original.
 	"Travel Request": {PII: ("cell_number", "prefered_email", "date_of_birth", "passport_number")},
 	"Appointment Letter": {PII: ("address",)},

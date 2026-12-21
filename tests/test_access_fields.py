@@ -36,7 +36,7 @@ def test_the_org_chart_is_not_shown_to_every_employee():
 	assert A.SETTINGS[("HR Settings", "show_org_chart_to_all_employees")] == 0
 
 
-def test_both_save_guards_stay_hooked_and_declared():
+def test_the_save_guards_stay_hooked_and_declared():
 	from vet_hrm import hooks, vet_contract
 
 	guards = {
@@ -46,6 +46,8 @@ def test_both_save_guards_stay_hooked_and_declared():
 			"vet_hrm.guards.refuse_money_on_employee",
 			"vet_hrm.guards.refuse_personal_values_from_import",
 		),
+		("Employee Promotion", "validate"): ("vet_hrm.guards.refuse_restricted_property",),
+		("Employee Transfer", "validate"): ("vet_hrm.guards.refuse_restricted_property",),
 	}
 	for (doctype, event), paths in guards.items():
 		hooked = hooks.doc_events[doctype][event]
@@ -95,3 +97,8 @@ def test_the_reports_of_vet_erp_get_no_custom_role():
 	# A Custom Role overrides the roles vet_erp sets on these reports.
 	assert A.REPORTS_OF_VET_ERP == ("Employee Birthday",)
 	assert not set(A.REPORTS_OF_VET_ERP) & set(A.REPORT_ROLES)
+
+
+def test_the_hrms_identity_papers_and_health_insurance_are_personal_data():
+	assert {"health_insurance_provider", "health_insurance_no"} <= set(A.FIELDS["Employee"][A.PII])
+	assert A.FIELDS["Employee Document"] == {A.PII: ("document_number", "attachment", "remarks")}
