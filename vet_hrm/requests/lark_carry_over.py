@@ -27,6 +27,13 @@ overlap another Leave Application are listed in `overlaps_native_leave`.
 A Lark half-day, short or long leave request whose "use annual leave" cell is No is leave without pay: it is carried
 as the leave-without-pay request type and Leave Type, never deducted from annual leave.
 
+Run it for the leave year in progress with `"since": "2026-01", "all_states": 1`: every row that reaches a day of
+2026 or later is carried, the rejected and the withdrawn ones too (status as in the Base; a row still open in the
+Base waits, listed as `undecided`), and the leave days deduct from the 2026 allocation through Leave Applications
+(the Lark import then runs with `leave_used` = `leave_applications`, so the days are not reduced twice). The Lark
+import runs first: a Leave Application needs its allocation. Keep one `since` for a site: a request carried by a
+run with a later `since` loses its earlier days. `lark_states` of the report counts the rows by Base status.
+
 A late arrival or early leave that uses annual leave is carried as a request only. Contract of the monthly leave close
 (`leave_month.close`, leave work): it deducts 0.25 day of annual leave for every approved late-arrival or early-leave
 request with `uses_annual_leave` in the month, carried ones included; leave days reach the ledger through Leave
@@ -35,6 +42,7 @@ Applications only.
 
 import contextlib
 import json
+from collections import Counter
 from pathlib import Path
 
 import frappe
@@ -67,11 +75,19 @@ def _same(doc, values: dict) -> bool:
 	)
 
 
-def run(dump_dir: str, report_path: str, apply: int = 0, confirm: str | None = None) -> dict:
-	"""Create or update one carried request per approved table-37 row that reaches a day of 2027 or later, with its
-	submitted Leave Application for a leave type; a carried request whose Lark row is no longer approved, or now lies
-	wholly before 2027, is cancelled. A row ERP refuses is skipped and listed. Returns the counts written to
-	`report_path`."""
+def run(
+	dump_dir: str,
+	report_path: str,
+	apply: int = 0,
+	confirm: str | None = None,
+	since: str = FIRST_MONTH,
+	all_states: int = 0,
+) -> dict:
+	"""Create or update one carried request per approved table-37 row that reaches a day of `since` (a month,
+	"YYYY-MM") or later, with its submitted Leave Application for a leave type; a carried request whose Lark row is no
+	longer approved, or now lies wholly before `since`, is cancelled. With `all_states` a rejected or withdrawn row is
+	carried with that status too and a row still open in the Base is listed as `undecided`. A row ERP refuses is
+	skipped and listed. Returns the counts written to `report_path`."""
 	apply = bool(cint(apply))
 	if not Path(report_path).parent.is_dir():
 		raise ValueError("the folder of report_path does not exist")
@@ -87,7 +103,8 @@ def run(dump_dir: str, report_path: str, apply: int = 0, confirm: str | None = N
 	counts = dict.fromkeys(("created", "updated", "unchanged", "cancelled"), 0)
 	skipped: dict[str, list[str]] = {}
 	overlaps: list[str] = []
-	first = R.month_bounds(FIRST_MONTH)[0]
+	first = R.month_bounds(since)[0]
+	all_states = bool(cint(all_states))
 	frappe.db.savepoint("lark_carry_over")
 	try:
 		for record in records:
@@ -107,6 +124,10 @@ def run(dump_dir: str, report_path: str, apply: int = 0, confirm: str | None = N
 		"site": frappe.local.site,
 		"mode": "apply" if apply else "dry-run",
 		"from": str(first),
+		"all_states": all_states,
+		"lark_states": dict(
+			sorted(Counter(lark_map.text(record["fields"].get("2M_Status")) for record in records).items())
+		),
 		**counts,
 		"skipped": {reason: sorted(ids) for reason, ids in skipped.items()},
 		"overlaps_native_leave": sorted(overlaps),
@@ -117,7 +138,7 @@ def run(dump_dir: str, report_path: str, apply: int = 0, confirm: str | None = N
 	return report
 
 
-def _carry(record, first, types, employees, carried, counts, skipped, overlaps) -> None:
+def _carry(record, first, all_states, types, employees, carried, counts, skipped, overlaps) -> None:
 	row = R.lark_request(record)
 	key = row["lark_legacy_key"]
 	existing = frappe.get_doc(REQUEST, carried[key]) if key in carried else None
@@ -128,7 +149,11 @@ def _carry(record, first, types, employees, carried, counts, skipped, overlaps) 
 	frappe.db.savepoint("lark_carry_record")
 	refusal = "request_refused"
 	try:
-		if row["lark_status"] != R.LARK_APPROVED or not R.ends_on_or_after(row, first):
+		status = (R.LARK_STATES if all_states else {R.LARK_APPROVED: R.APPROVED}).get(row["lark_status"])
+		if status is None and all_states and R.ends_on_or_after(row, first):
+			skipped.setdefault("undecided", []).append(record["record_id"])
+			return
+		if status is None or not R.ends_on_or_after(row, first):
 			_withdraw(existing, counts)
 			return
 		reason = (
@@ -143,12 +168,12 @@ def _carry(record, first, types, employees, carried, counts, skipped, overlaps) 
 			return
 		values = {key_: row[key_] for key_ in CARRIED if key_ != "employee"} | {
 			"employee": employees[row["employee_number"]],
-			"status": R.APPROVED,
+			"status": status,
 			"lark_request_no": row["lark_request_no"],
 			"lark_legacy_key": key,
 		}
 		own_leave = existing.leave_application if existing else None
-		if frappe.db.exists(
+		if status == R.APPROVED and frappe.db.exists(
 			"Leave Application",
 			{
 				"employee": values["employee"],
@@ -159,7 +184,8 @@ def _carry(record, first, types, employees, carried, counts, skipped, overlaps) 
 			},
 		):
 			overlaps.append(record["record_id"])
-		is_leave = (
+		# Only an approved leave takes days from the ledger.
+		is_leave = status == R.APPROVED and (
 			frappe.db.get_value("VET Request Type", values["request_type"], "target_doctype")
 			== R.LEAVE_APPLICATION
 		)

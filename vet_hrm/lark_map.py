@@ -76,6 +76,10 @@ PAY_MIN_RECORDS = {F.HISTORY: 1}
 EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")  # only shapes ERPNext accepts
 PHONE = re.compile(r"[0-9 +_\-,.*#()]{1,20}")  # what Frappe accepts in a Phone field
 SUNDAY = "Chủ nhật"
+# Where the days used come from: one Leave Adjustment of the days Lark counts, or the Leave Applications that carry the
+# requests (`requests.lark_carry_over`), which deduct on their own.
+LARK_ADJUSTMENT, LEAVE_APPLICATIONS = "lark_adjustment", "leave_applications"
+LEAVE_USED = (LARK_ADJUSTMENT, LEAVE_APPLICATIONS)
 
 
 # ---------------------------------------------------------------- dump and config
@@ -176,12 +180,16 @@ def config(data: dict, as_of: date) -> dict:
 	transfer = data.get("transfer_status") or "Active"
 	if transfer not in EMPLOYEE_STATUSES:
 		raise ValueError(f"config.transfer_status must be one of {', '.join(EMPLOYEE_STATUSES)}")
+	leave_used = data.get("leave_used") or LARK_ADJUSTMENT
+	if leave_used not in LEAVE_USED:
+		raise ValueError(f"config.leave_used must be one of {', '.join(LEAVE_USED)}")
 	year = int(data.get("year") or as_of.year)
 	return {
 		"company": company,
 		"companies": {name: erp for name, erp in companies.items() if erp},
 		"transfer_status": transfer,
 		"leave_type": data.get("leave_type") or "Phép năm",
+		"leave_used": leave_used,
 		"year": year,
 		"holiday_list_name": data.get("holiday_list_name") or f"VET {year}",
 	}
@@ -692,7 +700,7 @@ def leave(
 		"to_date": date(year, 12, 31).isoformat(),
 		# Frappe saves a Float at the system precision (3 by default): round first, so a re-run compares equal.
 		"new_leaves_allocated": round(accrued + (extra or 0), DAY_PRECISION),
-		"used": round(used or 0, DAY_PRECISION),
+		"used": round(used or 0, DAY_PRECISION) if conf["leave_used"] == LARK_ADJUSTMENT else 0,
 		"shortfall": 0,
 		"differs_from_lark": lark is not None and lark + (senior or 0) != accrued,
 	}

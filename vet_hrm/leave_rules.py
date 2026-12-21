@@ -24,6 +24,12 @@ CREATED = "1F_Thời gian tạo"
 MAX_DAYS = 366  # beyond a year of leave the cell was misread
 P = lark_map.DAY_PRECISION
 BUCKETS = ((0, "0"), (5, "0-5"), (10, "5-10"), (None, "10+"))  # upper bound (inclusive), label
+DIFFERENCES = (
+	(0.5, "up to 0.5"),
+	(1, "up to 1"),
+	(3, "up to 3"),
+	(None, "over 3"),
+)  # same shape, for day gaps
 
 
 def seniority_days(joined: date | None, year: int) -> int:
@@ -99,6 +105,11 @@ def opening(year: int, employees: list[dict], rows_of: dict[str, list[dict]]) ->
 			}
 		)
 	return out
+
+
+def difference_label(gap: float) -> str:
+	"""The size class of a gap between two balances, in days."""
+	return next(label for top, label in DIFFERENCES if top is None or gap <= top)
 
 
 def buckets(carries: list[float]) -> dict[str, dict]:

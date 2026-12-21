@@ -304,6 +304,7 @@ Config (a JSON file or a dict):
 | `companies` | VET GROUP, VET Books and VETaz → `company` | Lark company name → ERP Company; an employee or department of another Lark company is skipped (departments are listed in `dropped_departments`); one with no Lark company gets `company` |
 | `transfer_status` | `Active` | Employee status for the Lark status "transfer" |
 | `leave_type` | `Phép năm` | Leave Type of the allocations (created when missing) |
+| `leave_used` | `lark_adjustment` | `lark_adjustment`: one Leave Adjustment reduces by the days used in Lark. `leave_applications`: no adjustment (and the import's own is cancelled), because the carried requests of `lark_carry_over` deduct through Leave Applications |
 | `year` | the dump's year | year of the leave allocations and the holiday list |
 | `holiday_list_name` | `VET <year>` | Holiday List the holidays go to; assigned to `company` from 1 January (a Holiday List Assignment, which hrms reads) unless an assignment HR made already covers the year: then it is left alone and the report counts `holiday_assignment_conflict` |
 
@@ -422,6 +423,15 @@ Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
   day types are `NL` (public holiday), `CN` (Sunday), `NT` (other). The start date owns an overnight span.
 - `month_advances(employee, month)`: approved advance names, never amounts.
 
+Until the cutover ERP can also run the year in progress from the Base (the Base stays the source and staff keep filing
+there until 31/12): `requests.lark_carry_over.run` with `since="2026-01", all_states=1` carries every table-37 row that
+reaches 2026, rejected and withdrawn ones with that status, a row still open in the Base listed as `undecided`, and each
+approved leave becomes a submitted Leave Application against the 2026 allocation. The nightly order is the Lark import
+with config `leave_used` = `leave_applications` (the allocation, no Leave Adjustment of the used days), then this carry;
+the report counts the rows by Base status (`lark_states`), so a status the mapping misses shows up. Keep the same
+`since` on every run of a site. A late arrival or early leave on annual leave is still a request only: no monthly close
+exists on main yet to deduct its 0.25 day, so the ERP balance stays above the Base's by those days.
+
 At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
 It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
 February included; a request that ended before 2027-01-01 stays in the Base. It does not call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
@@ -453,6 +463,11 @@ set) as its hrms carry-forward, which expires after 31 March, plus the seniority
 accrual is not part of it. A dry-run only reads; `apply=1, confirm="<site>"` on or after 1 January, with a dump at most
 48 hours old, sets the Leave Type's carry-forward expiry, creates the Leave Period per company when missing and the
 allocations. A rerun creates nothing and sets the carried days again where the Base balance changed (before 31 March).
+With `"source": "erp"` the carried days are ERP's own closing balance of the year before (the hrms balance on 31/12, so
+the Leave Applications of the year count) and no dump is needed; the default `"source": "lark"` keeps the Base's.
+`bench --site <site> execute vet_hrm.leave_opening.compare --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` only reads
+and lists, per size class of the gap, the Employee ids whose ERP and Base closing balances differ, with the ids that
+have no Base balance or no ERP allocation and counts of equal, higher and lower; no day count, no name.
 The report lists Employee ids and Lark record ids only: negative balances zeroed, employees without a row of the year
 before, `nothing_to_open`, HR's own allocations of the year (left alone), and errors by type.
 

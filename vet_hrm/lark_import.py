@@ -13,7 +13,9 @@ hrms/ERPNext with a JSON report.
 - Steps: masters (departments, designations, branches, genders, employment types with the stage rules of table 1.5, the
   leave type), employees with their dependants, education, work history, Lark user id and handover colleague,
   contracts, the holiday lists of the year and the next (once Lark has its holidays) with their Holiday List Assignment
-  to config `company`, leave allocations with one Leave Adjustment for the days used.
+  to config `company`, leave allocations with one Leave Adjustment for the days used. With config `leave_used` =
+  `leave_applications` there is no adjustment: the Leave Applications of `requests.lark_carry_over` deduct the days, and
+  a run cancels the adjustment of its own an earlier run made (never one of HR).
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
   known record whose Lark values changed is updated, and the report names the fields that changed (never a value); a
   second run on the same dump changes nothing. Nothing is deleted: what ERP holds and the dump no longer does is listed
