@@ -2,6 +2,8 @@
 
 from datetime import date
 
+import pytest
+
 from vet_hrm import leave_rules as L
 
 
@@ -116,3 +118,94 @@ def test_buckets_count_employees_and_days_by_size():
 def test_difference_label_sorts_a_gap_in_days_into_its_size_class():
 	labels = [L.difference_label(gap) for gap in (0.25, 0.5, 0.75, 1, 2.5, 3.001, 40)]
 	assert labels == ["up to 0.5", "up to 0.5", "up to 1", "up to 1", "up to 3", "over 3", "over 3"]
+
+
+def test_a_request_filed_the_year_before_is_added_back_so_it_is_deducted_once():
+	rows_of = {
+		"recEmpA": [{"record": "recLvA", "balance": 4.5}],
+		"recEmpN": [{"record": "recLvN", "balance": -1.5}],
+		"recEmpM": [{"record": "recLvM", "balance": -0.5}],
+	}
+	employees = [
+		_employee("EMP-A", date(2020, 6, 1), "recEmpA"),
+		_employee("EMP-N", date(2025, 1, 1), "recEmpN"),
+		_employee("EMP-M", date(2025, 1, 1), "recEmpM"),
+		_employee("EMP-NEW", date(2020, 6, 1), None),  # no Base row: nothing to carry but the add-back
+	]
+	out = L.opening(2027, employees, rows_of, {"EMP-A": 1.5, "EMP-N": 0.5, "EMP-M": 1.0, "EMP-NEW": 2.0})
+	by_employee = {row["employee"]: row for row in out["open"]}
+	assert by_employee["EMP-A"]["carry"] == 6.0  # 4.5 + 1.5
+	assert by_employee["EMP-N"]["carry"] == 0.0 and out["negative"]["EMP-N"] == 1.0  # still below zero
+	assert by_employee["EMP-M"]["carry"] == 0.5 and "EMP-M" not in out["negative"]  # back above zero
+	assert by_employee["EMP-NEW"]["carry"] == 2.0
+
+
+def test_a_negative_balance_is_listed_with_its_days_and_carries_nothing():
+	out = L.opening(
+		2027,
+		[_employee("EMP-N", date(2025, 1, 1), "recEmpN")],
+		{"recEmpN": [{"record": "r", "balance": -2.0}]},
+	)
+	assert out["negative"] == {"EMP-N": 2.0}
+	assert out["open"][0]["carry"] == 0.0
+
+
+def test_a_saturday_of_a_leave_range_counts_half_a_day_in_the_base_from_november_2026():
+	# 2026-12-05 to 2026-12-14: Saturdays 5 and 12. hrms takes the 5th as the half day (7.5 days), the Base 7.0.
+	saturdays = [date(2026, 12, 5), date(2026, 12, 12)]
+	assert L.saturday_credit(saturdays, date(2026, 12, 5)) == 0.5
+	# A half day on a weekday leaves both Saturdays whole in hrms.
+	assert L.saturday_credit(saturdays, date(2026, 12, 7)) == 1.0
+	assert L.saturday_credit(saturdays, None) == 1.0
+	# Before 2026-11-01 a Saturday is a whole day in the Base too.
+	assert L.saturday_credit([date(2026, 10, 24), date(2026, 10, 31)], None) == 0
+	assert L.saturday_credit([date(2026, 10, 31), date(2026, 11, 7)], None) == 0.5
+	assert L.saturday_credit([], None) == 0
+
+
+@pytest.mark.parametrize(
+	("count", "balance", "kept"),
+	[(3, 0.6, 2), (3, 0.75, 3), (3, 5, 3), (2, 0, 0), (2, -1.5, 0), (4, 0.24, 0), (0, 3, 0)],
+)
+def test_the_quarter_days_never_take_the_balance_below_zero(count, balance, kept):
+	assert L.quarter_days_kept(count, balance) == kept
+
+
+def test_changed_rows_are_removed_and_written_again_and_a_second_run_changes_nothing():
+	row = (-0.25, date(2027, 2, 1), date(2027, 12, 31))
+	existing = {"a": row, "b": row, "gone": row}
+	wanted = {"a": row, "b": (-0.25, date(2027, 2, 2), date(2027, 12, 31)), "new": row}
+	assert L.changed_rows(existing, wanted) == (["b", "gone"], ["b", "new"])
+	assert L.changed_rows(wanted, wanted) == ([], [])
+
+
+@pytest.mark.parametrize(
+	("official", "as_of", "worked", "relieved", "months"),
+	[
+		# 31 days in March: from the 18th the contract month has 14 days left (the start day counted) and earns its day.
+		(date(2027, 3, 18), date(2027, 4, 10), 13, None, 1),
+		(date(2027, 3, 18), date(2027, 4, 10), 14, None, 2),
+		(date(2027, 3, 19), date(2027, 4, 10), 14, None, 1),
+		(date(2027, 3, 19), date(2027, 4, 10), 13, None, 0),
+		# The contract month itself: nothing until its 14th workday.
+		(date(2027, 3, 1), date(2027, 3, 20), 13, None, 0),
+		(date(2027, 3, 1), date(2027, 3, 20), 14, None, 1),
+		(date(2027, 3, 25), date(2027, 3, 31), 5, None, 0),
+		# Official before the year: January to the month before, the current month by its workdays.
+		(date(2025, 3, 1), date(2027, 3, 20), 14, None, 3),
+		(date(2025, 3, 1), date(2027, 3, 20), 13, None, 2),
+		(date(2025, 3, 1), date(2027, 1, 5), 2, None, 0),
+		# Not official yet, or official in a later year.
+		(date(2027, 6, 1), date(2027, 5, 20), 20, None, 0),
+		(date(2028, 1, 1), date(2027, 5, 20), 20, None, 0),
+		# A leaver earns to the month of the relieving day, by that month's workdays, and nothing after it.
+		(date(2025, 3, 1), date(2027, 8, 10), 14, date(2027, 5, 31), 5),
+		(date(2025, 3, 1), date(2027, 8, 10), 13, date(2027, 5, 31), 4),
+		# A leaver of the year before earns nothing in the new one.
+		(date(2025, 3, 1), date(2027, 3, 10), 20, date(2026, 12, 31), 0),
+	],
+)
+def test_the_months_of_annual_leave_follow_the_base_rule_of_14_days_and_14_workdays(
+	official, as_of, worked, relieved, months
+):
+	assert L.accrued_months(official, 2027, as_of, worked, relieved) == months

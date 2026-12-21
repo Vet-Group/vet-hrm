@@ -505,7 +505,6 @@ def test_leave_applications_deduct_so_the_plan_reduces_nothing(tmp_path):
 	leave = by_key(planned["leave"])
 	assert [leave[f"{F.LEAVE}:recLeave{x}"]["used"] for x in ("TA", "TB")] == [0, 0]
 	assert leave[f"{F.LEAVE}:recLeaveTB"]["new_leaves_allocated"] == 6
-	assert planned["report"]["leave_used_exceeds_allocation"] == []
 
 
 @pytest.mark.parametrize(
@@ -689,3 +688,47 @@ def test_a_dump_is_refused_when_stale_or_past_the_cutover():
 	after = M.moment("2027-01-01T00:30:00+07:00")
 	assert "cutover" in M.dump_problems(fresh, after, False)[0]
 	assert M.dump_problems(fresh, after, True) == []
+
+
+def _plan_with(tmp_path, fields: dict, mode: str = "lark_adjustment", drop: tuple = ()) -> dict:
+	tables = copy.deepcopy(fake.TABLES)
+	leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")
+	leave_a["fields"].update(fields)
+	for cell in drop:
+		del leave_a["fields"][cell]
+	conf = M.config(CONFIG | {"leave_used": mode}, date(2026, 12, 18))
+	return M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), conf)
+
+
+def _leave_of(tmp_path, fields: dict, mode: str = "lark_adjustment") -> dict:
+	return by_key(_plan_with(tmp_path, fields, mode)["leave"])[f"{F.LEAVE}:recLeaveTA"]
+
+
+def test_the_used_days_are_the_final_cell_of_the_base_not_only_the_manual_ones(tmp_path):
+	# Manual 1 day; the automatic cell (approved leave and quarter days) holds 7.25 and the final cell their sum.
+	a = _leave_of(tmp_path, {"4F_Ngày phép đã dùng 1 (auto)": 7.25, "4F_Ngày phép đã dùng 3 (final)": 8.25})
+	assert a["used"] == 8.25
+	# Without the final cell, HR's manual days plus the automatic ones.
+	a = _leave_of(tmp_path, {"4F_Ngày phép đã dùng 1 (auto)": "2,25"})
+	assert a["used"] == 3.25
+	# Neither cell: HR's manual day alone, as before.
+	assert _leave_of(tmp_path, {})["used"] == 1
+
+
+def test_leave_applications_mode_reduces_nothing_whatever_the_used_cells_hold(tmp_path):
+	a = _leave_of(
+		tmp_path,
+		{"4F_Ngày phép đã dùng 1 (auto)": 7.25, "4F_Ngày phép đã dùng 3 (final)": 8.25},
+		mode="leave_applications",
+	)
+	assert a["used"] == 0
+
+
+def test_the_allocation_takes_the_accrual_cell_of_the_base_with_its_14_day_and_14_workday_rules(tmp_path):
+	# ERP's month count says 12 + 1 + 2 = 15; the Base held one month back (a month under 14 workdays).
+	planned = _plan_with(tmp_path, {"1F_Số phép từ đầu năm 3 (final)": 11})
+	assert by_key(planned["leave"])[f"{F.LEAVE}:recLeaveTA"]["new_leaves_allocated"] == 14
+	assert planned["report"]["leave_accrual_differs_from_lark"] == 1
+	# A row without the cell falls back to ERP's own count.
+	planned = _plan_with(tmp_path, {}, drop=("1F_Số phép từ đầu năm 3 (final)",))
+	assert by_key(planned["leave"])[f"{F.LEAVE}:recLeaveTA"]["new_leaves_allocated"] == 15

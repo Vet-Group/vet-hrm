@@ -103,7 +103,11 @@ ALLOW: dict[str, tuple[str, ...]] = {
 		"1F_Thời gian tạo",
 		"2M_Nghỉ phép (Cộng thêm)",
 		"2M_Ngày phép đã dùng thêm 2 (manual)",
-		# Lark's own accrual, read only to count where the import's recompute differs.
+		# The days used: HR's own entries (above) and the automatic ones (approved leave and quarter days), whose sum is
+		# the final cell.
+		"4F_Ngày phép đã dùng 1 (auto)",
+		"4F_Ngày phép đã dùng 3 (final)",
+		# Lark's own accrual (the 14-day and 14-workday rules), which the allocation takes.
 		"1F_Số phép từ đầu năm 3 (final)",
 		"1F_2. Thâm niên trên 5 năm",
 		# The closing balance the next year opens with (`leave_opening`): the 26.W1 archive, else the live balance.

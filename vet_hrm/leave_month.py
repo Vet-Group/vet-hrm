@@ -1,0 +1,135 @@
+"""Monthly annual-leave accrual of the Base (table 26) in ERP, and the allocation of anyone who has none.
+
+    bench --site <site> execute vet_hrm.leave_month.run --kwargs '{"as_of": "2027-02-10", "apply": 0}'
+
+From 2027-01-01 every employee with a final confirmation date (the official contract) holds, for the leave year, one
+annual-leave allocation whose `new_leaves_allocated` is the seniority days plus the months earned (`leave_rules`:
+every month elapsed since the official contract, the contract month only when 14 days are left in it, and the current
+month once it has 14 workdays, nobody earning after the relieving day). The run creates the allocation of an employee who
+has none (nothing carried, or just made official) and sets the days of one the opening or an earlier run made: the
+opening's allocations share its description, so its carried days stay the opening's and the days new here are this
+run's. An allocation of anyone else (HR's) is left alone and listed. A second run changes nothing; a dry-run
+(`apply` 0) only counts. The report holds counts and Employee ids, never a day count of a person.
+
+The daily job (`nightly`) queues one run a day on the queue of `infra/worker-queues.json`, deduplicated by day; it reads
+the workdays the workday engine recomputes the same night, so a month's day appears the day after its 14th workday.
+"""
+
+import frappe
+from frappe.utils import cint, flt, getdate, nowdate
+
+from vet_hrm import lark_map, leave_opening
+from vet_hrm import leave_rules as L
+from vet_hrm.requests.rules import ANNUAL_LEAVE
+
+JOB = "vet_hrm:leave_month"
+ALLOCATION = "Leave Allocation"
+
+
+def nightly() -> None:
+	frappe.enqueue("vet_hrm.leave_month.run", queue="resolve", job_id=f"{JOB}:{nowdate()}", deduplicate=True)
+
+
+def run(as_of: str | None = None, apply: int = 1) -> dict:
+	today, apply = getdate(as_of or nowdate()), bool(cint(apply))
+	year = today.year
+	counts = {
+		"create": [],
+		"update": [],
+		"unchanged": [],
+		"allocation_of_hr": [],
+		"not_official": [],
+		"errors": [],
+	}
+	if today < lark_map.CUTOVER:
+		return {
+			"site": frappe.local.site,
+			"as_of": str(today),
+			"mode": "before the cutover",
+			**_counts(counts),
+		}
+	start, end = f"{year}-01-01", f"{year}-12-31"
+	held: dict[str, list] = {}
+	for row in frappe.get_all(
+		ALLOCATION,
+		{"leave_type": ANNUAL_LEAVE, "docstatus": 1, "from_date": ["<=", end], "to_date": [">=", start]},
+		["name", "employee", "new_leaves_allocated", "description"],
+	):
+		held.setdefault(row.employee, []).append(row)
+	# One allocation of the opening is ours; several, or one with another description, are HR's.
+	existing = {employee: rows[0] for employee, rows in held.items()}
+	of_hr = {employee for employee, rows in held.items() if len(rows) > 1}
+	for e in frappe.get_all(
+		"Employee",
+		fields=["name", "company", "status", "date_of_joining", "final_confirmation_date", "relieving_date"],
+		filters={"status": ["in", ["Active", "Left"]]},
+	):
+		relieved = getdate(e.relieving_date) if e.relieving_date else None
+		if e.status == "Left" and not (relieved and relieved >= getdate(start)):
+			continue
+		if not e.final_confirmation_date:
+			counts["not_official"].append(e.name)
+			continue
+		official = getdate(e.final_confirmation_date)
+		# A leaver's last month is the one of the relieving day: its workdays decide whether it earns its day.
+		last = min(today, relieved) if relieved else today
+		workdays = flt(
+			frappe.db.get_value(
+				"VET Monthly Workday", f"{e.name}-{last.year}-{last.month:02d}", "month_total"
+			)
+		)
+		target = round(
+			L.seniority_days(getdate(e.date_of_joining) if e.date_of_joining else None, year)
+			+ L.accrued_months(official, year, today, workdays, relieved),
+			L.P,
+		)
+		allocation = existing.get(e.name)
+		if allocation and (e.name in of_hr or allocation.description != leave_opening.note(year)):
+			counts["allocation_of_hr"].append(e.name)
+		elif allocation:
+			if flt(allocation.new_leaves_allocated) == target:
+				counts["unchanged"].append(e.name)
+			elif not apply or leave_opening._write(
+				counts["errors"], e.name, lambda a=allocation, t=target: _set(a, t)
+			):
+				counts["update"].append(e.name)
+		elif target > 0:
+			row = {
+				"employee": e.name,
+				"from_date": max(getdate(start), official),
+				"to_date": end,
+				"carry": 0,
+				"seniority": target,
+			}
+			if not apply:
+				counts["create"].append(e.name)
+				continue
+			period = leave_opening._period(e.company, start, end) or leave_opening._make_period(
+				e.company, start, end
+			)
+			if leave_opening._write(
+				counts["errors"],
+				e.name,
+				lambda r=row, p=period: leave_opening._create(r, p, leave_opening.note(year)),
+			):
+				counts["create"].append(e.name)
+	return {
+		"site": frappe.local.site,
+		"as_of": str(today),
+		"mode": "apply" if apply else "dry-run",
+		**_counts(counts),
+	}
+
+
+def _set(allocation, days: float) -> None:
+	"""The new days of a submitted allocation: hrms adds the difference to its ledger."""
+	doc = frappe.get_doc(ALLOCATION, allocation.name)
+	doc.new_leaves_allocated = days
+	doc.save(ignore_permissions=True, ignore_version=True)
+
+
+def _counts(counts: dict) -> dict:
+	return {
+		"counts": {key: len(value) for key, value in counts.items()},
+		**{key: sorted(value, key=str) for key, value in counts.items() if value and key != "unchanged"},
+	}

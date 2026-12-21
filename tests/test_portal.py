@@ -417,12 +417,13 @@ def test_the_punch_reads_the_last_punch_under_a_lock_on_the_own_employee(portal)
 
 def test_the_leave_a_range_takes_follows_the_filing_not_the_workday_credit(portal):
 	module, _ = portal
-	# Saturday 2027-01-09 to Saturday 2027-01-16: six working days and two Saturdays; filing makes the first Saturday a
-	# half day and hrms takes the second whole, so the leave is 6.5 days for 6.0 workdays.
+	# Saturday 2027-01-09 to Saturday 2027-01-16: six working days and two Saturdays. Filing makes the first Saturday a
+	# half day and hrms takes the second whole (6.5 days), then the ledger gives half a day back for it: 6.0 days, the
+	# Base's count (a Saturday is half a day).
 	answer = module.my_request_preview(
 		"Nghỉ phép (≤ 3 ngày)", "2027-01-09 00:00:00", "2027-01-16 23:59:59", "Cả ngày"
 	)
-	assert (answer["cong"], answer["leave_days"]) == (6.0, 6.5)
+	assert (answer["cong"], answer["leave_days"]) == (6.0, 6.0)
 
 
 def test_the_preview_refuses_what_filing_refuses(portal):

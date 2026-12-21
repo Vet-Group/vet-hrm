@@ -3,6 +3,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import get_datetime
 
+from vet_hrm import leave_ledger
 from vet_hrm.requests import approval, rules
 
 
@@ -37,6 +38,10 @@ class VETHRRequest(Document):
 			frappe.throw(_("A health request carries no reason: leave the reason empty."))
 		if get_datetime(self.end_at) < get_datetime(self.start_at):
 			frappe.throw(_("The end is before the start."))
+
+	def on_update(self):
+		# A late or early request on annual leave takes a quarter day of the balance once approved, and gives it back.
+		leave_ledger.sync_request(self)
 
 	def on_trash(self):
 		approval.check_delete(self)

@@ -13,13 +13,18 @@ own (hrms checks only the balance of the posting date). The allocation is then l
     bench --site <site> execute vet_hrm.late_early_leave.report --kwargs '{"year": 2026}'
 
 is the read-only preview: counts and Employee ids only, never a day count of a person.
+
+This is the Lark path: it owns the requests that start before 2027-01-01 (the Base's time). From 2027-01-01 the quarter
+day of a request approved in ERP is a row of the leave ledger (`leave_ledger`, kept in step on every approval, rejection
+and cancellation, and every night), under the same cap: it never takes a balance below zero, and the employees short of
+balance are listed for HR (`report`, `short_of_balance`).
 """
 
 import frappe
-from frappe.utils import flt, getdate
+from frappe.utils import add_days, flt, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
-from vet_hrm import lark_map
+from vet_hrm import lark_map, leave_ledger
 from vet_hrm.attendance.engine import LATE_EARLY_TYPES
 from vet_hrm.requests import rules as R
 
@@ -30,7 +35,10 @@ REASON = "Đi trễ, về sớm dùng phép năm"
 
 
 def requests_in(employee: str, from_date, to_date) -> int:
-	"""The approved late-arrival and early-leave requests on annual leave that start inside the period."""
+	"""The approved late-arrival and early-leave requests on annual leave that start inside the period and before 2027."""
+	to_date = min(getdate(to_date), add_days(lark_map.CUTOVER, -1))
+	if getdate(from_date) > to_date:
+		return 0
 	return frappe.db.count(
 		REQUEST,
 		{
@@ -38,7 +46,7 @@ def requests_in(employee: str, from_date, to_date) -> int:
 			"status": R.APPROVED,
 			"uses_annual_leave": 1,
 			"request_type": ["in", sorted(LATE_EARLY_TYPES)],
-			"start_at": ["between", [f"{getdate(from_date)} 00:00:00", f"{getdate(to_date)} 23:59:59"]],
+			"start_at": ["between", [f"{getdate(from_date)} 00:00:00", f"{to_date} 23:59:59"]],
 		},
 	)
 
@@ -58,7 +66,8 @@ def within_balance(employee: str, leave_type: str, to_date, wanted: float, given
 
 def report(year: int) -> dict:
 	"""Read-only: for each annual-leave allocation of the leave year, whether its adjustment already holds the days of
-	the approved requests. Employee ids only."""
+	the approved requests (the Lark path), and which employees' requests of 2027 on are short of balance (the ledger
+	path). Employee ids only."""
 	allocations = frappe.get_all(
 		"Leave Allocation",
 		{
@@ -96,6 +105,20 @@ def report(year: int) -> dict:
 			changes.append(allocation.employee)
 		if deduct < wanted:
 			short.append(allocation.employee)
+	if year >= lark_map.CUTOVER.year:
+		holders = frappe.get_all(
+			"Leave Allocation",
+			{
+				"leave_type": R.ANNUAL_LEAVE,
+				"docstatus": 1,
+				"from_date": ["<=", f"{year}-12-31"],
+				"to_date": [">=", f"{year}-01-01"],
+			},
+			pluck="employee",
+		)
+		short += [
+			employee for employee in set(holders) if leave_ledger.sync(employee, apply=False, year=year)
+		]
 	return {
 		"site": frappe.local.site,
 		"year": year,
@@ -103,10 +126,10 @@ def report(year: int) -> dict:
 			"requests": requests,
 			"allocations": len(allocations),
 			"to_change": len(changes),
-			"short_of_balance": len(short),
+			"short_of_balance": len(set(short)),
 			"other_adjustment": len(other),
 		},
 		"to_change": sorted(changes),
-		"short_of_balance": sorted(short),
+		"short_of_balance": sorted(set(short)),
 		"other_adjustment": sorted(other),
 	}
