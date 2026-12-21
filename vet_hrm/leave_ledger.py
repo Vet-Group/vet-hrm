@@ -203,8 +203,8 @@ def _late_rows(employee: str, allocation, have: dict[str, tuple[str, tuple]]) ->
 
 def sync(employee: str, apply: bool = True, year: int | None = None) -> list[str]:
 	"""Make the `SAT` and `LATE` rows of the employee what their sources say; returns the late or early requests that
-	could not take their quarter day because the balance was short (of the allocations of `year` when given). Without
-	`apply` nothing is written."""
+	could not take their quarter day because the balance was short (of the allocations of `year`, which only a read
+	without `apply` takes: a write always reconciles every allocation). Without `apply` nothing is written."""
 	if apply:
 		_lock(employee)
 	allocations = frappe.get_all(
@@ -218,7 +218,7 @@ def sync(employee: str, apply: bool = True, year: int | None = None) -> list[str
 		["name", "from_date", "to_date"],
 		order_by="from_date asc",
 	)
-	if year:
+	if year and not apply:
 		allocations = [a for a in allocations if getdate(a.from_date).year <= year <= getdate(a.to_date).year]
 	if apply:
 		_apply(
