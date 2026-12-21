@@ -83,6 +83,8 @@ PUBLIC_EMPLOYEE_FIELDS = {
 	"attendance_device_id",
 	"salary_currency",
 }
+# Custom fields hrms adds to Employee (`hrms/setup.py`), personal data at level 0 there: listed with the standard ones.
+HRMS_EMPLOYEE_FIELDS = {"health_insurance_provider", "health_insurance_no"}
 # Currency fields of a DocType with an Employee link that are not an employee's pay: company costs and expenses, assets,
 # recruitment ranges, and the billing fields of Activity Cost and Timesheet (prices charged to customers). The cost
 # rates of those DocTypes reveal pay: they are listed at the pay level in `access_fields`, not exempt here.
@@ -755,6 +757,192 @@ class TestAccess(IntegrationTestCase):
 		self.assertNotIn(old_phone, response)
 		self.assertNotIn(old_address, response)
 
+	# The old value of an edit never stays in the Version of the holder: one test per kind of holder `RESTRICTED_HISTORY`
+	# registers. The Version is the diff Frappe's own `save_version` writes (`Version.update_version_info`); the record
+	# is then saved with the new value, so that what `getdoc` returns holds the new value only.
+	def edited(self, doctype: str, name: str, edit) -> None:
+		old, new = frappe.get_doc(doctype, name), frappe.get_doc(doctype, name)
+		edit(new)
+		version = frappe.new_doc("Version")
+		self.assertTrue(version.update_version_info(old, new))
+		version.insert(ignore_permissions=True)
+		new.db_update()
+		new.update_children()
+
+	def assert_history_has_no(self, doctype: str, name: str, reader: str, *old) -> None:
+		# A Version holds a currency as formatted text (`get_diff`), so both sides are compared as digits (`plain`).
+		rows = frappe.get_all("Version", {"ref_doctype": doctype, "docname": name}, ["name", "data"])
+		self.assertTrue(rows)
+		# What vet_erp took out of the Version is in its log: the absence below is not an edit that changed nothing.
+		self.assertTrue(
+			frappe.db.exists("VET Restricted History", {"source_doctype": doctype, "source_name": name}),
+			doctype,
+		)
+		versions = plain(" ".join(row.data for row in rows))
+		frappe.set_user(reader)
+		response = getdoc_response(doctype, name)
+		self.assertTrue(any(row.name in response for row in rows), doctype)  # the history is in the answer
+		response = plain(response)
+		for value in old:
+			self.assertNotIn(str(value), versions, doctype)
+			self.assertNotIn(str(value), response, doctype)
+
+	def own_record(self, values: dict) -> str:
+		name = raw_insert(values)
+		self.addCleanup(frappe.db.delete, "Version", {"ref_doctype": values["doctype"], "docname": name})
+		self.addCleanup(frappe.db.delete, values["doctype"], {"name": name})
+		for table in frappe.get_meta(values["doctype"]).get_table_fields():
+			self.addCleanup(frappe.db.delete, table.options, {"parent": name})
+		return name
+
+	def test_the_form_history_of_an_employee_holds_no_old_table_row_or_hrms_field_value(self):
+		school, insurance = fake_words(), fake_words()
+		employee = frappe.get_doc("Employee", self.mine)
+		employee.append("education", {"school_univ": school, "qualification": "Bachelor"})
+		employee.health_insurance_no = insurance
+		employee.save(ignore_version=False)
+		employee.education[0].school_univ = fake_words()
+		employee.health_insurance_no = fake_words()
+		employee.save(ignore_version=False)
+		self.assert_history_has_no("Employee", self.mine, LIMITED, school, insurance)
+
+	def test_the_form_history_of_a_salary_structure_assignment_holds_no_old_pay_value(self):
+		base, variable = fake_amount(), fake_amount()
+		name = self.own_record(
+			{
+				"doctype": "Salary Structure Assignment",
+				"employee": self.mine,
+				"company": COMPANY,
+				"from_date": nowdate(),
+				"docstatus": 1,
+				"base": base,
+				"variable": variable,
+				"custom_vn_lunch": base + 7,
+			}
+		)
+		self.edited(
+			"Salary Structure Assignment",
+			name,
+			lambda doc: doc.update({"base": base + 1, "variable": variable + 1, "custom_vn_lunch": base + 8}),
+		)
+		self.assert_history_has_no("Salary Structure Assignment", name, HR, base, variable, base + 7)
+
+	def test_the_form_history_of_a_salary_structure_holds_no_old_amount_of_its_rows(self):
+		amount = fake_amount()
+		name = self.own_record(
+			{
+				"doctype": "Salary Structure",
+				"company": COMPANY,
+				"currency": "VND",
+				"docstatus": 1,
+				"earnings": [
+					{"salary_component": "Phu cap an trua", "amount": amount, "default_amount": amount}
+				],
+			}
+		)
+
+		def edit(doc):
+			doc.earnings[0].amount = doc.earnings[0].default_amount = amount + 1
+
+		self.edited("Salary Structure", name, edit)
+		self.assert_history_has_no("Salary Structure", name, HR, amount)
+
+	def test_the_form_history_of_a_bank_account_holds_no_old_number(self):
+		account, holder = str(fake_amount()), fake_words()
+		name = self.own_record(
+			{
+				"doctype": A.EMPLOYEE_BANK,
+				"employee": self.other,  # VET Employee Bank.employee is unique and another test gave self.mine one
+				"bank_account_no": account,
+				"account_holder": holder,
+			}
+		)
+		self.edited(
+			A.EMPLOYEE_BANK,
+			name,
+			lambda doc: doc.update({"bank_account_no": str(fake_amount()), "account_holder": fake_words()}),
+		)
+		self.assert_history_has_no(A.EMPLOYEE_BANK, name, PAYER, account, holder)
+
+	# Fields that are level 0 and not listed in `access_fields`: whoever reads the DocType at level 0 reads the level of
+	# the values around them too (the template amounts of a Salary Structure; the party and the type of a grievance).
+	def test_nobody_reads_a_holder_of_unlisted_fields_without_the_level_of_its_listed_ones(self):
+		def readers(doctype: str, level: int) -> set[str]:
+			return {
+				p.role for p in frappe.get_meta(doctype).permissions if (p.permlevel or 0) == level and p.read
+			}
+
+		for doctype, level in (("Salary Structure", A.PAY), (A.GRIEVANCE, A.PII)):
+			self.assertTrue(readers(doctype, 0), doctype)
+			self.assertLessEqual(readers(doctype, 0), readers(doctype, level), doctype)
+
+	def test_a_promotion_or_transfer_refuses_a_personal_pay_or_bank_property(self):
+		from vet_hrm import guards
+
+		for doctype, table in (
+			("Employee Promotion", "promotion_details"),
+			("Employee Transfer", "transfer_details"),
+		):
+			doc = frappe.new_doc(doctype)
+			doc.append(
+				table, {"property": "Department", "fieldname": "department", "current": "A", "new": "B"}
+			)
+			guards.refuse_restricted_property(doc)  # a field of the job, not of the person
+			for field in ("cell_number", "ctc", "bank_ac_no", "custom_vn_citizen_id", "health_insurance_no"):
+				doc = frappe.new_doc(doctype)
+				doc.append(table, {"property": field, "fieldname": field, "current": "A", "new": "B"})
+				with self.assertRaisesRegex(VetHrmError, field, msg=f"{doctype} {field}"):
+					guards.refuse_restricted_property(doc)
+
+	def test_the_inventory_counts_the_property_rows_saved_before_the_guard(self):
+		self.assertEqual(access.restricted_property_rows(), 0)
+		row = raw_insert(
+			{
+				"doctype": "Employee Property History",
+				"parent": "ACCESS-TRANSFER",
+				"parenttype": "Employee Transfer",
+				"parentfield": "transfer_details",
+				"property": "Cell Number",
+				"fieldname": "cell_number",
+				"current": fake_phone(),
+				"new": fake_phone(),
+			}
+		)
+		self.addCleanup(frappe.db.delete, "Employee Property History", {"name": row})
+		self.assertEqual(access.restricted_property_rows(), 1)
+		with redirect_stdout(io.StringIO()):
+			self.assertIn("restricted_property_rows", access.inventory()["problems"])
+
+	def test_the_identity_papers_and_the_health_insurance_of_hrms_are_read_at_the_personal_level(self):
+		for doctype, fields in (
+			("Employee", ("health_insurance_provider", "health_insurance_no")),
+			("Employee Document", ("document_number", "attachment", "remarks")),
+		):
+			for field in fields:
+				self.assertEqual(
+					frappe.get_meta(doctype).get_field(field).permlevel, A.PII, f"{doctype}.{field}"
+				)
+		number, insurance = fake_words(), fake_words()
+		frappe.db.set_value("Employee", self.mine, "health_insurance_no", insurance, update_modified=False)
+		row = raw_insert(
+			{
+				"doctype": "Employee Document",
+				"parent": self.mine,
+				"parenttype": "Employee",
+				"parentfield": "documents",
+				"document_type": "Citizen ID",
+				"status": "Pending",
+				"document_number": number,
+			}
+		)
+		self.addCleanup(frappe.db.delete, "Employee Document", {"name": row})
+		self.addCleanup(frappe.db.set_value, "Employee", self.mine, "health_insurance_no", None)
+		frappe.set_user(LIMITED)
+		response = getdoc_response("Employee", self.mine)
+		self.assertIn("Citizen ID", response)  # the row is in the answer: the number is not
+		self.assertNotIn(number, response)
+		self.assertNotIn(insurance, response)
+
 	def test_inventory_prints_counts_only_and_keeps_the_marker(self):
 		out = io.StringIO()
 		# Employee is registered for restricted history, so its form history is closed; a holder that is not stays open.
@@ -1272,7 +1460,10 @@ class TestAccess(IntegrationTestCase):
 			df.fieldname for df in frappe.get_doc("DocType", "Employee").fields if df.fieldtype not in layout
 		}
 		self.assertEqual(sorted(standard - listed - PUBLIC_EMPLOYEE_FIELDS), [])
-		self.assertEqual(sorted(listed - standard), [])
+		self.assertEqual(sorted(listed - standard - HRMS_EMPLOYEE_FIELDS), [])
+		for field in HRMS_EMPLOYEE_FIELDS:
+			self.assertIn(field, listed)
+			self.assertTrue(frappe.get_meta("Employee").has_field(field), field)
 
 	def test_a_field_copied_from_a_listed_employee_field_has_its_level(self):
 		levels = {field: level for level, fields in A.FIELDS["Employee"].items() for field in fields}

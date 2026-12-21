@@ -23,6 +23,9 @@ SAVE_GUARDS = {
 		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
 	},
 	"Salary Slip": {"validate": ("vet_hrm.patches.payroll_structure.refuse_unverified_payroll",)},
+	# The rows of a promotion or transfer keep the old and new value of an Employee field at level 0.
+	"Employee Promotion": {"validate": ("vet_hrm.guards.refuse_restricted_property",)},
+	"Employee Transfer": {"validate": ("vet_hrm.guards.refuse_restricted_property",)},
 	# vet_erp skips `validate` and `before_save` of a stored check-in and forbids them here: a stored punch is guarded in
 	# `before_validate`.
 	"Employee Checkin": {
@@ -77,6 +80,8 @@ RESTRICTED_HISTORY = {
 		"current_accommodation_type",
 		"feedback",
 		"new_workplace",
+		"health_insurance_provider",
+		"health_insurance_no",
 		"ctc",
 		"salary_mode",
 		"bank_name",
@@ -106,6 +111,7 @@ RESTRICTED_HISTORY = {
 		"class_per",
 		"maj_opt_subj",
 	),
+	"Employee Document": ("document_number", "attachment", "remarks"),
 	"Employee External Work History": ("address", "contact", "salary"),
 	"VET Employee Dependant": (
 		"full_name",

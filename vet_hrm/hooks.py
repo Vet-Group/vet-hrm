@@ -61,6 +61,8 @@ doc_events = {
 			"vet_hrm.guards.refuse_personal_values_from_import",
 		]
 	},  # access and secrecy
+	"Employee Promotion": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
+	"Employee Transfer": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
 	"Leave Application": {
 		"validate": ["vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"],
 		"before_submit": "vet_hrm.requests.guards.approved_leave",

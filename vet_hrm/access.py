@@ -418,6 +418,16 @@ def projects_costing_in_use() -> int:
 	)
 
 
+def restricted_property_rows() -> int:
+	"""How many Employee Property History rows name a field that `guards.refuse_restricted_property` refuses (a count,
+	never a value): rows saved before the guard, which still show the values at level 0."""
+	from vet_hrm.guards import property_refused_fields
+
+	return frappe.db.count(
+		"Employee Property History", {"fieldname": ["in", sorted(property_refused_fields())]}
+	)
+
+
 def inventory() -> dict:
 	from vet_hrm.lark_import import _unrestricted_employee_readers
 
@@ -455,6 +465,7 @@ def inventory() -> dict:
 		"developer_mode_on": bool(frappe.conf.get("developer_mode")),
 		"journal_signature_invalid": not access_restore.signature_ok(),
 		"projects_costing_in_use": projects_costing_in_use(),
+		"restricted_property_rows": restricted_property_rows(),
 	}
 	problems = [
 		key
@@ -474,6 +485,7 @@ def inventory() -> dict:
 			("developer_mode_on", report["developer_mode_on"]),
 			("journal_signature_invalid", report["journal_signature_invalid"]),
 			("projects_costing_in_use", report["projects_costing_in_use"]),
+			("restricted_property_rows", report["restricted_property_rows"]),
 		)
 		if bad
 	]
