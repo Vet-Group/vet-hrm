@@ -291,7 +291,7 @@ class TestLeave(ScreensCase):
 	def test_a_span_over_a_year_is_refused_before_anything_is_built(self):
 		leaves = frappe.db.count("Leave Application")
 		requests = frappe.db.count(REQUEST)
-		for kind in (rules.SHORT_LEAVE, "Giải trình công"):
+		for kind in (rules.SHORT_LEAVE, "Tăng ca"):  # an explanation is one day whatever the end says
 			with self.assertRaises(frappe.ValidationError):
 				self.file(
 					kind=kind, start_at="1900-01-01 00:00:00", end_at="9999-12-31 23:59:59", session=None

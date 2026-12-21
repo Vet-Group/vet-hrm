@@ -84,7 +84,8 @@ class TestPunchReminders(NoticesCase):
 
 	def test_someone_on_approved_leave_or_a_business_trip_is_not_reminded(self):
 		self.switch(notices.PUNCH)
-		self.approved_leave(from_date=self.DAY, to_date=self.DAY)
+		leave, _ = self.approved_leave(from_date=self.DAY, to_date=self.DAY)
+		frappe.db.set_value("Leave Application", leave.name, "docstatus", 1)  # HR submits it
 		notices.send_reminder("morning_in", self.DAY)
 		self.assertNotIn(REQUESTER, self.pushed_to())
 		trip = self.request(
