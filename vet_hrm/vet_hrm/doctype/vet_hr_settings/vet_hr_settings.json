@@ -16,8 +16,8 @@
  ],
  "fields": [
   {
-   "default": "Proportional",
-   "description": "Proportional: buổi được tính theo thời gian làm thực tế (đúng luật, mặc định). Base matrix: giữ ma trận 1.9 của Lark, chỉ chọn khi HR và chủ doanh nghiệp đã ký duyệt ma trận.",
+   "default": "Base matrix",
+   "description": "Base matrix (mặc định, chủ doanh nghiệp duyệt ngày 22/12/2026): giữ ma trận 1.9 của Lark. Proportional: buổi được tính theo thời gian làm thực tế, chỉ chọn khi HR và chủ doanh nghiệp quyết định đổi.",
    "fieldname": "missed_time_rule",
    "fieldtype": "Select",
    "label": "Cách tính khi đi trễ, về sớm, quên chấm",

@@ -9,7 +9,8 @@ from vet_hrm.attendance import base_rules
 from vet_hrm.attendance import engine as E
 
 BASE = E.Settings(base_rules.SCHEDULE, base_rules.SCORES, missed_time_rule=E.BASE_MATRIX)
-LAWFUL = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+LAWFUL = E.Settings(base_rules.SCHEDULE, base_rules.SCORES, missed_time_rule=E.PROPORTIONAL)
+DEFAULT = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
 
 MON = date(2027, 1, 18)
 SAT = date(2027, 1, 2)
@@ -169,8 +170,103 @@ def test_every_matrix_row_is_seeded_and_flags_rows_that_take_more_than_the_misse
 	assert all(r.cong == 0 for r in base_rules.SCORES if r.no_credit)
 
 
-def test_the_lawful_rule_is_the_default():
-	assert E.Settings(base_rules.SCHEDULE, base_rules.SCORES).missed_time_rule == E.PROPORTIONAL
+def test_the_base_matrix_is_the_default():
+	assert DEFAULT.missed_time_rule == E.BASE_MATRIX
+
+
+@pytest.mark.parametrize("case", MATRIX_CASES)
+def test_the_default_settings_reproduce_the_score_matrix(case):
+	clocks, excuse, earlier, base, _ = MATRIX_CASES[case]
+	punches = [at(MON, clock) for clock in clocks] + forgotten_before(MON, earlier)
+	requests = [late(MON, leave=excuse == "leave")] if excuse else []
+	assert morning(run(punches, requests, settings=DEFAULT)) == base
+
+
+@pytest.mark.parametrize("excuse", [None, "late", "leave"])
+@pytest.mark.parametrize(
+	("session", "clocks"), [(E.MORNING, ["08:15", "11:35"]), (E.AFTERNOON, ["13:45", "16:35"])]
+)
+def test_an_arrival_after_the_last_allowed_check_in_earns_the_session_nothing_even_with_a_request(
+	session, clocks, excuse
+):
+	requests = [late(MON, session, leave=excuse == "leave")] if excuse else []
+	day = run([at(MON, clock) for clock in clocks], requests, settings=DEFAULT).days[0]
+	assert (day.morning, day.afternoon, day.final, day.no_credit) == (0, 0, 0, True)
+
+
+@pytest.mark.parametrize(("excuse", "cong"), [(None, 0.25), ("early", 0.25), ("leave", 0.5)])
+def test_an_early_leave_pays_a_quarter_with_a_request_and_half_with_annual_leave(excuse, cong):
+	excuse_day = (
+		[E.RequestDay(MON, E.MORNING, "Về sớm", uses_annual_leave=excuse == "leave", cong=0.25)]
+		if excuse
+		else []
+	)
+	assert morning(run([at(MON, "07:20"), at(MON, "10:30")], excuse_day, settings=DEFAULT)) == cong
+
+
+def test_a_session_with_only_a_check_out_earns_a_quarter_and_uses_no_forgotten_check_out():
+	days = [date(2027, 1, 4 + n) for n in range(4)]
+	punches = [at(days[0], "11:35")] + [at(day, "07:20") for day in days[1:]]
+	month = run(punches, settings=DEFAULT)
+	assert [d.morning for d in month.days] == [0.25, 0.4, 0.4, 0.25]
+	assert [p.forgot_out for p in month.punches] == [None, 1, 2, None]
+
+
+def test_the_matrix_values_of_decision_d8_are_one_constant_each():
+	assert (base_rules.EARLY_LEAVE_WITHOUT_REQUEST, base_rules.FORGOT_OUT_WITH_REQUEST) == (0.25, 0.15)
+	early = [
+		r for r in base_rules.SCORES if (r.in_factor, r.out_factor, r.late_early_request) == (1, 0.5, False)
+	]
+	forgot = [
+		r
+		for r in base_rules.SCORES
+		if (r.in_factor, r.out_factor, r.late_early_request, r.annual_leave, r.no_credit)
+		== (1, 0, True, False, False)
+		and r.forgot_out
+	]
+	assert [r.cong for r in early] == [base_rules.EARLY_LEAVE_WITHOUT_REQUEST]
+	assert [r.cong for r in forgot] == [base_rules.FORGOT_OUT_WITH_REQUEST] * 2
+
+
+@pytest.mark.parametrize("day", [date(2026, 11, 2), date(2026, 11, 26), MON])
+def test_the_check_out_windows_open_at_0930_and_1500_from_the_first_of_november(day):
+	assert E.check_of(datetime(day.year, day.month, day.day, 9, 29, 59), True, DEFAULT) == (
+		E.MORNING,
+		"no_credit",
+	)
+	assert E.check_of(datetime(day.year, day.month, day.day, 9, 30), True, DEFAULT) == (E.MORNING, "early")
+	assert E.check_of(datetime(day.year, day.month, day.day, 14, 59, 59), True, DEFAULT) == (
+		E.AFTERNOON,
+		"no_credit",
+	)
+	assert E.check_of(datetime(day.year, day.month, day.day, 15, 0), True, DEFAULT) == (E.AFTERNOON, "early")
+
+
+def test_the_schedule_has_the_two_versions_of_the_base_only():
+	assert {r.effective_from for r in base_rules.SCHEDULE} == {base_rules.V1, base_rules.V2}
+
+
+def test_check_of_gives_no_credit_to_a_punch_between_the_last_arrival_and_the_check_out_window():
+	moment = datetime(2027, 1, 18, 8, 30)
+	assert E.check_of(moment, True, DEFAULT) == (E.MORNING, "no_credit")
+	assert E.check_of(moment, False, DEFAULT) == (E.MORNING, "wrong_location")
+	assert E.check_of(moment, True, LAWFUL) == (E.MORNING, "late")  # the lawful rule pays the time worked
+	assert E.check_of(datetime(2027, 1, 18, 8, 0, 59), True, DEFAULT) == (E.MORNING, "late")
+	assert E.way_of(moment, DEFAULT) == E.IN  # the button keeps its label: an arrival
+
+
+def test_no_credit_window_names_the_session_and_its_limits_in_minutes():
+	assert E.no_credit_window(datetime(2027, 1, 18, 8, 30), DEFAULT) == (E.MORNING, 480, 570)
+	assert E.no_credit_window(datetime(2027, 1, 18, 14, 0), DEFAULT) == (E.AFTERNOON, 810, 900)
+	assert E.no_credit_window(datetime(2027, 1, 18, 8, 0, 59), DEFAULT) is None
+	assert E.no_credit_window(datetime(2027, 1, 18, 9, 30), DEFAULT) is None
+	assert E.no_credit_window(datetime(2027, 1, 18, 8, 30), LAWFUL) is None
+
+
+def test_a_request_that_voids_the_punches_pays_its_own_half_day_only():
+	errand = E.RequestDay(MON, E.AFTERNOON, "Ra ngoài", True, True, cong=0.5)
+	day = run([at(MON, "13:00"), at(MON, "16:35")], [errand], settings=DEFAULT).days[0]
+	assert (day.afternoon, day.request_cong, day.final) == (0, 0.5, 0.5)
 
 
 @pytest.mark.parametrize(
@@ -379,9 +475,9 @@ def test_holiday_and_paid_request_do_not_credit_the_same_day_twice():
 	assert E.month_total(result.day_total, result.holiday_credit) == 1
 
 
-def test_morning_early_leave_change_applies_from_its_actual_date():
-	assert run([at(date(2026, 11, 24), "09:45")]).punches[0].kind == E.KTC
-	assert run([at(date(2026, 11, 25), "09:45")]).punches[0].kind == E.OUT
+def test_the_morning_check_out_window_opens_at_0930_in_both_schedule_versions():
+	assert run([at(date(2026, 10, 26), "09:45")]).punches[0].kind == E.OUT
+	assert run([at(date(2026, 11, 2), "09:45")]).punches[0].kind == E.OUT
 
 
 @pytest.mark.parametrize("row", base_rules.SCORES)

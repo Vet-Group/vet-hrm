@@ -197,9 +197,9 @@ def test_a_type_covers_leave_up_to_its_limit_only():
 	assert set(R.MAX_LEAVE_DAYS) <= {kind["request_type"] for kind in R.REQUEST_TYPES}
 
 
-# One Monday of schedule V2 under the lawful rule: only the morning is worked (arrival 07:45, leave 11:35) and a
+# One Monday of schedule V2: only the morning is worked (arrival 07:45, leave 11:35) and a
 # late-arrival request covers it. The request must not add a credit on top of what the engine pays the session.
-def _day_with_late_request(session, uses_annual_leave):
+def _day_with_late_request(session, uses_annual_leave, rule=E.BASE_MATRIX):
 	monday = D(2027, 1, 18)
 	counts = R.earns_cong("Đi trễ", False, uses_annual_leave)
 	rows = R.request_days(monday, monday, "2027-01", session, counts, None, set())
@@ -210,7 +210,7 @@ def _day_with_late_request(session, uses_annual_leave):
 		for day, cong in rows
 	]
 	punches = [E.Punch(datetime(2027, 1, 18, hour, minute)) for hour, minute in ((7, 45), (11, 35))]
-	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES, missed_time_rule=rule)
 	return E.compute(punches, requests, [], settings).days[0]
 
 
@@ -221,8 +221,14 @@ def test_a_late_request_with_annual_leave_pays_the_missed_time_once(session):
 
 
 @pytest.mark.parametrize("session", [R.MORNING, R.FULL_DAY])
-def test_a_late_request_without_annual_leave_keeps_the_proportional_pay(session):
+def test_a_late_request_without_annual_leave_pays_a_quarter_under_the_base_matrix(session):
 	day = _day_with_late_request(session, uses_annual_leave=False)
+	assert (day.morning, day.request_cong, day.final) == (0.25, 0.0, 0.25)
+
+
+@pytest.mark.parametrize("session", [R.MORNING, R.FULL_DAY])
+def test_a_late_request_without_annual_leave_keeps_the_proportional_pay_when_hr_chooses_it(session):
+	day = _day_with_late_request(session, uses_annual_leave=False, rule=E.PROPORTIONAL)
 	assert (day.morning, day.request_cong, day.final) == (0.469, 0.0, 0.469)
 
 

@@ -614,18 +614,28 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
 
 Where the app differs from the Base on purpose:
 
-- `missed_time_rule` = Proportional (default): a matrix row flagged `deducts_beyond_missed_time` (late or early without
-  excuse, a forgotten punch on a worked day, an arrival in the 08:01-09:30 or 13:31-15:00 window) takes more công than
-  the time missed, which the Labour Code (Article 127) does not allow in place of discipline. Such a session is paid
-  for the time between its earliest and its latest valid punch inside it, and a schedule boundary never stands in for a
-  missing punch; a session with one punch gets the Base forgotten-punch score for the first `forgot_out_tolerance`
-  such sessions of the month and nothing beyond them, unless an approved explanation request (it voids the punches of
-  the session and pays its own công) covers it; with an annual-leave excuse the missed time is paid as leave. "Base matrix" restores the Base scores and is set only once HR and the owner sign the
-  matrix.
+- `missed_time_rule` = Base matrix (default; the owner signed it on 2026-12-22, decision D1, which closes question H2
+  of the design note): the Base scores as the Lark Base paid them. A first arrival after the grace (08:00 in the
+  morning, 13:30 in the afternoon) and before the check-out window (09:30, 15:00) earns the session nothing, even
+  with an approved late request; a late or early session with an approved request earns 0.25, with annual leave 0.5;
+  a first arrival without a check-out earns 0.4 (0.15 when late with a request) for the first `forgot_out_tolerance`
+  such sessions of the month and 0.25 after. The patch `base_matrix_default` switches the sites seeded under the old
+  default, whose morning check-out window opened at 10:00 (the Base's is 09:30 from 2026-11-01; the second schedule
+  version of 2026-11-25 goes). "Proportional" stays a choice for HR and the owner: a matrix row flagged
+  `deducts_beyond_missed_time` (late or early without excuse, a forgotten punch on a worked day, an arrival in the
+  no-credit window) then pays the time between the session's earliest and latest valid punch, since the Labour Code
+  (Article 127) does not allow taking more công than the time missed in place of discipline; the money-affecting
+  values the owner may still change (D8: early leave without a request 0.25, a forgotten check-out with a request
+  0.15) are one constant each in `attendance/base_rules.py`.
+- The portal card says so plainly when a punch would fall in the no-credit window (after the last arrival of the
+  session): the session no longer earns công, whatever late request is filed; an approved explanation request is
+  what pays it. The button keeps the label of the engine's reading of the time.
+- Decision D4 (owner, 2026-12-22): three approved deviations from the Base stay. Request công comes per day, so a
+  request over several days no longer adds its whole công to each day; holiday công is counted per date in its own
+  month; a holiday inside a leave takes no leave day (the Base takes it).
 - A punch on a public holiday earns nothing (the Base needed HR to tick it). Holiday credit counts each holiday date in
   its own month, never a Sunday (a Sunday holiday gets a compensatory day in the Holiday List), and only dates the
   person was employed; a Saturday holiday counts 0.5 from 2026-11-01.
-- Request công comes per day, so a request over several days no longer adds its whole công to each day.
 - Only a check-in the employee made themselves (`custom_vet_source` = self) at a certified location earns công; a
   punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
   Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch

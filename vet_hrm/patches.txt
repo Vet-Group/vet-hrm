@@ -27,6 +27,7 @@ vet_hrm.patches.checkin_office_position
 # --- check-in (end) ---
 # --- workday engine (begin) ---
 vet_hrm.patches.attendance_setup
+vet_hrm.patches.base_matrix_default
 # --- workday engine (end) ---
 # --- lark import and identity (begin) ---
 vet_hrm.patches.lark_profile_v2

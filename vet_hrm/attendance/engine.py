@@ -4,12 +4,12 @@ rule is tested without a site.
 It reproduces the scoring of the Lark Base HRM (schedule 1.8, score matrix 1.9, punches 35, day and month totals 39.1
 and 39.3), with these changes decided for the move to the ERP:
 
-- Rows of the score matrix flagged `deducts_beyond_missed_time` (late or early without excuse, a forgotten punch, an
-  arrival in the "no credit" window) take more công than the time missed, which the Labour Code (Article 127) does not
-  allow in place of discipline. Under `PROPORTIONAL` (the default) a session with two or more valid punches is paid
-  for the time between its earliest and its latest punch inside the session, and a session with one punch gets the Base
-  forgotten-punch score within the monthly tolerance and nothing beyond it: a schedule boundary never stands in for a
-  missing punch. `BASE_MATRIX` keeps the Base scores and is chosen only once HR and the owner sign the matrix.
+- `BASE_MATRIX` (the default, signed off by the owner on 2026-12-22) keeps the Base scores: an arrival after the grace
+  (08:00 morning, 13:30 afternoon) and before the check-out window (09:30, 15:00) earns the session nothing even with an
+  approved late request, and a late or early session with an approved request earns 0.25. `PROPORTIONAL` is the lawful
+  alternative HR may choose: rows of the matrix flagged `deducts_beyond_missed_time` (Labour Code, Article 127) are
+  paid for the time between the session's earliest and latest punch, and a session with one punch gets the Base
+  forgotten-punch score within the monthly tolerance and nothing beyond it.
 - Only check-ins the employee made themselves at a certified location earn công; HR-typed and imported ones earn
   nothing (HR corrects through an approved request, which adds its own công). A punch on a Sunday earns nothing unless
   an approved request covers the day, nor does one outside the employment dates.
@@ -75,7 +75,7 @@ class Settings:
 	forgot_out_tolerance: int = 2
 	saturday_day_cap: float = 0.5
 	saturday_cap_from: date = SATURDAY_HALF_FROM
-	missed_time_rule: str = PROPORTIONAL
+	missed_time_rule: str = BASE_MATRIX
 
 
 @dataclass(frozen=True)
@@ -224,12 +224,30 @@ def _classify(punch: Punch, settings: Settings) -> tuple[date, float, str, str, 
 
 def check_of(moment: datetime, location_ok: bool, settings: Settings) -> tuple[str, str]:
 	"""The session and the verdict of one punch made at `moment`, as the engine reads it: "on_time", "late" (an arrival
-	after the time allowed), "early" (a leave before it) or "wrong_location". Only for what a person is told at once; the
-	day's công stays the engine's `compute`."""
+	after the time allowed), "early" (a leave before it), "no_credit" (a punch between the last arrival and the first
+	check-out of the session, which earns the session nothing under `BASE_MATRIX`) or "wrong_location". Only for what a
+	person is told at once; the day's công stays the engine's `compute`."""
 	_, _, session, kind, klass = _classify(Punch(moment, location_ok=location_ok), settings)
 	if klass == 0:
 		return session, "wrong_location"
+	if kind == KTC:
+		return session, "no_credit"
 	return session, "on_time" if klass == 1 else ("early" if kind == OUT else "late")
+
+
+def no_credit_window(moment: datetime, settings: Settings) -> tuple[str, int, int] | None:
+	"""(session, last minute of the day to arrive, first minute to check out) when a punch at `moment` earns its session
+	nothing, else None: the window between the arrival grace and the check-out grace of the session, under
+	`BASE_MATRIX` only. Minutes since midnight, so the last arrival of 08:00 is 480."""
+	day, _, session, kind, _ = _classify(Punch(moment), settings)
+	if kind != KTC:
+		return None
+	rows = schedule_on(day, settings)
+	return (
+		session,
+		round(required_hour(rows[(session, IN)].grace) * 60) - 1,
+		round(required_hour(rows[(session, OUT)].grace) * 60),
+	)
 
 
 def way_of(moment: datetime, settings: Settings) -> str:
