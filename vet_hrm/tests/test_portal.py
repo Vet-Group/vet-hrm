@@ -1,0 +1,105 @@
+"""The punch of the employee portal on a real site, through the same save the check-in card uses: fictional employees
+only, a made-up office (`open_ingress`). What is checked: the rules a person cannot get around (consent, the office's
+200 m, a left employee) and that the time of a punch is the server's. The other rules are in `tests/test_portal.py`."""
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import get_datetime, now_datetime
+
+from vet_hrm import checkin, lark_import, portal
+from vet_hrm.patches import checkin_setup
+from vet_hrm.tests.test_checkin import FAR, NEAR, ensure_company, make_employee, make_user, open_ingress
+
+
+class TestPortalPunch(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		ensure_company()
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.savepoint("portal_punch_test")
+		self.addCleanup(frappe.db.rollback, save_point="portal_punch_test")
+		self.addCleanup(frappe.set_user, "Administrator")
+		checkin_setup.execute()
+		self.me = make_employee("21")
+		self.other = make_employee("22")
+		self.staff = make_user("portal.staff@example.com", "Employee")
+		self.stranger = make_user("portal.other@example.com", "Employee")
+		self.bind(self.me, self.staff)
+		self.bind(self.other, self.stranger)
+		open_ingress(self)
+
+	def bind(self, employee: str, user: str) -> None:
+		frappe.db.set_value(
+			"Employee",
+			employee,
+			{
+				"user_id": user,
+				lark_import.CONFIRMED_USER: user,
+				lark_import.CONFIRMED: now_datetime(),
+			},
+		)
+		frappe.get_doc("User", user).add_roles("Employee")  # ERPNext removes Employee on User creation
+
+	def agree(self, user: str) -> None:
+		frappe.set_user(user)
+		checkin.give_consent(checkin.NOTICE_VERSION)
+
+	def count(self, employee: str) -> int:
+		return frappe.db.count("Employee Checkin", {"employee": employee})
+
+	def test_an_own_punch_inside_the_office_is_certified_and_the_server_sets_the_time(self):
+		self.agree(self.staff)
+		answer = portal.my_punch(*NEAR)
+		frappe.set_user("Administrator")
+		stored = frappe.db.get_value(
+			"Employee Checkin",
+			{"employee": self.me},
+			["time", "log_type", "custom_vet_source", "custom_vet_location_ok"],
+			as_dict=True,
+		)
+		self.assertEqual(
+			(stored.custom_vet_source, stored.custom_vet_location_ok, stored.log_type), ("self", 1, "IN")
+		)
+		self.assertLess(abs((get_datetime(stored.time) - now_datetime()).total_seconds()), 120)
+		self.assertTrue(answer["location_ok"])
+		self.assertEqual(answer["log_type"], "IN")
+
+	def test_a_second_punch_within_a_minute_is_refused_and_a_later_one_goes_out(self):
+		self.agree(self.staff)
+		portal.my_punch(*NEAR)
+		with self.assertRaisesRegex(frappe.ValidationError, "Đợi một phút"):
+			portal.my_punch(*NEAR)
+		self.assertEqual(self.count(self.me), 1)
+
+	def test_no_agreement_means_no_punch(self):
+		frappe.set_user(self.staff)
+		with self.assertRaises(frappe.PermissionError):
+			portal.my_punch(*NEAR)
+		self.assertEqual(self.count(self.me), 0)
+
+	def test_outside_the_office_is_refused_and_leaves_no_row(self):
+		self.agree(self.staff)
+		with self.assertRaises(frappe.ValidationError):
+			portal.my_punch(*FAR)
+		self.assertEqual(self.count(self.me), 0)
+
+	def test_a_left_employee_cannot_punch(self):
+		self.agree(self.staff)
+		frappe.db.set_value("Employee", self.me, {"status": "Left", "relieving_date": "2026-11-30"})
+		with self.assertRaises(frappe.PermissionError):
+			portal.my_punch(*NEAR)
+		self.assertEqual(self.count(self.me), 0)
+
+	def test_a_second_user_reads_only_their_own_home(self):
+		self.agree(self.staff)
+		portal.my_punch(*NEAR)
+		frappe.set_user(self.stranger)
+		home = portal.my_home()
+		self.assertTrue(home["employee"])
+		self.assertEqual(home["cards"]["punches"], 0)
+		self.assertEqual(home["checkin"]["punches"], [])
+		self.assertEqual(portal.my_workday(str(now_datetime())[:7])["totals"], None)
+		self.assertEqual(self.count(self.me), 1)

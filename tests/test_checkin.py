@@ -68,5 +68,9 @@ def test_the_consent_notice_names_the_recipients_and_the_consequence_of_refusing
 
 def test_the_consent_page_posts_the_agreement_and_links_on_to_the_app():
 	page = (SOURCE.parent / "www" / "dong-y-cham-cong.html").read_text(encoding="utf-8")
-	assert "/api/method/vet_hrm.checkin.give_consent" in page and 'href="/hrms"' in page
+	assert (
+		"/api/method/vet_hrm.checkin.give_consent" in page
+		and 'href="/hr/my/home"' in page
+		and "/hrms" not in page
+	)
 	assert 'CONSENT_PAGE = "/dong-y-cham-cong"' in SOURCE.read_text(encoding="utf-8")

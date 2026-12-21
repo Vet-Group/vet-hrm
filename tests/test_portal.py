@@ -1,0 +1,379 @@
+"""Pure checks of the employee portal (`vet_hrm.portal`): no method takes an Employee or a time, every read is filtered on
+the session user's own Employee, an account without one (a left employee included) reads and punches nothing, and the
+punch refuses what it must before it writes. `frappe` is replaced by a recorder, so these run without a site; the
+refusals of the office (200 m) and the stored certificate are checked on a real site in `vet_hrm/tests/test_portal.py`."""
+
+import ast
+import importlib
+import inspect
+import sys
+import types
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+OWN = "EMP-0001"
+NOW = datetime(2027, 1, 4, 9, 30, 0)
+SOURCE = Path(__file__).parents[1] / "vet_hrm"
+
+
+class _Row(dict):
+	__getattr__ = dict.get  # like frappe._dict: a missing key is None
+
+
+_LEAVE_TYPE = types.SimpleNamespace(
+	name="Nghỉ phép (≤ 3 ngày)",
+	disabled=0,
+	target_doctype="Leave Application",
+	leave_type="Phép năm",
+	counts_as_workday=0,
+	cong_per_shift=None,
+)
+
+
+class _Frappe(types.ModuleType):
+	class ValidationError(Exception):
+		pass
+
+	class PermissionError(Exception):
+		pass
+
+	def __init__(self):
+		super().__init__("frappe")
+		self.calls = []
+		self.lookups = []
+		self.types = {"Nghỉ phép (≤ 3 ngày)": _LEAVE_TYPE}
+		self.rows = {}
+		self.inserted = []
+		self.consent = "v1"
+		self.status = "Active"
+		self.opened = True
+		self.insert_error = None
+		self.session = types.SimpleNamespace(user="own@example.test")
+		self.local = types.SimpleNamespace(response_headers={})
+		self.db = types.SimpleNamespace(
+			get_value=self._get_value, get_single_value=lambda doctype, field: int(self.opened)
+		)
+
+	def whitelist(self, **kwargs):
+		def decorate(function):
+			function.whitelisted_methods = kwargs["methods"]
+			return function
+
+		return decorate
+
+	def _(self, text):
+		return text
+
+	def throw(self, message, exc=None):
+		raise (exc or self.ValidationError)(message)
+
+	def get_meta(self, doctype):
+		return types.SimpleNamespace(has_field=lambda field: True)
+
+	def _get_value(self, doctype, name, field=None, as_dict=False):
+		self.lookups.append((doctype, name))
+		if doctype == "VET Request Type":
+			return self.types.get(name)
+		if doctype == "VET Checkin Consent":
+			return self.consent
+		if doctype == "Employee":
+			return self.status
+		if doctype == "Employee Checkin":
+			return _Row(time=NOW, log_type="IN", custom_vet_location_ok=1, custom_vet_distance_m=33)
+		return None
+
+	def _read(self, doctype, kwargs):
+		self.calls.append((doctype, kwargs))
+		rows = [_Row(row) for row in self.rows.get(doctype, [])]
+		return [row[kwargs["pluck"]] for row in rows] if kwargs.get("pluck") else rows
+
+	def get_list(self, doctype, **kwargs):
+		return self._read(doctype, kwargs)
+
+	def get_all(self, doctype, **kwargs):
+		return self._read(doctype, kwargs)
+
+	def get_doc(self, values):
+		fake = self
+
+		class Doc(_Row):
+			name = "CHK-1"
+
+			def insert(self):
+				if fake.insert_error:
+					raise fake.insert_error
+				fake.inserted.append(dict(self))
+				return self
+
+		return Doc(values)
+
+
+def _install(monkeypatch, name, module):
+	monkeypatch.setitem(sys.modules, name, module)
+	parent, _, child = name.rpartition(".")
+	if parent.startswith("vet_hrm") and parent in sys.modules:
+		monkeypatch.setattr(sys.modules[parent], child, module, raising=False)
+
+
+@pytest.fixture
+def portal(monkeypatch):
+	fake = _Frappe()
+	fake.employee = OWN
+	utils = types.ModuleType("frappe.utils")
+	utils.flt = lambda value, *_: float(value or 0)
+	utils.cint = lambda value: int(value or 0)
+	utils.nowdate = lambda: str(NOW.date())
+	utils.now_datetime = lambda: NOW
+	utils.getdate = lambda value: value.date() if isinstance(value, datetime) else value
+	utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(value)
+	fake.utils = utils
+	logged = types.ModuleType("frappe.core.doctype.access_log.access_log")
+	logged.make_access_log = lambda **kwargs: None
+	identity = types.ModuleType("vet_hrm.identity")
+	identity.employee_of = lambda user: fake.employee
+	checkin = types.ModuleType("vet_hrm.checkin")
+	checkin.CONSENT, checkin.NOTICE_VERSION, checkin.NOTICE, checkin.MOBILE = (
+		"VET Checkin Consent",
+		"v1",
+		"notice",
+		"allow_employee_checkin_from_mobile_app",
+	)
+	checkin.ingress_problems = lambda: []
+	workday = types.ModuleType("vet_hrm.attendance.workday")
+	workday.DOCTYPE = "VET Monthly Workday"
+	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
+	service = types.ModuleType("vet_hrm.requests.self_service")
+	service.MAX_ROWS = 200
+	service._annual_leave = lambda employee: 5.5
+	api = types.ModuleType("vet_hrm.requests.api")
+	api._holidays = lambda employee, start, end: set()
+	late = types.ModuleType("vet_hrm.late_early_leave")
+	late.DAY = 0.25
+	leave = types.ModuleType("hrms.hr.doctype.leave_application.leave_application")
+	leave.get_leave_details = lambda employee, date: {"leave_allocation": {}}
+	stubs = {
+		"frappe": fake,
+		"frappe.utils": utils,
+		"frappe.core": types.ModuleType("frappe.core"),
+		"frappe.core.doctype": types.ModuleType("frappe.core.doctype"),
+		"frappe.core.doctype.access_log": types.ModuleType("frappe.core.doctype.access_log"),
+		"frappe.core.doctype.access_log.access_log": logged,
+		"hrms": types.ModuleType("hrms"),
+		"hrms.hr": types.ModuleType("hrms.hr"),
+		"hrms.hr.doctype": types.ModuleType("hrms.hr.doctype"),
+		"hrms.hr.doctype.leave_application": types.ModuleType("hrms.hr.doctype.leave_application"),
+		"hrms.hr.doctype.leave_application.leave_application": leave,
+		"vet_hrm.identity": identity,
+		"vet_hrm.checkin": checkin,
+		"vet_hrm.attendance.workday": workday,
+		"vet_hrm.requests.self_service": service,
+		"vet_hrm.requests.api": api,
+		"vet_hrm.late_early_leave": late,
+	}
+	import vet_hrm
+
+	for name, module in stubs.items():
+		_install(monkeypatch, name, module)
+	for name in ("vet_hrm.self_2026", "vet_hrm.errors", "vet_hrm.portal"):
+		monkeypatch.delitem(sys.modules, name, raising=False)
+	for name in ("self_2026", "errors", "portal"):
+		monkeypatch.delattr(vet_hrm, name, raising=False)
+	module = importlib.import_module("vet_hrm.portal")
+	fake.workday_settings = workday
+	yield module, fake
+	for name in ("vet_hrm.self_2026", "vet_hrm.errors", "vet_hrm.portal"):
+		sys.modules.pop(name, None)
+
+
+def _whitelisted(module) -> dict:
+	return {
+		name: function
+		for name, function in vars(module).items()
+		if inspect.isfunction(function) and hasattr(function, "whitelisted_methods")
+	}
+
+
+def test_no_my_method_of_any_module_takes_an_employee_or_a_time():
+	"""Read from the source, so a method added to any module is checked without being imported."""
+	found = []
+	for path in SOURCE.rglob("*.py"):
+		if "tests" in path.parts:
+			continue
+		for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+			if isinstance(node, ast.FunctionDef) and node.name.startswith("my_"):
+				arguments = {arg.arg for arg in node.args.args + node.args.kwonlyargs}
+				assert not arguments & {"employee", "employee_name", "user", "time", "log_type"}, (
+					path,
+					node.name,
+				)
+				found.append(node.name)
+	assert {"my_home", "my_punch", "my_workday", "my_leave", "my_request_preview", "my_requests"} <= set(
+		found
+	)
+
+
+def test_every_method_names_its_verb_and_only_the_punch_writes(portal):
+	module, _ = portal
+	methods = _whitelisted(module)
+	assert set(methods) == {"my_home", "my_punch", "my_workday", "my_leave", "my_request_preview"}
+	for name, method in methods.items():
+		assert method.whitelisted_methods == (["POST"] if name == "my_punch" else ["GET"]), name
+
+
+def test_the_punch_takes_a_position_and_nothing_else(portal):
+	module, _ = portal
+	assert list(inspect.signature(module.my_punch).parameters) == ["latitude", "longitude"]
+
+
+def _call(module, name):
+	arguments = {
+		"my_workday": ["2027-01"],
+		"my_punch": [10.0, 100.0],
+		"my_request_preview": ["Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-04 23:59:59"],
+	}
+	return getattr(module, name)(*arguments.get(name, []))
+
+
+def test_no_answer_is_cached(portal):
+	module, fake = portal
+	fake.rows = {"Employee Checkin": []}
+	for name in ("my_home", "my_workday", "my_leave", "my_request_preview"):
+		fake.local.response_headers.clear()
+		_call(module, name)
+		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
+	fake.employee = None
+	for name in ("my_home", "my_workday", "my_leave", "my_request_preview", "my_punch"):
+		fake.local.response_headers.clear()
+		try:
+			_call(module, name)
+		except fake.PermissionError:
+			pass
+		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
+
+
+def test_an_account_without_an_employee_reads_and_writes_nothing(portal):
+	module, fake = portal
+	fake.employee = None  # a left employee has none either (`identity.employee_of`)
+	fake.rows = {"Employee Checkin": [{"time": NOW}], "VET Monthly Workday": [{"month": "2027-01"}]}
+	for name in ("my_home", "my_workday", "my_leave", "my_request_preview"):
+		assert _call(module, name)["employee"] is False, name
+	with pytest.raises(fake.PermissionError):
+		module.my_punch(10.0, 100.0)
+	assert fake.calls == [] and fake.lookups == [] and fake.inserted == []
+
+
+def test_every_read_of_a_person_is_filtered_on_the_own_employee(portal):
+	module, fake = portal
+	fake.rows = {
+		"Employee Checkin": [{"time": NOW, "log_type": "IN", "custom_vet_location_ok": 1}],
+		"VET Monthly Workday": [{"month": "2027-01"}],
+		"Leave Allocation": [],
+	}
+	for name in ("my_home", "my_workday", "my_leave"):
+		_call(module, name)
+	person_records = {"Employee Checkin", "VET Monthly Workday", "VET HR Request", "VET Salary Advance"}
+	assert person_records <= {doctype for doctype, _ in fake.calls}
+	for doctype, kwargs in fake.calls:
+		if doctype not in person_records:
+			continue
+		filters = kwargs["filters"]
+		if isinstance(filters, list):  # a list of triples: ["employee", "=", OWN] and the day's bounds
+			assert ["employee", "=", OWN] in filters, doctype
+		else:
+			assert filters["employee"] == OWN, doctype
+	# What is read by name or by a pair of keys: the own consent and status, the own month.
+	for doctype, key in fake.lookups:
+		assert key == OWN or (isinstance(key, dict) and key["employee"] == OWN), (doctype, key)
+
+
+def test_the_month_is_year_month(portal):
+	module, _ = portal
+	for bad in ("2027-13", "2027", "20270101", "2027-1", "'; drop"):
+		with pytest.raises(Exception, match="YYYY-MM"):
+			module.my_workday(bad)
+
+
+def test_the_punch_is_refused_without_consent_before_anything_is_written(portal):
+	module, fake = portal
+	fake.consent = None
+	with pytest.raises(fake.PermissionError):
+		module.my_punch(10.0, 100.0)
+	assert fake.inserted == []
+
+
+def test_the_punch_is_refused_for_an_employee_who_is_not_active(portal):
+	module, fake = portal
+	fake.status = "Left"
+	with pytest.raises(fake.PermissionError):
+		module.my_punch(10.0, 100.0)
+	assert fake.inserted == []
+
+
+def test_the_punch_is_refused_while_punching_is_closed(portal, monkeypatch):
+	module, fake = portal
+	monkeypatch.setattr(sys.modules["vet_hrm.checkin"], "ingress_problems", lambda: ["no office"])
+	with pytest.raises(fake.PermissionError):
+		module.my_punch(10.0, 100.0)
+	fake.opened = False
+	monkeypatch.setattr(sys.modules["vet_hrm.checkin"], "ingress_problems", lambda: [])
+	with pytest.raises(fake.PermissionError):
+		module.my_punch(10.0, 100.0)
+	assert fake.inserted == []
+
+
+@pytest.mark.parametrize(
+	"position", [(float("nan"), 100.0), (91.0, 100.0), (10.0, 181.0), (0.0, 0.0), (float("inf"), 1.0)]
+)
+def test_a_position_that_is_not_one_is_refused(portal, position):
+	module, fake = portal
+	with pytest.raises(fake.ValidationError):
+		module.my_punch(*position)
+	assert fake.inserted == []
+
+
+def test_a_double_tap_is_refused_and_the_way_follows_the_last_punch(portal):
+	module, fake = portal
+	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 9, 29, 30), "log_type": "IN"}]}
+	with pytest.raises(fake.ValidationError):
+		module.my_punch(10.0, 100.0)
+	assert fake.inserted == []
+	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 8, 0, 0), "log_type": "IN"}]}
+	module.my_punch(10.0, 100.0)
+	assert fake.inserted[-1]["log_type"] == "OUT"
+	fake.rows = {"Employee Checkin": []}
+	module.my_punch(10.0, 100.0)
+	assert fake.inserted[-1]["log_type"] == "IN"
+
+
+def test_the_stored_punch_is_the_own_employee_at_the_server_time(portal):
+	module, fake = portal
+	module.my_punch(10.0, 100.0)
+	[row] = fake.inserted
+	assert (row["employee"], row["time"], row["latitude"], row["longitude"]) == (OWN, NOW, 10.0, 100.0)
+	assert set(row) == {"doctype", "employee", "log_type", "time", "latitude", "longitude"}
+
+
+def test_a_failure_of_the_save_carries_no_message_and_no_chained_error(portal):
+	module, fake = portal
+
+	fake.insert_error = RuntimeError("position 10.0, 100.0 of EMP-0001")
+	with pytest.raises(Exception) as caught:
+		module.my_punch(10.0, 100.0)
+	assert "100.0" not in str(caught.value)
+	assert caught.value.__suppress_context__ is True and type(caught.value).__name__ == "VetHrmError"
+
+
+def test_the_request_preview_counts_the_workdays_and_the_leave_it_would_take(portal):
+	module, _ = portal
+	# Monday 2027-01-04 to Wednesday 2027-01-06: three working days.
+	answer = module.my_request_preview(
+		"Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-06 23:59:59", "Cả ngày"
+	)
+	assert (answer["cong"], answer["leave_days"]) == (3.0, 3.0)
+	# A Sunday adds nothing.
+	answer = module.my_request_preview(
+		"Nghỉ phép (≤ 3 ngày)", "2027-01-03 00:00:00", "2027-01-04 23:59:59", "Cả ngày"
+	)
+	assert (answer["cong"], answer["leave_days"]) == (1.0, 1.0)
