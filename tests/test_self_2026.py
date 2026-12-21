@@ -131,6 +131,21 @@ def test_no_answer_is_cached(own):
 		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
 
 
+def test_a_failure_carries_no_message_and_no_chained_error(own, monkeypatch):
+	module, fake = own
+
+	def fail(doctype, kwargs):
+		raise RuntimeError("amount 98765.5 of EMP-0001")
+
+	monkeypatch.setattr(fake, "_read", fail)
+	for name in METHODS:
+		with pytest.raises(Exception) as caught:
+			_call(module, name)
+		error = caught.value
+		assert "98765" not in str(error), name
+		assert error.__suppress_context__ is True and type(error).__name__ == "VetHrmError", name
+
+
 def test_an_account_without_an_employee_reads_nothing(own):
 	module, fake = own
 	fake.employee = None
@@ -263,9 +278,9 @@ def test_the_two_payslips_of_a_month_are_side_by_side_and_each_read_is_logged(ow
 	march, february = answer["months"]
 	assert march["lark"]["paid"] == 1500.0
 	assert march["erp"][0]["net"] == 1600.0
-	assert march["erp"][0]["earnings"] == [{"component": "Base", "amount": 2000.0}]
-	assert march["erp"][0]["deductions"] == [{"component": "Insurance", "amount": 400.0}]
-	assert march["erp"][0]["memo"] == [{"component": "Employer share", "amount": 300.0}]
+	assert march["erp"][0]["earnings"] == [{"label": "Base", "amount": 2000.0}]
+	assert march["erp"][0]["deductions"] == [{"label": "Insurance", "amount": 400.0}]
+	assert march["erp"][0]["memo"] == [{"label": "Employer share", "amount": 300.0}]
 	assert february["lark"] is None and len(february["erp"]) == 1
 	assert [(log["doctype"], log["document"]) for log in fake.logs] == [
 		("VET Lark Payslip", OWN),

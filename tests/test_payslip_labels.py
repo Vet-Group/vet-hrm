@@ -20,12 +20,14 @@ def test_every_column_of_the_base_has_a_label_and_a_known_unit():
 
 def test_a_label_is_written_once_per_table():
 	for table in P.SOURCE_TITLES:
-		labels = [P.LINES[column][0] for source, column in _columns() if source == table]
+		labels = [
+			P.LINES[column][0] for source, column in _columns() if source == table and P.LINES[column][0]
+		]
 		assert len(labels) == len(set(labels)), table
 
 
 def test_the_labels_are_vietnamese_without_the_prefix_of_the_base():
-	for label, _ in P.LINES.values():
+	for label, _ in (line for line in P.LINES.values() if line[0]):
 		assert label == label.strip() and label[0].isupper()
 		assert not re.match(r"^\d[A-Z]_", label)
 
@@ -73,3 +75,24 @@ def test_a_column_the_base_gained_shows_nothing_until_it_has_a_label():
 def test_a_single_part_of_table_39_5_is_not_called_a_part():
 	lines = [{"source": "39.5#1", "line": "4F_CTL-Công tính lương cho NS", "value": 12.0}]
 	assert [section["title"] for section in P.sections(lines)] == ["Tháng đổi dòng lương"]
+
+
+MARKERS = re.compile(r"nhập tay|tự động|số dán|paste|manual|auto|chốt|\(nhập|\(số", re.IGNORECASE)
+
+
+def test_staff_never_see_a_helper_marker_of_the_base():
+	assert [label for label, _ in P.LINES.values() if label and MARKERS.search(label)] == []
+	# The auto, manual and pasted twins and the freezes of HR are internal: a payslip shows none of them.
+	hidden = [column for column, (label, _) in P.LINES.items() if label is None]
+	assert len(hidden) >= 10
+	lines = [{"source": "41", "line": column, "value": 1.0} for column in hidden if "THỰC NHẬN 1" in column]
+	assert P.sections(lines) == []
+
+
+def test_a_value_that_is_a_marker_text_is_not_shown():
+	lines = [
+		{"source": "41", "line": P.PAID[1], "value": "HR đã chốt"},
+		{"source": "41", "line": "4F_CĐ2-Đoàn phí (1%)", "value": True},
+		{"source": "41", "line": "4M_Truy thu (nếu có)", "value": 5.0},
+	]
+	assert [row["label"] for section in P.sections(lines) for row in section["lines"]] == ["Truy thu"]

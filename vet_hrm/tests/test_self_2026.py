@@ -5,6 +5,7 @@ back to a savepoint."""
 
 import frappe
 
+from vet_hrm import payslip_labels, setup
 from vet_hrm import self_2026 as mine
 from vet_hrm.attendance import workday
 from vet_hrm.tests.fake_pay import fake_amount
@@ -132,6 +133,12 @@ class TestSelf2026(RequestsCase):
 		before = self.logged(self.hr)
 		self.assertEqual(self.as_user(HR, mine.payslips)["months"], [])  # HR's own Employee has no payslip
 		self.assertEqual(self.logged(self.hr), before)
+
+	def test_every_salary_component_has_a_readable_label(self):
+		self.assertEqual(
+			[row[0] for row in setup.SALARY_COMPONENTS if row[0] not in payslip_labels.COMPONENTS], []
+		)
+		self.assertEqual(set(payslip_labels.COMPONENTS) - {row[0] for row in setup.SALARY_COMPONENTS}, set())
 
 	def test_hr_keeps_its_own_access_and_staff_gain_none(self):
 		self.assertTrue(frappe.has_permission(mine.LARK_PAYSLIP, "read", user=HR))

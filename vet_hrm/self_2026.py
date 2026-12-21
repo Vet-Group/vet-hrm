@@ -16,6 +16,7 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.utils import flt, nowdate
 
 from vet_hrm import payslip_labels
+from vet_hrm.errors import safe_error
 from vet_hrm.identity import employee_of
 
 YEAR = 2026
@@ -64,6 +65,15 @@ def _own() -> str | None:
 	return employee_of(frappe.session.user)
 
 
+def _safe(compute, *args):
+	"""`compute(*args)`, its failure reported without a message or locals: the pay and day rows are only in the frames
+	of `compute`, and a traceback logged with its locals must never carry them."""
+	try:
+		return compute(*args)
+	except Exception as error:
+		raise safe_error(error) from None
+
+
 def _day(value) -> str | None:
 	return str(value)[:10] if value else None
 
@@ -105,7 +115,7 @@ def workdays() -> dict:
 	employee = _own()
 	if not employee:
 		return {"employee": False, "year": YEAR, "rows": []}
-	return {"employee": True, "year": YEAR, "rows": _workday_rows(employee)}
+	return {"employee": True, "year": YEAR, "rows": _safe(_workday_rows, employee)}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -113,7 +123,10 @@ def workday_month(month: str) -> dict:
 	"""The session user's own totals and day rows of one month `YYYY-MM` of 2026; `found` is false when ERP has none."""
 	if not MONTH.fullmatch(month or ""):
 		frappe.throw(_("The month is written YYYY-MM, in {0}.").format(YEAR), frappe.ValidationError)
-	employee = _own()
+	return _safe(_workday_month, _own(), month)
+
+
+def _workday_month(employee: str | None, month: str) -> dict:
 	rows = _workday_rows(employee, month) if employee else []
 	if not rows:
 		return {"employee": bool(employee), "found": False, "month": month, "totals": None, "days": []}
@@ -171,6 +184,10 @@ def requests_and_leave() -> dict:
 	employee = _own()
 	if not employee:
 		return {"employee": False, "year": YEAR, "balances": [], "requests": [], "leaves": []}
+	return _safe(_requests_and_leave, employee)
+
+
+def _requests_and_leave(employee: str) -> dict:
 	requests = frappe.get_list(
 		REQUEST,
 		filters={"employee": employee, "start_at": ["between", [FIRST_DAY, f"{LAST_DAY} 23:59:59"]]},
@@ -252,7 +269,10 @@ def _lark_slips(employee: str) -> dict[str, dict]:
 def _components(details: list, slip: str, table: str | None) -> list[dict]:
 	"""The rows of one table of a slip; `table` None: its memo rows (shown on the slip, out of its totals)."""
 	return [
-		{"component": row.salary_component, "amount": flt(row.amount)}
+		{
+			"label": payslip_labels.COMPONENTS.get(row.salary_component, row.salary_component),
+			"amount": flt(row.amount),
+		}
 		for row in details
 		if row.parent == slip
 		and bool(row.do_not_include_in_total or row.statistical_component) == (table is None)
@@ -320,6 +340,10 @@ def payslips() -> dict:
 	employee = _own()
 	if not employee:
 		return {"employee": False, "year": YEAR, "erp_ready": False, "months": []}
+	return _safe(_payslips, employee)
+
+
+def _payslips(employee: str) -> dict:
 	lark = _lark_slips(employee)
 	erp = _erp_slips(employee)
 	if lark:

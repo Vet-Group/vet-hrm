@@ -138,7 +138,7 @@ function Components({ title, rows }: { title: string; rows: ErpPayslip['earnings
       <h4 className="m-0 text-[12.5px] font-medium text-muted">{title}</h4>
       <dl className="m-0 flex flex-col">
         {rows.map((row, index) => (
-          <Row key={`${row.component}-${index}`} label={row.component} value={formatVnd(row.amount)} />
+          <Row key={`${row.label}-${index}`} label={row.label} value={formatVnd(row.amount)} />
         ))}
       </dl>
     </section>
