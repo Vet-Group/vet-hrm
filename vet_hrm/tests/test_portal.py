@@ -9,6 +9,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import get_datetime, now_datetime
 
 from vet_hrm import checkin, portal
+from vet_hrm.attendance import engine, workday
 from vet_hrm.patches import checkin_setup
 from vet_hrm.tests.test_checkin import (
 	FAR,
@@ -62,12 +63,12 @@ class TestPortalPunch(IntegrationTestCase):
 			["time", "log_type", "custom_vet_source", "custom_vet_location_ok"],
 			as_dict=True,
 		)
-		self.assertEqual(
-			(stored.custom_vet_source, stored.custom_vet_location_ok, stored.log_type), ("self", 1, "IN")
-		)
+		self.assertEqual((stored.custom_vet_source, stored.custom_vet_location_ok), ("self", 1))
+		# The way is the engine's reading of the time, not a label of the client or of the clock of the test.
+		self.assertEqual(stored.log_type, engine.way_of(get_datetime(stored.time), workday.settings()))
 		self.assertLess(abs((get_datetime(stored.time) - now_datetime()).total_seconds()), 120)
 		self.assertTrue(answer["location_ok"])
-		self.assertEqual(answer["log_type"], "IN")
+		self.assertEqual(answer["log_type"], stored.log_type)
 
 	def test_a_second_punch_within_a_minute_is_refused_and_a_later_one_goes_out(self):
 		self.agree(self.staff)
@@ -134,5 +135,5 @@ class TestPortalPunch(IntegrationTestCase):
 			portal.my_punch(*NEAR)
 		# Another person is not held back by the first one's taps.
 		self.agree(self.stranger)
-		with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
-			portal.my_punch(*FAR)
+		portal.my_punch(*NEAR)
+		self.assertEqual(self.count(self.other), 1)

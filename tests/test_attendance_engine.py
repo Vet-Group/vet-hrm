@@ -447,15 +447,24 @@ def test_check_of_names_the_session_and_the_verdict_of_one_punch(clock, location
 	assert E.check_of(datetime(2027, 1, 18, hour, minute), location_ok, LAWFUL) == expected
 
 
-@pytest.mark.parametrize("clock", ["06:50", "07:20", "07:45", "11:45", "13:10", "16:00", "16:40", "18:00"])
-def test_way_of_agrees_with_the_verdict_of_check_of(clock):
-	"""A punch is labelled out exactly when the engine calls it an early leave or reads it as a leave on time."""
+@pytest.mark.parametrize(
+	("day", "clock", "way"),
+	[
+		(18, "00:00", E.IN),
+		(18, "09:29", E.IN),
+		(18, "09:30", E.OUT),  # Monday: the mid-morning window is read as a leave
+		(18, "12:29", E.OUT),
+		(18, "12:30", E.IN),
+		(18, "14:59", E.IN),
+		(18, "15:00", E.OUT),
+		(23, "09:30", E.OUT),  # Saturday: no afternoon, the morning leave stays out to the end of the day
+		(23, "23:00", E.OUT),
+	],
+)
+def test_way_of_reads_a_punch_by_its_time_and_agrees_with_check_of(day, clock, way):
 	hour, minute = (int(part) for part in clock.split(":"))
-	moment = datetime(2027, 1, 18, hour, minute)
-	way = E.way_of(moment, LAWFUL)
-	assert way in (E.IN, E.OUT)
-	assert E._classify(E.Punch(moment, location_ok=True), LAWFUL)[3] == E.OUT or way == E.IN
-	if E.check_of(moment, True, LAWFUL)[1] == "early":
-		assert way == E.OUT
-	if E.check_of(moment, True, LAWFUL)[1] == "late":
-		assert way == E.IN
+	moment = datetime(2027, 1, day, hour, minute)
+	assert E.way_of(moment, LAWFUL) == way
+	verdict = E.check_of(moment, True, LAWFUL)[1]
+	assert verdict != "early" or way == E.OUT  # an early leave is never labelled an arrival
+	assert verdict != "late" or way == E.IN

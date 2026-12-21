@@ -74,3 +74,11 @@ def test_the_consent_page_posts_the_agreement_and_links_on_to_the_app():
 		and "/hrms" not in page
 	)
 	assert 'CONSENT_PAGE = "/dong-y-cham-cong"' in SOURCE.read_text(encoding="utf-8")
+
+
+def test_checkin_does_not_import_identity_at_module_level():
+	"""identity reaches lark_import, which reaches setup, which imports checkin: a top-level import is a cycle."""
+	module = ast.parse(SOURCE.read_text(encoding="utf-8"))
+	for node in module.body:
+		if isinstance(node, ast.ImportFrom) and node.module == "vet_hrm":
+			assert "identity" not in {alias.name for alias in node.names}

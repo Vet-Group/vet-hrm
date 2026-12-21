@@ -387,7 +387,7 @@ class TestStaffPunch(IntegrationTestCase):
 		self.hr = make_user("checkin.hr@example.com", "HR User", "Employee")
 		self.hr_manager = make_user("checkin.manager@example.com", "HR Manager", "Employee")
 		self.boss = make_employee("13")
-		frappe.db.set_value("Employee", self.boss, "user_id", self.hr_manager)
+		bind_user(self.boss, self.hr_manager)
 		bind_user(self.me, self.staff)
 		# ERPNext removes Employee on User creation until an Employee is linked.
 		frappe.get_doc("User", self.staff).add_roles("Employee")
@@ -451,22 +451,13 @@ class TestStaffPunch(IntegrationTestCase):
 		stranger = make_user("checkin.unconfirmed@example.com", "Employee")
 		person = make_employee("14")
 		frappe.db.set_value("Employee", person, "user_id", stranger)  # set by hand, never confirmed
-		# The agreement of this employee exists (given by someone else's hand), so only the binding is in question.
-		frappe.get_doc(
-			{
-				"doctype": checkin.CONSENT,
-				"employee": person,
-				"user": stranger,
-				"notice_version": checkin.NOTICE_VERSION,
-				"consented_on": now_datetime(),
-			}
-		).insert(ignore_permissions=True)
+		open_ingress(self)
 		frappe.get_doc("User", stranger).add_roles("Employee")
 		frappe.set_user(stranger)
 		self.assertFalse(checkin.consent_notice()["given"])
 		with self.assertRaises(frappe.PermissionError):
 			checkin.give_consent(checkin.NOTICE_VERSION)
-		with self.assertRaises(frappe.PermissionError):
+		with self.assertRaisesRegex(frappe.PermissionError, "chính mình"):
 			self.punch(person)
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.count("Employee Checkin", {"employee": person}), 0)

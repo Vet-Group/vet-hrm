@@ -66,7 +66,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const punch = useMutation<{ latitude: number; longitude: number }, PunchAnswer>(PORTAL_METHOD.punch)
   const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
-  const ready = Boolean(checkin?.open && checkin.consent)
+  const ready = Boolean(checkin?.active && checkin.open && checkin.consent)
   const [lat, lng] = [fence?.lat, fence?.lng]
 
   useEffect(() => {
