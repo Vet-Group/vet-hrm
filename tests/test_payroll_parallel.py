@@ -108,3 +108,14 @@ def test_overtime_over_the_legal_limit_counts_with_the_exempt_part():
 	part = erp["TC"] // 2
 	erp["TC"], erp["TCVG"] = part, lark[R.OVERTIME] - part
 	assert [row["line"] for row in R.compare_slip(lark, erp, gross) if row["differs"]] == []
+
+
+def test_a_clawback_only_one_side_holds_shows_in_the_net():
+	lark, erp, gross = _month_of_the_base(random.Random(9))
+	lark[R.CLAWBACK] = fake.amount(random.Random(10))
+	assert {row["line"] for row in R.compare_slip(lark, erp, gross) if row["differs"]} == {
+		R.CLAWBACK_LINE,
+		R.NET_LINE,
+	}
+	erp[R.CLAWBACK_LINE] = lark[R.CLAWBACK]
+	assert [row["line"] for row in R.compare_slip(lark, erp, gross) if row["differs"]] == []

@@ -376,7 +376,7 @@ def _new_ls_days(person, start) -> float:
 def _past_structure(slip, structure: str) -> None:
 	"""Make hrms compute `slip` on `structure`, the structure of its own rule period. hrms takes a slip's structure from
 	the latest salary row, and every row points at the structure of the first verified period (January 2027), whose
-	formulas carry another period's caps and tax rules. shortcut: this replaces two methods of the slip object, pinned
+	formulas carry another period's caps and tax rules. shortcut: this replaces three methods of the slip object, pinned
 	to hrms v16.61.0 (a bench test fails when they change); a salary row per rule period would need the import to split
 	every row at 2026-07-01."""
 
@@ -404,8 +404,18 @@ def _past_structure(slip, structure: str) -> None:
 				)
 			)
 
+	def get_ssa_doc():
+		# The row's own structure drives the formulas hrms evaluates: lend it the period's structure, uncached and unsaved.
+		if not getattr(slip, "_ssa_doc", None):
+			if not hasattr(slip, "_salary_structure_assignment"):
+				slip.set_salary_structure_assignment()
+			slip._ssa_doc = frappe.get_doc(ASSIGNMENT, slip._salary_structure_assignment.name)
+			slip._ssa_doc.salary_structure = structure
+		return slip._ssa_doc
+
 	slip.check_sal_struct = check_sal_struct
 	slip.set_salary_structure_assignment = set_salary_structure_assignment
+	slip._get_ssa_doc = get_ssa_doc
 
 
 def _submit_past(slip, problems: dict) -> None:
@@ -413,6 +423,8 @@ def _submit_past(slip, problems: dict) -> None:
 	the draft is dropped and the employee listed. `via_payroll_entry` keeps hrms from e-mailing the slip."""
 	if slip.net_pay < 0:
 		frappe.delete_doc(SLIP, slip.name, force=True, ignore_permissions=True)
+		# The log of a deleted document keeps its whole JSON, pay included, past the pay level.
+		frappe.db.delete("Deleted Document", {"deleted_doctype": SLIP, "deleted_name": slip.name})
 		problems.setdefault("negative_net_pay", []).append(slip.employee)
 		return
 	flag = frappe.flags.via_payroll_entry

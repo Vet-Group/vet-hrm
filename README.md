@@ -294,7 +294,8 @@ the staff; the slips are a trial computation to reconcile in 2027. `vet_hrm/payr
 
 - Dry-run by default (rolled back). `apply: 1` needs site config `vet_hrm_payroll_parallel_allowed`, a clean
   `vet_hrm.access.inventory` of the same day and `confirm` = the site name. A month run again has its slips cancelled
-  and made again (only slips of this run: flagged, no Payroll Entry). One run at a time (a file lock).
+  and made again (only slips of this run: flagged, no Payroll Entry). A rerun keeps the locked workdays of the month and
+  refreshes the inputs and the slips; the cancelled slips of earlier runs stay as history. One run at a time (a file lock).
 - Slips are submitted at once with no Payroll Entry: no accrual Journal Entry, GL Entry or Payment Entry, no
   notification, ToDo or e-mail, no publish or confirm step, no bank file, no MISA export. The month (`VET Payroll Month`,
   `parallel` = 1) ends as `Closed by Lark`. This does not depend on when the books open.

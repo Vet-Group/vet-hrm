@@ -8,7 +8,7 @@ import functools
 
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-from frappe.utils import flt, getdate
+from frappe.utils import cint, flt, getdate
 from hrms.payroll.utils import get_component_eval_context
 from vet_erp.contract.guards import save_guard
 
@@ -188,8 +188,11 @@ def _refuse_unverified_payroll(doc):
 	start, end = getdate(doc.start_date), getdate(doc.end_date)
 	region = doc.get("custom_vn_payroll_region")
 	# A slip of 2026 is the parallel run's (paid through Lark, nothing posted) and no other slip is.
-	if vn_payroll.is_past(start) != bool(doc.get("custom_vn_paid_via_lark")) or (
-		vn_payroll.is_past(end) != vn_payroll.is_past(start)
+	paid_via_lark = bool(cint(doc.get("custom_vn_paid_via_lark")))
+	if (
+		vn_payroll.is_past(start) != paid_via_lark
+		or vn_payroll.is_past(end) != vn_payroll.is_past(start)
+		or (paid_via_lark and doc.get("payroll_entry"))
 	):
 		raise vn_payroll.UnverifiedPayrollPolicy("A slip of 2026 comes only from the parallel run.")
 	policy = vn_payroll.require_policy(start, region)
@@ -314,7 +317,11 @@ def check_slip(doc, regime, day, region):
 		"Salary Structure Assignment",
 		{
 			"employee": doc.employee,
-			**({} if doc.get("custom_vn_paid_via_lark") else {"salary_structure": doc.salary_structure}),
+			**(
+				{"company": doc.company}
+				if cint(doc.get("custom_vn_paid_via_lark"))
+				else {"salary_structure": doc.salary_structure}
+			),
 			"from_date": ("<=", doc.actual_start_date or doc.start_date),
 			"docstatus": 1,
 		},

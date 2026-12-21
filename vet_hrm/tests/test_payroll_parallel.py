@@ -255,6 +255,33 @@ class TestPayrollParallel(IntegrationTestCase):
 		)
 		self.assertIn(TU, {row.salary_component for row in part_time.deductions})
 
+	def test_the_amounts_follow_the_caps_of_the_rule_period_of_the_month(self):
+		"""An insurance salary above the January to June cap but at the July cap: March is capped at the first, August at
+		the second (hrms must evaluate the formulas of the period's structure, not those of the row's own)."""
+		first, second = (policy["caps"][2]["BHXH"] for policy in vn_payroll.PAST_POLICIES)
+		rate = vn_payroll.PAST_POLICIES[0]["rates"]["BHXH"]
+		self.assertLess(first, second)
+		frappe.db.set_value(
+			"Salary Structure Assignment",
+			{"employee": self.official.employee},
+			{"custom_vn_si_base": second, "base": second},
+		)
+		frappe.clear_document_cache("Salary Structure Assignment", self.official.employee)
+		self._run(FIRST, SECOND, apply=1)
+		for month, cap in ((FIRST, first), (SECOND, second)):
+			slip = next(s for s in self._slips(month) if s.employee == self.official.employee)
+			rows = frappe.get_doc("Salary Slip", slip.name).deductions
+			insurance = next(row.amount for row in rows if row.abbr == "BHXH")
+			self.assertGreater(insurance, 0)
+			self.assertLessEqual(insurance, rate * cap + 1)
+		march = frappe.get_doc(
+			"Salary Slip", next(s for s in self._slips(FIRST) if s.employee == self.official.employee).name
+		)
+		self.assertLess(
+			next(row.amount for row in march.deductions if row.abbr == "BHXH"),
+			rate * second,
+		)
+
 	def test_a_month_run_again_replaces_only_its_own_slips(self):
 		self._run(FIRST, apply=1)
 		first = {s.name for s in self._slips(FIRST)}
@@ -272,10 +299,10 @@ class TestPayrollParallel(IntegrationTestCase):
 		self.assertFalse(frappe.db.exists(run.DOCTYPE, FIRST))
 		self.assertFalse(self._slips(FIRST))
 
-	def test_hrms_still_has_the_two_methods_the_run_replaces_on_a_slip(self):
+	def test_hrms_still_has_the_methods_the_run_replaces_on_a_slip(self):
 		from hrms.payroll.doctype.salary_slip.salary_slip import SalarySlip
 
-		for name in ("check_sal_struct", "set_salary_structure_assignment"):
+		for name in ("check_sal_struct", "set_salary_structure_assignment", "_get_ssa_doc"):
 			self.assertTrue(callable(getattr(SalarySlip, name)), name)
 
 	# ------------------------------------------------------------ the comparison with the Base

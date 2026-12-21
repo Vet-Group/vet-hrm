@@ -31,6 +31,7 @@ OVERTIME = ("40", "4F_LTT7-Lương OT 3 (Final)")
 EMPLOYEE_INSURANCE = ("41", "4F_NLĐ4-TỔNG (10.5%)")
 UNION_FEE = ("41", "4F_CĐ2-Đoàn phí (1%)")
 ADVANCE = ("41", "4M_TRỪ-Ứng lương/thưởng")
+CLAWBACK_LINE = "TT"  # ERP's clawback component against the Base's column
 ADVANCE_LINE = "TU"  # ERP's advance components `TU` and `TUT` against the Base's one column
 CLAWBACK = ("41", "4M_Truy thu (nếu có)")
 SPLIT = "39.5"  # the source of the parts of a month split between two salary rows
@@ -214,10 +215,11 @@ def compare_slip(lark: dict, erp: dict, gross_pay: float) -> list[dict]:
 		line(GROSS_LINE, GROSS[1], base(GROSS), gross_pay),
 		line(INSURANCE_LINE, EMPLOYEE_INSURANCE[1], base(EMPLOYEE_INSURANCE), insurance),
 		line(ADVANCE_LINE, ADVANCE[1], base(ADVANCE), advance),
+		line(CLAWBACK_LINE, CLAWBACK[1], base(CLAWBACK), erp.get(CLAWBACK_LINE, 0)),
 		line(
 			NET_LINE,
 			"",
 			base(GROSS) - base(EMPLOYEE_INSURANCE) - base(ADVANCE) - base(CLAWBACK),
-			gross_pay - insurance - advance - base(CLAWBACK),
+			gross_pay - insurance - advance - erp.get(CLAWBACK_LINE, 0),
 		),
 	]

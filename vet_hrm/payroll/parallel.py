@@ -13,7 +13,7 @@ reconcile with it in 2027, and `VET Lark Payslip` is the other side of the compa
 - A dry-run is the default: the months are made and compared in one transaction, then rolled back. `apply=1` keeps them
   (bench commits after the call) and needs site config `vet_hrm_payroll_parallel_allowed`, a clean
   `vet_hrm.access.inventory` of the same day and `confirm` = the site name. A month run again has its slips of this run
-  cancelled and made again; nothing else is touched. Both entries take one lock: a second run at the same time fails.
+  cancelled and made again; nothing else is touched. Both entries take one lock: a second run at the same time fails (`clear_rehearsal` also takes the rehearsal's own).
 - The report holds counts, months, line names and employee ids, never an amount or a name: per month the slips, the
   problems of the run and the difference with the Base (`lark`), which is also kept in the month's report.
 - `clear_rehearsal` deletes the records of the rehearsal (`payroll.rehearsal`) once every month it covers has its slips.
@@ -72,12 +72,12 @@ def _erp_lines(slips: list) -> dict[str, dict[str, float]]:
 	return lines
 
 
-def _compare(month: str) -> dict:
+def _compare(month: str, company: str) -> dict:
 	"""The submitted slips of the run for `month` against the Base's payslips of it: who differs on which line."""
 	start, end = calendar.month_bounds(month)
 	slips = frappe.get_all(
 		SLIP,
-		{"custom_vn_payroll_month": month, "custom_vn_paid_via_lark": 1, "docstatus": 1},
+		{"custom_vn_payroll_month": month, "custom_vn_paid_via_lark": 1, "docstatus": 1, "company": company},
 		["name", "employee", "gross_pay"],
 		order_by="employee",
 	)
@@ -167,7 +167,7 @@ def _month(month: str, company: str) -> dict:
 	payroll_run.prepare_inputs(month)
 	payroll_run.draft_slips(month)
 	report = json.loads(frappe.db.get_value(DOCTYPE, month, "report"))
-	report["lark"] = _compare(month)
+	report["lark"] = _compare(month, company)
 	# Direct write: the month is closed and its report is a counted summary, which `validate` guards for the steps only.
 	frappe.db.set_value(DOCTYPE, month, "report", json.dumps(report, ensure_ascii=False, sort_keys=True))
 	return report
@@ -218,13 +218,21 @@ def run(
 
 
 def clear_rehearsal(confirm: str | None = None) -> dict:
-	"""Delete every rehearsal record (bench commits after the call), once each month it covers is `Closed by Lark`: the
-	slips of the run replace it. Refused with the months that are not."""
+	"""Delete every rehearsal record (bench commits after the call), once each month it covers is `Closed by Lark` with
+	submitted slips of the run: they replace it. Refused with the months that are not."""
 	rehearsal._check(confirm)
-	covered = {row.month.strftime("%Y-%m") for row in frappe.get_all(A.REHEARSAL, fields=["month"])}
-	closed = set(frappe.get_all(DOCTYPE, {"status": rules.LARK_CLOSED}, pluck="name"))
-	if open_months := sorted(covered - closed):
-		raise frappe.ValidationError(
-			"Rehearsal clear refused: no slips of the parallel run yet for " + ", ".join(open_months)
-		)
-	return rehearsal.clear(confirm)
+	with filelock(LOCK, timeout=0):
+		covered = {row.month.strftime("%Y-%m") for row in frappe.get_all(A.REHEARSAL, fields=["month"])}
+		made = {
+			month
+			for month in covered
+			if frappe.db.get_value(DOCTYPE, month, "status") == rules.LARK_CLOSED
+			and frappe.db.exists(
+				SLIP, {"custom_vn_payroll_month": month, "custom_vn_paid_via_lark": 1, "docstatus": 1}
+			)
+		}
+		if missing := sorted(covered - made):
+			raise frappe.ValidationError(
+				"Rehearsal clear refused: no slips of the parallel run yet for " + ", ".join(missing)
+			)
+		return rehearsal.clear(confirm)
