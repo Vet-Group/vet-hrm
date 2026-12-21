@@ -53,6 +53,9 @@ msgstr "Quay lại đầu vào"
 msgid "Bank transfer file"
 msgstr "Tệp chuyển khoản ngân hàng"
 
+msgid "Base matrix"
+msgstr "Ma trận cơ sở"
+
 msgid "Calculated workdays can only be changed by recomputing the month."
 msgstr "Công tự tính chỉ thay đổi được bằng cách tính lại tháng."
 
@@ -138,6 +141,9 @@ msgstr "Chỉ nhân viên đang làm việc mới gửi được đơn."
 
 msgid "Payroll not verified"
 msgstr "Bảng lương chưa được xác minh"
+
+msgid "Proportional"
+msgstr "Theo tỷ lệ"
 
 msgid "Recompute the month before locking it."
 msgstr "Hãy tính lại công của tháng trước khi khoá."
@@ -255,6 +261,9 @@ msgstr "Ghi chú sức khỏe của đơn từ"
 msgid "VET HR Settings"
 msgstr "Cài đặt nhân sự"
 
+msgid "VET HR Viewer"
+msgstr "HR (chỉ xem)"
+
 msgid "VET Lark Payslip"
 msgstr "Phiếu lương Lark"
 
@@ -266,6 +275,15 @@ msgstr "Công tháng"
 
 msgid "VET Payroll Month"
 msgstr "Tháng lương"
+
+msgid "VET Payroll Rehearsal"
+msgstr "Chạy thử lương"
+
+msgid "VET Payroll Rehearsal Line"
+msgstr "Dòng chạy thử lương"
+
+msgid "VET Payroll Rehearsal Summary"
+msgstr "Tổng hợp chạy thử lương"
 
 msgid "VET Request Type"
 msgstr "Loại đơn từ"
