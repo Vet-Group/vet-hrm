@@ -93,6 +93,8 @@ SNAPSHOT = {
 		"1F_Thời gian tạo",
 		"2M_Nghỉ phép (Cộng thêm)",
 		"2M_Ngày phép đã dùng thêm 2 (manual)",
+		"4F_Ngày phép đã dùng 1 (auto)",
+		"4F_Ngày phép đã dùng 3 (final)",
 		"1F_Số phép từ đầu năm 3 (final)",
 		"1F_2. Thâm niên trên 5 năm",
 		"1M_Phép tồn cũ 1 (Lưu trữ)",

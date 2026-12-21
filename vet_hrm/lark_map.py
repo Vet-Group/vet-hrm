@@ -669,7 +669,8 @@ def leave(
 	"""The employee record id, the allocation values and the skip reasons of a table 26 record of `conf["year"]`;
 	(None, None, []) for a row of another year. Extra days ("Cộng thêm": last year's leftover and manual extras) go
 	into the allocation, because hrms allows one Leave Adjustment per allocation: that one reduces by the days used.
-	Nothing accrues after the relieving date."""
+	The days earned are the Base's own accrual cell plus its seniority day; ERP's month count (nothing accrues after
+	the relieving date) is used only for a row without it."""
 	f = record["fields"]
 	created = day(f.get("1F_Thời gian tạo"))
 	year = conf["year"]
@@ -687,20 +688,30 @@ def leave(
 	relieved = (relieved_of or {}).get(ids[0])
 	accrued = accrued_days(year, official, joined, min(as_of, relieved) if relieved else as_of)
 	lark = number(f.get("1F_Số phép từ đầu năm 3 (final)"))
-	extra, used = (
+	extra, manual = (
 		number(f.get("2M_Nghỉ phép (Cộng thêm)")),
 		number(f.get("2M_Ngày phép đã dùng thêm 2 (manual)")),
 	)
 	senior = number(f.get("1F_2. Thâm niên trên 5 năm"))
-	if any(abs(v) > 366 for v in (lark, extra, used, senior) if v is not None):
+	final, auto = (
+		number(f.get("4F_Ngày phép đã dùng 3 (final)")),
+		number(f.get("4F_Ngày phép đã dùng 1 (auto)")),
+	)
+	if any(abs(v) > 366 for v in (lark, extra, manual, senior, final, auto) if v is not None):
 		return ids[0], None, ["leave_days_out_of_range"]  # a misread number, not a year of leave
+	# What Lark counts as used: its final cell, else HR's manual days plus the automatic ones.
+	used = final if final is not None else (manual or 0) + (auto or 0)
+	# The Base's own accrual (14 days in the contract month, 14 workdays in the month) is the rule until the cutover:
+	# ERP's month count is the fallback for a row without it.
+	earned = lark + (senior or 0) if lark is not None else accrued
 	values = {
 		"custom_lark_legacy_key": legacy_key(F.LEAVE, record["record_id"]),
 		"from_date": max(date(year, 1, 1), joined or date(year, 1, 1)).isoformat(),
 		"to_date": date(year, 12, 31).isoformat(),
 		# Frappe saves a Float at the system precision (3 by default): round first, so a re-run compares equal.
-		"new_leaves_allocated": round(accrued + (extra or 0), DAY_PRECISION),
-		"used": round(used or 0, DAY_PRECISION) if conf["leave_used"] == LARK_ADJUSTMENT else 0,
+		"new_leaves_allocated": round(earned + (extra or 0), DAY_PRECISION),
+		# Leave Applications carry the days Lark counted for approved leave, so only HR's own days stay here.
+		"used": round(used if conf["leave_used"] == LARK_ADJUSTMENT else (manual or 0), DAY_PRECISION),
 		"shortfall": 0,
 		"differs_from_lark": lark is not None and lark + (senior or 0) != accrued,
 	}

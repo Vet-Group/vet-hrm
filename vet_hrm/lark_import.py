@@ -15,8 +15,9 @@ hrms/ERPNext with a JSON report.
   contracts, the holiday lists of the year and the next (once Lark has its holidays) with their Holiday List Assignment
   to config `company`, leave allocations with one Leave Adjustment for the days used. With config `leave_used` =
   `leave_applications` the Leave Applications of `requests.lark_carry_over` deduct the used days and the one adjustment
-  holds only 0.25 day per approved late arrival or early leave on annual leave (`late_early_leave`); a run replaces the
-  adjustment an earlier run of its own made (never one of HR). The site config key
+  holds HR's own used days plus 0.25 day per approved late arrival or early leave on annual leave before 2027
+  (`late_early_leave`; from 2027 the ledger rows of `leave_ledger` take them); a run replaces the adjustment an earlier
+  run of its own made (never one of HR). The site config key
   `vet_hrm_leave_used` sets it for every run that names none (unset: `lark_adjustment`).
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
   known record whose Lark values changed is updated, and the report names the fields that changed (never a value); a
@@ -747,7 +748,8 @@ def leave(ctx: frappe._dict) -> None:
 			)
 			used, wanted = row["used"], 0.0
 			if by_applications:
-				wanted = LE.days(employee, row["from_date"], row["to_date"])
+				# HR's own used days (`row["used"]` in this mode) and the quarter days of the requests of the Base's time.
+				wanted = row["used"] + LE.days(employee, row["from_date"], row["to_date"])
 				# Within the balance, which is known now only while the allocation stays as it is.
 				given_back = flt(current.leaves_to_adjust) if current else 0
 				used = (
