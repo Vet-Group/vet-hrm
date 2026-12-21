@@ -36,6 +36,9 @@ class ConfirmCase(RequestsCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		fake.make_user(PAYER_USER, A.PAYER)
+		scope = mock.patch.dict(frappe.conf, {"vet_hrm_payroll_companies": [fake.COMPANY]})
+		scope.start()
+		cls.addClassCleanup(scope.stop)
 
 	def setUp(self):
 		super().setUp()
