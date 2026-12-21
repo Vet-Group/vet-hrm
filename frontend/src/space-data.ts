@@ -16,6 +16,7 @@ export const SPACE = {
   sub: [
     // A person's own entries first, then HR's.
     { id: 'hr-my-requests', label: 'Đơn từ của tôi', path: '/hr/my/requests', features: ['hr.self'] },
+    { id: 'hr-my-2026', label: 'Dữ liệu 2026 của tôi', path: '/hr/my/2026', features: ['hr.self'] },
     { id: 'hr-overview', label: 'Tổng quan', path: '/hr/overview', features: ['hr.page'] },
     { id: 'hr-requests', label: 'Đơn từ', path: '/hr/requests', features: ['hr.page'] },
     { id: 'hr-payroll', label: 'Tháng lương', path: '/hr/payroll', features: ['hr.page'] },

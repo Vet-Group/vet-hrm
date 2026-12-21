@@ -190,3 +190,120 @@ export interface LeaveToSubmit {
   to_date: string
   days: number
 }
+
+/** "Dữ liệu 2026 của tôi" (`vet_hrm/self_2026.py`): a person's own HR data of 2026. `employee` false: no Employee behind the login. */
+export interface WorkdayMonth {
+  month: string
+  month_total: number
+  day_total: number
+  punch_total: number
+  holiday_credit: number
+  locked: boolean
+  blocked: boolean
+  unverified_checkins: number
+  has_days: boolean
+}
+
+export interface MyWorkdays {
+  employee: boolean
+  year: number
+  rows: WorkdayMonth[]
+}
+
+export interface WorkdayDay {
+  date: string | null
+  morning: number
+  afternoon: number
+  request_cong: number
+  day_final: number
+  late: boolean
+  early: boolean
+  forgot_out: boolean
+  wrong_location: boolean
+  no_credit: boolean
+  holiday: boolean
+}
+
+export interface WorkdayMonthDetail {
+  employee: boolean
+  found: boolean
+  month: string
+  totals: WorkdayMonth | null
+  days: WorkdayDay[]
+}
+
+export interface LeaveBalance {
+  leave_type: string
+  total: number
+  taken: number
+  pending: number
+  remaining: number
+}
+
+export interface My2026Request {
+  name: string
+  label: string
+  session: string | null
+  start: string
+  end: string | null
+  status: string
+  waiting_on: string | null
+}
+
+export interface My2026Leave {
+  leave_type: string
+  from_date: string | null
+  to_date: string | null
+  days: number
+  half_day: boolean
+  status: string
+}
+
+export interface MyRequestsAndLeave {
+  employee: boolean
+  year: number
+  balances: LeaveBalance[]
+  requests: My2026Request[]
+  leaves: My2026Leave[]
+}
+
+/** How a payslip line is shown: money, days of work, a yes/no flag, or a plain number. */
+export type PayslipUnit = 'vnd' | 'day' | 'flag' | 'number'
+
+export interface PayslipLine {
+  label: string
+  unit: PayslipUnit
+  value: number
+}
+
+export interface LarkPayslip {
+  /** The take-home pay of the month; null when the payslip has no such line. */
+  paid: number | null
+  sections: { title: string; lines: PayslipLine[] }[]
+}
+
+export interface ErpPayslip {
+  month: string
+  from: string
+  to: string
+  payment_days: number
+  gross: number
+  deduction: number
+  net: number
+  earnings: { component: string; amount: number }[]
+  deductions: { component: string; amount: number }[]
+}
+
+export interface PayslipMonth {
+  month: string
+  lark: LarkPayslip | null
+  erp: ErpPayslip[]
+}
+
+export interface MyPayslips {
+  employee: boolean
+  year: number
+  /** false: the site has no slips of ERP's trial computation yet. */
+  erp_ready: boolean
+  months: PayslipMonth[]
+}
