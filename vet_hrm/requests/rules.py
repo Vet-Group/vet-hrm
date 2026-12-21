@@ -98,7 +98,7 @@ REQUEST_TYPES = (
 	_type("Nghỉ do cử đi học/đào tạo", GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
 	_type("Nghỉ khám sức khoẻ định kỳ", GROUP_1, _QH, counts_as_workday=1, voids_punch=1, is_health=1),
 	_type("Làm việc theo phân công của cấp trên", GROUP_1, QLTT, counts_as_workday=1, cong_per_shift=0.5),
-	_type("Nghỉ việc", GROUP_4, _QHC),
+	_type("Nghỉ việc", GROUP_4, _QHC, may_use_annual_leave=1),
 	_type(
 		HALF_DAY_LEAVE,
 		GROUP_4,
@@ -122,7 +122,9 @@ REQUEST_TYPES = (
 	_type("Nghỉ Chăm sóc con ốm", GROUP_3, _QH, is_health=1, leave_type=CHILD_SICK, **_LEAVE),
 	_type("Nghỉ Thai sản (Lao động nữ)", GROUP_3, _HC, is_health=1, leave_type=MATERNITY, **_LEAVE),
 	_type("Nghỉ Thai sản (Lao động nam)", GROUP_3, _HC, is_health=1, leave_type=MATERNITY, **_LEAVE),
-	_type("Tạm hoãn Hợp đồng lao động", GROUP_4, _HC, leave_type=SUSPENSION, **_LEAVE),
+	_type(
+		"Tạm hoãn Hợp đồng lao động", GROUP_4, _HC, may_use_annual_leave=1, leave_type=SUSPENSION, **_LEAVE
+	),
 )
 
 # The most leave days (hrms `total_leave_days`: deducted days, holidays aside) a type's approval chain covers. A

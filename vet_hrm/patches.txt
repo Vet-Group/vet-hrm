@@ -59,3 +59,6 @@ vet_hrm.patches.lark_attendance_setup
 # --- payroll parallel run 2026 (begin) ---
 vet_hrm.patches.payroll_parallel_setup
 # --- payroll parallel run 2026 (end) ---
+# --- leave base rules (begin) ---
+vet_hrm.patches.annual_leave_for_suspension_and_resignation
+# --- leave base rules (end) ---
