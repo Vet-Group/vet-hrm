@@ -115,6 +115,11 @@ function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: st
           <RequestStatus status={doc.status} waitingOn={doc.waiting_on} approver={doc.approver_name} />
         </div>
         <ChangeBlock title="Đơn" fields={asked(doc)} />
+        {doc.over_balance ? (
+          <Notice tone="warn" title={`Vượt phép: còn ${formatNumber(doc.over_balance.balance ?? 0)}, xin ${formatNumber(doc.over_balance.asked)}`}>
+            Đơn dùng nhiều ngày phép năm hơn số còn lại. Bạn vẫn duyệt được.
+          </Notice>
+        ) : null}
         {doc.reason ? (
           <FieldRow as="section" aria-label="Lý do" label="Lý do" tone="info" valueClassName="whitespace-pre-line">
             {doc.reason}

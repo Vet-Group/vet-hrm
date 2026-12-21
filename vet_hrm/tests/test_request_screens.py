@@ -16,6 +16,7 @@ HEALTH = "Nghỉ khám sức khoẻ định kỳ"
 # HR as provisioning leaves it: no Employee of their own, so no User Permission narrows the Leave Applications they post
 # (a bound HR user is refused here as in the Desk).
 HR_POSTER = "req-hr-poster@example.test"
+LEAVE_DAY = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 23:59:59", "session": rules.FULL_DAY}
 MORNING = {"start_at": "2027-01-04 07:30:00", "end_at": "2027-01-04 11:30:00", "session": rules.MORNING}
 
 
@@ -78,6 +79,72 @@ class TestOwnRequests(ScreensCase):
 		self.as_user(REQUESTER, approval.cancel, REQUEST, name)
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.CANCELLED)
 		self.assertEqual(self.todos(name), set())
+
+
+class TestAnnualLeaveSwitch(ScreensCase):
+	def file_leave(self, kind: str = rules.SHORT_LEAVE, **values) -> str:
+		return self.as_user(REQUESTER, screens.file_request, kind, **(LEAVE_DAY | values))["name"]
+
+	def leave_type(self, name: str) -> str:
+		return frappe.db.get_value(
+			"Leave Application", frappe.db.get_value(REQUEST, name, "leave_application"), "leave_type"
+		)
+
+	def test_a_leave_takes_annual_leave_unless_the_switch_is_off(self):
+		self.assertEqual(self.leave_type(self.file_leave()), rules.ANNUAL_LEAVE)
+		self.assertEqual(
+			self.leave_type(
+				self.file_leave(
+					start_at="2027-01-06 00:00:00", end_at="2027-01-06 23:59:59", uses_annual_leave=1
+				)
+			),
+			rules.ANNUAL_LEAVE,
+		)
+
+	def test_with_the_switch_off_the_leave_is_unpaid_and_keeps_its_chain_and_limit(self):
+		name = self.file_leave(rules.OVER_3_DAYS, uses_annual_leave=0, end_at="2027-01-12 23:59:59")
+		self.assertEqual(self.leave_type(name), rules.UNPAID)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "approval_chain"), rules.CHAINS[2])
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "uses_annual_leave"), 0)
+		with self.assertRaises(frappe.ValidationError):  # five days are not a short leave, paid or not
+			self.file_leave(rules.SHORT_LEAVE, uses_annual_leave=0, end_at="2027-01-12 23:59:59")
+
+	def test_the_form_lists_the_switch_and_hides_the_unpaid_type(self):
+		types = {row.name: row for row in self.as_user(REQUESTER, screens.request_types)["types"]}
+		self.assertNotIn(rules.UNPAID_LEAVE, types)
+		self.assertEqual(types["Đi trễ"].steps_with_annual_leave, [rules.QLTT, rules.HCNS])
+		self.assertTrue(types["Đi trễ"].at_one_time)
+		self.assertIsNone(types[rules.SHORT_LEAVE].steps_with_annual_leave)
+
+	def test_a_late_arrival_names_a_morning_or_an_afternoon_and_ends_where_it_starts(self):
+		values = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-06 00:00:00"}
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(REQUESTER, screens.file_request, "Đi trễ", session=rules.FULL_DAY, **values)
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(REQUESTER, screens.file_request, "Đi trễ", **values)
+		name = self.as_user(REQUESTER, screens.file_request, "Đi trễ", session=rules.AFTERNOON, **values)[
+			"name"
+		]
+		self.assertEqual(
+			frappe.db.get_value(REQUEST, name, ["start_at", "end_at"]),
+			(frappe.utils.get_datetime(values["start_at"]),) * 2,
+		)
+
+	def test_the_decider_is_told_of_leave_beyond_the_balance_and_the_requester_is_not(self):
+		name = self.as_user(
+			REQUESTER,
+			screens.file_request,
+			"Đi trễ",
+			session=rules.MORNING,
+			uses_annual_leave=1,
+			start_at="2027-01-05 00:00:00",
+			end_at="2027-01-05 00:00:00",
+		)["name"]
+		seen = self.as_user(MANAGER, screens.request_detail, name)["over_balance"]
+		self.assertEqual(
+			seen, {"balance": 0.0, "asked": 0.25}
+		)  # the made-up employee has no annual leave left
+		self.assertIsNone(self.as_user(REQUESTER, screens.request_detail, name)["over_balance"])
 
 
 class TestDecisions(ScreensCase):

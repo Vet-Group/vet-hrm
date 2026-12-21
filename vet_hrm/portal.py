@@ -435,7 +435,11 @@ def _ledger_kind(row) -> str:
 
 @frappe.whitelist(methods=["GET"])
 def my_request_preview(
-	request_type: str, start_at: str, end_at: str, session: str | None = None, uses_annual_leave: int = 0
+	request_type: str,
+	start_at: str,
+	end_at: str,
+	session: str | None = None,
+	uses_annual_leave: int | None = None,
 ) -> dict:
 	"""What a request of the session user would count if it were filed and approved: the workdays it adds and the days of
 	annual leave it takes. Reads nothing of the person but their holiday list; writes nothing."""
@@ -474,19 +478,22 @@ def my_request_preview(
 		frappe.throw(_("Nghỉ nửa ngày chỉ trong một ngày: chọn Cả ngày hoặc cùng một ngày."))
 	if cint(uses_annual_leave) and not kind.may_use_annual_leave:
 		frappe.throw(_("Loại đơn này không trừ vào phép năm."))
-	return _safe(_preview, employee, kind, start.date(), end.date(), session, bool(cint(uses_annual_leave)))
+	# A leave type that takes annual leave does so unless the switch is off, as filing does.
+	annual = kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
+	return _safe(_preview, employee, kind, start.date(), end.date(), session, annual)
 
 
 def _preview(employee: str, kind, first, last, session: str | None, annual: bool) -> dict:
 	holidays = requests_api._holidays(employee, first, last)
 	cong = leave_days = 0.0
 	if kind.target_doctype == R.LEAVE_APPLICATION:
-		paid = not frappe.db.get_value("Leave Type", kind.leave_type, "is_lwp")
+		leave_type = R.filing_leave_type(kind.leave_type, annual)
+		paid = not frappe.db.get_value("Leave Type", leave_type, "is_lwp")
 		half = session in (R.MORNING, R.AFTERNOON)
 		# As filing does: hrms takes a whole day for each day but the half day, which is the day asked for or the first
 		# work Saturday, so the leave taken is not the workday credit; `leave_ledger` gives half a day back for every
 		# other Saturday from 2026-11-01, so each of those counts half a day here.
-		saturdays = [] if half else work_saturdays(employee, kind.leave_type, first, last)
+		saturdays = [] if half else work_saturdays(employee, leave_type, first, last)
 		half_day = first if half else (saturdays[0] if saturdays else None)
 		half_saturdays = {d for d in saturdays if d >= leave_rules.HALF_SATURDAY_FROM}
 		for day in R.days(first, last):
@@ -495,7 +502,7 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 			credit = R.session_cong(session if half and day == first else R.FULL_DAY, None, day)
 			cong += credit if paid else 0.0
 			whole = 0.5 if day == half_day or day in half_saturdays else 1.0
-			leave_days += whole if kind.leave_type == R.ANNUAL_LEAVE else 0.0
+			leave_days += whole if leave_type == R.ANNUAL_LEAVE else 0.0
 	else:
 		earns = R.earns_cong(kind.name, kind.counts_as_workday, annual)
 		month = first.replace(day=1)

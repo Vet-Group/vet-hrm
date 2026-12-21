@@ -308,3 +308,57 @@ def test_a_whole_day_go_out_request_pays_half_a_day_as_the_base_does(session):
 	]
 	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
 	assert E.compute(punches, requests, [], settings).days[0].final == 0.5
+
+
+# ---------------------------------------------------------------- chains and the annual-leave switch
+
+
+def _kind(label):
+	return next(kind for kind in R.REQUEST_TYPES if kind["request_type"] == label)
+
+
+def test_late_and_early_requests_on_annual_leave_go_on_to_hr():
+	for label in ("Đi trễ", "Về sớm"):
+		kind = _kind(label)
+		assert R.steps(R.chain_of(kind["approval_chain"], kind["chain_with_annual_leave"], 0)) == (R.QLTT,)
+		assert R.steps(R.chain_of(kind["approval_chain"], kind["chain_with_annual_leave"], 1)) == (
+			R.QLTT,
+			R.HCNS,
+		)
+
+
+def test_only_late_and_early_types_have_a_longer_chain_with_annual_leave():
+	longer = {kind["request_type"] for kind in R.REQUEST_TYPES if kind["chain_with_annual_leave"]}
+	assert longer == set(R.LATE_EARLY_TYPES)
+	for kind in R.REQUEST_TYPES:
+		assert not kind["chain_with_annual_leave"] or R.steps(kind["chain_with_annual_leave"])
+
+
+def test_leave_keeps_its_chain_and_limit_whether_or_not_it_takes_annual_leave():
+	over = _kind(R.OVER_3_DAYS)
+	assert R.chain_of(over["approval_chain"], over["chain_with_annual_leave"], 0) == R.CHAINS[2]
+	assert R.chain_of(over["approval_chain"], over["chain_with_annual_leave"], 1) == R.CHAINS[2]
+	assert R.too_long(R.SHORT_LEAVE, 5) and not R.too_long(R.SHORT_LEAVE, 3)
+
+
+def test_the_switch_files_annual_leave_as_leave_without_pay_and_nothing_else():
+	assert R.filing_leave_type(R.ANNUAL_LEAVE, 1) == R.ANNUAL_LEAVE
+	assert R.filing_leave_type(R.ANNUAL_LEAVE, 0) == R.UNPAID
+	assert R.filing_leave_type(R.PAID_PERSONAL, 0) == R.PAID_PERSONAL
+	assert R.leave_types_of(R.ANNUAL_LEAVE) == (R.ANNUAL_LEAVE, R.UNPAID)
+	assert R.leave_types_of(R.SICK) == (R.SICK,)
+	for label in R.ANNUAL_LEAVE_TYPES:
+		assert _kind(label)["leave_type"] == R.ANNUAL_LEAVE and _kind(label)["may_use_annual_leave"]
+
+
+def test_a_request_asking_more_than_the_balance_is_over():
+	assert R.over_balance(0, 0.25) and R.over_balance(1.5, 2)
+	assert not R.over_balance(2, 2) and not R.over_balance(3, 0.5)
+	assert not R.over_balance(None, 1)  # no annual leave set up: nothing to compare
+
+
+def test_the_direct_manager_comes_from_leave_approver_then_reports_to_then_department():
+	assert R.approver_candidates("a@x", "b@x", ["c@x"]) == ["a@x", "b@x", "c@x"]
+	assert R.approver_candidates(None, "b@x", ["c@x", "d@x"]) == ["b@x", "c@x", "d@x"]
+	assert R.approver_candidates(None, None, ["c@x"]) == ["c@x"]
+	assert R.approver_candidates(None, None, []) == []

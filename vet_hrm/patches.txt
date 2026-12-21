@@ -21,6 +21,7 @@ vet_hrm.patches.payroll_structure
 vet_hrm.patches.requests_setup
 vet_hrm.patches.overtime_leader_then_hr
 vet_hrm.patches.go_out_and_assigned_work_void_punches
+vet_hrm.patches.late_early_chain_with_leave
 # --- requests (end) ---
 # --- check-in (begin) ---
 vet_hrm.patches.checkin_setup

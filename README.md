@@ -531,8 +531,8 @@ Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 202
 Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).
 
 Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) accept POST only. The direct-manager
-step uses the Employee's leave approver or the nearest Department's first enabled leave approver, then falls back
-to HR. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
+step uses the Employee's leave approver, else the login of the Employee they report to (`reports_to`), else the
+nearest Department's first enabled leave approver, then falls back to HR. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
 as approved by them with the note "Same approver as the previous step" (a Version row per step); a later step that is
 not next to it still waits. Nobody approves their own request:
 a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.
@@ -601,6 +601,29 @@ unpaid leave type and Leave Type, never deducted from annual leave. A full-day l
 early leave using annual leave are carried as requests; the Lark import deducts 0.25 day for each (see
 `late_early_leave`), carried ones included. `overlaps_native_leave` lists carried records that overlap another Leave
 Application. An apply that fails with an unexpected error part way writes nothing.
+
+A request type may have a longer chain for a request that takes annual leave (`chain_with_annual_leave` of **VET
+Request Type**): a late arrival or an early leave on annual leave goes manager, then HR, as in the Base (the patch
+`late_early_chain_with_leave` sets it on existing sites; a chain HR set is kept). The three annual leave types
+(half day, short, over 3 days) carry the switch "Dùng phép năm" on the form: off, the leave is filed as leave without
+pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
+lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
+a morning or an afternoon; its end is its start. A request that takes more annual leave than the balance the portal
+shows is flagged to who decides it ("Vượt phép: còn X, xin Y"); it never blocks the decision.
+
+## Staff notices
+
+Three notices replace Base workflows (30.A1-A4, 37.W2, 26.A1). They go out as Web Push through
+`vet_erp.contract.notices.push` to the people who subscribed in the Workspace; nothing goes to Lark. Each has a switch
+in **VET HR Settings**, **off by default on every site**, to turn on when the Base workflow it replaces is off (the
+runbook of the cutover lists them): `punch_reminders` (07:15 and 11:30 Monday to Saturday, 12:45 and 16:30 Monday to
+Friday; not on Sundays or company holidays, and not before check-in opens on 2027-01-01), `decision_notices` (the person
+who filed a request hears it was approved or rejected, kind of request only, never a reason or an amount) and
+`leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). The
+reminders are cron lines of `hooks.py` that queue one job on the `notify` queue (job id per day and slot, so a repeat
+does nothing) and look at the switch again in the job. The report **VET Leave Payout** (Desk, HR only) lists the days
+left of the carry-forward that expires on 31 March per employee, as hrms works the expiry out; it stays right after 31
+March. Days only: HR types the days and the unit price in the payroll.
 
 ## Leave year opening
 

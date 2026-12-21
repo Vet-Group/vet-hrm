@@ -43,6 +43,7 @@ TYPE_FIELDS = (
 	"name",
 	"request_group",
 	"approval_chain",
+	"chain_with_annual_leave",
 	"target_doctype",
 	"may_use_annual_leave",
 	"is_health",
@@ -165,15 +166,20 @@ def my_requests(limit: int = 100, status: str | None = None) -> dict:
 def request_types(employee: str | None = None) -> dict:
 	"""The types a person may file, with the steps of each and the name of the direct manager the first step goes to."""
 	employee = _target_employee(employee)
+	# Leave without pay is the "Dùng phép năm" switch of the annual leave types; its own type stays for carried requests.
 	types = frappe.get_all(
 		"VET Request Type",
-		# The portal form has no items to pick: designer overtime is filed and decided in the Desk.
-		filters={"disabled": 0, "name": ["!=", R.DESIGN_OVERTIME]},
+		# The portal form has no items to pick: designer overtime is filed and decided in the Desk. Leave without pay
+		# is the switch of the annual leave types.
+		filters={"disabled": 0, "name": ["not in", [R.DESIGN_OVERTIME, R.UNPAID_LEAVE]]},
 		fields=list(TYPE_FIELDS),
 		order_by="request_group asc, name asc",
 	)
 	for row in types:
 		row["steps"] = list(R.steps(row.pop("approval_chain")))
+		longer = row.pop("chain_with_annual_leave")
+		row["steps_with_annual_leave"] = list(R.steps(longer)) if longer else None
+		row["at_one_time"] = row["name"] in R.LATE_EARLY_TYPES
 		# The most leave days a type takes, where it has a limit (half a day: one day, one session).
 		row["max_days"] = R.MAX_LEAVE_DAYS.get(row["name"])
 	manager = approval.first_approver(employee)
@@ -196,12 +202,13 @@ def file_request(
 	start_at: str,
 	end_at: str,
 	session: str | None = None,
-	uses_annual_leave: int = 0,
+	uses_annual_leave: int | None = None,
 	reason: str | None = None,
 	employee: str | None = None,
 ) -> dict:
 	"""File and send a request of `request_type`: a Leave Application with its approval for a leave type, else a VET HR
-	Request. Answers the request's name: the page the screen opens next."""
+	Request. `uses_annual_leave` is the "Dùng phép năm" switch; a leave type that takes annual leave goes unpaid when it
+	is off, and takes annual leave when it is left out. Answers the request's name: the page the screen opens next."""
 	employee = _target_employee(employee)
 	kind = frappe.get_doc("VET Request Type", request_type)
 	if kind.disabled:
@@ -216,8 +223,16 @@ def file_request(
 	# Before the Leave Application or the request is built: both count the days one by one.
 	if R.span_too_wide(get_datetime(start_at), get_datetime(end_at)):
 		frappe.throw(_("A request spans at most {0} days.").format(R.MAX_SPAN_DAYS))
+	if kind.name in R.LATE_EARLY_TYPES:
+		# One day and one session: the end is the start.
+		if session not in R.POINT_SESSIONS:
+			frappe.throw(_("Chọn buổi Sáng hoặc Chiều."))
+		end_at = start_at
 	if kind.target_doctype == LEAVE:
-		return {"name": _file_leave(kind, employee, start_at, end_at, session, reason)}
+		annual = (
+			kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
+		)
+		return {"name": _file_leave(kind, employee, start_at, end_at, session, reason, annual)}
 	doc = frappe.get_doc(
 		{
 			"doctype": REQUEST,
@@ -242,8 +257,9 @@ def _reason(doc) -> str | None:
 
 
 def _file_leave(
-	kind, employee: str, start_at: str, end_at: str, session: str | None, reason: str | None
+	kind, employee: str, start_at: str, end_at: str, session: str | None, reason: str | None, annual: bool
 ) -> str:
+	leave_type = R.filing_leave_type(kind.leave_type, annual)
 	start, end = _day(start_at), _day(end_at)
 	half = session in (R.MORNING, R.AFTERNOON)
 	if half and start != end:
@@ -252,13 +268,13 @@ def _file_leave(
 	# As the carry-over does: a Saturday is a half workday, so a full-day range names its first one as the half day
 	# (hrms would deduct it whole). hrms takes one half day per leave: each further Saturday of a range is deducted
 	# whole, and `leave_ledger` gives half a day back for it once HR posts the leave.
-	if not half and (saturdays := work_saturdays(employee, kind.leave_type, start, end)):
+	if not half and (saturdays := work_saturdays(employee, leave_type, start, end)):
 		half_date, half_session = saturdays[0], R.MORNING
 	leave = frappe.get_doc(
 		{
 			"doctype": LEAVE,
 			"employee": employee,
-			"leave_type": kind.leave_type,
+			"leave_type": leave_type,
 			"custom_request_type": kind.name,
 			"from_date": start,
 			"to_date": end,
@@ -423,6 +439,8 @@ def request_detail(name: str) -> dict:
 		"steps": _steps(doc),
 		"leave_application": doc.leave_application if hr else None,
 		"overtime": _overtime(doc) if knows_type else None,
+		# Only for who decides: the days it asks of annual leave when they exceed the balance the portal shows.
+		"over_balance": _over_balance(doc) if may_decide or hr else None,
 	}
 
 
@@ -431,6 +449,23 @@ def _overtime(doc) -> dict | None:
 		return None
 	minutes = R.overtime_minutes(get_datetime(doc.start_at), get_datetime(doc.end_at))
 	return {"day": minutes[0], "night": minutes[1]} if minutes else {"day": 0, "night": 0}
+
+
+def _over_balance(doc) -> dict | None:
+	"""{"balance", "asked"} when a pending request takes more annual leave than the employee has left (the Base warns the
+	approver and does not block), else None."""
+	if doc.status != R.PENDING or not doc.uses_annual_leave:
+		return None
+	if doc.leave_application:
+		asked = flt(frappe.db.get_value(LEAVE, doc.leave_application, "total_leave_days"))
+	elif doc.request_type in R.LATE_EARLY_TYPES:
+		from vet_hrm.late_early_leave import DAY
+
+		asked = DAY
+	else:
+		return None
+	balance = _annual_leave(doc.employee)
+	return {"balance": balance, "asked": asked} if R.over_balance(balance, asked) else None
 
 
 # ---------------------------------------------------------------- decisions
