@@ -710,8 +710,7 @@ def leave(
 		"to_date": date(year, 12, 31).isoformat(),
 		# Frappe saves a Float at the system precision (3 by default): round first, so a re-run compares equal.
 		"new_leaves_allocated": round(earned + (extra or 0), DAY_PRECISION),
-		# Leave Applications carry the days Lark counted for approved leave, so only HR's own days stay here.
-		"used": round(used if conf["leave_used"] == LARK_ADJUSTMENT else (manual or 0), DAY_PRECISION),
+		"used": round(used, DAY_PRECISION) if conf["leave_used"] == LARK_ADJUSTMENT else 0,
 		"shortfall": 0,
 		"differs_from_lark": lark is not None and lark + (senior or 0) != accrued,
 	}

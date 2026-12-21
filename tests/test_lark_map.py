@@ -496,15 +496,14 @@ def test_used_days_beyond_the_allocation_are_capped_and_reported(tmp_path):
 	]
 
 
-def test_leave_applications_deduct_so_the_plan_reduces_by_the_days_of_hr_only(tmp_path):
+def test_leave_applications_deduct_so_the_plan_reduces_nothing(tmp_path):
 	tables = copy.deepcopy(fake.TABLES)
 	leave_b = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTB")
 	leave_b["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 9  # more than the 6 days allocated
 	conf = M.config(CONFIG | {"leave_used": "leave_applications"}, date(2026, 12, 18))
 	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), conf)
 	leave = by_key(planned["leave"])
-	# Only HR's own days stay in the adjustment (the Leave Applications carry the rest); they are capped as ever.
-	assert [leave[f"{F.LEAVE}:recLeave{x}"]["used"] for x in ("TA", "TB")] == [1, 6]
+	assert [leave[f"{F.LEAVE}:recLeave{x}"]["used"] for x in ("TA", "TB")] == [0, 0]
 	assert leave[f"{F.LEAVE}:recLeaveTB"]["new_leaves_allocated"] == 6
 
 
@@ -716,13 +715,13 @@ def test_the_used_days_are_the_final_cell_of_the_base_not_only_the_manual_ones(t
 	assert _leave_of(tmp_path, {})["used"] == 1
 
 
-def test_leave_applications_mode_keeps_only_the_days_hr_entered(tmp_path):
+def test_leave_applications_mode_reduces_nothing_whatever_the_used_cells_hold(tmp_path):
 	a = _leave_of(
 		tmp_path,
 		{"4F_Ngày phép đã dùng 1 (auto)": 7.25, "4F_Ngày phép đã dùng 3 (final)": 8.25},
 		mode="leave_applications",
 	)
-	assert a["used"] == 1
+	assert a["used"] == 0
 
 
 def test_the_allocation_takes_the_accrual_cell_of_the_base_with_its_14_day_and_14_workday_rules(tmp_path):
