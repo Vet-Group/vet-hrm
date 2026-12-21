@@ -45,6 +45,8 @@ permission_query_conditions = {
 scheduler_events = {
 	"daily": [
 		"vet_hrm.attendance.workday.nightly",  # workday engine
+		"vet_hrm.leave_ledger.nightly",  # leave: derived ledger rows, the net of the approval hooks
+		"vet_hrm.leave_month.nightly",  # leave: monthly accrual and the missing allocations
 	],
 }
 # --- workday engine (end) ---
