@@ -228,6 +228,7 @@ RESTRICTED_HISTORY = {
 	# vet_hrm's own pay records: advances, imported Lark payslip lines, the lines of the payroll rehearsal, and the payroll
 	# month report, which lists the employees whose net pay is negative or whose bank account is missing.
 	"VET Salary Advance": ("amount",),
+	"VET Designer OT Rate": ("unit_price",),
 	"VET Lark Payslip Line": ("value",),
 	"VET Payroll Rehearsal Line": ("lark_value", "erp_value", "difference"),
 	"VET Payroll Month": ("report",),

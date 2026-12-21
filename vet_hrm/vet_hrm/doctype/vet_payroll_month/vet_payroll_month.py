@@ -21,6 +21,7 @@ class VETPayrollMonth(Document):
 		if self.status == month.LARK_CLOSED and not self.parallel:
 			frappe.throw(_("Only a month of 2026 closes by Lark."))
 		before = self.get_doc_before_save()
+		self.check_insurance_overrides(before)
 		if before is None:
 			if self.status != month.DRAFT or any(self.get(f) for f in RUN_FIELDS[1:]):
 				frappe.throw(_("A payroll month starts empty, as {0}.").format(month.DRAFT))
@@ -43,6 +44,30 @@ class VETPayrollMonth(Document):
 			frappe.throw(_("A payroll month cannot move from {0} to {1}.").format(before.status, self.status))
 		if before.status != month.DRAFT and self.company != before.company:
 			frappe.throw(_("The company of a payroll month cannot change after its first step."))
+
+	def check_insurance_overrides(self, before) -> None:
+		"""One row per employee, each with a reason, changed only while the slips are not drafted; a new or changed row is
+		stamped with the user and the time (the Version history keeps the rest)."""
+		rows = self.get("insurance_overrides") or []
+
+		def key(row) -> tuple:
+			return row.employee, row.mode, (row.reason or "").strip()
+
+		if len({row.employee for row in rows}) != len(rows):
+			frappe.throw(_("An employee has one insurance override a month."))
+		if any(not (row.reason or "").strip() for row in rows):
+			frappe.throw(_("A reason is required for each insurance override."))
+		stamps = {
+			key(row): (row.set_by, row.set_on)
+			for row in (before.get("insurance_overrides") if before else [])
+		}
+		if {key(row) for row in rows} != set(stamps) and (before or self).status not in month.OVERRIDES_OPEN:
+			frappe.throw(_("The insurance overrides change only before the slips are drafted."))
+		for row in rows:
+			row.set_by, row.set_on = stamps.get(key(row)) or (
+				frappe.session.user,
+				frappe.utils.now_datetime(),
+			)
 
 	def on_trash(self):
 		if self.status != month.DRAFT:

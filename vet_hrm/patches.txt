@@ -61,3 +61,6 @@ vet_hrm.patches.lark_attendance_setup
 # --- payroll parallel run 2026 (begin) ---
 vet_hrm.patches.payroll_parallel_setup
 # --- payroll parallel run 2026 (end) ---
+# --- designer overtime and the payroll split (begin) ---
+vet_hrm.patches.design_overtime_setup
+# --- designer overtime and the payroll split (end) ---

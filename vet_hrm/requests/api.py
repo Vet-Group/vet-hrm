@@ -10,6 +10,7 @@ from hrms.utils.holiday_list import get_holiday_dates_between_range
 from vet_hrm.requests import rules as R
 
 REQUEST, ADVANCE, TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
+ITEM = "VET Designer OT Item"
 
 
 def _holidays(employee: str, start, end) -> set:
@@ -90,7 +91,7 @@ def month_requests(employee: str, month) -> list[dict]:
 	for doc in requests:
 		start, end = getdate(doc.start_at), getdate(doc.end_at)
 		kind = kinds.get(doc.request_type) or frappe._dict()
-		if kind.is_overtime:
+		if kind.is_overtime or doc.request_type == R.DESIGN_OVERTIME:
 			continue
 		# As in the Base (35.W1.1) a request voids the punches it covers only when it pays công of its own.
 		for day, cong in R.request_days(
@@ -150,6 +151,66 @@ def month_overtime(employee: str, month) -> list[tuple]:
 		if minutes := R.overtime_minutes(start, end):
 			day = start.date()
 			rows.append((day, *minutes, R.day_type(day, _holidays(employee, day, day))))
+	return rows
+
+
+def month_sunday_trips(month) -> list[dict]:
+	"""The Sunday credit of approved business trips dated by their start in the month, of everyone: employee, the day the
+	trip starts and the credit HR typed. The Base pays it in money, so it never counts as a workday (`request_days`)."""
+	first, last = R.month_bounds(month)
+	return [
+		{"employee": row.employee, "day": getdate(row.start_at), "cong": row.sunday_cong}
+		for row in frappe.get_all(
+			REQUEST,
+			filters={
+				"status": R.APPROVED,
+				"request_type": R.BUSINESS_TRIP,
+				"sunday_cong": [">", 0],
+				"start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
+			},
+			fields=["employee", "start_at", "sunday_cong"],
+			order_by="start_at asc, name asc",
+		)
+	]
+
+
+def month_design_overtime(month) -> list[dict]:
+	"""Approved designer overtime requests dated by their start in the month, of everyone, oldest first: employee, day,
+	day type (NL/CN/NT) and the items as (rate row, quantity). No price: the payroll run reads those."""
+	first, last = R.month_bounds(month)
+	requests = frappe.get_all(
+		REQUEST,
+		filters={
+			"status": R.APPROVED,
+			"request_type": R.DESIGN_OVERTIME,
+			"start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
+		},
+		fields=["name", "employee", "start_at"],
+		order_by="start_at asc, name asc",
+	)
+	items = {}
+	for row in (
+		frappe.get_all(
+			ITEM,
+			{"parent": ["in", [r.name for r in requests]], "parenttype": REQUEST},
+			["parent", "item", "quantity"],
+			order_by="idx asc",
+		)
+		if requests
+		else []
+	):
+		items.setdefault(row.parent, []).append((row.item, int(row.quantity)))
+	rows = []
+	for doc in requests:
+		day = getdate(doc.start_at)
+		rows.append(
+			{
+				"employee": doc.employee,
+				"day": day,
+				"day_type": R.day_type(day, _holidays(doc.employee, day, day)),
+				"items": items.get(doc.name, []),
+			}
+		)
 	return rows
 
 

@@ -15,7 +15,9 @@
   "section_run",
   "month_days",
   "column_break_run",
-  "report"
+  "report",
+  "section_insurance",
+  "insurance_overrides"
  ],
  "fields": [
   {
@@ -90,6 +92,18 @@
    "read_only": 1,
    "no_copy": 1,
    "description": "Số lượng và mã nhân viên theo từng lý do; không có số tiền."
+  },
+  {
+   "fieldname": "section_insurance",
+   "fieldtype": "Section Break",
+   "label": "Ép bảo hiểm theo tháng"
+  },
+  {
+   "description": "Một dòng cho mỗi nhân viên cần ép có hoặc ép không đóng bảo hiểm tháng này, kèm lý do. Nhân viên không có dòng thì theo quy tắc. Chỉ sửa được trước khi lập phiếu lương.",
+   "fieldname": "insurance_overrides",
+   "fieldtype": "Table",
+   "label": "Ép bảo hiểm",
+   "options": "VET Insurance Override"
   }
  ],
  "links": [],
