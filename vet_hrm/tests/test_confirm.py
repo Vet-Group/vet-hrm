@@ -174,6 +174,27 @@ class TestConfirmWorkday(ConfirmCase):
 		self.assertFalse(self.confirmed(confirm.WORKDAY, name))  # the total changed: confirm again
 
 
+class TestStaleHrSave(ConfirmCase):
+	"""A form HR opened before the confirmation cannot be saved over it: the confirmation survives or the save fails."""
+
+	def test_a_stale_hr_copy_of_the_workday_month_cannot_wipe_the_confirmation(self):
+		name = self.record(self.requester)
+		stale = frappe.get_doc(confirm.WORKDAY, name)
+		self.as_user(REQUESTER, confirm.my_confirm_workday, MONTH)
+		stale.update({"manual_extra": 1, "adjustment_reason": "HR reason"})
+		with self.assertRaises(frappe.TimestampMismatchError):
+			stale.save(ignore_permissions=True)
+		self.assertTrue(self.confirmed(confirm.WORKDAY, name))
+
+	def test_a_stale_hr_copy_of_the_slip_cannot_wipe_the_confirmation(self):
+		name = self.slips[self.requester]
+		stale = frappe.get_doc("Salary Slip", name)
+		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
+		with self.assertRaises(frappe.TimestampMismatchError):
+			stale.save(ignore_permissions=True)
+		self.assertTrue(self.confirmed("Salary Slip", name))
+
+
 class TestPayslips(ConfirmCase):
 	def test_a_person_reads_only_their_own_published_slip_and_every_read_is_logged(self):
 		logged = frappe.db.count("Access Log", {"reference_document": self.requester})

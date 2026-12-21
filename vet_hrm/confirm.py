@@ -87,7 +87,8 @@ def workday_state(month: str, totals: dict) -> dict:
 @rate_limit(limit=10, seconds=60, ip_based=False, user_based=True)
 def my_confirm_workday(month: str) -> dict:
 	"""The session user confirms the workday total of `month` (a finished month, not yet locked by HR). The write is the
-	one field `employee_confirmed_on`, set past the save on purpose: a save of the record is HR's."""
+	one field `employee_confirmed_on`, set past the save on purpose: a save of the record is HR's. It moves `modified`, so
+	a form HR opened before it is refused on save (a stale save never wipes the confirmation)."""
 	return _guarded(_confirm_workday, month)
 
 
@@ -109,7 +110,7 @@ def _confirm_workday(month: str) -> dict:
 	):
 		_refuse(problem)
 	now = now_datetime()
-	frappe.db.set_value(WORKDAY, row.name, "employee_confirmed_on", now, update_modified=False)
+	frappe.db.set_value(WORKDAY, row.name, "employee_confirmed_on", now)
 	frappe.get_doc(WORKDAY, row.name).add_comment("Info", _("Confirmed by the employee."))
 	return {"month": month, "confirmed_on": str(now)}
 
@@ -197,7 +198,7 @@ def _confirm_payslip(month: str) -> dict:
 		_refuse(problem)
 	now = now_datetime()
 	for slip in waiting:
-		frappe.db.set_value(SLIP, slip.name, "custom_vn_confirmed_on", now, update_modified=False)
+		frappe.db.set_value(SLIP, slip.name, "custom_vn_confirmed_on", now)
 	if not frappe.db.exists(
 		SLIP,
 		{
