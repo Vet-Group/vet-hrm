@@ -64,6 +64,7 @@ def test_every_base_column_is_a_payslip_line_of_its_table():
 	for source, column in columns:
 		assert column in tables[source], column
 	assert R.SPLIT in tables
+	assert R.SPLIT_DAYS in tables[R.SPLIT]
 	assert set(R.EARNINGS) == set(vn_payroll.EARNINGS)
 
 

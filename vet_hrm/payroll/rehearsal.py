@@ -57,7 +57,7 @@ def _month(month: str) -> dict:
 	"""Replace the rehearsal records of `month`; its summary of counts and line names."""
 	start, end = calendar.month_bounds(month)
 	_delete({"month": start})
-	slips = frappe.get_all(A.PAYSLIP, {"month": start}, ["name", "employee"], order_by="employee")
+	slips = frappe.get_all(A.PAYSLIP, {"month": start}, ["name", "employee", "ls_key"], order_by="employee")
 	lark = {}
 	for row in frappe.get_all(
 		A.PAYSLIP_LINE,
@@ -79,7 +79,7 @@ def _month(month: str) -> dict:
 	for row in frappe.get_all(
 		SSA,
 		{"employee": ["in", ids], "docstatus": 1, "from_date": ["<=", end]},
-		["employee", "salary_structure", "from_date", *R.SSA_VALUES],
+		["employee", "salary_structure", "from_date", "custom_lark_legacy_key", *R.SSA_VALUES],
 		order_by="from_date desc",
 	):
 		history.setdefault(row.employee, []).append(row)
@@ -97,6 +97,8 @@ def _month(month: str) -> dict:
 			reason = "no_salary_assignment"
 		elif len(inside) > joiner or R.split_month(lines):
 			reason = "split_month"  # two salary rows in the month: HR settles it by hand, as in a real run
+		elif slip.ls_key and current.custom_lark_legacy_key and slip.ls_key != current.custom_lark_legacy_key:
+			reason = "other_salary_row"  # the Base paid the month on another salary row than the one ERP finds in force
 		elif R.WORKDAYS not in lines:
 			reason = "no_workdays"
 		compared = []

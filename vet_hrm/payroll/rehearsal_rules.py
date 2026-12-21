@@ -69,12 +69,10 @@ def split_month(lines: dict) -> bool:
 	"""Whether the Base paid the month in two parts with workdays each. The Base also writes a part of 0 workdays for
 	the old salary row when the new one starts on the 1st: that month has one salary row and is rehearsed."""
 	return (
-		len(
-			{
-				source
-				for source, name in lines
-				if source.startswith(SPLIT) and name == SPLIT_DAYS and lines[source, name]
-			}
+		sum(
+			1
+			for (source, name), value in lines.items()
+			if source.startswith(SPLIT) and name == SPLIT_DAYS and value
 		)
 		> 1
 	)
