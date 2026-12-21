@@ -461,6 +461,7 @@ def test_the_way_of_a_punch_is_the_engines_and_the_card_asks_again_when_it_chang
 	engine_way = lambda moment, settings: "OUT" if moment.hour >= 11 else "IN"  # noqa: E731
 	monkeypatch.setattr(module.engine, "way_of", engine_way)
 	monkeypatch.setattr(module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "on_time"))
+	monkeypatch.setattr(module.engine, "no_credit_window", lambda moment, settings: None)
 	fake.workday_settings.settings = lambda: object()
 	# At 09:30 the engine reads a punch as in until 11:00; the day's last punch (an in) does not decide the way.
 	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 8, 0, 0), "log_type": "IN"}]}
@@ -471,6 +472,32 @@ def test_the_way_of_a_punch_is_the_engines_and_the_card_asks_again_when_it_chang
 	# The day ends the way: no change before midnight means the card asks again at midnight, for the next day.
 	monkeypatch.setattr(module.engine, "way_of", lambda moment, settings: "IN")
 	assert module.my_home()["checkin"]["refresh_at"] == "2027-01-05 00:00:00"
+
+
+def test_the_card_names_the_no_credit_window_and_asks_again_when_it_opens_and_ends(portal, monkeypatch):
+	module, fake = portal
+	monkeypatch.setattr(module.engine, "way_of", lambda moment, settings: "IN")  # an arrival all morning
+	in_window = lambda moment, settings: (  # noqa: E731
+		("Sáng", 480, 570) if (8, 1) <= (moment.hour, moment.minute) < (9, 30) else None
+	)
+	monkeypatch.setattr(module.engine, "no_credit_window", in_window)
+	monkeypatch.setattr(
+		module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "no_credit")
+	)
+	fake.workday_settings.settings = lambda: object()
+	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
+	card = module.my_home()["checkin"]
+	assert card["no_credit"] == {"session": "Sáng", "last_in": "08:00", "out_from": "09:30"}
+	assert (card["way"], card["refresh_at"]) == ("IN", "2027-01-04 09:30:00")
+	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 7, 45))
+	card = module.my_home()["checkin"]
+	assert (card["no_credit"], card["refresh_at"]) == (None, "2027-01-04 08:01:00")
+	# A punch is told the same: the verdict and the window it fell in.
+	answer = module.my_punch(10.0, 100.0)
+	assert (answer["verdict"], answer["no_credit"]) == (
+		"no_credit",
+		None,
+	)  # the stored row of the fake is at 09:30
 
 
 def test_the_card_says_when_the_employee_is_not_active(portal):

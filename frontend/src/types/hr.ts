@@ -318,13 +318,25 @@ export interface PortalPunch {
   location_ok: boolean
 }
 
+/** Where a punch earns its session nothing (the Base matrix): after the last arrival and before the check-out window. */
+export interface NoCreditWindow {
+  /** The session the window belongs to: Sáng or Chiều. */
+  session: string
+  /** The last time to arrive, `HH:MM`. */
+  last_in: string
+  /** From this time a punch is a check-out, `HH:MM`. */
+  out_from: string
+}
+
 export interface PortalCheckin {
   /** false: the Employee is not Active (suspended, inactive), so the button stays disabled. */
   active: boolean
   open: boolean
   /** The way the next punch is recorded as, as the server's engine reads it at this moment. */
   way: 'IN' | 'OUT'
-  /** When the way or the day changes (server time): the card asks again then. */
+  /** Set while the server's time is inside a no-credit window: a punch now earns the session nothing. */
+  no_credit: NoCreditWindow | null
+  /** When the way, the window or the day changes (server time): the card asks again then. */
   refresh_at: string
   consent: boolean
   punches: PortalPunch[]
@@ -354,7 +366,8 @@ export interface PunchAnswer {
   time: string
   log_type: 'IN' | 'OUT'
   session: string | null
-  verdict: 'on_time' | 'late' | 'early' | 'wrong_location' | null
+  verdict: 'on_time' | 'late' | 'early' | 'no_credit' | 'wrong_location' | null
+  no_credit: NoCreditWindow | null
   location_ok: boolean
   distance_m: number
 }

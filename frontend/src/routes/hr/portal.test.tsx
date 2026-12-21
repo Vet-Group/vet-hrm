@@ -45,7 +45,7 @@ function at(latitude: number, longitude: number) {
 }
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
-const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
+const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', no_credit: null, refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
 const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   employee: true,
   now: '2027-01-04 09:30:00',
@@ -98,7 +98,7 @@ describe('the frame of the portal', () => {
 describe('the check-in card', () => {
   it('shows the server clock and punches in with the position and nothing else', async () => {
     at(1.0003, 100)
-    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'late', location_ok: true, distance_m: 33 })
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'late', no_credit: null, location_ok: true, distance_m: 33 })
     card(home())
     expect(screen.getByLabelText('Giờ máy chủ').textContent).toBe('09:30:00')
     expect(screen.getByText('Thứ Hai, 04/01/2027')).toBeTruthy()
@@ -120,6 +120,27 @@ describe('the check-in card', () => {
     // After an in, the engine may still read the next punch as an in: the label follows the server, not the last punch.
     card(home({ checkin: checkin({ way: 'IN', punches: [{ time: '2027-01-04 07:20:00', log_type: 'IN', location_ok: true }] }) }))
     expect(button().textContent).toBe('Chấm công vào')
+  })
+
+  it('says plainly that the session earns nothing once the last arrival is past, and keeps the button label', async () => {
+    at(1.0003, 100)
+    card(home({ now: '2027-01-04 08:30:00', checkin: checkin({ no_credit: { session: 'Sáng', last_in: '08:00', out_from: '09:30' } }) }))
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.getByText('Buổi sáng này không còn được tính công')).toBeTruthy()
+    expect(screen.getByText(/Đã quá 08:00, hạn chấm công vào của buổi.*Từ 09:30 lần chấm được tính là chấm công ra/)).toBeTruthy()
+    expect(button().textContent).toBe('Chấm công vào')
+    cleanup()
+    card(home())
+    expect(screen.queryByText(/không còn được tính công/)).toBeNull()
+  })
+
+  it('tells a punch that fell in the no-credit window that it earns nothing', async () => {
+    at(1.0003, 100)
+    run.mockResolvedValue({ time: '2027-01-04 08:30:05', log_type: 'IN', session: 'Sáng', verdict: 'no_credit', no_credit: { session: 'Sáng', last_in: '08:00', out_from: '09:30' }, location_ok: true, distance_m: 33 })
+    card(home({ now: '2027-01-04 08:30:00', checkin: checkin({ no_credit: { session: 'Sáng', last_in: '08:00', out_from: '09:30' } }) }))
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(button())
+    expect(await screen.findByText(/Buổi sáng · Không được tính công · Vị trí hợp lệ/)).toBeTruthy()
   })
 
   it('asks the server again once its clock passes the moment the way or the day changes', () => {

@@ -94,22 +94,37 @@ def _is_open() -> bool:
 	return not checkin.ingress_problems() and bool(frappe.db.get_single_value("HR Settings", checkin.MOBILE))
 
 
-def _way(now, punches: list) -> tuple[str, datetime]:
-	"""The way the next punch is recorded as, and the moment the card must ask again: the engine reads a punch by its time
-	of day, so the way holds until the first minute it reads differently, at the latest until midnight. Without a rule in
-	force the way follows the day's last punch."""
+def _way(now, punches: list) -> tuple[str, dict | None, datetime]:
+	"""The way the next punch is recorded as, the no-credit window the clock is in (the punch earns its session nothing),
+	and the moment the card must ask again: the engine reads a punch by its time of day, so both hold until the first
+	minute it reads differently, at the latest until midnight. Without a rule in force the way follows the day's last
+	punch."""
 	midnight = datetime.combine(getdate(now) + timedelta(days=1), datetime.min.time())
 	try:
 		settings = workday.settings()
-		way = engine.way_of(now, settings)
+		way, window = engine.way_of(now, settings), _no_credit(now, settings)
 		moment = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
 		while moment < midnight:
-			if engine.way_of(moment, settings) != way:
-				return way, moment
+			if (engine.way_of(moment, settings), _no_credit(moment, settings)) != (way, window):
+				return way, window, moment
 			moment += timedelta(minutes=1)
 	except (ValueError, KeyError):
-		way = "OUT" if punches and punches[-1].log_type == "IN" else "IN"
-	return way, midnight
+		way, window = "OUT" if punches and punches[-1].log_type == "IN" else "IN", None
+	return way, window, midnight
+
+
+def _no_credit(moment, settings) -> dict | None:
+	"""Where a punch at `moment` earns its session nothing (the Base matrix): the session, the last time to arrive and
+	the time from which a punch is a check-out, as "HH:MM"; None elsewhere."""
+	window = engine.no_credit_window(moment, settings)
+	if window is None:
+		return None
+	session, last_in, out_from = window
+	return {"session": session, "last_in": _clock(last_in), "out_from": _clock(out_from)}
+
+
+def _clock(minutes: int) -> str:
+	return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
 def _refuse_account() -> None:
@@ -135,11 +150,12 @@ def _home(employee: str, now) -> dict:
 	punches = _punches_of(employee, today)
 	consent = _consented(employee)
 	opened = _is_open()
-	way, refresh_at = _way(now, punches)
+	way, no_credit, refresh_at = _way(now, punches)
 	card = {
 		"active": frappe.db.get_value("Employee", employee, "status") == "Active",
 		"open": opened,
 		"way": way,
+		"no_credit": no_credit,
 		"refresh_at": _stamp(refresh_at),
 		"consent": consent,
 		"punches": [
@@ -270,11 +286,11 @@ def _feedback(name: str) -> dict:
 	row = frappe.db.get_value(
 		PUNCH, name, ["time", "log_type", "custom_vet_location_ok", "custom_vet_distance_m"], as_dict=True
 	)
-	session = verdict = None
+	session = verdict = no_credit = None
 	try:
-		session, verdict = engine.check_of(
-			get_datetime(row.time), bool(row.custom_vet_location_ok), workday.settings()
-		)
+		settings = workday.settings()
+		session, verdict = engine.check_of(get_datetime(row.time), bool(row.custom_vet_location_ok), settings)
+		no_credit = _no_credit(get_datetime(row.time), settings)
 	except (ValueError, KeyError):
 		pass  # the rules are not set up: the punch is stored, only the verdict is missing
 	return {
@@ -282,6 +298,7 @@ def _feedback(name: str) -> dict:
 		"log_type": row.log_type,
 		"session": session,
 		"verdict": verdict,
+		"no_credit": no_credit,
 		"location_ok": bool(row.custom_vet_location_ok),
 		"distance_m": cint(row.custom_vet_distance_m),
 	}
