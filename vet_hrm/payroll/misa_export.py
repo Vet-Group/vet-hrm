@@ -79,6 +79,7 @@ def slips_of(payroll_entry: str) -> list[dict]:
 			"gross_pay",
 			"total_deduction",
 			"net_pay",
+			"custom_vn_dependants",
 		],
 		order_by="employee",
 		limit_page_length=0,
@@ -95,7 +96,7 @@ def slips_of(payroll_entry: str) -> list[dict]:
 		for e in frappe.get_all(
 			"Employee",
 			{"name": ["in", [s.employee for s in slips]]},
-			["name", "date_of_joining", "custom_misa_code", "custom_vn_scale_title", "custom_vn_dependants"],
+			["name", "date_of_joining", "custom_misa_code", "custom_vn_scale_title"],
 		)
 	}
 	lines = _lines(slips)
@@ -106,7 +107,7 @@ def slips_of(payroll_entry: str) -> list[dict]:
 			"employee": slip.employee,
 			"misa_code": employees[slip.employee].custom_misa_code,
 			"scale_title": employees[slip.employee].custom_vn_scale_title,
-			"dependants": employees[slip.employee].custom_vn_dependants,
+			"dependants": slip.custom_vn_dependants,
 			"si_base": wages[slip.name],
 			"end_date": slip.end_date,
 			"progressive": (slip.salary_structure or "").startswith(progressive),
@@ -127,7 +128,7 @@ BLOCKING = ("no_salary_assignment", "total_differs_from_gross_pay", "taxable_inc
 def build(payroll_entry: str) -> tuple[list[dict], dict[str, list[str]]]:
 	"""(the sheet rows, the problems) of `payroll_entry`: problems map a reason to the employee ids it hits, never a value.
 	A slip with no salary row, whose lines do not add up to its gross pay or whose taxable income no longer fits the
-	employee's dependants is a blocking problem; one without a MISA code is a row with an empty code."""
+	slip's dependants is a blocking problem; one without a MISA code is a row with an empty code."""
 	slips = slips_of(payroll_entry)
 	problems = {
 		"no_misa_code": misa.missing_codes(slips),

@@ -65,3 +65,6 @@ vet_hrm.patches.payroll_parallel_setup
 # --- designer overtime and the payroll split (begin) ---
 vet_hrm.patches.design_overtime_setup
 # --- designer overtime and the payroll split (end) ---
+# --- dependants from dated rows (begin) ---
+vet_hrm.patches.dependants_setup
+# --- dependants from dated rows (end) ---

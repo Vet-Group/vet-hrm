@@ -26,7 +26,7 @@ from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
-from vet_hrm.payroll import bank_file, design_overtime, overtime, rehearsal_rules, split
+from vet_hrm.payroll import bank_file, dependants_run, design_overtime, overtime, rehearsal_rules, split
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.misa_export import XLSX
 from vet_hrm.requests import api as requests_api
@@ -643,6 +643,7 @@ def _draft(doc) -> dict:
 	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
 	have = set(frappe.get_all(SLIP, {**where, "docstatus": ["<", 2]}, pluck="employee"))
 	insurance = rules.insurance_flags((row.employee, row.mode) for row in doc.insurance_overrides)
+	dependants = dependants_run.slip_counts([person.employee for person in staff], doc.month, past)
 	if not past:
 		_check_old_parts(doc, staff, month_days)
 	for person in staff:
@@ -678,6 +679,7 @@ def _draft(doc) -> dict:
 			"exchange_rate": 1,
 			"currency": currency,
 			**fields,
+			"custom_vn_dependants": dependants[person.employee],
 			**({"custom_vn_paid_via_lark": 1} if past else {"payroll_entry": entry.name}),
 		}
 		try:

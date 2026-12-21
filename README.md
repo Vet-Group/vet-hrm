@@ -161,8 +161,8 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
   withheld on the slip from January 2027 (accounting decision): a real deduction in the total deduction and the
   ledger, so net pay is reduced by it; MISA AMIS only files the declarations. The monthly amount is the progressive
   5-bracket table for a contract of 3 months or more, after the family deductions of 15,500,000 VND for the employee
-  and 6,200,000 VND per dependant (`custom_vn_dependants` of the Employee, 0 for everyone today), or a flat 10 % for
-  the others. The exempt parts already in the formulas (the cash lunch cap, the overtime within the legal limit) stay.
+  and 6,200,000 VND per dependant (`custom_vn_dependants` of the slip, counted for its month from the dated
+  `VET Employee Dependant` rows, see "Dependants of a month"), or a flat 10 % for the others. The exempt parts already in the formulas (the cash lunch cap, the overtime within the legal limit) stay.
   Accounting approves the formulas against the worked examples before 2027-12-28. On a site where PIT was a memo line,
   the setup turns it into a real deduction only while its formula is still the shipped one: a formula HR edited is left
   as it is, logged, and payroll refuses it. The validation recomputes and checks its amount.
@@ -173,6 +173,19 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
   uses, so an Additional Salary that replaces one is refused. Approved earning, advance and clawback Additional
   Salary stays allowed. A covered slip takes only VET components, one row each: hrms evaluates formulas against only
   the last row of a repeated component.
+
+### Dependants of a month
+
+A slip is taxed on the dependants of its own month: `payroll.dependants.count` counts the `VET Employee Dependant` rows
+(table `custom_vn_dependant_details` of the Employee) from the month of `registered_from` to the month of `registered_to`
+(no end: still counted; no start: counted in no month), and the run writes it to the slip's `custom_vn_dependants`
+(read before the Employee's value by the formulas). `Employee.custom_vn_dependants` is now read only: the Base's count,
+used by the 2026 parallel run only. `payroll.dependants_run.convert` gives each employee still working a row per counted
+dependant from 2027-01 (HR types the name and the tax number later); it is run by hand after a backup and again changes
+nothing. Its answer holds counts only:
+
+    bench --site <site> execute vet_hrm.payroll.dependants_run.convert                      # dry run
+    bench --site <site> execute vet_hrm.payroll.dependants_run.convert --kwargs "{'apply': 1}"
 
 ### Outstanding payroll requirements (release blockers, not dropped scope)
 
@@ -764,7 +777,7 @@ accounting voucher from the imported sheet, so there is no voucher file.
   column. "Lương đóng BH" is the insured wage of the salary row in force at the end of the period; "Giảm trừ gia cảnh" and the
   lunch exemption of "Tổng thu nhập chịu thuế" come from `vn_pit` and only for a slip whose salary structure is the progressive one. The insured wage is read from
   the salary row in force at the later of the period start and the joining date, as the slip validation does. A slip
-  whose taxable income (TNTT) no longer fits its lines and the employee's current dependants (HR changed the count after
+  whose taxable income (TNTT) no longer fits its lines and the slip's dependants (HR changed the count after
   the run) stops the download.
   The employer's occupational accident fund (0.5 %) is counted in "BHXH công ty đóng" (17.5 %), the union levy
   "KPCĐ công ty đóng" is the slip's `KPCD_DN` line, and "KPCĐ nhân viên đóng" is always 0.

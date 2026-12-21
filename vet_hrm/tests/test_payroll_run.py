@@ -18,7 +18,7 @@ from vet_hrm.access_fields import PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError
 from vet_hrm.patches import payroll_structure
-from vet_hrm.payroll import bank_file, design_overtime, misa_export, overtime, run, split
+from vet_hrm.payroll import bank_file, dependants_run, design_overtime, misa_export, overtime, run, split
 from vet_hrm.payroll import month as rules
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
@@ -330,6 +330,37 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(self._status(), rules.CLOSED)
 		with self.assertRaises(frappe.ValidationError):
 			frappe.get_doc(run.DOCTYPE, MONTH).save()
+
+	def test_a_slip_counts_the_dependants_of_its_month_not_the_count_of_the_base(self):
+		employee = frappe.get_doc("Employee", self.official.employee)
+		employee.custom_vn_dependants = 5
+		employee.append("custom_vn_dependant_details", {"full_name": "Run Test A", "registered_from": START})
+		employee.append(
+			"custom_vn_dependant_details", {"full_name": "Run Test B", "registered_from": date(2027, 2, 1)}
+		)
+		employee.save(ignore_permissions=True)
+		self._month()
+		self._go(rules.DRAFTED)
+		self.assertEqual(self._slip(self.official).custom_vn_dependants, 1)
+		self.assertEqual(self._slip(self.part_time).custom_vn_dependants, 0)
+		self.assertEqual(
+			dependants_run.slip_counts([self.official.employee], "2026-12", True), {self.official.employee: 5}
+		)
+
+	def test_the_conversion_turns_the_base_count_into_rows_once(self):
+		employee = frappe.get_doc("Employee", self.part_time.employee)
+		employee.custom_vn_dependants = 2
+		employee.save(ignore_permissions=True)
+		rows = {"parent": employee.name, "parenttype": "Employee"}
+		dry = dependants_run.convert()
+		self.assertEqual(frappe.db.count("VET Employee Dependant", rows), 0)
+		done = dependants_run.convert(apply=1)
+		self.assertEqual(frappe.db.count("VET Employee Dependant", rows), 2)
+		self.assertEqual((done["rows_added"], done["rows_to_add"]), (dry["rows_to_add"], 0))
+		self.assertEqual(dependants_run.slip_counts([employee.name], MONTH, False), {employee.name: 2})
+		again = dependants_run.convert(apply=1)
+		self.assertEqual((again["rows_added"], again["read_back_total"]), (0, done["read_back_total"]))
+		self.assertEqual(frappe.db.count("VET Employee Dependant", rows), 2)
 
 	def test_the_inputs_are_replaced_not_added_on_a_second_run(self):
 		self._plan()
