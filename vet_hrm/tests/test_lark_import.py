@@ -548,6 +548,32 @@ class TestApply(LarkImportCase):
 		self.assertEqual(frappe.db.get_value("Leave Allocation", allocation, "total_leaves_allocated"), days)
 		self.assertEqual(self.apply(config=config)["steps"]["leave"], {"unchanged": 2})
 
+	def test_hr_manual_used_days_land_as_a_ledger_line_of_their_own_in_the_leave_applications_mode(self):
+		manual = {
+			"transaction_name": ["like", "VETHRM:MAN:%"],
+			"transaction_type": "Leave Encashment",
+			"docstatus": 1,
+		}
+		self.apply()
+		self.assertEqual(
+			frappe.db.count("Leave Ledger Entry", manual), 0
+		)  # Lark's days are in the adjustment
+		config = {"company": COMPANY, "leave_used": "leave_applications"}
+		self.apply(config=config)
+		self.apply(config=config)  # a second run writes no second line
+		lines = frappe.get_all("Leave Ledger Entry", manual, ["transaction_name", "leaves"])
+		self.assertEqual(
+			{line.transaction_name: flt(line.leaves) for line in lines},
+			{f"VETHRM:MAN:{F.LEAVE}:recLeaveTA": -1.0},  # the other record has no manual days
+		)
+		# The adjustment still holds the quarter days only, and the lines are in the balance hrms reports.
+		allocation = frappe.db.get_value("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
+		self.assertEqual(
+			frappe.db.count("Leave Adjustment", {"leave_allocation": allocation, "docstatus": 1}), 0
+		)
+		self.apply(config={"company": COMPANY, "leave_used": "lark_adjustment"})
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", manual), 0)  # back to Lark's final cell
+
 	def test_the_site_switch_names_leave_used_for_a_run_that_names_none_and_nobody_is_told(self):
 		before = notices()
 		self.apply()

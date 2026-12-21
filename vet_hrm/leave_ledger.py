@@ -11,6 +11,8 @@ recomputed from the source (`sync`), never accumulated:
 - `SAT`: the Base counts half a day for every work Saturday of a leave range from 2026-11-01, hrms a whole day for each
   one but the half day a Leave Application names, so each other Saturday gives half a day back (`SATW` and `SATC` for
   the Saturdays inside the carry window, see `_saturday_rows`).
+- `MAN`: the days HR entered by hand as used in the Base (`set_manual`), for the 2026 allocations whose other used days
+  are Leave Applications.
 - `NEG`: a negative closing balance of the year before, carried as the Base does (`leave_opening`).
 
 The Base takes every deduction from the carried days until they expire (31 March) and then from the new ones, as hrms
@@ -44,9 +46,10 @@ ROW_TYPE = "Leave Adjustment"
 ENCASHMENT = "Leave Encashment"  # hrms counts only these (and leave applications) as leaves taken
 MARK = "VETHRM"
 LATE, SATURDAY, SATURDAY_WINDOW, SATURDAY_CARRIED, NEGATIVE = "LATE", "SAT", "SATW", "SATC", "NEG"
+MANUAL = "MAN"
 SATURDAYS = f"{MARK}:{SATURDAY}"  # the prefix of all three Saturday kinds
 SIMULATION = "leave_ledger_late"
-TYPE_OF = {LATE: ENCASHMENT}  # the others are Leave Adjustment
+TYPE_OF = {LATE: ENCASHMENT, MANUAL: ENCASHMENT}  # the others are Leave Adjustment
 FROM = lark_map.CUTOVER  # the quarter days of requests starting from here are this module's
 JOB = "vet_hrm:leave_ledger"
 
@@ -304,6 +307,16 @@ def set_negative(employee: str, year: int, days: float) -> None:
 	"""The negative balance the year opens with: `days` below zero from 1 January to 31 December (none: no row)."""
 	key = _key(NEGATIVE, employee, str(year))
 	row = {key: (-round(days, L.P), date(year, 1, 1), date(year, 12, 31))} if days > 0 else {}
+	_apply(employee, key, row)
+
+
+def set_manual(employee: str, source: str, days: float, start) -> None:
+	"""The days HR entered by hand as used in the Base (no request behind them), for the allocation the Lark record
+	`source` made: one Leave Encashment row dated `start`, the allocation's first day, so hrms counts them as leave taken
+	(none: no row). Written by the 2026 import when Leave Applications carry the rest of the used days."""
+	key = _key(MANUAL, source)
+	start = getdate(start)
+	row = {key: (-round(days, L.P), start, start)} if days > 0 else {}
 	_apply(employee, key, row)
 
 

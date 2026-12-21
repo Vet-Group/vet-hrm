@@ -78,9 +78,11 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 				"VET Monthly Workday", f"{e.name}-{last.year}-{last.month:02d}", "month_total"
 			)
 		)
+		joined = getdate(e.date_of_joining) if e.date_of_joining else None
+		# The Base makes an employee's row when the employee joins: a joiner of the year is counted from that month.
 		target = round(
-			L.seniority_days(getdate(e.date_of_joining) if e.date_of_joining else None, year)
-			+ L.accrued_months(official, year, today, workdays, relieved),
+			L.seniority_days(joined, year)
+			+ L.accrued_months(official, year, today, workdays, relieved, joined),
 			L.P,
 		)
 		allocation = existing.get(e.name)

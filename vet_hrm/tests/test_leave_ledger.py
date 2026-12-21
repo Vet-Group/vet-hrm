@@ -329,3 +329,21 @@ class TestLeaveLedger(IntegrationTestCase):
 		row = self.window_row(leave_ledger.SATURDAY_CARRIED, allocation)
 		self.assertEqual((flt(row.leaves), str(row.to_date)), (0.5, "2027-03-31"))
 		self.assertIsNone(self.window_row(leave_ledger.SATURDAY_WINDOW, allocation))
+
+	def test_manual_used_days_are_one_encashment_line_that_hrms_counts_and_zero_removes_it(self):
+		allocation = self.allocate(10)
+		start = frappe.db.get_value("Leave Allocation", allocation, "from_date")
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 2.5, start)
+		leave_ledger.set_manual(
+			self.employee, "tbl:recManual", 2.5, start
+		)  # the same again writes nothing new
+		key = f"{leave_ledger.MARK}:{leave_ledger.MANUAL}:tbl:recManual"
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 1)
+		self.assertAlmostEqual(self.balance(), 7.5, places=3)
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 1, start)  # HR changed the number in the Base
+		self.assertAlmostEqual(self.balance(), 9.0, places=3)
+		leave_ledger.sync(self.employee)  # the nightly run leaves it alone
+		self.assertAlmostEqual(self.balance(), 9.0, places=3)
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 0, start)
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
+		self.assertAlmostEqual(self.balance(), 10.0, places=3)
