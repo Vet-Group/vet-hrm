@@ -26,6 +26,7 @@ def test_a_punch_keeps_the_verdict_of_the_base_and_no_position():
 		"key": f"{F.ATTENDANCE}:recPunch1",
 		"time": datetime(2026, 12, 3, 7, 25, 40),
 		"employee_record": "recEmpA",
+		"employee_code": None,
 		"lark_users": ["ou_a"],
 		"log_type": "IN",
 		"location_ok": 1,
@@ -103,3 +104,46 @@ def test_a_month_row_has_its_total_its_holiday_credit_and_one_employee():
 	empty = A.month_row({"record_id": "recM2", "fields": {"4M_Year-Month": "03/2026"}})
 	assert empty["month"] == "2026-03" and empty["total"] is None and empty["holiday_credit"] == 0.0
 	assert empty["employee_record"] is None
+
+
+def test_the_employee_code_of_the_formula_is_normalised_to_letters_and_the_integer_of_its_digits():
+	assert [A.employee_key(v) for v in ("TST053", "tst53", " TST0053 ", "TST 53", "Tst053")] == [
+		("TST", 53)
+	] * 5
+	assert A.employee_key("TST054") != A.employee_key("TST053") != A.employee_key("ABC053")
+	assert [A.employee_key(v) for v in (None, "", "053", "TST", "TST05A", "a-b", "TST053 TST054", 53)] == [
+		None
+	] * 8
+	assert A.employee_key([{"type": "text", "text": "TST053"}]) == ("TST", 53)  # a formula cell as rich text
+
+
+def test_the_text_of_the_formula_is_the_code_and_a_link_wins_over_it():
+	def of(cell):
+		return A.punch({"record_id": "r", "fields": {"1F_NV-ID": cell}})
+
+	assert (of("TST053")["employee_code"], of("TST053")["employee_record"]) == (("TST", 53), None)
+	assert (of("tst53")["employee_code"], of("tst53")["employee_record"]) == (("TST", 53), None)
+	linked = of([{"record_ids": ["recEmpA"]}])
+	assert (linked["employee_code"], linked["employee_record"]) == (None, "recEmpA")
+	assert of("")["employee_code"] is None and of("not a code")["employee_code"] is None
+
+
+def test_the_formulas_of_the_base_may_return_text_numbers():
+	cells = {
+		"4M_Date - Ngày giờ tạo": "2026-12-03 07:25:40",
+		"4F_Check - IN - OUT": [{"type": "text", "text": "OUT"}],
+		"1F_Đúng vị trí = 1": "1",
+		"1F_VT-Khoảng cách (m)": "37,6",
+		"Check-ID": "4021",
+	}
+	punch = A.punch({"record_id": "r", "fields": cells})
+	assert (punch["log_type"], punch["location_ok"], punch["distance_m"], punch["seq"]) == (
+		"OUT",
+		1,
+		38,
+		4021,
+	)
+	punch = A.punch(
+		{"record_id": "r", "fields": {**cells, "1F_Đúng vị trí = 1": "0", "1F_VT-Khoảng cách (m)": "1.250,4"}}
+	)
+	assert (punch["location_ok"], punch["distance_m"]) == (0, 1250)

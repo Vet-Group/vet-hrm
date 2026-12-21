@@ -25,7 +25,12 @@ NOTICES = ("Notification Log", "ToDo", "Email Queue", "DocShare")
 
 
 def punch_row(
-	record: str, moment: str, employee: str | None = REC_A, user: str | None = None, **cells
+	record: str,
+	moment: str,
+	employee: str | None = REC_A,
+	user: str | None = None,
+	code: str | None = None,
+	**cells,
 ) -> dict:
 	fields = {
 		"Check-ID": cells.pop("seq", 1),
@@ -37,6 +42,8 @@ def punch_row(
 	}
 	if employee:
 		fields["1F_NV-ID"] = [{"record_ids": [employee]}]
+	if code:
+		fields["1F_NV-ID"] = code  # the Base's formula: the employee code as text
 	if user:
 		fields["1F_User Lark 1 (auto)"] = [{"id": user, "name": "Made Up"}]
 	return {"record_id": record, "fields": fields}
@@ -57,7 +64,7 @@ def month_row(record: str, month: str, employee: str, total: float, holiday: flo
 PUNCHES = [
 	punch_row("recP1", "2026-12-03 07:25:40", seq=11),
 	punch_row("recP2", "2026-12-03 11:40:00", **{LOG: "OUT"}, seq=12),
-	punch_row("recP3", "2026-12-03 07:20:00", employee=None, user="ou_att_b", seq=13),
+	punch_row("recP3", "2026-12-03 07:20:00", employee=None, code="tst53", user="ou_att_b", seq=13),
 	punch_row("recP4", "2026-12-04 07:30:00", **{"4M_Không tính công": True}, seq=14),
 	punch_row(
 		"recP5", "2026-12-04 11:35:00", **{"1F_Đúng vị trí = 1": 0, "1F_VT-Khoảng cách (m)": 950}, seq=15
@@ -80,7 +87,9 @@ class TestLark2026(IntegrationTestCase):
 		cls.a = make_employee("Lark Att A", cls.own_user)
 		cls.b = make_employee("Lark Att B")
 		frappe.db.set_value("Employee", cls.a, KEY, M.legacy_key(F.EMPLOYEES, REC_A))
-		frappe.db.set_value("Employee", cls.b, "custom_lark_user_id", "ou_att_b")
+		frappe.db.set_value(
+			"Employee", cls.b, {"custom_lark_user_id": "ou_att_b", "employee_number": "TST053"}
+		)
 
 	def setUp(self):
 		super().setUp()
@@ -141,7 +150,9 @@ class TestLark2026(IntegrationTestCase):
 			("lark", 1, 12),
 		)
 		self.assertEqual(rows["recP2"].log_type, "OUT")
-		self.assertEqual(rows["recP3"].employee, self.b)  # by its Lark user: the Base named no employee
+		self.assertEqual(
+			rows["recP3"].employee, self.b
+		)  # by the code of the Base's formula, "tst53" is "TST053"
 		self.assertEqual(rows["recP4"][workday.CHECKIN_NO_CREDIT], 1)
 		self.assertEqual(
 			(rows["recP5"][workday.CHECKIN_LOCATION_VALID], rows["recP5"].custom_vet_distance_m), (0, 950)
@@ -253,6 +264,22 @@ class TestLark2026(IntegrationTestCase):
 		self.assertEqual(self.run_import(PUNCHES, fixed, wanted=("2026-07",))["workdays"], {"updated": 1})
 		after = frappe.get_doc(workday.DOCTYPE, record.name)
 		self.assertEqual((after.month_total, after.locked), (22, 1))
+
+	def test_a_code_that_names_none_or_several_employees_falls_back_to_the_lark_user(self):
+		other = make_employee("Lark Att C")
+		frappe.db.set_value("Employee", other, "employee_number", "TST0053")  # the same code as TST053
+		punches = [
+			punch_row("recQ1", "2026-12-07 07:20:00", employee=None, code="TST053", user="ou_att_b", seq=21),
+			punch_row("recQ2", "2026-12-07 11:40:00", employee=None, code="ZZZ9", user="ou_att_b", seq=22),
+			punch_row("recQ3", "2026-12-08 07:20:00", employee=None, code="TST053", seq=23),
+			punch_row(
+				"recQ4", "2026-12-08 11:40:00", employee=None, code="tst0053", user="ou_unknown", seq=24
+			),
+		]
+		report = self.run_import(punches)
+		self.assertEqual(report["punches"]["created"], 2)
+		self.assertEqual(report["skipped"], {"no_employee": ["recQ3", "recQ4"]})
+		self.assertEqual({row.employee for row in self.stored()}, {self.b})
 
 	def test_a_punch_moved_to_another_month_waits_until_both_months_are_asked_for(self):
 		self.run_import(PUNCHES, wanted=("2026-11", "2026-12"))

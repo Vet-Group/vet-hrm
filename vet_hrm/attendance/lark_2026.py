@@ -13,8 +13,10 @@ ERP copies it, read from a dump on disk (never from Lark):
 - From `PUNCH_FROM` the Base holds the punches. Each one is stored once, found again by `custom_lark_legacy_key`, with
   the Base's own verdict: the source "lark" (the engine counts it like the employee's own punch), whether the place is
   valid (the Base's 200 m rule), the distance in metres and its "no credit" tick. No position is read or kept. The
-  employee is the Base's own attribution of the punch; a punch without one is matched by its Lark user (the
-  `custom_lark_user_id` of the profile import), and one that matches none is skipped and listed.
+  employee is the Base's own attribution of the punch (its formula returns the employee code, matched to the
+  `employee_number` by its letters and the integer of its digits, so "VET053" is "VET53"); a code that names none or
+  several employees falls back to the Lark user (the `custom_lark_user_id` of the profile import), and a punch that
+  matches none is skipped and listed.
 - A punch is written straight to the table (`db_insert`), never through a save: vet_erp certifies a punch in its save
   from a position and the time of the server, which a copy of the Base has neither of, and the guards of this app
   refuse a source typed by anyone. Only this code writes it, and nothing a client sends reaches it.
@@ -169,14 +171,19 @@ def _guarded(counts: collections.Counter, skipped: dict, record: str, write) -> 
 # ---------------------------------------------------------------- punches
 
 
-def _employee(punch: dict, employees: dict[str, str], by_user: dict[str, set[str]]) -> tuple[str | None, str]:
-	"""The employee of a punch and, without one, why: the Base's own attribution, else the one employee of its Lark
-	users."""
+def _employee(punch: dict, employees: dict[str, str], by_code: dict, by_user: dict) -> tuple[str | None, str]:
+	"""The employee of a punch and, without one, why: the Base's own attribution (a link to the employee, else the
+	employee code its formula returns, which must name one employee), else the one employee of its Lark users."""
 	if punch["employee_record"]:
 		name = employees.get(lark_map.legacy_key(F.EMPLOYEES, punch["employee_record"]))
 		return name, "unknown_employee"
-	found = {name for user in punch["lark_users"] for name in by_user.get(user, ())}
-	return (next(iter(found)) if len(found) == 1 else None), "no_employee"
+	for found in (
+		by_code.get(punch["employee_code"], ()),
+		{n for u in punch["lark_users"] for n in by_user.get(u, ())},
+	):
+		if len(found) == 1:
+			return next(iter(found)), "no_employee"
+	return None, "no_employee"
 
 
 def _insert(key: str, values: dict, employee_name: str, seq: int) -> str:
@@ -214,6 +221,10 @@ def _punches(punches: list[dict], months: list[str], employees: dict[str, str], 
 		as_list=True,
 	):
 		by_user[user].add(name)  # a rehired person may hold the same Lark user twice: then no one
+	by_code: dict[tuple[str, int], set[str]] = collections.defaultdict(set)
+	for name, number in frappe.get_all("Employee", fields=["name", "employee_number"], as_list=True):
+		if key := A.employee_key(number):
+			by_code[key].add(name)
 	names = dict(frappe.get_all("Employee", fields=["name", "employee_name"], as_list=True))
 	stored = {
 		row[KEY]: row
@@ -227,7 +238,7 @@ def _punches(punches: list[dict], months: list[str], employees: dict[str, str], 
 		if calendar.month_of(punch["time"].date()) not in months:
 			counts["out_of_range"] += 1
 			continue
-		employee, reason = _employee(punch, employees, by_user)
+		employee, reason = _employee(punch, employees, by_code, by_user)
 		if not employee:
 			skipped.setdefault(reason, []).append(punch["record"])
 			continue

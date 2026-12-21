@@ -4,6 +4,7 @@
 distance in metres) is what a punch keeps.
 """
 
+import re
 from datetime import datetime
 
 from vet_hrm import lark_fields as F
@@ -16,15 +17,26 @@ PUNCH_FROM = "2026-09"
 LOG_TYPES = ("IN", "OUT")  # Lark's third type, "KTC", is a punch that earns nothing: the log type stays empty
 
 
+CODE = re.compile(r"([A-Za-z]+)\s*0*(\d+)")
+
+
+def employee_key(value) -> tuple[str, int] | None:
+	"""An employee code normalised to (upper-case letters, integer of the digits): "VET053", "vet53" and "VET0053" are
+	one key. None for anything else."""
+	found = CODE.fullmatch(M.text(value))
+	return (found.group(1).upper(), int(found.group(2))) if found else None
+
+
 def _local(moment: datetime | None) -> datetime | None:
 	"""A Lark time as the naive Asia/Bangkok datetime Frappe stores, to the second."""
 	return moment.astimezone(M.TZ).replace(tzinfo=None, microsecond=0) if moment else None
 
 
 def punch(record: dict) -> dict:
-	"""The values of one table 35 record. `time` is None for a record without one; `employee_record` is the Lark
-	record id of the employee (the Base's own attribution, None when it names none or several) and `lark_users` the
-	Lark users of the punch, whichever the Base filled."""
+	"""The values of one table 35 record. `time` is None for a record without one. The Base's own attribution of the
+	employee, `1F_NV-ID`, is a formula that returns the employee code as text: `employee_code` is its `employee_key`
+	(None when it is no code), and `employee_record` the Lark record id when the cell is a link instead (None when it
+	names none or several). `lark_users` are the Lark users of the punch, whichever the Base filled."""
 	cells = record["fields"]
 	ids = set(M.link_ids(cells.get("1F_NV-ID")))
 	log_type = M.text(cells.get("4F_Check - IN - OUT")).upper()
@@ -34,6 +46,7 @@ def punch(record: dict) -> dict:
 		"key": M.legacy_key(F.ATTENDANCE, record["record_id"]),
 		"time": _local(M.moment(cells.get("4M_Date - Ngày giờ tạo"))),
 		"employee_record": next(iter(ids)) if len(ids) == 1 else None,
+		"employee_code": None if ids else employee_key(cells.get("1F_NV-ID")),
 		"lark_users": [user["id"] for user in M.users(cells.get("1F_User Lark 1 (auto)"))],
 		"log_type": log_type if log_type in LOG_TYPES else None,
 		"location_ok": int(M.number(cells.get("1F_Đúng vị trí = 1")) == 1),
