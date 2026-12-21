@@ -79,13 +79,14 @@ function Leave({ data }: { data: MyLeave }) {
 
 function Balance({ balance }: { balance: MyLeaveBalance }) {
   const rows: [string, string, string?][] = [
-    ['Đầu kỳ', days(balance.opening), `Từ ${formatDate(balance.from)} đến ${formatDate(balance.to)}`],
+    ['Tổng được cấp', days(balance.opening), `Từ ${formatDate(balance.from)} đến ${formatDate(balance.to)}`],
     [
       'Phép tồn từ năm trước',
       days(balance.carried),
       balance.carry_expired ? `Đã hết hạn ngày ${formatDate(balance.carry_until)}` : `Dùng đến hết ngày ${formatDate(balance.carry_until)}`,
     ],
     ['Phép thâm niên', days(balance.seniority)],
+    ['Phép tích luỹ hằng tháng', days(balance.accrued)],
     ...(balance.expired > 0 ? ([['Đã hết hạn', days(balance.expired)]] as [string, string][]) : []),
     ['Đã dùng', days(balance.used)],
     ['Đang chờ duyệt', days(balance.pending)],

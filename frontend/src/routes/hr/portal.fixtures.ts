@@ -16,7 +16,7 @@ export const MyDaysSpec: MyWorkdayMonth = {
 
 export const MyLeaveSpec: MyLeave = {
   employee: true,
-  balance: { from: '2027-01-01', to: '2027-12-31', opening: 7, carried: 5, carry_until: '2027-03-31', carry_expired: false, seniority: 2, expired: 0, used: 2, pending: 0.5, left: 4.5 },
+  balance: { from: '2027-01-01', to: '2027-12-31', opening: 7, carried: 5, carry_until: '2027-03-31', carry_expired: false, seniority: 2, accrued: 3, expired: 0, used: 2, pending: 0.5, left: 4.5 },
   ledger: [
     { from: '2027-01-12', to: '2027-01-12', days: -1, kind: 'leave' },
     { from: '2027-01-01', to: '2027-12-31', days: 7, kind: 'allocation' },

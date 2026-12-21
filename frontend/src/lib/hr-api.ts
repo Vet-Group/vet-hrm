@@ -155,7 +155,9 @@ export const useHrEmployees = (status: string, search: string): Query<EmployeeRo
 /** Whether the person works HR's actions (`hr.ops`): file on behalf, post leave, the Desk masters. */
 export const useHrOps = (): boolean => hasFeature(useBoot().data, HR_OPS_FEATURE)
 
-export const useMyRequests = (): Query<MyRequests> => useQuery(REQUEST_METHOD.mine, undefined)
+/** `status` picks one status on the server, before the limit of the list. */
+export const useMyRequests = (status: string | null = null): Query<MyRequests> =>
+  useQuery(REQUEST_METHOD.mine, status ? { status } : undefined)
 
 export const useMyWorkdays = (): Query<MyWorkdays> => useQuery(SELF_2026_METHOD.workdays, undefined)
 

@@ -54,6 +54,7 @@ const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   ...over,
 })
 const card = (data: PortalHome) => render(<MemoryRouter><CheckinCard home={data} reload={() => {}} /></MemoryRouter>)
+const reason = () => document.getElementById('punch-reason')?.textContent ?? ''
 const button = () => screen.getByRole('button', { name: /Chấm công (vào|ra)/ })
 
 describe('the frame of the portal', () => {
@@ -122,7 +123,7 @@ describe('the check-in card', () => {
     run.mockResolvedValue({ given: true })
     card(home({ checkin: checkin({ consent: false, notice: { version: 'v1', text: 'Thông báo vị trí' } }) }))
     expect((button() as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByRole('status').textContent).toContain('đồng ý thông báo về vị trí')
+    expect(reason()).toContain('đồng ý thông báo về vị trí')
     expect(screen.getByText('Thông báo vị trí')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Tôi đã đọc và đồng ý' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith({ version: 'v1' }))
@@ -143,13 +144,13 @@ describe('the check-in card', () => {
     expect(await screen.findByText(/không đọc được vị trí, nên không chấm công được/)).toBeTruthy()
     cleanup()
     card(home({ checkin: checkin({ open: false, fence: undefined }) }))
-    expect(screen.getByRole('status').textContent).toContain('Chấm công chưa mở')
+    expect(reason()).toContain('Chấm công chưa mở')
     expect((button() as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('says why for an account without an employee', () => {
     card(home({ employee: false, checkin: undefined }))
-    expect(screen.getByRole('status').textContent).toContain('chưa gắn với hồ sơ nhân viên')
+    expect(reason()).toContain('chưa gắn với hồ sơ nhân viên')
     expect((button() as HTMLButtonElement).disabled).toBe(true)
   })
 })
@@ -193,9 +194,11 @@ describe('the home', () => {
 
   it('opens the requests list on the pending ones only, as many as the card counts', () => {
     const row = (name: string, status: string): MyRequestRow => ({ doctype: 'VET HR Request', name, label: 'Tăng ca', session: null, start: '2027-01-04 18:00:00', end: '2027-01-04 20:00:00', status, waiting_on: null, approver_name: null, creation: '2027-01-04 10:00:00' })
-    const data: MyRequests = { employee: true, annual_leave: 5, rows: [row('A', 'Pending'), row('B', 'Approved'), row('C', 'Pending')] }
+    // The server picks the status before its limit, so the list holds the pending rows only.
+    const data: MyRequests = { employee: true, annual_leave: 5, rows: [row('A', 'Pending'), row('C', 'Pending')] }
     vi.mocked(api.useMyRequests).mockReturnValue(answer(data))
     render(<MemoryRouter initialEntries={['/hr/my/requests?status=Pending']}><HrMyRequests /></MemoryRouter>)
+    expect(vi.mocked(api.useMyRequests).mock.lastCall?.[0]).toBe('Pending')
     expect(within(screen.getByRole('list', { name: 'Đơn từ của tôi' })).getAllByRole('listitem')).toHaveLength(2)
     expect(screen.getByText(/Đang xem: Chờ duyệt \(2 đơn\)/)).toBeTruthy()
   })
@@ -225,7 +228,7 @@ describe('the annual leave', () => {
     vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>(MyLeaveSpec))
     render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
     const balance = screen.getByRole('region', { name: 'Số dư phép năm' })
-    for (const text of ['Đầu kỳ', 'Phép tồn từ năm trước', 'Dùng đến hết ngày 31/03/2027', 'Phép thâm niên', 'Đã dùng', 'Đang chờ duyệt', 'Còn lại', '4,5 ngày']) {
+    for (const text of ['Tổng được cấp', 'Phép tồn từ năm trước', 'Dùng đến hết ngày 31/03/2027', 'Phép thâm niên', 'Phép tích luỹ hằng tháng', 'Đã dùng', 'Đang chờ duyệt', 'Còn lại', '4,5 ngày']) {
       expect(within(balance).getByText(text)).toBeTruthy()
     }
     expect(within(screen.getByRole('list', { name: 'Sổ phép' })).getAllByRole('listitem')).toHaveLength(2)

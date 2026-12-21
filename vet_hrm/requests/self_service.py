@@ -106,22 +106,24 @@ def _health_types() -> set[str]:
 
 
 @frappe.whitelist(methods=["GET"])
-def my_requests(limit: int = 100) -> dict:
-	"""The session user's own requests and advances, newest first, and the annual leave left. No amount."""
+def my_requests(limit: int = 100, status: str | None = None) -> dict:
+	"""The session user's own requests and advances, newest first (those of one status when `status` is given, chosen
+	before the limit), and the annual leave left. No amount."""
 	employee = _own_employee()
 	if not employee:
 		return {"employee": False, "annual_leave": None, "rows": []}
 	limit = max(1, min(cint(limit) or 100, MAX_ROWS))
+	filters = {"employee": employee, **({"status": status} if status else {})}
 	requests = frappe.get_list(
 		REQUEST,
-		filters={"employee": employee},
+		filters=filters,
 		fields=list(MY_REQUEST_FIELDS),
 		order_by="creation desc",
 		limit_page_length=limit,
 	)
 	advances = frappe.get_list(
 		ADVANCE,
-		filters={"employee": employee},
+		filters=filters,
 		fields=list(MY_ADVANCE_FIELDS),
 		order_by="creation desc",
 		limit_page_length=limit,

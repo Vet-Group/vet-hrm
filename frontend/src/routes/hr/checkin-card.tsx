@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, ErrorNotice, Notice, useMutation, type UiError } from '@vet/ui'
 import { clockText, dayText, nextLogType, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
@@ -40,21 +40,24 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const [error, setError] = useState<UiError | null>(null)
   const punch = useMutation<{ latitude: number; longitude: number }, PunchAnswer>(PORTAL_METHOD.punch)
   const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
+  const reads = useRef(0) // the newest read of the position wins, whichever answers last
   const ready = Boolean(checkin?.open && checkin.consent)
   const [lat, lng] = [fence?.lat, fence?.lng]
 
   useEffect(() => {
     if (!ready) return
-    let live = true
-    void readPlace(lat === undefined || lng === undefined ? undefined : { lat, lng }).then((found) => live && setPlace(found))
-    return () => {
-      live = false
-    }
+    const id = ++reads.current
+    void readPlace(lat === undefined || lng === undefined ? undefined : { lat, lng }).then((found) => {
+      if (id === reads.current) setPlace(found)
+    })
   }, [ready, lat, lng])
 
-  const read = () => {
+  const read = async () => {
+    const id = ++reads.current
     setPlace({ state: 'reading' })
-    void readPlace(fence).then(setPlace)
+    const found = await readPlace(fence)
+    if (id === reads.current) setPlace(found)
+    return found
   }
 
   async function agree(version: string) {
@@ -72,9 +75,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     setError(null)
     let spot = place
     if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
-      setPlace({ state: 'reading' })
-      spot = await readPlace(fence)
-      setPlace(spot)
+      spot = await read()
     }
     if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) return
     try {
@@ -94,7 +95,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
           <section aria-label="Chấm công" className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface px-4 py-4">
             <div className="flex flex-col items-center gap-0.5">
               <span className="text-[13px] text-muted">{dayText(now)}</span>
-              <span aria-label="Giờ máy chủ" className="text-[48px] font-semibold leading-none tabular-nums">
+              <span role="timer" aria-label="Giờ máy chủ" className="text-[48px] font-semibold leading-none tabular-nums">
                 {clockText(now)}
               </span>
               <span className="text-[12.5px] text-muted">Giờ của máy chủ VET ERP, không phải giờ điện thoại</span>
@@ -118,7 +119,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
               {next === 'IN' ? 'Chấm công vào' : 'Chấm công ra'}
             </Button>
             {block ? (
-              <p id="punch-reason" role="status" className="m-0 text-center text-[13px] text-fg-2">
+              <p id="punch-reason" className="m-0 text-center text-[13px] text-fg-2">
                 {block}
               </p>
             ) : null}
@@ -131,7 +132,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   )
 }
 
-function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: Place; onRead: () => void }) {
+function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: Place; onRead: () => Promise<unknown> }) {
   const radius = checkin.fence?.radius_m
   let text = 'Đang đọc vị trí…'
   if (place.state === 'ready') {
@@ -146,7 +147,7 @@ function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: P
         <span className="text-muted">Vị trí: </span>
         {text}
       </span>
-      <Button size="touch" onClick={onRead} disabled={place.state === 'reading'}>
+      <Button size="touch" onClick={() => void onRead()} disabled={place.state === 'reading'}>
         Đọc lại vị trí
       </Button>
     </div>
@@ -155,7 +156,7 @@ function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: P
 
 function Feedback({ answer }: { answer: PunchAnswer }) {
   const verdict = answer.verdict ? VERDICT_LABEL[answer.verdict] : null
-  const tone = answer.verdict === 'late' || answer.verdict === 'early' || answer.verdict === 'wrong_location' ? 'warn' : 'success'
+  const tone = !answer.location_ok || answer.verdict === 'late' || answer.verdict === 'early' || answer.verdict === 'wrong_location' ? 'warn' : 'success'
   const parts = [answer.session ? `Buổi ${answer.session.toLowerCase()}` : null, verdict, answer.location_ok ? `Vị trí hợp lệ (cách khoảng ${answer.distance_m} m)` : 'Vị trí không hợp lệ']
   return (
     <Notice tone={tone} title={`Đã chấm công ${LOG_LABEL[answer.log_type].toLowerCase()} lúc ${clockText(parseStamp(answer.time))}`}>

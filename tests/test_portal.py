@@ -8,7 +8,7 @@ import importlib
 import inspect
 import sys
 import types
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,6 +29,7 @@ _LEAVE_TYPE = types.SimpleNamespace(
 	leave_type="Phép năm",
 	counts_as_workday=0,
 	cong_per_shift=None,
+	may_use_annual_leave=0,
 )
 
 
@@ -43,6 +44,7 @@ class _Frappe(types.ModuleType):
 		super().__init__("frappe")
 		self.calls = []
 		self.lookups = []
+		self.locked = []
 		self.types = {"Nghỉ phép (≤ 3 ngày)": _LEAVE_TYPE}
 		self.rows = {}
 		self.inserted = []
@@ -50,6 +52,11 @@ class _Frappe(types.ModuleType):
 		self.status = "Active"
 		self.opened = True
 		self.insert_error = None
+		self.saturdays = lambda start, end: [
+			day
+			for day in (start + timedelta(days=n) for n in range((end - start).days + 1))
+			if day.weekday() == 5
+		]
 		self.session = types.SimpleNamespace(user="own@example.test")
 		self.local = types.SimpleNamespace(response_headers={})
 		self.db = types.SimpleNamespace(
@@ -72,8 +79,10 @@ class _Frappe(types.ModuleType):
 	def get_meta(self, doctype):
 		return types.SimpleNamespace(has_field=lambda field: True)
 
-	def _get_value(self, doctype, name, field=None, as_dict=False):
+	def _get_value(self, doctype, name, field=None, as_dict=False, for_update=False):
 		self.lookups.append((doctype, name))
+		if for_update:
+			self.locked.append((doctype, name))
 		if doctype == "VET Request Type":
 			return self.types.get(name)
 		if doctype == "VET Checkin Consent":
@@ -86,6 +95,8 @@ class _Frappe(types.ModuleType):
 
 	def _read(self, doctype, kwargs):
 		self.calls.append((doctype, kwargs))
+		if kwargs.get("for_update"):
+			self.locked.append((doctype, kwargs["filters"]))
 		rows = [_Row(row) for row in self.rows.get(doctype, [])]
 		return [row[kwargs["pluck"]] for row in rows] if kwargs.get("pluck") else rows
 
@@ -149,6 +160,8 @@ def portal(monkeypatch):
 	service._annual_leave = lambda employee: 5.5
 	api = types.ModuleType("vet_hrm.requests.api")
 	api._holidays = lambda employee, start, end: set()
+	guards = types.ModuleType("vet_hrm.requests.guards")
+	guards.work_saturdays = lambda employee, leave_type, start, end: fake.saturdays(start, end)
 	late = types.ModuleType("vet_hrm.late_early_leave")
 	late.DAY = 0.25
 	leave = types.ModuleType("hrms.hr.doctype.leave_application.leave_application")
@@ -170,6 +183,7 @@ def portal(monkeypatch):
 		"vet_hrm.attendance.workday": workday,
 		"vet_hrm.requests.self_service": service,
 		"vet_hrm.requests.api": api,
+		"vet_hrm.requests.guards": guards,
 		"vet_hrm.late_early_leave": late,
 	}
 	import vet_hrm
@@ -377,3 +391,38 @@ def test_the_request_preview_counts_the_workdays_and_the_leave_it_would_take(por
 		"Nghỉ phép (≤ 3 ngày)", "2027-01-03 00:00:00", "2027-01-04 23:59:59", "Cả ngày"
 	)
 	assert (answer["cong"], answer["leave_days"]) == (1.0, 1.0)
+
+
+def test_the_punch_reads_the_last_punch_under_a_lock_on_the_own_employee(portal):
+	module, fake = portal
+	module.my_punch(10.0, 100.0)
+	assert ("Employee", OWN) in fake.locked
+	assert any(doctype == "Employee Checkin" for doctype, _ in fake.locked)
+
+
+def test_the_leave_a_range_takes_follows_the_filing_not_the_workday_credit(portal):
+	module, _ = portal
+	# Saturday 2027-01-09 to Saturday 2027-01-16: six working days and two Saturdays; filing makes the first Saturday a
+	# half day and hrms takes the second whole, so the leave is 6.5 days for 6.0 workdays.
+	answer = module.my_request_preview(
+		"Nghỉ phép (≤ 3 ngày)", "2027-01-09 00:00:00", "2027-01-16 23:59:59", "Cả ngày"
+	)
+	assert (answer["cong"], answer["leave_days"]) == (6.0, 6.5)
+
+
+def test_the_preview_refuses_what_filing_refuses(portal):
+	module, fake = portal
+	with pytest.raises(fake.ValidationError, match="nửa ngày"):
+		module.my_request_preview(
+			"Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-05 23:59:59", "Sáng"
+		)
+	with pytest.raises(fake.ValidationError, match="phép năm"):
+		module.my_request_preview(
+			"Nghỉ phép (≤ 3 ngày)",
+			"2027-01-04 00:00:00",
+			"2027-01-04 23:59:59",
+			"Cả ngày",
+			uses_annual_leave=1,
+		)
+	with pytest.raises(fake.ValidationError, match="không hợp lệ"):
+		module.my_request_preview("Nghỉ phép (≤ 3 ngày)", "not a time", "2027-01-04 23:59:59")

@@ -367,6 +367,7 @@ export interface MyLeaveBalance {
   carry_until: string
   carry_expired: boolean
   seniority: number
+  accrued: number
   expired: number
   used: number
   pending: number

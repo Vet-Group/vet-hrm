@@ -6,10 +6,10 @@ import { Empty, Panel, RequestStatus } from './table'
 
 /** "Đơn từ của tôi": the person's own requests and advances, newest first, and the annual leave left. */
 export function HrMyRequests() {
-  const query = useMyRequests()
-  // The summary card of the portal opens this list filtered on one status (`?status=Pending`).
+  // The summary card of the portal opens this list on one status (`?status=Pending`), picked on the server.
   const [params] = useSearchParams()
   const status = params.get('status')
+  const query = useMyRequests(status)
   const mayFile = query.data?.employee ?? false
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -30,7 +30,7 @@ export function HrMyRequests() {
 
 function MyList({ data, status }: { data: MyRequests; status: string | null }) {
   if (!data.employee) return <Panel label="Đơn từ của tôi"><Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên.</Empty></Panel>
-  const rows = status ? data.rows.filter((row) => row.status === status) : data.rows
+  const rows = data.rows
   return (
     <>
       {data.annual_leave === null ? null : (

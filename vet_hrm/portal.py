@@ -22,12 +22,13 @@ from vet_hrm.errors import safe_error
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
+from vet_hrm.requests.guards import work_saturdays
 from vet_hrm.requests.self_service import MAX_ROWS, _annual_leave
 
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
 ALLOCATION, LEDGER = "Leave Allocation", "Leave Ledger Entry"
-MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 # A second punch within this time of the last one is a double tap, not a second punch.
 PUNCH_GAP_SECONDS = 60
 MONTHS_LISTED = 36
@@ -43,18 +44,34 @@ def _day_bounds(day) -> list:
 	return [["time", ">=", f"{day} 00:00:00"], ["time", "<", f"{day + timedelta(days=1)} 00:00:00"]]
 
 
-def _punches_of(employee: str, day, order: str = "asc", limit: int = MAX_ROWS) -> list:
+def _punches_of(employee: str, day, order: str = "asc", limit: int = MAX_ROWS, lock: bool = False) -> list:
 	return frappe.get_all(
 		PUNCH,
 		filters=[["employee", "=", employee], *_day_bounds(day)],
 		fields=["time", "log_type", "custom_vet_location_ok"],
 		order_by=f"time {order}",
 		limit_page_length=limit,
+		for_update=lock,
 	)
 
 
 def _consented(employee: str) -> bool:
 	return frappe.db.get_value(checkin.CONSENT, employee, "notice_version") == checkin.NOTICE_VERSION
+
+
+def _annual_details(employee: str) -> dict:
+	"""hrms's own figures of the annual leave of the year (the ones of its leave form), {} where none are set up."""
+	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
+
+	details = get_leave_details(employee, nowdate()) or {}
+	return details.get("leave_allocation", {}).get(R.ANNUAL_LEAVE, {})
+
+
+def _left(employee: str, details: dict | None = None) -> float | None:
+	"""Days of annual leave left, as one figure for the home card and the leave screen: what hrms leaves after the leave
+	taken, the leave waiting and the days expired, approved leave of the days to come included."""
+	details = _annual_details(employee) if details is None else details
+	return flt(details["remaining_leaves"], 2) if "remaining_leaves" in details else _annual_leave(employee)
 
 
 def _is_open() -> bool:
@@ -113,7 +130,7 @@ def _home(employee: str, now) -> dict:
 		"cards": {
 			"punches": len(punches),
 			"workdays": {"month": month, "total": flt(total)},
-			"leave_left": _annual_leave(employee),
+			"leave_left": _left(employee),
 			"requests_waiting": _waiting(employee),
 			"payslip": {"count": len(months), "latest": max(months) if months else None},
 		},
@@ -166,7 +183,9 @@ def my_punch(latitude: float, longitude: float) -> dict:
 	location notice, while punching is closed, outside the office (vet_erp, in the save) and twice within a minute.
 	Answers the session of the punch, whether it was on time, and the verdict on its place."""
 	employee = _own()
-	if not employee or frappe.db.get_value("Employee", employee, "status") != "Active":
+	# The lock holds a second request of the same person until this one is saved, so the gap and the way below are read
+	# after the first punch and never beside it.
+	if not employee or frappe.db.get_value("Employee", employee, "status", for_update=True) != "Active":
 		_refuse_account()
 	if not _consented(employee):
 		frappe.throw(
@@ -180,7 +199,7 @@ def my_punch(latitude: float, longitude: float) -> dict:
 	):
 		frappe.throw(_("Không đọc được vị trí hợp lệ của thiết bị."))
 	now = now_datetime()
-	[last] = _punches_of(employee, now, "desc", 1) or [None]
+	[last] = _punches_of(employee, now, "desc", 1, lock=True) or [None]
 	if last and (now - get_datetime(last.time)).total_seconds() < PUNCH_GAP_SECONDS:
 		frappe.throw(_("Bạn vừa chấm công lúc {0}. Đợi một phút để chấm lại.").format(_stamp(last.time)[11:]))
 	try:
@@ -271,8 +290,6 @@ def my_leave() -> dict:
 
 
 def _leave(employee: str) -> dict:
-	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
-
 	today = getdate(nowdate())
 	[allocation] = frappe.get_all(
 		ALLOCATION,
@@ -289,7 +306,11 @@ def _leave(employee: str) -> dict:
 	) or [None]
 	if not allocation:
 		return {"employee": True, "balance": None, "ledger": []}
-	used = (get_leave_details(employee, str(today)) or {}).get("leave_allocation", {}).get(R.ANNUAL_LEAVE, {})
+	used = _annual_details(employee)
+	seniority = leave_rules.seniority_days(
+		getdate(joined) if (joined := frappe.db.get_value("Employee", employee, "date_of_joining")) else None,
+		getdate(allocation.from_date).year,
+	)
 	until = leave_rules.carry_until(getdate(allocation.from_date).year)
 	ledger = frappe.get_all(
 		LEDGER,
@@ -312,11 +333,12 @@ def _leave(employee: str) -> dict:
 			"carried": flt(allocation.unused_leaves),
 			"carry_until": str(until),
 			"carry_expired": today > until,
-			"seniority": flt(allocation.new_leaves_allocated),
+			"seniority": float(seniority),
+			"accrued": max(flt(allocation.new_leaves_allocated) - seniority, 0.0),
 			"expired": flt(used.get("expired_leaves")),
 			"used": flt(used.get("leaves_taken")),
 			"pending": flt(used.get("leaves_pending_approval")),
-			"left": _annual_leave(employee),
+			"left": _left(employee, used),
 		},
 		"ledger": [
 			{
@@ -355,16 +377,35 @@ def my_request_preview(
 	kind = frappe.db.get_value(
 		REQUEST_TYPE,
 		request_type,
-		["name", "disabled", "target_doctype", "leave_type", "counts_as_workday", "cong_per_shift"],
+		[
+			"name",
+			"disabled",
+			"target_doctype",
+			"leave_type",
+			"counts_as_workday",
+			"cong_per_shift",
+			"may_use_annual_leave",
+		],
 		as_dict=True,
 	)
 	if not kind or kind.disabled:
 		frappe.throw(_("Loại đơn {0} không dùng được.").format(request_type))
-	start, end = get_datetime(start_at), get_datetime(end_at)
-	if end < start or R.span_too_wide(start, end):
+	try:
+		start, end = get_datetime(start_at), get_datetime(end_at)
+		if end < start or R.span_too_wide(start, end):
+			raise ValueError
+	except (ValueError, TypeError):
 		frappe.throw(_("Khoảng thời gian của đơn không hợp lệ."))
 	if session and session not in (R.MORNING, R.AFTERNOON, R.FULL_DAY):
 		frappe.throw(_("Buổi không hợp lệ."))
+	if (
+		kind.target_doctype == R.LEAVE_APPLICATION
+		and session in (R.MORNING, R.AFTERNOON)
+		and start.date() != end.date()
+	):
+		frappe.throw(_("Nghỉ nửa ngày chỉ trong một ngày: chọn Cả ngày hoặc cùng một ngày."))
+	if cint(uses_annual_leave) and not kind.may_use_annual_leave:
+		frappe.throw(_("Loại đơn này không trừ vào phép năm."))
 	return _safe(_preview, employee, kind, start.date(), end.date(), session, bool(cint(uses_annual_leave)))
 
 
@@ -374,12 +415,16 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 	if kind.target_doctype == R.LEAVE_APPLICATION:
 		paid = not frappe.db.get_value("Leave Type", kind.leave_type, "is_lwp")
 		half = session in (R.MORNING, R.AFTERNOON)
+		# As filing does: hrms takes a whole day for each day but the half day, which is the day asked for or the first
+		# work Saturday, so the leave taken is not the workday credit (a second Saturday takes a whole day).
+		saturdays = [] if half else work_saturdays(employee, kind.leave_type, first, last)[:1]
+		half_day = first if half else (saturdays[0] if saturdays else None)
 		for day in R.days(first, last):
 			if day.weekday() == R.SUNDAY or day in holidays:
 				continue
 			credit = R.session_cong(session if half and day == first else R.FULL_DAY, None, day)
 			cong += credit if paid else 0.0
-			leave_days += credit if kind.leave_type == R.ANNUAL_LEAVE else 0.0
+			leave_days += (0.5 if day == half_day else 1.0) if kind.leave_type == R.ANNUAL_LEAVE else 0.0
 	else:
 		earns = R.earns_cong(kind.name, kind.counts_as_workday, annual)
 		month = first.replace(day=1)

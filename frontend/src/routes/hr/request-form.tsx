@@ -274,8 +274,9 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
 
 /** "Tính 1 công, trừ 1 ngày phép năm": what the server says the request would count if it were approved. */
 function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
-  const data = useRequestPreview(params).data
-  if (!params || !data?.employee || data.cong === undefined) return null
+  const query = useRequestPreview(params)
+  const data = query.data
+  if (!params || query.loading || !data?.employee || data.cong === undefined) return null
   const cong = data.cong
   const leaveDays = data.leave_days ?? 0
   const text =
