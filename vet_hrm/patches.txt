@@ -56,3 +56,6 @@ vet_hrm.patches.payroll_rehearsal_setup
 # --- lark attendance 2026 (begin) ---
 vet_hrm.patches.lark_attendance_setup
 # --- lark attendance 2026 (end) ---
+# --- payroll parallel run 2026 (begin) ---
+vet_hrm.patches.payroll_parallel_setup
+# --- payroll parallel run 2026 (end) ---

@@ -13,7 +13,10 @@ hrms/ERPNext with a JSON report.
 - Steps: masters (departments, designations, branches, genders, employment types with the stage rules of table 1.5, the
   leave type), employees with their dependants, education, work history, Lark user id and handover colleague,
   contracts, the holiday lists of the year and the next (once Lark has its holidays) with their Holiday List Assignment
-  to config `company`, leave allocations with one Leave Adjustment for the days used.
+  to config `company`, leave allocations with one Leave Adjustment for the days used. With config `leave_used` =
+  `leave_applications` there is no adjustment: the Leave Applications of `requests.lark_carry_over` deduct the days, and
+  a run cancels the adjustment an earlier run of its own made (never one of HR). The site config key
+  `vet_hrm_leave_used` sets it for every run that names none (unset: `lark_adjustment`).
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
   known record whose Lark values changed is updated, and the report names the fields that changed (never a value); a
   second run on the same dump changes nothing. Nothing is deleted: what ERP holds and the dump no longer does is listed
@@ -28,6 +31,7 @@ hrms/ERPNext with a JSON report.
 """
 
 import collections
+import contextlib
 import json
 import time
 from datetime import date, datetime
@@ -47,6 +51,7 @@ ROW = "lark_hrm_row"
 FLAG = "vet_hrm_import_allowed"
 # The import and vet_hrm.identity both write Employees: one of them at a time on a site.
 LOCK = "vet_hrm_lark_import"
+LEAVE_USED_SETTING = "vet_hrm_leave_used"  # site config: `leave_used` of a run whose config names none
 CONFIRMED = "custom_vn_user_confirmed_on"
 CONFIRMED_USER = "custom_vn_confirmed_user"
 PII = DEPENDANT_PERMLEVEL  # personal data: HR Manager and HR User only
@@ -670,6 +675,17 @@ def _assign_holidays(company: str, name: str, year: int) -> str:
 	return "created"
 
 
+@contextlib.contextmanager
+def quiet():
+	"""A sync tells nobody (the people it copies were told on Lark): while it runs no e-mail goes out."""
+	before = frappe.flags.get("mute_emails")
+	frappe.flags.mute_emails = True
+	try:
+		yield
+	finally:
+		frappe.flags.mute_emails = before
+
+
 USED_REASON = "Ngày phép đã dùng, ghi nhận trên Lark"  # marks the import's own Leave Adjustment
 
 
@@ -791,7 +807,7 @@ def run(
 	"""Import the dump at `dump_dir` with `config` (a JSON file or a dict) and write the JSON report to `report_path`;
 	returns the step counts. A dry-run unless `apply`. Raises `LockTimeoutError` at once while another run holds the
 	lock."""
-	with filelock(LOCK, timeout=0):
+	with filelock(LOCK, timeout=0), quiet():
 		return _run(dump_dir, config, report_path, apply, confirm)
 
 
@@ -803,6 +819,8 @@ def _run(dump_dir: str, config: str | dict, report_path: str, apply: int, confir
 		raise ValueError("the folder of report_path does not exist")
 	dump = lark_map.load_dump(dump_dir)
 	data = config if isinstance(config, dict) else json.loads(Path(config).read_text(encoding="utf-8"))
+	if "leave_used" not in data and (site_value := frappe.conf.get(LEAVE_USED_SETTING)):
+		data = {**data, "leave_used": site_value}  # the site's switch, for a nightly run that names none
 	conf = lark_map.config(data, dump["dumped_at"].astimezone(lark_map.TZ).date())
 	plan = lark_map.plan(dump, conf)
 	problems = _problems(conf, confirm, dump)

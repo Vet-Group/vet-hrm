@@ -253,6 +253,8 @@ def saturdays(start: date, end: date, holidays=()) -> list[date]:
 # ---------------------------------------------------------------- Lark requests of table 37
 
 LARK_APPROVED = "Approved"
+# The decided states of the Base (37 `2M_Status`) and the status each takes in ERP; any other text is not decided yet.
+LARK_STATES = {LARK_APPROVED: APPROVED, "Rejected": REJECTED, "Withdrawn": CANCELLED}
 LARK_YES = "Có"
 
 

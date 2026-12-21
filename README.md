@@ -300,6 +300,39 @@ month the employees compared, skipped and differing, and per line the employees 
 - Writes nothing of real payroll: no Salary Slip, Additional Salary, Payroll Entry, ledger entry, payroll month status,
   bank file or MISA export; `VERIFIED_POLICIES` and the slip guards are untouched, so 2026 stays refused for real pay.
 
+### Payroll of 2026 beside the Lark payslips (parallel run)
+
+For each month of 2026 ERP holds submitted Salary Slips made by its own rules from its own data (the month's locked
+workdays, approved requests and overtime, the salary row in force, dependants, salary advances). The Base (Lark) pays
+the staff; the slips are a trial computation to reconcile in 2027. `vet_hrm/payroll/parallel.py` runs the steps of
+`payroll.run` for a month of 2026 with the 2026 policies of `vn_payroll.PAST_POLICIES` turned on (only inside
+`vn_payroll.past_policies()`, so a form or a request never makes a slip of 2026):
+
+    bench --site <site> execute vet_hrm.payroll.parallel.run --kwargs '{"months": ["2026-01"], "apply": 0, "confirm": "<site>"}'
+    bench --site <site> execute vet_hrm.payroll.parallel.clear_rehearsal --kwargs '{"confirm": "<site>"}'
+
+- Dry-run by default (rolled back). `apply: 1` needs site config `vet_hrm_payroll_parallel_allowed`, a clean
+  `vet_hrm.access.inventory` of the same day and `confirm` = the site name. A month run again has its slips cancelled
+  and made again (only slips of this run: flagged, no Payroll Entry). A rerun keeps the locked workdays of the month and
+  refreshes the inputs and the slips; the cancelled slips of earlier runs stay as history. One run at a time (a file lock).
+- Slips are submitted at once with no Payroll Entry: no accrual Journal Entry, GL Entry or Payment Entry, no
+  notification, ToDo or e-mail, no publish or confirm step, no bank file, no MISA export. The month (`VET Payroll Month`,
+  `parallel` = 1) ends as `Closed by Lark`. This does not depend on when the books open.
+- Marker for readers of the slips: Salary Slip field `custom_vn_paid_via_lark` = 1 (and `custom_vn_payroll_month` =
+  `YYYY-MM`). Access is unchanged: the stock Salary Slip read stays with HR and the pay viewer.
+- Each slip is computed on the structure of its own rule period (`VET Chinh thuc 2026-01 R2`, `... 2026-07 R2`, made by
+  the run), not the one the salary rows point at; the run replaces two hrms slip methods for that (pinned to hrms
+  16.61.0, a bench test checks they exist). An employee with a second salary row inside the month (the Base pays two parts) gets no slip and is
+  listed (`mid_month_salary_row`; `split_month` in the comparison), as is a joiner of a month copied from the Base
+  without day rows (`joiner_without_day_rows`): no part is ever counted as 0 days.
+- The report (printed, and kept in the month's `report`) holds counts, line names and employee ids: per month the slips,
+  the problems and `lark`: the slips against the `VET Lark Payslip` of the month (compared, skipped by reason, employees
+  per differing line, `erp_only`). Compared: the six earnings, overtime, gross, employee insurance, advance, net before
+  tax. Tax lines are not compared (the Base keeps an older method).
+- `clear_rehearsal` deletes the old rehearsal records once every month they cover is `Closed by Lark`.
+- Not sourced: the cash lunch exemption cap of January to June 2026 (`vn_pit.RULES`, `None`): no lunch is exempt in
+  those months.
+
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
 and System Manager holds a role that reads Employee at permlevel 0 without a User Permission on Employee (for all
@@ -323,6 +356,7 @@ Config (a JSON file or a dict):
 | `companies` | VET GROUP, VET Books and VETaz → `company` | Lark company name → ERP Company; an employee or department of another Lark company is skipped (departments are listed in `dropped_departments`); one with no Lark company gets `company` |
 | `transfer_status` | `Active` | Employee status for the Lark status "transfer" |
 | `leave_type` | `Phép năm` | Leave Type of the allocations (created when missing) |
+| `leave_used` | `lark_adjustment` | `lark_adjustment`: one Leave Adjustment reduces by the days used in Lark. `leave_applications`: no adjustment (and the import's own is cancelled), because the carried requests of `lark_carry_over` deduct through Leave Applications. A run whose config names none reads the site config `vet_hrm_leave_used` (`bench --site <site> set-config vet_hrm_leave_used leave_applications`), so a nightly run follows the site; unset it stays `lark_adjustment` |
 | `year` | the dump's year | year of the leave allocations and the holiday list |
 | `holiday_list_name` | `VET <year>` | Holiday List the holidays go to; assigned to `company` from 1 January (a Holiday List Assignment, which hrms reads) unless an assignment HR made already covers the year: then it is left alone and the report counts `holiday_assignment_conflict` |
 
@@ -441,6 +475,15 @@ Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
   day types are `NL` (public holiday), `CN` (Sunday), `NT` (other). The start date owns an overnight span.
 - `month_advances(employee, month)`: approved advance names, never amounts.
 
+Until the cutover ERP can also run the year in progress from the Base (the Base stays the source and staff keep filing
+there until 31/12): `requests.lark_carry_over.run` with `since="2026-01", all_states=1` carries every table-37 row that
+reaches 2026, rejected and withdrawn ones with that status, a row still open in the Base listed as `undecided`, and each
+approved leave becomes a submitted Leave Application against the 2026 allocation. The nightly order is the Lark import
+with `leave_used` = `leave_applications` (the allocation, no Leave Adjustment of the used days), then this carry;
+the report counts the rows by Base status (`lark_states`), so a status the mapping misses shows up. Keep the same
+`since` on every run of a site. A late arrival or early leave on annual leave is still a request only: no monthly close
+exists on main yet to deduct its 0.25 day, so the ERP balance stays above the Base's by those days.
+
 At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
 It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
 February included; a request that ended before 2027-01-01 stays in the Base. It does not call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
@@ -472,6 +515,11 @@ set) as its hrms carry-forward, which expires after 31 March, plus the seniority
 accrual is not part of it. A dry-run only reads; `apply=1, confirm="<site>"` on or after 1 January, with a dump at most
 48 hours old, sets the Leave Type's carry-forward expiry, creates the Leave Period per company when missing and the
 allocations. A rerun creates nothing and sets the carried days again where the Base balance changed (before 31 March).
+With `"source": "erp"` the carried days are ERP's own closing balance of the year before (the hrms balance on 31/12, so
+the Leave Applications of the year count) and no dump is needed; the default `"source": "lark"` keeps the Base's.
+`bench --site <site> execute vet_hrm.leave_opening.compare --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` only reads
+and lists, per size class of the gap, the Employee ids whose ERP and Base closing balances differ, with the ids that
+have no Base balance or no ERP allocation and counts of equal, higher and lower; no day count, no name.
 The report lists Employee ids and Lark record ids only: negative balances zeroed, employees without a row of the year
 before, `nothing_to_open`, HR's own allocations of the year (left alone), and errors by type.
 
