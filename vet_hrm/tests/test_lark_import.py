@@ -346,6 +346,21 @@ class TestApply(LarkImportCase):
 		self.assertEqual(frappe.db.count("Holiday List Assignment"), before + 1)  # next year's only
 		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2026-07-01"), other.name)
 
+	def test_an_empty_base_company_email_keeps_the_erp_one(self):
+		self.apply()
+		frappe.db.set_value(
+			"Employee", "NV-T001", "company_email", "test.a.directory@example.test", update_modified=False
+		)
+		tables = json.loads(json.dumps(fake.TABLES))
+		del tables[F.EMPLOYEES][0]["fields"]["4M_CN-Email công ty"]
+		fake.write_dump(self.dump, tables)
+		again = self.apply()
+		self.assertEqual(again["errors"], 0)
+		self.assertEqual(again["steps"]["employees"], {"unchanged": 2})
+		self.assertEqual(
+			frappe.db.get_value("Employee", "NV-T001", "company_email"), "test.a.directory@example.test"
+		)
+
 	def test_a_changed_lark_value_updates_the_record(self):
 		self.apply()
 		tables = json.loads(json.dumps(fake.TABLES))

@@ -523,6 +523,9 @@ def employees(ctx: frappe._dict) -> None:
 			values.pop("employee_number")  # the Employee id: never renamed by an import
 			# ERP owns the dependants count once the Employee exists (accounting keeps it; the Base column stays 0).
 			values.pop("custom_vn_dependants", None)
+			# An empty or invalid Base cell never clears the company e-mail ERP already has (filled from the Lark directory).
+			if not values.get("company_email"):
+				values.pop("company_email", None)
 			# An empty Lark cell never clears the education HR keeps in ERP.
 			changed = _set(doc, values) + (_rows(doc, "education", education) if education else [])
 			changed += _rows(doc, "internal_work_history", history)
