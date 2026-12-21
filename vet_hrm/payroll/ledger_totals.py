@@ -13,7 +13,7 @@ from vet_erp.contract.payroll import ROLE as LEDGER_ROLE
 
 from vet_hrm import access_fields as A
 from vet_hrm.attendance import calendar
-from vet_hrm.errors import VetHrmError
+from vet_hrm.errors import VetHrmError, safe_error
 from vet_hrm.payroll import ledger_totals_rules as R
 
 # The ledger role of vet_erp and the payroll reader; the Administrator passes `only_for` too. System Manager is not in the
@@ -36,9 +36,11 @@ def monthly_totals(month: str, through: str | None = None) -> dict:
 		raise VetHrmError(
 			"month and through are months of 2026 written YYYY-MM, through not before month"
 		) from None
-	slips = []
-	for name in wanted:
-		slips += _month(name)
+	try:
+		result = _totals(wanted)
+	except Exception as error:
+		# The pay lines are only in the frames of `_totals`: the traceback of this error, logged with its locals, never reaches them.
+		raise safe_error(error, A.PAYSLIP) from None
 	make_access_log(
 		doctype=A.PAYSLIP,
 		method="Payroll monthly totals",
@@ -46,6 +48,14 @@ def monthly_totals(month: str, through: str | None = None) -> dict:
 		filters={"month": month, "through": through},
 	)
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
+	return result
+
+
+def _totals(months: list[str]) -> dict:
+	"""The totals of the payslips of `months`; the only frames that hold their pay lines."""
+	slips = []
+	for name in months:
+		slips += _month(name)
 	return R.totals(slips)
 
 

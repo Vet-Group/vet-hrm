@@ -3,6 +3,7 @@ a PermissionError before any pay is read, a read writes one Access Log row, and 
 
 import json
 import random
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -10,6 +11,7 @@ from frappe.utils import nowdate
 
 from vet_hrm import access
 from vet_hrm import access_fields as A
+from vet_hrm.errors import VetHrmError
 from vet_hrm.payroll import ledger_totals
 from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.tests import fake_payroll as fake
@@ -127,3 +129,22 @@ class TestLedgerTotals(IntegrationTestCase):
 		for month, through in (("2026-3", None), ("2025-12", None), ("2026-04", "2026-03")):
 			with self.assertRaises(frappe.ValidationError):
 				ledger_totals.monthly_totals(month, through)
+
+	def test_a_failure_inside_the_totals_leaves_no_amount_in_the_error_log(self):
+		frappe.set_user(CALLER)
+		title = "ledger totals leak test"
+		with patch.object(R, "amounts", side_effect=ValueError(f"refused {self.gross[0]}")):
+			try:
+				ledger_totals.monthly_totals(MONTH)
+			except VetHrmError as error:
+				self.assertNotIn(str(self.gross[0]), str(error))
+				self.assertIsNone(error.__cause__)
+				frappe.log_error(title=title)  # what Frappe does with an exception that leaves a request
+			else:
+				self.fail("the failure was swallowed")
+		logged = " ".join(
+			row.error or "" for row in frappe.get_all("Error Log", {"method": title}, ["error"])
+		)
+		self.assertIn("VetHrmError", logged)
+		self.assertEqual([str(gross) for gross in self.gross if str(gross) in logged], [])
+		self.assertEqual([needle for needle in (*self.names, *self.employees) if needle in logged], [])
