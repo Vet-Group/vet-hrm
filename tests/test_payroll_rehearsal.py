@@ -64,6 +64,7 @@ def test_every_base_column_is_a_payslip_line_of_its_table():
 	for source, column in columns:
 		assert column in tables[source], column
 	assert R.SPLIT in tables
+	assert R.SPLIT_DAYS in tables[R.SPLIT]
 	assert set(R.EARNINGS) == set(vn_payroll.EARNINGS)
 
 
@@ -224,3 +225,16 @@ def test_a_month_takes_the_stage_of_its_own_salary_row():
 		month, PROGRESSIVE, ssa, R.stage_in_month(PROGRESSIVE, "TV"), days, False, EMPLOYEE, {}
 	)
 	assert later["BHXH"] > 0
+
+
+def test_only_two_parts_with_workdays_split_a_month():
+	def part(n: int, days: float) -> dict:
+		return {(f"{R.SPLIT}#{n}", R.SPLIT_DAYS): days, (f"{R.SPLIT}#{n}", "4F_LTT2-Ăn trưa"): 100.0}
+
+	month = {R.WORKDAYS: 26.0}
+	assert not R.split_month(month)
+	assert not R.split_month(
+		{**month, **part(1, 0.0), **part(2, 26.0)}
+	)  # the new salary row starts on the 1st
+	assert not R.split_month({**month, **part(1, 26.0)})
+	assert R.split_month({**month, **part(1, 10.0), **part(2, 16.0)})

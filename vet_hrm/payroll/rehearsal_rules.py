@@ -33,6 +33,7 @@ UNION_FEE = ("41", "4F_CĐ2-Đoàn phí (1%)")
 ADVANCE = ("41", "4M_TRỪ-Ứng lương/thưởng")
 CLAWBACK = ("41", "4M_Truy thu (nếu có)")
 SPLIT = "39.5"  # the source of the parts of a month split between two salary rows
+SPLIT_DAYS = "4F_CTL-Công tính lương cho NS"  # the workdays of one part
 # ERP earning of the structures -> the Base column of the same line.
 EARNINGS = {
 	"LTC": ("40", "4F_LTT2-Lương gross (B40)"),
@@ -62,6 +63,19 @@ NOTE_PART = "Lark chỉ có tổng bảo hiểm người lao động (dòng BH_N
 NOTE_EMPLOYER = "Phiếu lương Lark không có dòng này"
 NOTE_UNION = "ERP không trừ đoàn phí"
 NOTE_TAX = "Chỉ để tham khảo: Lark tính thuế theo cách cũ"
+
+
+def split_month(lines: dict) -> bool:
+	"""Whether the Base paid the month in two parts with workdays each. The Base also writes a part of 0 workdays for
+	the old salary row when the new one starts on the 1st: that month has one salary row and is rehearsed."""
+	return (
+		sum(
+			1
+			for (source, name), value in lines.items()
+			if source.startswith(SPLIT) and name == SPLIT_DAYS and value
+		)
+		> 1
+	)
 
 
 def regime_of(structure: str) -> str | None:
