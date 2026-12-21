@@ -9,8 +9,8 @@ recomputed from the source (`sync`), never accumulated:
   the quarter days never take the balance below zero (the earliest requests win) and `sync` answers the requests that
   were short, for HR's list.
 - `SAT`: the Base counts half a day for every work Saturday of a leave range from 2026-11-01, hrms a whole day for each
-  one but the half day a Leave Application names, so each other Saturday gives half a day back (`SATW` for the
-  Saturdays inside the carry window, see `_saturday_rows`).
+  one but the half day a Leave Application names, so each other Saturday gives half a day back (`SATW` and `SATC` for
+  the Saturdays inside the carry window, see `_saturday_rows`).
 - `NEG`: a negative closing balance of the year before, carried as the Base does (`leave_opening`).
 
 The Base takes every deduction from the carried days until they expire (31 March) and then from the new ones, as hrms
@@ -43,7 +43,8 @@ LEDGER, ALLOCATION, REQUEST, LEAVE = (
 ROW_TYPE = "Leave Adjustment"
 ENCASHMENT = "Leave Encashment"  # hrms counts only these (and leave applications) as leaves taken
 MARK = "VETHRM"
-LATE, SATURDAY, SATURDAY_WINDOW, NEGATIVE = "LATE", "SAT", "SATW", "NEG"
+LATE, SATURDAY, SATURDAY_WINDOW, SATURDAY_CARRIED, NEGATIVE = "LATE", "SAT", "SATW", "SATC", "NEG"
+SATURDAYS = f"{MARK}:{SATURDAY}"  # the prefix of all three Saturday kinds
 SIMULATION = "leave_ledger_late"
 TYPE_OF = {LATE: ENCASHMENT}  # the others are Leave Adjustment
 FROM = lark_map.CUTOVER  # the quarter days of requests starting from here are this module's
@@ -86,9 +87,10 @@ def _lock(employee: str) -> None:
 	frappe.db.get_value("Employee", employee, "name", for_update=True)
 
 
-def _apply(employee: str, prefix: str, wanted: dict[str, tuple]) -> None:
+def _apply(employee: str, prefix: str, wanted: dict[str, tuple], lock: bool = True) -> None:
 	"""Make the rows under `prefix` the wanted ones: the changed or unwanted go, the missing are written."""
-	_lock(employee)
+	if lock:
+		_lock(employee)
 	extras: list[str] = []
 	have = _rows(employee, prefix, extras)
 	drop, write = L.changed_rows({key: row for key, (_, row) in have.items()}, wanted)
@@ -129,13 +131,16 @@ def _balance(employee: str, on) -> float:
 	allocation = hrms_leave.get_leave_allocation_records(employee, on, R.ANNUAL_LEAVE).get(
 		R.ANNUAL_LEAVE, frappe._dict()
 	)
+	# The carry expiry is looked up as far as today or `on`, so a request dated after 31 March is judged without the
+	# carried days even when it is approved before.
+	to_date = max(getdate(nowdate()), on)
 	return flt(
 		hrms_leave.get_remaining_leaves(
 			allocation,
 			hrms_leave.get_leaves_for_period(employee, R.ANNUAL_LEAVE, allocation.from_date, on),
 			on,
 			hrms_leave.get_allocation_expiry_for_cf_leaves(
-				employee, R.ANNUAL_LEAVE, nowdate(), allocation.from_date
+				employee, R.ANNUAL_LEAVE, to_date, allocation.from_date
 			),
 			hrms_leave.get_manually_expired_leaves(employee, R.ANNUAL_LEAVE, allocation.from_date, on),
 		).leave_balance
@@ -195,9 +200,22 @@ def _saturday_rows(employee: str, allocation) -> dict[str, tuple]:
 			)
 	if in_window:
 		taken = -hrms_leave.get_leaves_for_period(employee, R.ANNUAL_LEAVE, allocation.from_date, expiry)
-		if credit := L.window_credit(carry, taken, in_window):
-			rows[_key(SATURDAY_WINDOW, allocation.name)] = (credit, getdate(allocation.from_date), last)
+		new_days = L.window_credit(carry, taken, in_window)
+		if new_days:
+			rows[_key(SATURDAY_WINDOW, allocation.name)] = (new_days, getdate(allocation.from_date), last)
+		# The rest is a carried day given back: it counts until the carried days expire, and not after.
+		if carried := round(in_window - new_days, L.P):
+			rows[_key(SATURDAY_CARRIED, allocation.name)] = (carried, getdate(allocation.from_date), expiry)
 	return rows
+
+
+def _settle_saturdays(employee: str, allocations: list, lock: bool = True) -> None:
+	_apply(
+		employee,
+		SATURDAYS,
+		{k: v for a in allocations for k, v in _saturday_rows(employee, a).items()},
+		lock,
+	)
 
 
 def _late_rows(employee: str, allocations: list) -> tuple[dict, list[str]]:
@@ -233,13 +251,20 @@ def _late_rows(employee: str, allocations: list) -> tuple[dict, list[str]]:
 			)
 			if not requests:
 				continue
+			expiry = _carry(employee, allocation)[1]
 			# The balance today, or on the last request when it is later: nothing already taken may be left below zero.
 			on = min(last, max(getdate(nowdate()), getdate(requests[-1].start_at)))
 			for request in requests:
 				day, key = getdate(request.start_at), _key(LATE, request.name)
 				name = _insert(employee, key, -L.QUARTER_DAY, day, day)
+				if in_window := bool(expiry and day <= expiry):
+					_settle_saturdays(
+						employee, [allocation], lock=False
+					)  # a day taken there moves their give-back
 				if round(_balance(employee, on), L.P) < 0:
 					frappe.db.delete(LEDGER, {"name": name})
+					if in_window:
+						_settle_saturdays(employee, [allocation], lock=False)
 					short.append(request.name)
 				else:
 					rows[key] = (-L.QUARTER_DAY, day, day)
@@ -271,11 +296,7 @@ def sync(employee: str, apply: bool = True, year: int | None = None) -> list[str
 	if apply:
 		# The quarter days first: the Saturdays' give-back reads the days taken inside the carry window.
 		_apply(employee, _key(LATE, ""), wanted)
-		_apply(
-			employee,
-			_key(SATURDAY, ""),
-			{k: v for a in allocations for k, v in _saturday_rows(employee, a).items()},
-		)
+		_settle_saturdays(employee, allocations)
 	return short
 
 

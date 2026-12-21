@@ -266,8 +266,7 @@ class TestLeaveLedger(IntegrationTestCase):
 			self.assertAlmostEqual(self.balance_after_expiry(), 0.0, places=3)
 			self.assertEqual(self.late_rows()[0].transaction_name.split(":")[-1], first)
 
-	def test_a_saturday_in_the_carry_window_gives_back_only_what_the_carried_days_did_not_cover(self):
-		allocation = self.carried(1, 10)
+	def post_leave_over_two_saturdays(self) -> str:
 		leave = frappe.get_doc(
 			{
 				"doctype": "Leave Application",
@@ -285,12 +284,48 @@ class TestLeaveLedger(IntegrationTestCase):
 		).insert(ignore_permissions=True)
 		frappe.db.set_value("Leave Application", leave.name, {"docstatus": 1, "status": "Approved"})
 		frappe.get_doc("Leave Application", leave.name).create_leave_ledger_entry()
+		return leave.name
+
+	def window_row(self, kind: str, allocation: str):
+		return frappe.db.get_value(
+			"Leave Ledger Entry",
+			{"transaction_name": f"{leave_ledger.MARK}:{kind}:{allocation}", "docstatus": 1},
+			["leaves", "to_date"],
+			as_dict=True,
+		)
+
+	def test_a_saturday_in_the_carry_window_gives_back_only_what_the_carried_days_did_not_cover(self):
+		allocation = self.carried(1, 10)
+		leave = self.post_leave_over_two_saturdays()
 		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
 			leave_ledger.sync(self.employee)
-		key = f"{leave_ledger.MARK}:{leave_ledger.SATURDAY_WINDOW}:{allocation}"
-		row = frappe.db.get_value("Leave Ledger Entry", {"transaction_name": key}, "leaves")
+			leave_ledger.sync(self.employee)  # a second run writes nothing more
 		# The leave takes more than the one carried day, so the 13th's half day falls on the new days in full.
-		self.assertEqual(flt(row), 0.5)
-		self.assertFalse(
-			frappe.db.exists("Leave Ledger Entry", {"transaction_name": ["like", f"%:SAT:{leave.name}:%"]})
+		self.assertEqual(flt(self.window_row(leave_ledger.SATURDAY_WINDOW, allocation).leaves), 0.5)
+		self.assertIsNone(self.window_row(leave_ledger.SATURDAY_CARRIED, allocation))
+		self.assertEqual(
+			frappe.db.count(
+				"Leave Ledger Entry", {"transaction_name": ["like", f"{leave_ledger.MARK}:SAT%"]}
+			),
+			1,
 		)
+		self.assertFalse(
+			frappe.db.exists("Leave Ledger Entry", {"transaction_name": ["like", f"%:SAT:{leave}:%"]})
+		)
+		frappe.db.set_value("Leave Application", leave, "docstatus", 2)
+		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
+			leave_ledger.sync(self.employee)
+		self.assertEqual(
+			frappe.db.count(
+				"Leave Ledger Entry", {"transaction_name": ["like", f"{leave_ledger.MARK}:SAT%"]}
+			),
+			0,
+		)
+
+	def test_the_carried_part_of_a_give_back_lasts_until_the_carried_days_expire(self):
+		allocation = self.carried(20, 10)
+		self.post_leave_over_two_saturdays()
+		leave_ledger.sync(self.employee)
+		row = self.window_row(leave_ledger.SATURDAY_CARRIED, allocation)
+		self.assertEqual((flt(row.leaves), str(row.to_date)), (0.5, "2027-03-31"))
+		self.assertIsNone(self.window_row(leave_ledger.SATURDAY_WINDOW, allocation))

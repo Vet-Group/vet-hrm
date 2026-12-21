@@ -177,7 +177,7 @@ def accrued_months(
 	first = official if official.year == year else date(year, 1, 1)
 	elapsed = today.month - first.month
 	remaining = _days_in_month(first) - first.day + 1
-	# The Base's formula for a leaver ("Số phép từ đầu năm 2") has no short-first-month rule.
+	# The Base's formula for a leaver (the second accrual formula of table 26) has no short-first-month rule.
 	if official.year == year and remaining < SHORT_MONTH_DAYS and relieved is None:
 		elapsed -= 1
 	return max(elapsed + (1 if worked_this_month >= WORKED_DAYS else 0), 0)
