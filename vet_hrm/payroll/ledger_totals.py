@@ -9,15 +9,16 @@ caller decides what to book for it.
 
 import frappe
 from frappe.core.doctype.access_log.access_log import make_access_log
+from vet_erp.contract.payroll import ROLE as LEDGER_ROLE
 
 from vet_hrm import access_fields as A
 from vet_hrm.attendance import calendar
 from vet_hrm.errors import VetHrmError
 from vet_hrm.payroll import ledger_totals_rules as R
 
-# The ledger role of vet_erp (`vet_erp.contract.payroll.ROLE`), the payroll reader and the site's administrators. A role
-# that does not exist on a site never matches.
-ROLES = ("VET Payroll Ledger", "VET Payroll Reader", "System Manager")
+# The ledger role of vet_erp and the payroll reader; the Administrator passes `only_for` too. System Manager is not in the
+# list on purpose: the app keeps it away from pay. A role that does not exist on a site never matches.
+ROLES = (LEDGER_ROLE, "VET Payroll Reader")
 
 
 @frappe.whitelist(methods=["GET"])
@@ -44,6 +45,7 @@ def monthly_totals(month: str, through: str | None = None) -> dict:
 		report_name="Payroll monthly totals",
 		filters={"month": month, "through": through},
 	)
+	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 	return R.totals(slips)
 
 
@@ -61,7 +63,7 @@ def _month(month: str) -> list[tuple[str, str, dict[tuple[str, str], float]]]:
 		)
 	)
 	lines: dict[str, dict[tuple[str, str], float]] = {p.name: {} for p in payslips}
-	columns = {(source, column) for source, column, _group, _sign in R.LINE_GROUPS} | {R.INSURANCE_SALARY}
+	columns = R.COLUMNS
 	for row in frappe.get_all(
 		A.PAYSLIP_LINE,
 		{

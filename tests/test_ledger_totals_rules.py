@@ -17,10 +17,6 @@ JUNE, JULY = "2026-06", "2026-07"
 DEPARTMENT = "Sales - TEST"
 
 
-def columns() -> set[tuple[str, str]]:
-	return {(source, column) for source, column, _group, _sign in R.LINE_GROUPS} | {R.INSURANCE_SALARY}
-
-
 def slip(*left_out: tuple[str, str]) -> dict:
 	"""The mapped lines of one made-up payslip, less the columns `left_out`."""
 	lines = {
@@ -61,10 +57,10 @@ def test_every_mapped_column_is_a_payslip_line_of_its_table():
 		if table in F.PAYSLIP_SOURCE
 		for name in names
 	}
-	assert columns() <= pay_fields
+	assert R.COLUMNS <= pay_fields
 	assert {group for *_, group, _sign in R.LINE_GROUPS} | {R.EMPLOYER_INSURANCE} == set(R.GROUPS)
 	# The split parts of table 39.5 are never read: the month total is in tables 40 and 41.
-	assert not any(source.startswith(F.PAYSLIP_SOURCE[F.PAY_SPLIT]) for source, _ in columns())
+	assert not any(source.startswith(F.PAYSLIP_SOURCE[F.PAY_SPLIT]) for source, _ in R.COLUMNS)
 
 
 def test_the_gross_salary_is_the_total_pay_less_the_bonuses():
@@ -72,6 +68,14 @@ def test_the_gross_salary_is_the_total_pay_less_the_bonuses():
 	found = R.amounts(lines)
 	assert found[R.GROSS] + found[R.BONUS] == lines[R.TOTAL_PAY]
 	assert found[R.BONUS] == lines[R.BONUS_TOTAL] + lines[R.BONUS_PERFORMANCE]
+
+
+def test_the_paste_of_the_total_pay_wins_over_the_live_line():
+	lines = slip()
+	pasted = lines[R.TOTAL_PAY] + fake.amount(RNG)
+	found = R.amounts({**lines, R.TOTAL_PAY_PASTE: pasted})
+	assert found[R.GROSS] + found[R.BONUS] == pasted
+	assert R.amounts({R.TOTAL_PAY_PASTE: pasted}).keys() == {R.GROSS}
 
 
 def test_a_group_without_a_line_is_absent_and_a_bonus_alone_gives_no_gross():
@@ -179,6 +183,7 @@ def test_months_are_a_range_of_2026():
 		("2026-07", "2027-01"),
 		("2026-13", None),
 		("26-07", None),
+		("2026-\u0663", None),
 		("2026-07-01", None),
 	):
 		with pytest.raises(ValueError):

@@ -18,9 +18,11 @@ from vet_hrm.tests.test_lark_import import COMPANY, ensure_company
 
 MONTH = "2026-11"
 REPORT = "Payroll monthly totals"
-CALLER, HR, NOBODY = (
+CALLER, READER, HR, ADMIN, NOBODY = (
 	"ledger-totals-caller@example.com",
+	"ledger-totals-reader@example.com",
 	"ledger-totals-hr@example.com",
+	"ledger-totals-admin@example.com",
 	"ledger-totals-none@example.com",
 )
 
@@ -69,7 +71,16 @@ class TestLedgerTotals(IntegrationTestCase):
 					],
 				}
 			)
-		for user, role in ((CALLER, "System Manager"), (HR, "HR Manager"), (NOBODY, "Employee")):
+		for role in ledger_totals.ROLES:
+			if not frappe.db.exists("Role", role):
+				frappe.get_doc({"doctype": "Role", "role_name": role}).insert(ignore_permissions=True)
+		for user, role in (
+			(CALLER, ledger_totals.ROLES[0]),
+			(READER, ledger_totals.ROLES[1]),
+			(HR, "HR Manager"),
+			(ADMIN, "System Manager"),
+			(NOBODY, "Employee"),
+		):
 			make_user(user, role)
 
 	@staticmethod
@@ -79,19 +90,23 @@ class TestLedgerTotals(IntegrationTestCase):
 		except Exception:
 			frappe.db.rollback()
 
-	def test_the_roles_that_read_are_the_ledger_roles(self):
-		self.assertEqual(ledger_totals.ROLES, ("VET Payroll Ledger", "VET Payroll Reader", "System Manager"))
+	def test_the_method_is_whitelisted_for_get_and_found_by_its_dotted_path(self):
 		self.assertEqual(
-			frappe.get_attr(f"{ledger_totals.__name__}.monthly_totals"), ledger_totals.monthly_totals
+			frappe.allowed_http_methods_for_whitelisted_func[ledger_totals.monthly_totals], ["GET"]
+		)
+		self.assertEqual(
+			frappe.get_attr("vet_hrm.payroll.ledger_totals.monthly_totals"), ledger_totals.monthly_totals
 		)
 
 	def test_everyone_else_is_refused_before_any_pay_is_read(self):
-		for user in (HR, NOBODY):
+		for user in (HR, ADMIN, NOBODY):
 			frappe.set_user(user)
 			with self.assertRaises(frappe.PermissionError):
 				ledger_totals.monthly_totals(MONTH)
 
 	def test_a_caller_with_a_ledger_role_gets_the_totals_and_one_access_log_row(self):
+		frappe.set_user(READER)
+		self.assertEqual(set(ledger_totals.monthly_totals(MONTH)), {"rows", "missing"})
 		frappe.set_user(CALLER)
 		logs = frappe.db.count("Access Log", {"report_name": REPORT})
 		result = ledger_totals.monthly_totals(MONTH, MONTH)

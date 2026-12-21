@@ -34,13 +34,15 @@ PROVISIONAL = frozenset({PIT})  # the Base's income tax is not the truth: accoun
 # Base columns, as (source table, column) of `lark_fields.PAYSLIP_LINES`; the source is the label of
 # `lark_fields.PAYSLIP_SOURCE`.
 TOTAL_PAY = ("41", "4F_TL-Tổng lương 3 (sau Cộng khác)")
+# The frozen copy of the total pay that the Base's net pay and income tax read, once the Base wrote it: it wins over the live line.
+TOTAL_PAY_PASTE = ("41", "4F_TL-Tổng lương 3 (sau Cộng khác) - Paste")
 BONUS_TOTAL = ("41", "4F_CK1.10-Tổng thưởng tháng")  # revenue, Sunday trip, arrears, other, KPI bonuses
 BONUS_PERFORMANCE = ("41", "4M_CK3-Thưởng hiệu suất")
 EMPLOYEE_INSURANCE_LINE = ("41", "4F_NLĐ4-TỔNG (10.5%)")  # the Base's one total of the employee's three funds
 PIT_LINE = (
 	"41",
 	"4F_Thuế 7-Số tiền chịu thuế",
-)  # the Base's income tax: it is ticked off for every month today
+)  # the tax the Base withholds: 0 while "not taxed" is ticked, as today
 ADVANCE_LINE, CLAWBACK_LINE = ("41", "4M_TRỪ-Ứng lương/thưởng"), ("41", "4M_Truy thu (nếu có)")
 NET_LINE = ("41", "4F_THỰC NHẬN 3 (final)")  # the manual net when the employee confirmed, else the Base's own
 INSURANCE_SALARY = ("41", "4F_BH3-Mức đóng BHXH")  # empty when not insured
@@ -59,6 +61,11 @@ LINE_GROUPS = (
 	("41", "4F_CĐ2-Đoàn phí (1%)", OTHER_DEDUCTION, 1),  # the union fee, empty in the Base today
 	(*NET_LINE, NET, 1),
 )
+# Every Base column read: the group lines, the paste of the total pay and the insurance salary.
+COLUMNS = {(source, column) for source, column, _group, _sign in LINE_GROUPS} | {
+	TOTAL_PAY_PASTE,
+	INSURANCE_SALARY,
+}
 UNION_LEVY = "KPCD_DN"  # an employer cost on the salary, not an insurance
 
 
@@ -68,7 +75,7 @@ def months(month: str, through: str | None = None) -> list[str]:
 	last = through or month
 	for value in (month, last):
 		calendar.month_bounds(value)
-		if not value.startswith(YEAR):
+		if not (value.isascii() and value.startswith(YEAR)):
 			raise ValueError("a month of 2026")
 	if last < month:
 		raise ValueError("through is before month")
@@ -77,7 +84,9 @@ def months(month: str, through: str | None = None) -> list[str]:
 
 def amounts(lines: dict[tuple[str, str], float]) -> dict[str, int]:
 	"""The group amounts of one payslip in whole dong by group, from its lines by (source, column); a group with no line
-	is absent."""
+	is absent. The total pay is the paste when the Base wrote one, else the live line."""
+	if TOTAL_PAY_PASTE in lines:
+		lines = {**lines, TOTAL_PAY: lines[TOTAL_PAY_PASTE]}
 	out: dict[str, int] = {}
 	for source, column, group, sign in LINE_GROUPS:
 		if sign > 0 and (source, column) in lines:
@@ -113,8 +122,9 @@ def totals(slips: list[tuple[str, str, dict[tuple[str, str], float]]]) -> dict:
 		found = amounts(lines)
 		salary = lines.get(INSURANCE_SALARY) or 0
 		if salary > 0:
-			employer_of = employer.setdefault(month, employer_insurance_of(month))
-			found[EMPLOYER_INSURANCE] = employer_of(salary)
+			if month not in employer:
+				employer[month] = employer_insurance_of(month)
+			found[EMPLOYER_INSURANCE] = employer[month](salary)
 		elif found.get(EMPLOYEE_INSURANCE):
 			missing[month, department] += 1
 		for group, amount in found.items():
