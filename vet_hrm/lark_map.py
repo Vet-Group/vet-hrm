@@ -725,6 +725,9 @@ def leave(
 	if values["used"] > values["new_leaves_allocated"] > 0:
 		values["shortfall"] = round(values["used"] - values["new_leaves_allocated"], DAY_PRECISION)
 		values["used"] = values["new_leaves_allocated"]
+	# HR's own days are a ledger line, which hrms does not refuse: counted as the Base does, only reported.
+	if not values["shortfall"] and values["manual_used"] > values["new_leaves_allocated"] > 0:
+		values["shortfall"] = round(values["manual_used"] - values["new_leaves_allocated"], DAY_PRECISION)
 	return ids[0], values, ([] if values["new_leaves_allocated"] > 0 else ["no_days"])
 
 

@@ -569,6 +569,10 @@ class TestApply(LarkImportCase):
 		# The adjustment still holds the quarter days only, and the lines are in the balance hrms reports.
 		allocation = frappe.db.get_value("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
 		self.assertEqual(
+			flt(get_leave_balance_on("NV-T001", "Phép năm", "2026-12-31")),
+			flt(frappe.db.get_value("Leave Allocation", allocation, "total_leaves_allocated")) - 1,
+		)
+		self.assertEqual(
 			frappe.db.count("Leave Adjustment", {"leave_allocation": allocation, "docstatus": 1}), 0
 		)
 		self.apply(config={"company": COMPANY, "leave_used": "lark_adjustment"})

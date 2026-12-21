@@ -507,6 +507,10 @@ def test_leave_applications_deduct_so_the_plan_reduces_nothing(tmp_path):
 	assert leave[f"{F.LEAVE}:recLeaveTB"]["new_leaves_allocated"] == 6
 	# HR's own days are no request: they stay out of the adjustment and become a ledger line of their own.
 	assert [leave[f"{F.LEAVE}:recLeave{x}"]["manual_used"] for x in ("TA", "TB")] == [1, 9]
+	# Not capped (a ledger line hrms does not refuse), only reported: 9 manual days against 6 allocated.
+	assert planned["report"]["leave_used_exceeds_allocation"] == [
+		{"record": f"{F.LEAVE}:recLeaveTB", "reasons": ["used_exceeds_allocation"], "shortfall": 3}
+	]
 
 
 @pytest.mark.parametrize(

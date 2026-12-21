@@ -90,8 +90,9 @@ def _lock(employee: str) -> None:
 	frappe.db.get_value("Employee", employee, "name", for_update=True)
 
 
-def _apply(employee: str, prefix: str, wanted: dict[str, tuple], lock: bool = True) -> None:
-	"""Make the rows under `prefix` the wanted ones: the changed or unwanted go, the missing are written."""
+def _apply(employee: str, prefix: str, wanted: dict[str, tuple], lock: bool = True) -> bool:
+	"""Make the rows under `prefix` the wanted ones: the changed or unwanted go, the missing are written. True when
+	anything was written or removed."""
 	if lock:
 		_lock(employee)
 	extras: list[str] = []
@@ -103,6 +104,7 @@ def _apply(employee: str, prefix: str, wanted: dict[str, tuple], lock: bool = Tr
 		frappe.db.delete(LEDGER, {"name": have[key][0]})
 	for key in write:
 		_insert(employee, key, *wanted[key])
+	return bool(extras or drop or write)
 
 
 def _insert(employee: str, key: str, leaves: float, start, end) -> str:
@@ -310,14 +312,14 @@ def set_negative(employee: str, year: int, days: float) -> None:
 	_apply(employee, key, row)
 
 
-def set_manual(employee: str, source: str, days: float, start) -> None:
+def set_manual(employee: str, source: str, days: float, start) -> bool:
 	"""The days HR entered by hand as used in the Base (no request behind them), for the allocation the Lark record
 	`source` made: one Leave Encashment row dated `start`, the allocation's first day, so hrms counts them as leave taken
 	(none: no row). Written by the 2026 import when Leave Applications carry the rest of the used days."""
 	key = _key(MANUAL, source)
 	start = getdate(start)
 	row = {key: (-round(days, L.P), start, start)} if days > 0 else {}
-	_apply(employee, key, row)
+	return _apply(employee, key, row)
 
 
 def negative_year(employee: str, year: int) -> float:

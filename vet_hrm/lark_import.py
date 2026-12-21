@@ -698,11 +698,11 @@ def _short(ctx: frappe._dict, row: dict, days: float) -> None:
 	)
 
 
-def _manual_days(row: dict, employee: str, allocation, by_applications: bool) -> None:
+def _manual_days(row: dict, employee: str, allocation, by_applications: bool) -> bool:
 	"""HR's own used days (no request behind them) as a ledger line of their own when Leave Applications carry the rest;
 	with Lark's used days in the one adjustment there is none."""
 	days = row["manual_used"] if by_applications else 0
-	leave_ledger.set_manual(employee, row[KEY], days, allocation.from_date)
+	return leave_ledger.set_manual(employee, row[KEY], days, allocation.from_date)
 
 
 def leave(ctx: frappe._dict) -> None:
@@ -752,6 +752,10 @@ def leave(ctx: frappe._dict) -> None:
 				and same_period
 				and flt(allocation.new_leaves_allocated) == flt(row["new_leaves_allocated"])
 			)
+			# Before the quarter days are capped on the balance: HR's days are part of it.
+			manual_changed = bool(
+				allocation and same_period and _manual_days(row, employee, allocation, by_applications)
+			)
 			used, wanted = row["used"], 0.0
 			if by_applications:
 				wanted = LE.days(employee, row["from_date"], row["to_date"])
@@ -770,8 +774,7 @@ def leave(ctx: frappe._dict) -> None:
 				else not used
 			)
 			if same_days and same_used:
-				_manual_days(row, employee, allocation, by_applications)
-				return "unchanged"
+				return "updated" if manual_changed else "unchanged"
 			# Anything changed: the adjustment goes, then comes back against the allocation as it now is.
 			if current:
 				frappe.get_doc("Leave Adjustment", current.name).cancel()
@@ -802,7 +805,7 @@ def leave(ctx: frappe._dict) -> None:
 			elif not same_days:
 				allocation.new_leaves_allocated = row["new_leaves_allocated"]
 				allocation.save(ignore_permissions=True, ignore_version=True)
-			_manual_days(row, employee, allocation, by_applications)
+			_manual_days(row, employee, allocation, by_applications)  # an allocation made or moved just now
 			if used is None:  # the allocation changed: its balance is read now, with no adjustment left
 				used = LE.within_balance(employee, leave_type, row["to_date"], wanted)
 				if used < wanted:
