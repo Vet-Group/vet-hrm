@@ -429,3 +429,19 @@ def test_incomplete_schedule_is_rejected_even_without_punches():
 
 	with pytest.raises(ValueError, match="Each schedule"):
 		run([], settings=replace(LAWFUL, schedule=base_rules.SCHEDULE[:-2]))
+
+
+@pytest.mark.parametrize(
+	("clock", "location_ok", "expected"),
+	[
+		("07:20", True, (E.MORNING, "on_time")),
+		("07:45", True, (E.MORNING, "late")),
+		("11:45", True, (E.MORNING, "on_time")),
+		("16:00", True, (E.AFTERNOON, "early")),
+		("16:40", True, (E.AFTERNOON, "on_time")),
+		("07:20", False, (E.MORNING, "wrong_location")),
+	],
+)
+def test_check_of_names_the_session_and_the_verdict_of_one_punch(clock, location_ok, expected):
+	hour, minute = (int(part) for part in clock.split(":"))
+	assert E.check_of(datetime(2027, 1, 18, hour, minute), location_ok, LAWFUL) == expected
