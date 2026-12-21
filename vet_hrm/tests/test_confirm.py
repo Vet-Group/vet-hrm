@@ -17,7 +17,7 @@ from vet_hrm.requests import self_service
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.fake_pay import fake_amount
 from vet_hrm.tests.test_access import raw_insert
-from vet_hrm.tests.test_requests import HR, LEVEL_0, OTHER, REQUESTER, RequestsCase
+from vet_hrm.tests.test_requests import LEVEL_0, OTHER, REQUESTER, RequestsCase
 
 MONTH = "2027-01"
 AFTER = "2027-02-03"  # the month is over
@@ -205,11 +205,11 @@ class TestConfirmedSlipIsNotEdited(ConfirmCase):
 		name = self.slips[self.requester]
 		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
 		slip = frappe.get_doc("Salary Slip", name)
-		slip.set("earnings", [])
+		slip.load_doc_before_save()  # what a save does before its validate hooks run
+		guards.refuse_confirmed_slip_change(slip)  # unchanged: no refusal
+		slip.net_pay = fake_amount()
 		with self.assertRaises(frappe.ValidationError):
 			guards.refuse_confirmed_slip_change(slip)
-		slip.reload()
-		guards.refuse_confirmed_slip_change(slip)  # unchanged: no refusal
 
 
 class TestPayslips(ConfirmCase):
@@ -301,7 +301,8 @@ class TestComplaint(ConfirmCase):
 	def test_the_complaint_is_read_by_hr_and_not_by_staff(self):
 		self.as_user(REQUESTER, confirm.my_file_complaint, "workday", MONTH, "Missing a day")
 		[row] = self.grievances(self.requester)
-		self.assertTrue(frappe.has_permission(confirm.GRIEVANCE, "read", row.name, user=HR))
+		manager = fake.make_user("req-hrmanager@example.test", "HR Manager")
+		self.assertTrue(frappe.has_permission(confirm.GRIEVANCE, "read", row.name, user=manager))
 		self.assertFalse(frappe.has_permission(confirm.GRIEVANCE, "read", row.name, user=OTHER))
 
 
