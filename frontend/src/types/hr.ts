@@ -292,6 +292,8 @@ export interface ErpPayslip {
   net: number
   earnings: { component: string; amount: number }[]
   deductions: { component: string; amount: number }[]
+  /** Lines shown on the slip but out of its totals (the employer's share, the taxable income). */
+  memo: { component: string; amount: number }[]
 }
 
 export interface PayslipMonth {

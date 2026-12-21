@@ -5,6 +5,7 @@ Pure data and functions, no Frappe. The lines of a `VET Lark Payslip` carry the 
 """
 
 import re
+from collections import Counter
 
 VND, DAYS, FLAG, NUMBER = "vnd", "day", "flag", "number"
 UNITS = (VND, DAYS, FLAG, NUMBER)
@@ -117,11 +118,12 @@ def sections(lines: list[dict]) -> list[dict]:
 			}
 		)
 	order = list(SOURCE_TITLES)
+	parts = Counter(table for table, part in grouped if part)
 	out = []
 	for (table, part), rows in sorted(
 		grouped.items(), key=lambda item: (order.index(item[0][0]), item[0][1])
 	):
-		title = SOURCE_TITLES[table] + (f" (phần {part})" if part else "")
+		title = SOURCE_TITLES[table] + (f" (phần {part})" if part and parts[table] > 1 else "")
 		rows.sort(key=lambda row: row["_order"])
 		out.append(
 			{"title": title, "lines": [{k: v for k, v in row.items() if k != "_order"} for row in rows]}

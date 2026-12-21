@@ -67,7 +67,7 @@ function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
     <article aria-label="Phiếu lương Lark, số đã trả" className={BLOCK}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="m-0 text-[13.5px] font-medium">Phiếu lương Lark</h3>
-        <Badge tone="success">Số đã trả</Badge>
+        {lark ? <Badge tone="success">Số đã trả</Badge> : null}
       </div>
       {lark ? (
         <>
@@ -125,6 +125,7 @@ function ErpSlip({ slip, several }: { slip: ErpPayslip; several: boolean }) {
         <summary className="flex min-h-11 cursor-pointer items-center text-fg-2">Xem từng khoản của phiếu ERP</summary>
         <Components title="Thu nhập" rows={slip.earnings} />
         <Components title="Khấu trừ" rows={slip.deductions} />
+        <Components title="Chỉ để xem, không trừ vào lương" rows={slip.memo} />
       </details>
     </div>
   )

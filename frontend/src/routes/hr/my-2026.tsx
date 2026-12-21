@@ -86,7 +86,11 @@ function WorkdayMonthItem({ row }: { row: WorkdayMonth }) {
         <p className="m-0 text-[12.5px] text-muted">
           {`Công chấm ${formatNumber(row.punch_total)} · Công theo ngày ${formatNumber(row.day_total)} · Công lễ ${formatNumber(row.holiday_credit)}`}
         </p>
-        {row.locked ? <Badge tone="neutral">Đã chốt</Badge> : null}
+        {row.locked ? (
+          <span className="self-start">
+            <Badge tone="neutral">Đã chốt</Badge>
+          </span>
+        ) : null}
         {row.blocked ? (
           <p className="m-0 text-[13px] text-warn">
             {`Tháng này đang chờ vì còn ${row.unverified_checkins} lần chấm công chưa xác thực. Báo HR để xác thực.`}

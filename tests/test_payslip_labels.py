@@ -68,3 +68,8 @@ def test_a_column_the_base_gained_shows_nothing_until_it_has_a_label():
 	lines = [{"source": "40", "line": "4F_Cột mới", "value": 1.0}]
 	assert P.sections(lines) == []
 	assert P.paid([]) is None
+
+
+def test_a_single_part_of_table_39_5_is_not_called_a_part():
+	lines = [{"source": "39.5#1", "line": "4F_CTL-Công tính lương cho NS", "value": 12.0}]
+	assert [section["title"] for section in P.sections(lines)] == ["Tháng đổi dòng lương"]

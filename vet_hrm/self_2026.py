@@ -247,11 +247,14 @@ def _lark_slips(employee: str) -> dict[str, dict]:
 	}
 
 
-def _components(details: list, slip: str, table: str) -> list[dict]:
+def _components(details: list, slip: str, table: str | None) -> list[dict]:
+	"""The rows of one table of a slip; `table` None: its memo rows (shown on the slip, out of its totals)."""
 	return [
 		{"component": row.salary_component, "amount": flt(row.amount)}
 		for row in details
-		if row.parent == slip and row.parentfield == table
+		if row.parent == slip
+		and bool(row.do_not_include_in_total or row.statistical_component) == (table is None)
+		and (table is None or row.parentfield == table)
 	]
 
 
@@ -277,7 +280,14 @@ def _erp_slips(employee: str) -> list[dict] | None:
 		frappe.get_all(
 			SALARY_DETAIL,
 			filters={"parent": ["in", [slip.name for slip in slips]], "parenttype": SALARY_SLIP},
-			fields=["parent", "parentfield", "salary_component", "amount"],
+			fields=[
+				"parent",
+				"parentfield",
+				"salary_component",
+				"amount",
+				"do_not_include_in_total",
+				"statistical_component",
+			],
 			order_by="idx asc",
 			limit_page_length=0,
 		)
@@ -295,6 +305,7 @@ def _erp_slips(employee: str) -> list[dict] | None:
 			"net": flt(slip.net_pay),
 			"earnings": _components(details, slip.name, "earnings"),
 			"deductions": _components(details, slip.name, "deductions"),
+			"memo": _components(details, slip.name, None),
 		}
 		for slip in slips
 	]
@@ -307,7 +318,6 @@ def payslips() -> dict:
 	employee = _own()
 	if not employee:
 		return {"employee": False, "year": YEAR, "erp_ready": False, "months": []}
-	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 	lark = _lark_slips(employee)
 	erp = _erp_slips(employee)
 	if lark:

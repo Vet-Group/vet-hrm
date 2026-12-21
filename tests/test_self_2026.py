@@ -16,7 +16,7 @@ OWN = "EMP-0001"
 
 
 class _Row(dict):
-	__getattr__ = dict.__getitem__
+	__getattr__ = dict.get  # like frappe._dict: a missing key is None
 
 
 class _Frappe(types.ModuleType):
@@ -30,7 +30,6 @@ class _Frappe(types.ModuleType):
 		self.rows = {}
 		self.has_flag = True
 		self.session = types.SimpleNamespace(user="own@example.test")
-		self.local = types.SimpleNamespace(response_headers={})
 		self.db = types.SimpleNamespace(
 			get_value=lambda doctype, filters: f"{filters['employee']}-{filters['month']}"
 		)
@@ -235,10 +234,16 @@ def test_the_two_payslips_of_a_month_are_side_by_side_and_each_read_is_logged(ow
 		"Salary Detail": [
 			{"parent": "SS-1", "parentfield": "earnings", "salary_component": "Base", "amount": 2000},
 			{"parent": "SS-1", "parentfield": "deductions", "salary_component": "Insurance", "amount": 400},
+			{
+				"parent": "SS-1",
+				"parentfield": "deductions",
+				"salary_component": "Employer share",
+				"amount": 300,
+				"do_not_include_in_total": 1,
+			},
 		],
 	}
 	answer = module.payslips()
-	assert fake.local.response_headers["Cache-Control"] == "private, no-store"
 	assert answer["erp_ready"] is True
 	assert [row["month"] for row in answer["months"]] == ["2026-03", "2026-02"]
 	march, february = answer["months"]
@@ -246,6 +251,7 @@ def test_the_two_payslips_of_a_month_are_side_by_side_and_each_read_is_logged(ow
 	assert march["erp"][0]["net"] == 1600.0
 	assert march["erp"][0]["earnings"] == [{"component": "Base", "amount": 2000.0}]
 	assert march["erp"][0]["deductions"] == [{"component": "Insurance", "amount": 400.0}]
+	assert march["erp"][0]["memo"] == [{"component": "Employer share", "amount": 300.0}]
 	assert february["lark"] is None and len(february["erp"]) == 1
 	assert [(log["doctype"], log["document"]) for log in fake.logs] == [
 		("VET Lark Payslip", OWN),

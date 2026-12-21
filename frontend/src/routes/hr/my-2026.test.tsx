@@ -58,6 +58,7 @@ const slips: MyPayslips = {
           net: 1234500,
           earnings: [{ component: 'Lương cơ bản', amount: 2000000 }],
           deductions: [{ component: 'Bảo hiểm', amount: 765433 }],
+          memo: [{ component: 'Phần công ty đóng', amount: 300000 }],
         },
       ],
     },
@@ -81,6 +82,7 @@ describe('the pay tab', () => {
     expect(within(erp).getByText('Không phải số đã trả')).toBeTruthy()
     expect(within(erp).getByText('Thực nhận (ERP tính thử)')).toBeTruthy()
     expect(within(erp).getByText('1.234.500 đ')).toBeTruthy()
+    expect(within(erp).getByRole('region', { name: 'Chỉ để xem, không trừ vào lương' })).toBeTruthy()
   })
 
   it('says what is missing for a month with no payslip, and where the ERP side is not ready', () => {

@@ -591,7 +591,7 @@ has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to th
 
 ### "Dữ liệu 2026 của tôi" (`/hr/my/2026`, feature key `hr.self`)
 
-Until the end of 2026 every employee reads their own data of the year on one screen: the Lark payslip that was paid
+For 2026 every employee reads their own data of the year on one screen: the Lark payslip that was paid
 (`VET Lark Payslip`) beside ERP's trial computation (the submitted slips of the 2026 parallel run, flag
 `custom_vn_paid_via_lark`), the monthly workdays with their day rows, and the requests, leave applications and leave
 balance. It reads through `vet_hrm/self_2026.py`: GET only, no method takes an Employee, each reads the Employee whose
