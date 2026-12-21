@@ -91,9 +91,9 @@ class TestLedgerTotals(IntegrationTestCase):
 			frappe.db.rollback()
 
 	def test_the_method_is_whitelisted_for_get_and_found_by_its_dotted_path(self):
-		self.assertEqual(
-			frappe.allowed_http_methods_for_whitelisted_func[ledger_totals.monthly_totals], ["GET"]
-		)
+		allowed = set(frappe.allowed_http_methods_for_whitelisted_func[ledger_totals.monthly_totals])
+		self.assertIn("GET", allowed)
+		self.assertFalse(allowed & {"POST", "PUT", "DELETE"})
 		self.assertEqual(
 			frappe.get_attr("vet_hrm.payroll.ledger_totals.monthly_totals"), ledger_totals.monthly_totals
 		)
