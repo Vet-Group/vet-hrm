@@ -126,6 +126,15 @@ def test_an_hr_or_imported_punch_earns_nothing_and_does_not_disturb_the_employee
 	]
 
 
+def test_a_punch_of_the_lark_base_earns_credit_unless_the_base_ticked_no_credit():
+	row = {"time": datetime(2026, 12, 3, 7, 30), "location_valid": 1, "source": "lark"}
+	assert E.punch_from(row).no_credit is False
+	assert E.punch_from({**row, "no_credit": 1}).no_credit is True
+	assert E.punch_from({**row, "no_credit": 0}).no_credit is False
+	assert E.punch_from({**row, "source": "self", "no_credit": None}).no_credit is False
+	assert E.punch_from({**row, "location_valid": 0}).location_ok is False
+
+
 def test_a_sunday_punch_earns_nothing_unless_an_approved_request_covers_the_day():
 	punches = [at(SUN, "07:30"), at(SUN, "11:31")]
 	day = run(punches, settings=LAWFUL).days[0]

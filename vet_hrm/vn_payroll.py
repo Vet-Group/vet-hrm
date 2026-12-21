@@ -10,6 +10,8 @@ Every legal figure names its source. A figure read only in a secondary source (o
 """
 
 import ast
+import contextlib
+import contextvars
 import math
 from datetime import date
 
@@ -67,10 +69,30 @@ class UnverifiedPayrollPolicy(ValueError):
 	"""No reviewed payroll policy covers the period and region; safe to display without pay values."""
 
 
+# Whether the 2026 policies (`PAST_POLICIES`) count. Only `past_policies()` turns it on, in the code of the 2026 parallel
+# run, so no request, form or job of another kind reaches them.
+_PAST = contextvars.ContextVar("vn_payroll_past", default=False)
+
+
+@contextlib.contextmanager
+def past_policies():
+	"""Inside the block the months of 2026 have a policy (`PAST_POLICIES`): the parallel run of 2026 beside the Base."""
+	token = _PAST.set(True)
+	try:
+		yield
+	finally:
+		_PAST.reset(token)
+
+
+def is_past(day: date) -> bool:
+	"""Whether `day` lies in a 2026 policy: a month before ERP's books open, which runs only in the parallel mode."""
+	return any(entry["from"] <= day <= entry["through"] for entry in PAST_POLICIES)
+
+
 def require_policy(day: date, region: int | None) -> dict:
 	if type(region) is not int or region not in (1, 2, 3, 4):
 		raise UnverifiedPayrollPolicy("Payroll region requires explicit review.")
-	for entry in VERIFIED_POLICIES:
+	for entry in (*VERIFIED_POLICIES, *PAST_POLICIES) if _PAST.get() else VERIFIED_POLICIES:
 		if entry["from"] <= day <= entry["through"] and region in entry["caps"]:
 			if (
 				not CAP_OF.keys() <= entry["rates"].keys()
@@ -159,6 +181,13 @@ def policy(rule_from: date, through: date, regions: tuple[int, ...]) -> dict:
 # February 2027 onward is not promoted: Laws 52/2026/QH16 and 53/2026/QH16 amend the social insurance and employment
 # laws from 2027-03-01; re-check them before approving any later month.
 VERIFIED_POLICIES = (policy(date(2027, 1, 1), date(2027, 1, 31), (2,)),)
+# 2026 beside the Base (owner decision 2026-12-21): the rule rows above are in force by law (sources on each row), and the
+# slips of these months are drafts that post nothing. They count only inside `past_policies()`. One policy per rule
+# period; the first period has no cash lunch exemption cap (`vn_pit.RULES`, TODO-verify), so no lunch is exempt in it.
+PAST_POLICIES = (
+	policy(date(2026, 1, 1), date(2026, 6, 30), (2,)),
+	policy(date(2026, 7, 1), date(2026, 12, 31), (2,)),
+)
 
 # Stage of an Employment Type (`custom_vn_stage_code`, from the Base stage table): days taken off the month's standard
 # days, and whether the stage is official staff. Company rules of the Base, not law.

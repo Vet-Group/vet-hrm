@@ -182,7 +182,7 @@ def approved_leave(doc, method=None):
 		filters={
 			"employee": doc.employee,
 			"lark_legacy_key": ["is", "set"],
-			"status": ["!=", R.CANCELLED],
+			"status": ["not in", [R.CANCELLED, R.REJECTED]],
 			"start_at": ["<=", f"{doc.to_date} 23:59:59"],
 			"end_at": [">=", f"{doc.from_date} 00:00:00"],
 		},

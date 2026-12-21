@@ -4,7 +4,7 @@ Pure data, read by vet_erp and by erp's `scripts/child_app_contract.py` without 
 `CONTRACT` is the lowest version of the contract this app needs.
 """
 
-CONTRACT = "1.21"
+CONTRACT = "1.22"
 
 # Save guards on records of other apps (hooked in `doc_events` of hooks.py): they only check and raise.
 SAVE_GUARDS = {

@@ -240,3 +240,7 @@ def test_a_filed_request_spans_a_year_at_most():
 	assert not R.span_too_wide(start, start + timedelta(days=R.MAX_SPAN_DAYS))
 	assert R.span_too_wide(start, start + timedelta(days=R.MAX_SPAN_DAYS + 1))
 	assert R.span_too_wide(datetime(1900, 1, 1), datetime(9999, 12, 31, 23, 59, 59))
+
+
+def test_the_decided_states_of_the_base_take_their_erp_status():
+	assert R.LARK_STATES == {"Approved": R.APPROVED, "Rejected": R.REJECTED, "Withdrawn": R.CANCELLED}

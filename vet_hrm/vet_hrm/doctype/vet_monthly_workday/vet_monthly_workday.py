@@ -19,7 +19,11 @@ class VETMonthlyWorkday(Document):
 		if before and (before.employee != self.employee or before.month != self.month):
 			frappe.throw(_("The employee and month cannot be changed."))
 		if not self.flags.workday_calculation and (
-			before is None or workday._stored(before) != workday._stored(self) or before.locked != self.locked
+			before is None
+			or workday._stored(before) != workday._stored(self)
+			or before.locked != self.locked
+			or (before.lark or None) != (self.lark or None)  # the import writes these two, never a save
+			or flt(before.lark_total) != flt(self.lark_total)
 		):
 			frappe.throw(_("Calculated workdays can only be changed by recomputing the month."))
 		if before and before.locked:
@@ -35,11 +39,15 @@ class VETMonthlyWorkday(Document):
 			)
 		if (flt(self.manual_extra) or self.override) and not (self.adjustment_reason or "").strip():
 			frappe.throw(_("A reason is required for HR's extra credit or total."))
-		self.month_total = engine.month_total(
-			self.day_total,
-			self.holiday_credit,
-			self.manual_extra,
-			self.override_total if self.override else None,
+		self.month_total = (
+			flt(self.lark_total, engine.PLACES)  # a month of the Base: its total, whatever the parts say
+			if self.lark == workday.LARK_COPY
+			else engine.month_total(
+				self.day_total,
+				self.holiday_credit,
+				self.manual_extra,
+				self.override_total if self.override else None,
+			)
 		)
 		# A confirmation is for the total the employee saw.
 		if before and before.month_total != self.month_total:

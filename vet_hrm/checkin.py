@@ -79,10 +79,30 @@ FIELDS = {
 			"fieldname": "custom_vet_source",
 			"label": "Nguồn chấm công",
 			"fieldtype": "Select",
-			"options": "\nself\nhr\nimport",
+			"options": "\nself\nhr\nimport\nlark",
 			"read_only": 1,
 			"permlevel": 1,
 			"insert_after": "custom_vet_location_ok",
+		},
+		# Written only by the attendance import of the Lark Base (`vet_hrm.attendance.lark_2026`), straight to the table.
+		{
+			"fieldname": "custom_vet_no_credit",
+			"label": "Lark không tính công",
+			"fieldtype": "Check",
+			"read_only": 1,
+			"permlevel": 1,
+			"insert_after": "custom_vet_source",
+		},
+		{
+			"fieldname": "custom_lark_legacy_key",
+			"label": "Lark legacy key",
+			"fieldtype": "Data",
+			"read_only": 1,
+			"hidden": 1,
+			"no_copy": 1,
+			"search_index": 1,
+			"permlevel": 1,
+			"insert_after": "custom_vet_no_credit",
 		},
 	]
 }
@@ -382,7 +402,13 @@ def void(name: str, reason: str) -> None:
 
 
 def _refuse_certification(doc):
-	fields = ("custom_vet_source", "custom_vet_location_ok", "custom_vet_distance_m")
+	fields = (
+		"custom_vet_source",
+		"custom_vet_location_ok",
+		"custom_vet_distance_m",
+		"custom_vet_no_credit",
+		"custom_lark_legacy_key",
+	)
 	if doc.is_new():
 		if any(doc.get(field) not in (None, "", 0) for field in fields):
 			frappe.throw(

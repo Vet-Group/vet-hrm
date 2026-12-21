@@ -7,7 +7,7 @@ reasons are in `plans/261218-1307-hrm-lark-to-erp/phase-1-field-map.md` of the e
 Raise `VERSION` whenever `ALLOW` changes: the import refuses a dump made with another version.
 """
 
-VERSION = 4
+VERSION = 5
 
 DEPARTMENTS = "tbldkNcY0J8nSI5K"  # 53. Trung tâm - Phòng ban
 EMPLOYEES = "tblgNBVSQCa3vGnv"  # 20. Danh sách nhân sự
@@ -186,6 +186,29 @@ EXCLUDED[REQUESTS] = (
 	"4L_TTL-Lương gross (LS mới)",
 )
 # --- requests carry-over (end) ---
+
+# --- attendance 2026 (begin) ---
+ATTENDANCE = "tbltibnVoxnSPTQR"  # 35. Chấm công chi tiết (the punches; the Base keeps 2026-09 on)
+WORKDAYS = "tbls4r6jwuIDZnei"  # 39.3 TH Công Được Tính (one row per employee and month)
+# No position, photo or note: the Base's own verdict (valid place, distance, no-credit tick) is what ERP keeps. The
+# employee is the Base's own attribution (`1F_NV-ID`), the Lark user only a fallback when that cell is empty.
+ALLOW[ATTENDANCE] = (
+	"Check-ID",
+	"4M_Date - Ngày giờ tạo",
+	"1F_NV-ID",
+	"1F_User Lark 1 (auto)",
+	"4F_Check - IN - OUT",
+	"1F_Đúng vị trí = 1",
+	"1F_VT-Khoảng cách (m)",
+	"4M_Không tính công",
+)
+ALLOW[WORKDAYS] = (
+	"NV-ID",
+	"4M_Year-Month",
+	"4F_Toàn bộ công được tính",
+	"4L_Lễ tết 1 (auto)",
+)
+# --- attendance 2026 (end) ---
 
 # Words of a money, salary or bank field name: no allow-listed field of any table may hold one, the names of
 # MONEY_WORD_EXCEPTIONS aside.
