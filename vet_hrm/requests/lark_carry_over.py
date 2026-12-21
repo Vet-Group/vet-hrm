@@ -37,10 +37,10 @@ Adjustment is not carried (`used_days_adjusted`), so the days are never taken tw
 site's setting (`vet_hrm_leave_used`). `lark_states` counts the rows by Base status. The run sends no e-mail and
 makes no bell, ToDo or share.
 
-A late arrival or early leave that uses annual leave is carried as a request only. Contract of the monthly leave close
-(`leave_month.close`, leave work): it deducts 0.25 day of annual leave for every approved late-arrival or early-leave
-request with `uses_annual_leave` in the month, carried ones included; leave days reach the ledger through Leave
-Applications only.
+A late arrival or early leave that uses annual leave is carried as a request only, never as a Leave Application. Its
+0.25 day is deducted by the Lark import (`late_early_leave`): in `leave_applications` mode the allocation's one Leave
+Adjustment holds 0.25 day for every approved such request of the year, carried ones included, so a request this run
+carries or cancels is counted by the next import run (nightly order: import, then this carry).
 """
 
 import contextlib

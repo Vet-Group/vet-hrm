@@ -14,8 +14,9 @@ hrms/ERPNext with a JSON report.
   leave type), employees with their dependants, education, work history, Lark user id and handover colleague,
   contracts, the holiday lists of the year and the next (once Lark has its holidays) with their Holiday List Assignment
   to config `company`, leave allocations with one Leave Adjustment for the days used. With config `leave_used` =
-  `leave_applications` there is no adjustment: the Leave Applications of `requests.lark_carry_over` deduct the days, and
-  a run cancels the adjustment an earlier run of its own made (never one of HR). The site config key
+  `leave_applications` the Leave Applications of `requests.lark_carry_over` deduct the used days and the one adjustment
+  holds only 0.25 day per approved late arrival or early leave on annual leave (`late_early_leave`); a run replaces the
+  adjustment an earlier run of its own made (never one of HR). The site config key
   `vet_hrm_leave_used` sets it for every run that names none (unset: `lark_adjustment`).
 - A record is matched by its Lark legacy key (`custom_lark_legacy_key`, `lark_legacy_key`), a master by its name. A
   known record whose Lark values changed is updated, and the report names the fields that changed (never a value); a
@@ -43,6 +44,7 @@ from frappe.utils import cint, flt
 from frappe.utils.synchronization import filelock
 
 from vet_hrm import lark_map
+from vet_hrm import late_early_leave as LE
 from vet_hrm.setup import DEPENDANT_PERMLEVEL, DEPENDANT_TABLE
 
 CONTRACT = "VET Employment Contract"
@@ -689,9 +691,20 @@ def quiet():
 USED_REASON = "Ngày phép đã dùng, ghi nhận trên Lark"  # marks the import's own Leave Adjustment
 
 
+def _short(ctx: frappe._dict, row: dict, days: float) -> None:
+	"""Late-arrival and early-leave days beyond the balance are not deducted: listed by Lark record, with the days."""
+	ctx.report["late_early_leave_short"].append(
+		{"record": row[KEY], "days": round(days, lark_map.DAY_PRECISION)}
+	)
+
+
 def leave(ctx: frappe._dict) -> None:
 	known = _known("Leave Allocation")
 	leave_type = ctx.conf["leave_type"]
+	# The one adjustment of an allocation: Lark's used days, or, when Leave Applications carry the used days, the days of
+	# the approved late arrivals and early leaves on annual leave (`late_early_leave`).
+	by_applications = ctx.conf["leave_used"] == lark_map.LEAVE_APPLICATIONS
+	reason = LE.REASON if by_applications else USED_REASON
 	for row in ctx.plan["leave"]:
 		employee = _employee(ctx, "leave", row)
 		if not employee:
@@ -705,13 +718,17 @@ def leave(ctx: frappe._dict) -> None:
 				frappe.get_all(
 					"Leave Adjustment",
 					{"leave_allocation": allocation.name, "docstatus": 1},
-					["name", "leaves_to_adjust", "adjustment_type", "reason_for_adjustment"],
+					["name", "leaves_to_adjust", "adjustment_type", "reason_for_adjustment", "amended_from"],
 				)
 				if allocation
 				else []
 			)
+			# An amendment copies the reason of the adjustment it amends: only HR amends, the import cancels and replaces.
 			if any(
-				(a.adjustment_type, a.reason_for_adjustment) != ("Reduce", USED_REASON) for a in adjustments
+				a.amended_from
+				or (a.adjustment_type, a.reason_for_adjustment)
+				not in (("Reduce", USED_REASON), ("Reduce", LE.REASON))
+				for a in adjustments
 			):
 				# HR adjusted this allocation by hand: the import leaves it, and its adjustment, alone.
 				ctx.report["skipped"].setdefault("leave", []).append(
@@ -728,7 +745,23 @@ def leave(ctx: frappe._dict) -> None:
 				and same_period
 				and flt(allocation.new_leaves_allocated) == flt(row["new_leaves_allocated"])
 			)
-			same_used = flt(current.leaves_to_adjust) == flt(row["used"]) if current else not row["used"]
+			used, wanted = row["used"], 0.0
+			if by_applications:
+				wanted = LE.days(employee, row["from_date"], row["to_date"])
+				# Within the balance, which is known now only while the allocation stays as it is.
+				given_back = flt(current.leaves_to_adjust) if current else 0
+				used = (
+					LE.within_balance(employee, leave_type, row["to_date"], wanted, given_back)
+					if same_days
+					else None
+				)
+			if used is not None and used < wanted:
+				_short(ctx, row, wanted - used)
+			same_used = (
+				current.reason_for_adjustment == reason and flt(current.leaves_to_adjust) == flt(used)
+				if current
+				else not used
+			)
 			if same_days and same_used:
 				return "unchanged"
 			# Anything changed: the adjustment goes, then comes back against the allocation as it now is.
@@ -761,7 +794,11 @@ def leave(ctx: frappe._dict) -> None:
 			elif not same_days:
 				allocation.new_leaves_allocated = row["new_leaves_allocated"]
 				allocation.save(ignore_permissions=True, ignore_version=True)
-			if row["used"]:
+			if used is None:  # the allocation changed: its balance is read now, with no adjustment left
+				used = LE.within_balance(employee, leave_type, row["to_date"], wanted)
+				if used < wanted:
+					_short(ctx, row, wanted - used)
+			if used:
 				frappe.get_doc(
 					{
 						"doctype": "Leave Adjustment",
@@ -773,8 +810,8 @@ def leave(ctx: frappe._dict) -> None:
 						"allocated_leaves": allocation.total_leaves_allocated,
 						"posting_date": allocation.from_date,
 						"adjustment_type": "Reduce",
-						"leaves_to_adjust": row["used"],
-						"reason_for_adjustment": USED_REASON,
+						"leaves_to_adjust": used,
+						"reason_for_adjustment": reason,
 						"docstatus": 1,
 					}
 				).insert(ignore_permissions=True)
@@ -832,6 +869,7 @@ def _run(dump_dir: str, config: str | dict, report_path: str, apply: int, confir
 		**plan["report"],
 		"apply_problems": problems,
 		"missing_from_dump": _missing_from_dump(plan),
+		"late_early_leave_short": [],
 		"steps": {},
 		"changed": {},
 		"errors": [],
