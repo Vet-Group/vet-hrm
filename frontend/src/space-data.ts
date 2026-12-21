@@ -15,8 +15,11 @@ export const SPACE = {
   order: 30,
   sub: [
     // A person's own entries first, then HR's.
+    { id: 'hr-my-home', label: 'Chấm công', path: '/hr/my/home', features: ['hr.self'] },
+    { id: 'hr-my-days', label: 'Công của tôi', path: '/hr/my/cong', features: ['hr.self'] },
     { id: 'hr-my-requests', label: 'Đơn từ của tôi', path: '/hr/my/requests', features: ['hr.self'] },
-    { id: 'hr-my-2026', label: 'Dữ liệu 2026 của tôi', path: '/hr/my/2026', features: ['hr.self'] },
+    { id: 'hr-my-leave', label: 'Phép năm', path: '/hr/my/leave', features: ['hr.self'] },
+    { id: 'hr-my-2026', label: 'Lịch sử 2026', path: '/hr/my/2026', features: ['hr.self'] },
     { id: 'hr-overview', label: 'Tổng quan', path: '/hr/overview', features: ['hr.page'] },
     { id: 'hr-requests', label: 'Đơn từ', path: '/hr/requests', features: ['hr.page'] },
     { id: 'hr-payroll', label: 'Tháng lương', path: '/hr/payroll', features: ['hr.page'] },

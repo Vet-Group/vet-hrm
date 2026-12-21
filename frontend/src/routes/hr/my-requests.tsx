@@ -1,12 +1,15 @@
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Button, PageHeader, QueryState, formatNumber } from '@vet/ui'
-import { HR_PATH, requestPath, spanText, useMyRequests } from '../../lib/hr-api'
+import { HR_PATH, REQUEST_STATUS_LABEL, requestPath, spanText, statusLabel, useMyRequests } from '../../lib/hr-api'
 import type { MyRequestRow, MyRequests } from '../../types/hr'
 import { Empty, Panel, RequestStatus } from './table'
 
 /** "Đơn từ của tôi": the person's own requests and advances, newest first, and the annual leave left. */
 export function HrMyRequests() {
   const query = useMyRequests()
+  // The summary card of the portal opens this list filtered on one status (`?status=Pending`).
+  const [params] = useSearchParams()
+  const status = params.get('status')
   const mayFile = query.data?.employee ?? false
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -20,13 +23,14 @@ export function HrMyRequests() {
           ) : undefined
         }
       />
-      <QueryState query={query}>{(data) => <MyList data={data} />}</QueryState>
+      <QueryState query={query}>{(data) => <MyList data={data} status={status} />}</QueryState>
     </div>
   )
 }
 
-function MyList({ data }: { data: MyRequests }) {
+function MyList({ data, status }: { data: MyRequests; status: string | null }) {
   if (!data.employee) return <Panel label="Đơn từ của tôi"><Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên.</Empty></Panel>
+  const rows = status ? data.rows.filter((row) => row.status === status) : data.rows
   return (
     <>
       {data.annual_leave === null ? null : (
@@ -34,16 +38,24 @@ function MyList({ data }: { data: MyRequests }) {
           Phép năm còn <strong className="font-semibold text-fg">{formatNumber(data.annual_leave)} ngày</strong>
         </p>
       )}
+      {status ? (
+        <p className="m-0 flex flex-wrap items-center gap-x-3 text-[13.5px] text-fg-2">
+          {`Đang xem: ${statusLabel(REQUEST_STATUS_LABEL, status)} (${rows.length} đơn)`}
+          <Link to={HR_PATH.myRequests} className="inline-flex min-h-11 items-center text-fg">
+            Xem tất cả
+          </Link>
+        </p>
+      ) : null}
       <Panel label="Đơn từ của tôi">
-        {data.rows.length ? (
+        {rows.length ? (
           <ul aria-label="Đơn từ của tôi" className="m-0 list-none p-0">
-            {data.rows.map((row) => (
+            {rows.map((row) => (
               <MyRow key={row.name} row={row} />
             ))}
           </ul>
         ) : (
           <div className="flex flex-col items-start gap-3 px-4 py-4">
-            <p className="m-0 text-[13.5px] text-muted">Chưa có đơn nào.</p>
+            <p className="m-0 text-[13.5px] text-muted">{status ? 'Không có đơn nào ở trạng thái này.' : 'Chưa có đơn nào.'}</p>
             <Button variant="primary" size="touch" asChild>
               <Link to={HR_PATH.newRequest}>Tạo đơn</Link>
             </Button>

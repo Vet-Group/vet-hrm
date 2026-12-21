@@ -1,11 +1,15 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
 import { HrEmployees } from './routes/hr/employees'
 import { HrLeaveToSubmit } from './routes/hr/leave-to-submit'
 import { HrMy2026 } from './routes/hr/my-2026'
+import { HrMyDays } from './routes/hr/my-days'
+import { HrMyLeave } from './routes/hr/my-leave'
 import { HrMyRequests } from './routes/hr/my-requests'
 import { HrOverview } from './routes/hr/overview'
 import { HrPayroll } from './routes/hr/payroll'
+import { HrPortalHome } from './routes/hr/portal-home'
+import { PortalFrame } from './routes/hr/portal-frame'
 import { HrRequestDetail } from './routes/hr/request-detail'
 import { HrRequestForm } from './routes/hr/request-form'
 import { HrRequests } from './routes/hr/requests'
@@ -20,10 +24,17 @@ export default function HrSpace() {
   return (
     <Routes>
       {/* No path of its own: /hr alone is not found. */}
-      <Route path="my/requests" element={<HrMyRequests />} />
-      <Route path="my/requests/new" element={<HrRequestForm />} />
-      <Route path="my/requests/:name" element={<HrRequestDetail />} />
-      <Route path="my/2026" element={<HrMy2026 />} />
+      {/* The employee portal: the tabs of /hr/my/* over each screen, all of the session user. */}
+      <Route path="my" element={<PortalFrame />}>
+        <Route index element={<Navigate to="home" replace />} />
+        <Route path="home" element={<HrPortalHome />} />
+        <Route path="cong" element={<HrMyDays />} />
+        <Route path="leave" element={<HrMyLeave />} />
+        <Route path="requests" element={<HrMyRequests />} />
+        <Route path="requests/new" element={<HrRequestForm />} />
+        <Route path="requests/:name" element={<HrRequestDetail />} />
+        <Route path="2026" element={<HrMy2026 />} />
+      </Route>
       <Route path="overview" element={<HrOverview />} />
       <Route path="requests" element={<HrRequests />} />
       <Route path="requests/new" element={<HrRequestForm onBehalf />} />

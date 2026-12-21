@@ -1,0 +1,240 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as ui from '@vet/ui'
+import type { Query } from '@vet/ui'
+import * as api from '../../lib/hr-api'
+import type { MyLeave, MyRequestRow, MyRequests, MyWorkdayMonth, PortalCheckin, PortalHome } from '../../types/hr'
+import { MyLeaveSpec, MyDaysSpec } from './portal.fixtures'
+import { CheckinCard } from './checkin-card'
+import { HrMyDays } from './my-days'
+import { HrMyLeave } from './my-leave'
+import { HrMyRequests } from './my-requests'
+import { HrPortalHome } from './portal-home'
+import { PortalFrame } from './portal-frame'
+
+vi.mock('../../lib/hr-api', async (original) => ({
+  ...(await original<typeof import('../../lib/hr-api')>()),
+  useMyHome: vi.fn(),
+  useMyDays: vi.fn(),
+  useMyLeave: vi.fn(),
+  useMyRequests: vi.fn(),
+}))
+
+vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
+
+const run = vi.fn()
+beforeEach(() => {
+  run.mockReset()
+  vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
+})
+afterEach(() => {
+  cleanup()
+  Reflect.deleteProperty(navigator, 'geolocation')
+})
+
+const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, offline: false, reload: () => {} })
+
+/** The device is at this position (a made-up office at 1, 100). */
+function at(latitude: number, longitude: number) {
+  Object.defineProperty(navigator, 'geolocation', {
+    configurable: true,
+    value: { getCurrentPosition: (ok: (position: unknown) => void) => ok({ coords: { latitude, longitude } }) },
+  })
+}
+
+const FENCE = { lat: 1, lng: 100, radius_m: 200 }
+const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ open: true, consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
+const home = (over: Partial<PortalHome> = {}): PortalHome => ({
+  employee: true,
+  now: '2027-01-04 09:30:00',
+  checkin: checkin(),
+  cards: { punches: 0, workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null } },
+  ...over,
+})
+const card = (data: PortalHome) => render(<MemoryRouter><CheckinCard home={data} reload={() => {}} /></MemoryRouter>)
+const button = () => screen.getByRole('button', { name: /Chấm công (vào|ra)/ })
+
+describe('the frame of the portal', () => {
+  const open = (path: string) =>
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="hr/my" element={<PortalFrame />}>
+            <Route path="home" element={<h1>screen home</h1>} />
+            <Route path="cong" element={<h1>screen cong</h1>} />
+            <Route path="requests/new" element={<h1>screen new request</h1>} />
+            <Route path="requests" element={<h1>screen requests</h1>} />
+            <Route path="leave" element={<h1>screen leave</h1>} />
+            <Route path="2026" element={<h1>screen 2026</h1>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+
+  it.each([
+    ['/hr/my/home', 'Chấm công'],
+    ['/hr/my/cong', 'Công của tôi'],
+    ['/hr/my/requests', 'Đơn từ của tôi'],
+    ['/hr/my/requests/new', 'Đơn từ của tôi'],
+    ['/hr/my/leave', 'Phép năm'],
+    ['/hr/my/2026', 'Lịch sử 2026'],
+  ])('marks the tab of %s', (path, tab) => {
+    open(path)
+    const tabs = within(screen.getByRole('navigation', { name: 'Cổng nhân viên' })).getAllByRole('link')
+    expect(tabs.map((link) => link.textContent)).toEqual(['Chấm công', 'Công của tôi', 'Đơn từ của tôi', 'Phép năm', 'Lịch sử 2026'])
+    expect(tabs.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([tab])
+  })
+
+  it('has no one to pick: no employee list on any screen', () => {
+    open('/hr/my/home')
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+})
+
+describe('the check-in card', () => {
+  it('shows the server clock and punches in with the position and nothing else', async () => {
+    at(1.0003, 100)
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'late', location_ok: true, distance_m: 33 })
+    card(home())
+    expect(screen.getByLabelText('Giờ máy chủ').textContent).toBe('09:30:00')
+    expect(screen.getByText('Thứ Hai, 04/01/2027')).toBeTruthy()
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    expect(button().textContent).toBe('Chấm công vào')
+    expect(button().className).toContain('h-16')
+    fireEvent.click(button())
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ latitude: 1.0003, longitude: 100 }))
+    expect(await screen.findByText('Đã chấm công vào lúc 09:30:05')).toBeTruthy()
+    expect(screen.getByText(/Buổi sáng · Đi trễ · Vị trí hợp lệ/)).toBeTruthy()
+  })
+
+  it('offers the way out after a punch in', async () => {
+    at(1.0003, 100)
+    card(home({ checkin: checkin({ punches: [{ time: '2027-01-04 07:20:00', log_type: 'IN', location_ok: true }] }) }))
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    expect(button().textContent).toBe('Chấm công ra')
+  })
+
+  it('is disabled with the reason on screen while the person has not agreed, and records the agreement', async () => {
+    at(1.0003, 100)
+    run.mockResolvedValue({ given: true })
+    card(home({ checkin: checkin({ consent: false, notice: { version: 'v1', text: 'Thông báo vị trí' } }) }))
+    expect((button() as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('status').textContent).toContain('đồng ý thông báo về vị trí')
+    expect(screen.getByText('Thông báo vị trí')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Tôi đã đọc và đồng ý' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ version: 'v1' }))
+  })
+
+  it('is disabled with the distance when the device is outside the office, and never sends the punch', async () => {
+    at(1.01, 100)
+    card(home())
+    expect(await screen.findByText(/ngoài phạm vi 200 m của nơi chấm công/)).toBeTruthy()
+    expect((button() as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/Ngoài phạm vi 200 m/)).toBeTruthy()
+    fireEvent.click(button())
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('says why when the device cannot say where it is, and when punching is not open', async () => {
+    card(home())
+    expect(await screen.findByText(/không đọc được vị trí, nên không chấm công được/)).toBeTruthy()
+    cleanup()
+    card(home({ checkin: checkin({ open: false, fence: undefined }) }))
+    expect(screen.getByRole('status').textContent).toContain('Chấm công chưa mở')
+    expect((button() as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('says why for an account without an employee', () => {
+    card(home({ employee: false, checkin: undefined }))
+    expect(screen.getByRole('status').textContent).toContain('chưa gắn với hồ sơ nhân viên')
+    expect((button() as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('the home', () => {
+  it('has five cards, each count the rows of the screen it opens', () => {
+    at(1.0003, 100)
+    const punches = [
+      { time: '2027-01-04 07:20:00', log_type: 'IN' as const, location_ok: true },
+      { time: '2027-01-04 11:30:00', log_type: 'OUT' as const, location_ok: true },
+    ]
+    vi.mocked(api.useMyHome).mockReturnValue(
+      answer(
+        home({
+          checkin: checkin({ punches }),
+          cards: { punches: 2, workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11' } },
+        }),
+      ),
+    )
+    render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    const cards = within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
+    expect(cards.map((link) => link.getAttribute('href'))).toEqual([
+      '/hr/my/home#punches-today',
+      '/hr/my/cong?month=2027-01',
+      '/hr/my/leave',
+      '/hr/my/requests?status=Pending',
+      '/hr/my/2026?tab=luong',
+    ])
+    expect(within(cards[0]!).getByText('2')).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Lượt chấm hôm nay' })).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(cards[3]!).getByText('3')).toBeTruthy()
+    expect(within(cards[4]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
+  })
+
+  it('tells an account without an employee to ask HR', () => {
+    vi.mocked(api.useMyHome).mockReturnValue(answer<PortalHome>({ employee: false, now: '2027-01-04 09:30:00' }))
+    render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    expect(screen.getByText(/chưa gắn với hồ sơ nhân viên đang làm/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Chấm công/ })).toBeNull()
+  })
+
+  it('opens the requests list on the pending ones only, as many as the card counts', () => {
+    const row = (name: string, status: string): MyRequestRow => ({ doctype: 'VET HR Request', name, label: 'Tăng ca', session: null, start: '2027-01-04 18:00:00', end: '2027-01-04 20:00:00', status, waiting_on: null, approver_name: null, creation: '2027-01-04 10:00:00' })
+    const data: MyRequests = { employee: true, annual_leave: 5, rows: [row('A', 'Pending'), row('B', 'Approved'), row('C', 'Pending')] }
+    vi.mocked(api.useMyRequests).mockReturnValue(answer(data))
+    render(<MemoryRouter initialEntries={['/hr/my/requests?status=Pending']}><HrMyRequests /></MemoryRouter>)
+    expect(within(screen.getByRole('list', { name: 'Đơn từ của tôi' })).getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByText(/Đang xem: Chờ duyệt \(2 đơn\)/)).toBeTruthy()
+  })
+})
+
+describe('the workdays of a month', () => {
+  it('shows the total, the lock, the Lark figure beside a month of 2026 and the flags of each day', () => {
+    vi.mocked(api.useMyDays).mockReturnValue(answer<MyWorkdayMonth>(MyDaysSpec))
+    render(<MemoryRouter initialEntries={['/hr/my/cong?month=2026-11']}><HrMyDays /></MemoryRouter>)
+    expect(vi.mocked(api.useMyDays).mock.lastCall?.[0]).toBe('2026-11')
+    expect(screen.getByText('21,5 công')).toBeTruthy()
+    expect(screen.getByText('Đã chốt')).toBeTruthy()
+    expect(screen.getByText('Lark ghi tháng này: 21 công')).toBeTruthy()
+    expect(screen.getByText(/Đi trễ · Có công đơn/)).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Tháng' })).toBeTruthy()
+  })
+
+  it('says why a month has nothing and what to do', () => {
+    vi.mocked(api.useMyDays).mockReturnValue(answer<MyWorkdayMonth>({ ...MyDaysSpec, found: false, totals: null, days: [], lark_total: null }))
+    render(<MemoryRouter><HrMyDays /></MemoryRouter>)
+    expect(screen.getByText(/ERP chưa có công của Tháng 11\/2026/)).toBeTruthy()
+  })
+})
+
+describe('the annual leave', () => {
+  it('breaks the balance down and lists the ledger', () => {
+    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>(MyLeaveSpec))
+    render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+    const balance = screen.getByRole('region', { name: 'Số dư phép năm' })
+    for (const text of ['Đầu kỳ', 'Phép tồn từ năm trước', 'Dùng đến hết ngày 31/03/2027', 'Phép thâm niên', 'Đã dùng', 'Đang chờ duyệt', 'Còn lại', '4,5 ngày']) {
+      expect(within(balance).getByText(text)).toBeTruthy()
+    }
+    expect(within(screen.getByRole('list', { name: 'Sổ phép' })).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('shows an expired carry as expired', () => {
+    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ ...MyLeaveSpec, balance: { ...MyLeaveSpec.balance!, carry_expired: true, expired: 2 } }))
+    render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+    expect(screen.getByText('Đã hết hạn ngày 31/03/2027')).toBeTruthy()
+    expect(screen.getByText('Đã hết hạn')).toBeTruthy()
+  })
+})

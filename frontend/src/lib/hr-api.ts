@@ -6,11 +6,15 @@ import type {
   HrRequestRow,
   HrRequestSummary,
   LeaveToSubmit,
+  MyLeave,
   MyPayslips,
   MyRequests,
   MyRequestsAndLeave,
+  MyWorkdayMonth,
   MyWorkdays,
   PayrollMonths,
+  PortalHome,
+  RequestPreview,
   RequestDetail,
   RequestTypes,
   Upcoming,
@@ -63,11 +67,26 @@ export const SELF_2026_METHOD = {
   payslips: `${SELF_2026}.payslips`,
 } as const
 
+const PORTAL = 'vet_hrm.portal'
+
+/** Server methods of the employee portal (`vet_hrm/portal.py`): each is for the session user's own Employee. */
+export const PORTAL_METHOD = {
+  home: `${PORTAL}.my_home`,
+  punch: `${PORTAL}.my_punch`,
+  workday: `${PORTAL}.my_workday`,
+  leave: `${PORTAL}.my_leave`,
+  preview: `${PORTAL}.my_request_preview`,
+  consent: 'vet_hrm.checkin.give_consent',
+} as const
+
 export const HR_PATH = {
   overview: '/hr/overview',
   requests: '/hr/requests',
   payroll: '/hr/payroll',
   employees: '/hr/employees',
+  myHome: '/hr/my/home',
+  myDays: '/hr/my/cong',
+  myLeave: '/hr/my/leave',
   myRequests: '/hr/my/requests',
   my2026: '/hr/my/2026',
   newRequest: '/hr/my/requests/new',
@@ -144,6 +163,17 @@ export const useMyWorkdayMonth = (month: string, enabled: boolean): Query<Workda
   useQuery(SELF_2026_METHOD.workdayMonth, { month }, enabled)
 
 export const useMyRequestsAndLeave = (): Query<MyRequestsAndLeave> => useQuery(SELF_2026_METHOD.requests, undefined)
+
+export const useMyHome = (): Query<PortalHome> => useQuery(PORTAL_METHOD.home, undefined)
+
+export const useMyDays = (month: string | null): Query<MyWorkdayMonth> =>
+  useQuery(PORTAL_METHOD.workday, month ? { month } : undefined, true, { keepPrevious: true })
+
+export const useMyLeave = (): Query<MyLeave> => useQuery(PORTAL_METHOD.leave, undefined)
+
+/** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). */
+export const useRequestPreview = (params: Record<string, unknown> | null): Query<RequestPreview> =>
+  useQuery(PORTAL_METHOD.preview, params ?? undefined, params !== null, { keepPrevious: true })
 
 export const useMyPayslips = (): Query<MyPayslips> => useQuery(SELF_2026_METHOD.payslips, undefined)
 

@@ -309,3 +309,86 @@ export interface MyPayslips {
   erp_ready: boolean
   months: PayslipMonth[]
 }
+
+// ---------------------------------------------------------------- the employee portal (`vet_hrm/portal.py`)
+
+export interface PortalPunch {
+  time: string
+  log_type: 'IN' | 'OUT'
+  location_ok: boolean
+}
+
+export interface PortalCheckin {
+  open: boolean
+  consent: boolean
+  punches: PortalPunch[]
+  /** Seconds before the same person may punch again. */
+  gap_seconds: number
+  /** The notice to agree to; only while the person has not agreed. */
+  notice?: { version: string; text: string }
+  /** The office the position is checked against; only once the person agreed and punching is open. */
+  fence?: { lat: number; lng: number; radius_m: number }
+}
+
+export interface PortalHome {
+  employee: boolean
+  /** The server's clock when the answer was made, `YYYY-MM-DD HH:MM:SS` in the site's time zone. */
+  now: string
+  checkin?: PortalCheckin
+  cards?: {
+    punches: number
+    workdays: { month: string; total: number }
+    leave_left: number | null
+    requests_waiting: number
+    payslip: { count: number; latest: string | null }
+  }
+}
+
+export interface PunchAnswer {
+  time: string
+  log_type: 'IN' | 'OUT'
+  session: string | null
+  verdict: 'on_time' | 'late' | 'early' | 'wrong_location' | null
+  location_ok: boolean
+  distance_m: number
+}
+
+export interface MyWorkdayMonth extends WorkdayMonthDetail {
+  months: string[]
+  /** The Base's own total of a month of 2026 beside ERP's; null where there is none. */
+  lark_total: number | null
+}
+
+export interface MyLeaveBalance {
+  from: string
+  to: string
+  opening: number
+  carried: number
+  carry_until: string
+  carry_expired: boolean
+  seniority: number
+  expired: number
+  used: number
+  pending: number
+  left: number | null
+}
+
+export interface MyLeaveEntry {
+  from: string
+  to: string
+  days: number
+  kind: 'allocation' | 'carry' | 'leave' | 'expired' | 'adjustment'
+}
+
+export interface MyLeave {
+  employee: boolean
+  balance: MyLeaveBalance | null
+  ledger: MyLeaveEntry[]
+}
+
+export interface RequestPreview {
+  employee: boolean
+  cong?: number
+  leave_days?: number
+  leave_type?: string
+}
