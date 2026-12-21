@@ -676,18 +676,14 @@ def _assign_holidays(company: str, name: str, year: int) -> str:
 
 
 @contextlib.contextmanager
-def quiet(*flags: str):
-	"""A sync tells nobody (the people it copies were told on Lark): while it runs no e-mail goes out, and with `flags`
-	(Frappe's own `in_import`) no Notification rule, bell or assignment comes from what it saves."""
-	names = ("mute_emails", *flags)
-	before = {name: frappe.flags.get(name) for name in names}
-	for name in names:
-		frappe.flags[name] = True
+def quiet():
+	"""A sync tells nobody (the people it copies were told on Lark): while it runs no e-mail goes out."""
+	before = frappe.flags.get("mute_emails")
+	frappe.flags.mute_emails = True
 	try:
 		yield
 	finally:
-		for name, value in before.items():
-			frappe.flags[name] = value
+		frappe.flags.mute_emails = before
 
 
 USED_REASON = "Ngày phép đã dùng, ghi nhận trên Lark"  # marks the import's own Leave Adjustment

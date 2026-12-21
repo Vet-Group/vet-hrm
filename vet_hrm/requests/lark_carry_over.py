@@ -92,7 +92,7 @@ def run(
 	longer approved, or now lies wholly before `since`, is cancelled. With `all_states` a rejected or withdrawn row is
 	carried with that status too and a row still open in the Base is listed as `undecided`. A row ERP refuses is
 	skipped and listed. Returns the counts written to `report_path`."""
-	with quiet("in_import"):  # submitting a Leave Application would tell its employee and approvers
+	with quiet():  # submitting a Leave Application would tell its employee and approvers
 		return _run(dump_dir, report_path, apply, confirm, since, all_states)
 
 
