@@ -112,6 +112,28 @@ def _day_finals(workdays) -> dict[str, dict]:
 	return finals
 
 
+def _dated_before_new_row(doc, split_staff: list, start) -> set[str]:
+	"""Employees of a month with a salary change who have an Additional Salary of HR dated before the newest row starts: the
+	slip starts that day, so hrms would leave the row out of it."""
+	if not split_staff:
+		return set()
+	first = {person.employee: person.parts[-1].first for person in split_staff}
+	rows = frappe.get_all(
+		ADDITIONAL,
+		{
+			"employee": ["in", list(first)],
+			"docstatus": 1,
+			"payroll_date": ["between", [start, max(first.values())]],
+		},
+		["employee", "payroll_date", "ref_doctype", "ref_docname"],
+	)
+	return {
+		row.employee
+		for row in rows
+		if getdate(row.payroll_date) < first[row.employee] and not _is_mine(doc, row)
+	}
+
+
 def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 	"""Who gets a slip: everyone employed on a day of the month in the company with a salary row of a VET structure in
 	force when their pay starts. Each has `employee`, `joined`, `relieving`, `stage`, `assignment` (the newest salary row of
@@ -160,6 +182,8 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		"mid_month_structure_change": [],
 		"mid_month_salary_row": [],
 		"mid_month_without_day_rows": [],
+		"new_salary_row_without_paid_days": [],
+		"additional_salary_before_new_row": [],
 	}
 	for person in people:
 		joined = getdate(employed[person.name].date_of_joining)
@@ -170,7 +194,12 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		if current is None or not current.salary_structure.startswith(STRUCTURE_PREFIXES):
 			problems["no_salary_assignment"].append(person.name)
 			continue
-		later = [r for r in history if r.from_date > anchor]
+		# A row that starts after the employee left pays nothing.
+		later = [
+			r
+			for r in history
+			if r.from_date > anchor and not (relieving and r.from_date > getdate(relieving))
+		]
 		chain = [current]
 		if doc.parallel:
 			if any(r.salary_structure != current.salary_structure for r in later):
@@ -197,6 +226,7 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 			)
 		)
 	finals = _day_finals({p.workday.name for p in staff if p.workday and (len(p.parts) > 1 or p.joiner)})
+	early = _dated_before_new_row(doc, [p for p in staff if len(p.parts) > 1], start)
 	kept = []
 	for person in staff:
 		days = finals.get(person.workday.name, {}) if person.workday else {}
@@ -206,6 +236,13 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		standard = vn_payroll.standard_days(month_days, person.stage)
 		total = person.workday.month_total if person.workday else 0
 		person.paid = split.paid(person.parts, days, total, standard, person.joiner)
+		if person.paid.new == 0:
+			# The slip's pay and allowances follow the days of the newest row: none would pay the month on nothing.
+			problems["new_salary_row_without_paid_days"].append(person.employee)
+			continue
+		if person.employee in early:
+			problems["additional_salary_before_new_row"].append(person.employee)
+			continue
 		kept.append(person)
 	return kept, {reason: ids for reason, ids in problems.items() if ids}
 
@@ -234,7 +271,7 @@ def lock_workdays(month: str) -> dict:
 
 def _owned_rows(doc, start, end) -> list:
 	"""Additional Salary rows (not cancelled) of the components the run owns that cover a day of the month."""
-	components = [COMPONENT[abbr] for abbr in rules.OWNED_COMPONENTS]
+	components = [COMPONENT[abbr] for abbr in rules.owned_components(doc.parallel)]
 	fields = ["name", "employee", "ref_doctype", "ref_docname", "docstatus"]
 	return frappe.get_all(
 		ADDITIONAL,
@@ -348,13 +385,13 @@ def prepare_inputs(month: str) -> dict:
 	foreign = sorted({r.employee for r in rows if not _is_mine(doc, r)})
 	if foreign:
 		raise VetHrmError(
-			f"{DOCTYPE} {doc.name}: rows of {', '.join(rules.OWNED_COMPONENTS)} entered outside the run for "
+			f"{DOCTYPE} {doc.name}: rows of {', '.join(rules.owned_components(doc.parallel))} entered outside the run for "
 			f"employees {', '.join(foreign)}: cancel them first"
 		)
 	_clear_inputs(doc, rows)
 	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
 	month_days = calendar.standard_days(doc.month)
-	counts = dict.fromkeys(rules.OWNED_COMPONENTS, 0)
+	counts = dict.fromkeys(rules.owned_components(doc.parallel), 0)
 
 	def add(person, abbr: str, amount: int) -> None:
 		if amount > 0:
@@ -380,8 +417,9 @@ def prepare_inputs(month: str) -> dict:
 		)
 		add(person, rules.OLD_SALARY, salary)
 		add(person, rules.OLD_LUNCH, lunch)
-	for reason, ids in _design_overtime(doc.month, by_employee, add).items():
-		problems[reason] = ids
+	if not doc.parallel:
+		for reason, ids in _design_overtime(doc.month, by_employee, add).items():
+			problems[reason] = ids
 	advances, unslipped = {}, set()
 	for advance in requests_api.month_advance_amounts(doc.month):
 		component = rules.ADVANCE_KINDS[advance.kind]
@@ -500,6 +538,41 @@ def _submit_past(slip, problems: dict) -> None:
 		frappe.flags.via_payroll_entry = flag
 
 
+def _check_old_parts(doc, staff: list, month_days: float) -> None:
+	"""The older parts of a split month were paid as inputs; a salary row added or cancelled since leaves them out of date
+	(the part unpaid, or paid twice): the inputs step runs again."""
+	made = {}
+	for row in frappe.get_all(
+		ADDITIONAL,
+		{
+			"company": doc.company,
+			"salary_component": ["in", [COMPONENT[rules.OLD_SALARY], COMPONENT[rules.OLD_LUNCH]]],
+			"ref_doctype": DOCTYPE,
+			"ref_docname": doc.name,
+			"docstatus": 1,
+		},
+		["employee", "salary_component", "amount"],
+	):
+		key = row.employee, row.salary_component
+		made[key] = made.get(key, 0) + row.amount
+	stale = []
+	for person in staff:
+		salary, lunch = split.old_amounts(
+			person.paid.old, vn_payroll.standard_days(month_days, person.stage), month_days
+		)
+		if (salary, lunch) != (
+			made.pop((person.employee, COMPONENT[rules.OLD_SALARY]), 0),
+			made.pop((person.employee, COMPONENT[rules.OLD_LUNCH]), 0),
+		):
+			stale.append(person.employee)
+	stale += [employee for employee, _component in made]
+	if stale:
+		raise VetHrmError(
+			f"{DOCTYPE} {doc.name}: the inputs of the older salary rows are out of date for employees "
+			f"{', '.join(sorted(set(stale)))}: run the inputs step again"
+		)
+
+
 def _draft(doc) -> dict:
 	start, end = calendar.month_bounds(doc.month)
 	month_days = calendar.standard_days(doc.month)
@@ -539,6 +612,8 @@ def _draft(doc) -> dict:
 	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
 	have = set(frappe.get_all(SLIP, {**where, "docstatus": ["<", 2]}, pluck="employee"))
 	insurance = rules.insurance_flags((row.employee, row.mode) for row in doc.insurance_overrides)
+	if not past:
+		_check_old_parts(doc, staff, month_days)
 	for person in staff:
 		if person.employee in have or person.employee in skipped:
 			continue

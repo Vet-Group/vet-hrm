@@ -277,6 +277,11 @@ def test_a_designer_overtime_line_is_taxable_and_outside_the_insurance():
 	assert "TCTK" not in vn_pit.EXEMPT_EARNINGS
 
 
+def test_the_parallel_run_owns_only_the_older_components():
+	assert rules.owned_components(True) == ("TC", "TCVG", "TU", "TUT")
+	assert rules.owned_components(False) == rules.OWNED_COMPONENTS
+
+
 def test_the_run_owns_the_new_components_and_the_type_is_registered_like_overtime_by_the_hour():
 	assert {rules.OLD_SALARY, rules.OLD_LUNCH, rules.DESIGN_OVERTIME} <= set(rules.OWNED_COMPONENTS)
 	kind = next(k for k in R.REQUEST_TYPES if k["request_type"] == R.DESIGN_OVERTIME)

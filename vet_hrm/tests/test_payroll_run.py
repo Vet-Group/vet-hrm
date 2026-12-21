@@ -468,6 +468,11 @@ class TestPayrollRun(IntegrationTestCase):
 			"insurance_overrides",
 			{"employee": self.official.employee, "mode": rules.INSURANCE_OFF, "reason": "Made-up reason."},
 		)
+		# A part-time employee carries no insurance by the rules: HR forces it on.
+		doc.append(
+			"insurance_overrides",
+			{"employee": self.part_time.employee, "mode": rules.INSURANCE_ON, "reason": "Made-up reason."},
+		)
 		doc.save()
 		row = frappe.get_doc(run.DOCTYPE, MONTH).insurance_overrides[0]
 		self.assertEqual((row.set_by, bool(row.set_on)), (frappe.session.user, True))
@@ -493,10 +498,11 @@ class TestPayrollRun(IntegrationTestCase):
 
 	def _design_item(self, name: str, price: int | None) -> None:
 		if frappe.db.exists(RATE, name):
-			frappe.delete_doc(RATE, name, force=True, ignore_permissions=True)
-		frappe.get_doc({"doctype": RATE, "item": name, "unit_price": price or 0}).insert(
-			ignore_permissions=True
-		)
+			frappe.db.set_value(RATE, name, {"unit_price": price or 0, "disabled": 0})
+		else:
+			frappe.get_doc({"doctype": RATE, "item": name, "unit_price": price or 0}).insert(
+				ignore_permissions=True
+			)
 
 	def test_approved_designer_overtime_is_paid_as_the_taxable_bonus_line(self):
 		self._design_item("VET HRM Run Test Item A", fake.amount(self.rng))

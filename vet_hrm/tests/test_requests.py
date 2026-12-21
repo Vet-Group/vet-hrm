@@ -365,3 +365,17 @@ class TestDesignOvertime(RequestsCase):
 		self.assertNotIn(str(fake.FAKE_AMOUNT), self.read_back(REQUEST, doc.name))
 		frappe.set_user(HR)
 		self.assertIn(str(fake.FAKE_AMOUNT), self.read_back(self.RATE, self.ITEM))
+
+	def test_a_rate_row_is_disabled_never_deleted(self):
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(self.RATE, self.ITEM, ignore_permissions=True)
+
+	def test_an_employee_cannot_filter_or_sort_by_the_unit_price(self):
+		frappe.set_user(REQUESTER)
+		for kwargs in (
+			{"filters": [["unit_price", ">", 0]]},
+			{"order_by": "unit_price asc"},
+			{"fields": ["name", "unit_price"]},
+		):
+			with self.assertRaises(frappe.PermissionError, msg=str(kwargs)):
+				frappe.get_list(self.RATE, **kwargs)

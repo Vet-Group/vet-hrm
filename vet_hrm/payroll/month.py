@@ -48,6 +48,13 @@ OWNED_COMPONENTS = (
 	OLD_LUNCH,
 	DESIGN_OVERTIME,
 )
+
+
+def owned_components(parallel: bool) -> tuple:
+	"""The 2026 parallel run keeps the older lines (the part of a salary change, designer overtime) as HR's own rows."""
+	return OWNED_COMPONENTS[:4] if parallel else OWNED_COMPONENTS
+
+
 # HR's forced insurance of one employee and one month (`VET Payroll Month.insurance_overrides`): no row is "automatic".
 INSURANCE_ON, INSURANCE_OFF = "Ép có", "Ép không"
 # The statuses in which the overrides may change: the slips are drafted from them.

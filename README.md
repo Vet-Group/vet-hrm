@@ -210,8 +210,10 @@ plan; the requirements above are not. Automatic mid-month splitting is below.
   become two earnings made by the run, `LTC_LSC` (base over the position's standard days) and `PCAN_LSC` (lunch over the
   month's standard days), rounded per row. The paid days of the month (HR's extra credit included, at most the standard
   days, the whole standard for a full-cong row) are shared between the parts by the days of the workday record from the
-  newest row's start. A salary change with no day rows to split by gives no slip and is listed
-  (`mid_month_without_day_rows`). Overtime is paid on the row in force on each overtime day. A raise does not drop the
+  newest row's start. A salary change with no day rows to split by, with no paid days on the newest row, or with an
+  Additional Salary of HR dated before the newest row starts gives no slip and is listed (`mid_month_without_day_rows`,
+  `new_salary_row_without_paid_days`, `additional_salary_before_new_row`); the slips step refuses when the inputs of the
+  older rows no longer match the salary rows. Overtime is paid on the row in force on each overtime day. A raise does not drop the
   insurance of the month (the 14-day rule counts the whole month). The 2026 parallel run is unchanged: one row per slip,
   `mid_month_salary_row` and `mid_month_structure_change`.
 - HR forces the insurance on or off per employee per month on the payroll month (`insurance_overrides`: mode, reason
