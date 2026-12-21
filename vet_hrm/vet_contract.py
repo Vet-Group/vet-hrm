@@ -130,6 +130,7 @@ RESTRICTED_HISTORY = {
 	"VET Employee Bank": ("bank", "bank_account_no", "account_holder"),
 	# Salary Slip and its earning and deduction rows.
 	"Salary Slip": (
+		"custom_vn_dependants",  # level 0, a personal count like the Employee's
 		"hour_rate",
 		"base_hour_rate",
 		"gross_pay",

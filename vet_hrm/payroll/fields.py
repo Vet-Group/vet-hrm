@@ -83,7 +83,6 @@ SLIP_FIELDS = [
 		"label": "Số người phụ thuộc trong tháng",
 		"fieldtype": "Int",
 		"read_only": 1,
-		"no_copy": 1,
 		"default": "0",
 		"insert_after": "custom_vn_insured",
 	},

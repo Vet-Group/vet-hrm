@@ -7,7 +7,9 @@ count on the employee. The command is not a migration patch: HR runs it once, af
     bench --site <site> execute vet_hrm.payroll.dependants_run.convert              # dry run
     bench --site <site> execute vet_hrm.payroll.dependants_run.convert --kwargs "{'apply': 1}"
 
-and again changes nothing. Its answer holds counts only, never a name.
+and again changes nothing. Run it after the last Lark import (that import adds its own dated rows by their Lark key, which
+a placeholder would double) and read `employees_over_base` and `rows_without_start` first: rows the Base never ended
+count from their start for good, and a row without a start counts in no month. Its answer holds counts only, never a name.
 """
 
 import frappe
@@ -95,6 +97,10 @@ def convert(apply: int = 0) -> dict:
 		"employees": len(people),
 		"base_total": sum(person.custom_vn_dependants for person in people),
 		"rows_counted": sum(have.values()),
+		"employees_over_base": sum(have[person.name] > person.custom_vn_dependants for person in people),
+		"rows_without_start": sum(
+			registered_from is None for rows_of in rows.values() for registered_from, _ in rows_of
+		),
 		"rows_to_add": 0 if cint(apply) else sum(add.values()),
 		"rows_added": sum(add.values()) if cint(apply) else 0,
 		"read_back_total": sum(dependants.count(rows[employee], month) for employee in rows)

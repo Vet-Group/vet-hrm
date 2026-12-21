@@ -182,7 +182,9 @@ A slip is taxed on the dependants of its own month: `payroll.dependants.count` c
 (read before the Employee's value by the formulas). `Employee.custom_vn_dependants` is now read only: the Base's count,
 used by the 2026 parallel run only. `payroll.dependants_run.convert` gives each employee still working a row per counted
 dependant from 2027-01 (HR types the name and the tax number later); it is run by hand after a backup and again changes
-nothing. Its answer holds counts only:
+nothing. Run it after the last Lark import (that import adds rows by their Lark key, which a placeholder would double),
+and read `employees_over_base` and `rows_without_start` in its answer first: a dependant the Base never ended counts from
+its start for good, and a row without a start counts in no month. Its answer holds counts only:
 
     bench --site <site> execute vet_hrm.payroll.dependants_run.convert                      # dry run
     bench --site <site> execute vet_hrm.payroll.dependants_run.convert --kwargs "{'apply': 1}"
@@ -777,8 +779,8 @@ accounting voucher from the imported sheet, so there is no voucher file.
   column. "Lương đóng BH" is the insured wage of the salary row in force at the end of the period; "Giảm trừ gia cảnh" and the
   lunch exemption of "Tổng thu nhập chịu thuế" come from `vn_pit` and only for a slip whose salary structure is the progressive one. The insured wage is read from
   the salary row in force at the later of the period start and the joining date, as the slip validation does. A slip
-  whose taxable income (TNTT) no longer fits its lines and the slip's dependants (HR changed the count after
-  the run) stops the download.
+  whose taxable income (TNTT) no longer fits its lines and the slip's dependants (the slip's lines were
+  changed after the run) stops the download.
   The employer's occupational accident fund (0.5 %) is counted in "BHXH công ty đóng" (17.5 %), the union levy
   "KPCĐ công ty đóng" is the slip's `KPCD_DN` line, and "KPCĐ nhân viên đóng" is always 0.
 - A slip whose employee has no MISA code stops the download and the error lists the employee ids; with
