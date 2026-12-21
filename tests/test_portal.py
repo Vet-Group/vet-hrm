@@ -60,7 +60,7 @@ class _Frappe(types.ModuleType):
 		self.session = types.SimpleNamespace(user="own@example.test")
 		self.local = types.SimpleNamespace(response_headers={})
 		self.db = types.SimpleNamespace(
-			get_value=self._get_value, get_single_value=lambda doctype, field: int(self.opened)
+			get_value=self._get_value, get_single_value=lambda doctype, field: int(self.opened), sql=self.sql
 		)
 
 	def whitelist(self, **kwargs):
@@ -95,10 +95,14 @@ class _Frappe(types.ModuleType):
 
 	def _read(self, doctype, kwargs):
 		self.calls.append((doctype, kwargs))
-		if kwargs.get("for_update"):
-			self.locked.append((doctype, kwargs["filters"]))
 		rows = [_Row(row) for row in self.rows.get(doctype, [])]
 		return [row[kwargs["pluck"]] for row in rows] if kwargs.get("pluck") else rows
+
+	def sql(self, query, values, as_dict=False):
+		assert query.rstrip().endswith("for update") and values[0] == OWN
+		self.locked.append(("Employee Checkin", values[0]))
+		rows = sorted(self.rows.get("Employee Checkin", []), key=lambda row: row["time"], reverse=True)
+		return [_Row(row) for row in rows[:1]]
 
 	def get_list(self, doctype, **kwargs):
 		return self._read(doctype, kwargs)

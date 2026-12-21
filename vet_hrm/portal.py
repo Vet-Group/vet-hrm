@@ -44,15 +44,27 @@ def _day_bounds(day) -> list:
 	return [["time", ">=", f"{day} 00:00:00"], ["time", "<", f"{day + timedelta(days=1)} 00:00:00"]]
 
 
-def _punches_of(employee: str, day, order: str = "asc", limit: int = MAX_ROWS, lock: bool = False) -> list:
+def _punches_of(employee: str, day, order: str = "asc", limit: int = MAX_ROWS) -> list:
 	return frappe.get_all(
 		PUNCH,
 		filters=[["employee", "=", employee], *_day_bounds(day)],
 		fields=["time", "log_type", "custom_vet_location_ok"],
 		order_by=f"time {order}",
 		limit_page_length=limit,
-		for_update=lock,
 	)
+
+
+def _last_punch_locked(employee: str, day):
+	"""The last punch of the day, read as a locking read: it sees the punches committed by a request that held the lock
+	before this one, which the snapshot of a plain read (taken earlier in the request) would not."""
+	day = getdate(day)
+	[last] = frappe.db.sql(
+		"select `time`, `log_type` from `tabEmployee Checkin` where `employee` = %s and `time` >= %s and `time` < %s "
+		"order by `time` desc limit 1 for update",
+		(employee, f"{day} 00:00:00", f"{day + timedelta(days=1)} 00:00:00"),
+		as_dict=True,
+	) or [None]
+	return last
 
 
 def _consented(employee: str) -> bool:
@@ -199,7 +211,7 @@ def my_punch(latitude: float, longitude: float) -> dict:
 	):
 		frappe.throw(_("Không đọc được vị trí hợp lệ của thiết bị."))
 	now = now_datetime()
-	[last] = _punches_of(employee, now, "desc", 1, lock=True) or [None]
+	last = _last_punch_locked(employee, now)
 	if last and (now - get_datetime(last.time)).total_seconds() < PUNCH_GAP_SECONDS:
 		frappe.throw(_("Bạn vừa chấm công lúc {0}. Đợi một phút để chấm lại.").format(_stamp(last.time)[11:]))
 	try:
