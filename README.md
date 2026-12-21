@@ -43,7 +43,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
 - Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
   (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Level 7 also covers the preferred
   e-mail (it copies the personal one), bio, reason for leaving, the education table, the health insurance fields and the
-  identity papers table (`documents`: number, scan, remarks) of hrms. Amount fields leave list views
+  identity papers table (`documents`: number, scan, remarks) of hrms, on the desk form and in the form history (the
+  hrms profile page and the File of a scan are outside this app: Vet-Group/erp#1554). Amount fields leave list views
   and standard filters; Employee phone and personal e-mail leave global search (rebuilt for Employee when that changes).
 - Form history stays on (the audit trail), and Frappe returns raw Version data without field levels. `RESTRICTED_HISTORY`
   of `vet_contract.py` (contract 1.20, Vet-Group/erp#1421) lists the pay, bank and personal fields: vet_erp moves their
@@ -51,7 +52,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   that makes it. A holder DocType that is not registered keeps its raw history and the inventory reports it.
 - Outside this app: Employee copies the date of birth, phone and bio to `User.birth_date`, `User.phone` and `User.bio`
   (level 0, User keeps its history); vet_erp clears the birth date copy since v0.7.11, the phone and bio copies stay
-  but their old values stay out of the User history (`COPIES` of vet_erp's `restricted_history`, #26). ERPNext `get_contact_details` returns the phone and e-mails of any Employee its caller may read at level 0, so
+  but their old values stay out of the User history from the vet_erp release with Vet-Group/erp#1551 (`COPIES` of its
+  `restricted_history`). ERPNext `get_contact_details` returns the phone and e-mails of any Employee its caller may read at level 0, so
   the User Permission on Employee is part of the boundary. vet_erp closes the hrms birthday, profile and heatmap read
   paths since v0.7.11.
 - Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
@@ -71,7 +73,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   any code that loads it whole and through Version rows with no field levels.
   hrms' Employee Promotion with a revised CTC and its Bank Details Change Request are refused for that reason.
   For the same reason a promotion or transfer refuses a personal, pay or bank field as a property of its rows (they keep
-  the old and new value at level 0).
+  the old and new value at level 0); `inventory` reports `restricted_property_rows`, a count of such rows saved before
+  the guard.
 - Level 0 on purpose (#26): the template amounts of a Salary Structure, the formula and condition of a Salary Detail and
   the party and type of an Employee Grievance. Their DocTypes are read only by roles that also read the level of the
   fields around them (HR roles; the viewer on Salary Slip), so a level would hide nothing from anyone. A test pins it for

@@ -770,13 +770,19 @@ class TestAccess(IntegrationTestCase):
 		new.update_children()
 
 	def assert_history_has_no(self, doctype: str, name: str, reader: str, *old) -> None:
-		versions = " ".join(
-			frappe.get_all("Version", {"ref_doctype": doctype, "docname": name}, pluck="data")
+		# A Version holds a currency as formatted text (`get_diff`), so both sides are compared as digits (`plain`).
+		rows = frappe.get_all("Version", {"ref_doctype": doctype, "docname": name}, ["name", "data"])
+		self.assertTrue(rows)
+		# What vet_erp took out of the Version is in its log: the absence below is not an edit that changed nothing.
+		self.assertTrue(
+			frappe.db.exists("VET Restricted History", {"source_doctype": doctype, "source_name": name}),
+			doctype,
 		)
-		self.assertTrue(versions)
+		versions = plain(" ".join(row.data for row in rows))
 		frappe.set_user(reader)
 		response = getdoc_response(doctype, name)
-		self.assertIn('"versions"', response)
+		self.assertTrue(any(row.name in response for row in rows), doctype)  # the history is in the answer
+		response = plain(response)
 		for value in old:
 			self.assertNotIn(str(value), versions, doctype)
 			self.assertNotIn(str(value), response, doctype)
@@ -846,7 +852,7 @@ class TestAccess(IntegrationTestCase):
 		name = self.own_record(
 			{
 				"doctype": A.EMPLOYEE_BANK,
-				"employee": self.mine,
+				"employee": self.other,  # VET Employee Bank.employee is unique and another test gave self.mine one
 				"bank_account_no": account,
 				"account_holder": holder,
 			}
@@ -888,6 +894,25 @@ class TestAccess(IntegrationTestCase):
 				with self.assertRaisesRegex(VetHrmError, field, msg=f"{doctype} {field}"):
 					guards.refuse_restricted_property(doc)
 
+	def test_the_inventory_counts_the_property_rows_saved_before_the_guard(self):
+		self.assertEqual(access.restricted_property_rows(), 0)
+		row = raw_insert(
+			{
+				"doctype": "Employee Property History",
+				"parent": "ACCESS-TRANSFER",
+				"parenttype": "Employee Transfer",
+				"parentfield": "transfer_details",
+				"property": "Cell Number",
+				"fieldname": "cell_number",
+				"current": fake_phone(),
+				"new": fake_phone(),
+			}
+		)
+		self.addCleanup(frappe.db.delete, "Employee Property History", {"name": row})
+		self.assertEqual(access.restricted_property_rows(), 1)
+		with redirect_stdout(io.StringIO()):
+			self.assertIn("restricted_property_rows", access.inventory()["problems"])
+
 	def test_the_identity_papers_and_the_health_insurance_of_hrms_are_read_at_the_personal_level(self):
 		for doctype, fields in (
 			("Employee", ("health_insurance_provider", "health_insurance_no")),
@@ -914,6 +939,7 @@ class TestAccess(IntegrationTestCase):
 		self.addCleanup(frappe.db.set_value, "Employee", self.mine, "health_insurance_no", None)
 		frappe.set_user(LIMITED)
 		response = getdoc_response("Employee", self.mine)
+		self.assertIn("Citizen ID", response)  # the row is in the answer: the number is not
 		self.assertNotIn(number, response)
 		self.assertNotIn(insurance, response)
 

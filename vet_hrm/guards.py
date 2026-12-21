@@ -110,6 +110,14 @@ def refuse_money_on_employee(doc, method=None):
 		raise VetHrmError(f"Employee {doc.name}: {', '.join(filled)} must stay empty")
 
 
+def property_refused_fields() -> set[str]:
+	"""The Employee fields that never go into an Employee Property History row: personal, pay and bank ones (as the site
+	has their levels) and every field `RESTRICTED_HISTORY` lists for Employee."""
+	return {
+		df.fieldname for df in frappe.get_meta("Employee").fields if _restricted("Employee", df.fieldname)
+	} | set(RESTRICTED_HISTORY["Employee"])
+
+
 @save_guard
 def refuse_restricted_property(doc, method=None):
 	"""A promotion or transfer keeps the old and the new value of an Employee field in its Employee Property History rows,
@@ -122,5 +130,5 @@ def refuse_restricted_property(doc, method=None):
 		for row in doc.get(table.fieldname)
 		if row.fieldname
 	}
-	if found := sorted(f for f in named if _restricted("Employee", f) or f in RESTRICTED_HISTORY["Employee"]):
+	if found := sorted(named & property_refused_fields()):
 		raise VetHrmError(f"{doc.doctype} {doc.name}: {', '.join(found)} cannot be a property of this record")
