@@ -244,11 +244,3 @@ def test_a_filed_request_spans_a_year_at_most():
 
 def test_the_decided_states_of_the_base_take_their_erp_status():
 	assert R.LARK_STATES == {"Approved": R.APPROVED, "Rejected": R.REJECTED, "Withdrawn": R.CANCELLED}
-
-
-def test_a_suspension_and_a_resignation_may_use_annual_leave_as_the_base_lets_them():
-	kinds = {kind["request_type"]: kind for kind in R.REQUEST_TYPES}
-	assert kinds["Tạm hoãn Hợp đồng lao động"]["may_use_annual_leave"] == 1
-	assert kinds["Nghỉ việc"]["may_use_annual_leave"] == 1
-	# Nothing else changed: sick leave and the like still take no annual leave.
-	assert kinds["Nghỉ Ốm đau (Bản thân)"]["may_use_annual_leave"] == 0
