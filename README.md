@@ -644,8 +644,9 @@ left of the carry-forward that expires on 31 March per employee, as hrms works t
 March. Days only: HR types the days and the unit price in the payroll.
 
 A fourth switch, `monthly_confirm_notices`, carries the cards of the confirmation below (41.W1, 41.W2, 41.W8): on the
-1st at 07:30 the workday card of the month that ended (to those whose record is open, not confirmed and not on a
-full-days assignment), when HR publishes a payroll month and on the 5th at 09:00 the payslip card, on the 6th at 09:30
+1st the workday card of the month that ended (to those whose record is open, not confirmed and not on a
+full-days assignment), tried at 07:30 and then each hour: it goes once the nightly recompute of that month has run that
+day, or at 12:00 anyway, with a note to HR Manager that the recompute was not done; when HR publishes a payroll month and on the 5th at 09:00 the payslip card, on the 6th at 09:30
 a reminder to those who have not confirmed and the count of them to the payer and HR Manager roles, and once, when the
 last slip of a month is confirmed, a note to the same roles. Each goes once a month, names the kind of thing and the
 month only (no workday total, no amount), and opens the portal page of the record.

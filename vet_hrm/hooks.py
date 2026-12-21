@@ -59,6 +59,7 @@ scheduler_events = {
 		"35 9 25 3 *": ["vet_hrm.notices.remind_leave_payout"],
 		# The monthly cards of the confirmation (41.W1, 41.W2, 41.W8), behind one switch of VET HR Settings.
 		"30 7 1 * *": ["vet_hrm.notices.remind_workday_confirm"],
+		"0 8-12 1 * *": ["vet_hrm.notices.remind_workday_confirm"],  # the retries, until noon
 		"0 9 5 * *": ["vet_hrm.notices.remind_payslip"],
 		"30 9 6 * *": ["vet_hrm.notices.remind_unconfirmed"],
 	},

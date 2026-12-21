@@ -20,7 +20,7 @@ from vet_hrm import checkin
 from vet_hrm import confirm_rules as C
 from vet_hrm import notice_rules as N
 from vet_hrm.access_fields import PAYER
-from vet_hrm.attendance import calendar
+from vet_hrm.attendance import calendar, workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
@@ -230,17 +230,22 @@ def send_leave_payout() -> int:
 
 
 def remind_workday_confirm() -> None:
-	"""Cron of the 1st, 07:30 (41.W1): queue the card of the workday month that has just ended (one job a month)."""
-	month = N.previous_month(getdate(nowdate()))
+	"""Cron of the 1st, 07:30 and then each hour until 12:00 (41.W1): queue the card of the workday month that has just
+	ended once its recompute of the night is done, or at 12:00 without it, with a note to HR. One job a month."""
+	today = getdate(nowdate())
+	month = N.previous_month(today)
 	if not is_on(MONTHLY) or month < C.FIRST_MONTH:
 		return
-	frappe.enqueue(
-		"vet_hrm.notices.send_workday_notice",
-		queue=QUEUE,
-		job_id=f"vet_hrm:workday-notice:{month}",
-		deduplicate=True,
-		month=month,
-	)
+	step = N.workday_card_step(workday.is_recomputed(month, today), now_datetime().hour)
+	if step:
+		frappe.enqueue(
+			"vet_hrm.notices.send_workday_notice",
+			queue=QUEUE,
+			job_id=f"vet_hrm:workday-notice:{month}",
+			deduplicate=True,
+			month=month,
+			late=step == "late",
+		)
 
 
 def _full_cong(employees: list[str], month: str) -> set[str]:
@@ -260,11 +265,18 @@ def _full_cong(employees: list[str], month: str) -> set[str]:
 	return {employee for employee, full in latest.items() if full}
 
 
-def send_workday_notice(month: str) -> int:
+def send_workday_notice(month: str, late: bool = False) -> int:
 	"""Tell everyone whose workday record of `month` is open and not confirmed to check it and confirm or complain; returns
-	how many pushes were handed to the queue. Looks at the switch again, and sends a month once."""
+	how many pushes were handed to the queue. Looks at the switch again, and sends a month once. `late`: the recompute
+	of the month was not done by noon, so HR is told the card went without it."""
 	if not is_on(MONTHLY) or not _claim(f"vet_hrm:workday-notice:{month}", 40 * DAY_SECONDS):
 		return 0
+	if late:
+		note = _("Thẻ công tháng {0} đã gửi khi công chưa tính lại xong. Kiểm tra lần tính lại.").format(
+			N.month_label(month)
+		)
+		for user in _holders("HR Manager"):
+			tell(user, _("Thẻ công gửi muộn"), note, OVERVIEW)
 	people = frappe.get_all(
 		"VET Monthly Workday",
 		filters={"month": month, "locked": 0, "blocked": 0, "employee_confirmed_on": ["is", "not set"]},

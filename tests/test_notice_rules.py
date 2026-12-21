@@ -85,7 +85,16 @@ def test_the_monthly_cards_are_scheduled_by_the_hooks_on_the_days_of_the_base():
 	source = (Path(__file__).resolve().parents[1] / "vet_hrm" / "hooks.py").read_text(encoding="utf-8")
 	for line, job in (
 		("30 7 1 * *", "remind_workday_confirm"),
+		("0 8-12 1 * *", "remind_workday_confirm"),
 		("0 9 5 * *", "remind_payslip"),
 		("30 9 6 * *", "remind_unconfirmed"),
 	):
 		assert f'"{line}": ["vet_hrm.notices.{job}"]' in source
+
+
+def test_the_workday_card_waits_for_the_recompute_until_noon_and_then_goes_late():
+	assert N.workday_card_step(True, 7) == "send"
+	assert N.workday_card_step(False, 7) is None
+	assert N.workday_card_step(False, 11) is None
+	assert N.workday_card_step(False, 12) == "late"
+	assert N.workday_card_step(True, 12) == "send"

@@ -4,6 +4,7 @@ else's, a month that is not published shows nothing, every read of a slip writes
 only behind their switch and carry no amount. The Web Push helper is replaced by a recorder. Each test is rolled back to
 a savepoint."""
 
+from datetime import datetime
 from unittest import mock
 
 import frappe
@@ -319,6 +320,35 @@ class TestCards(ConfirmCase):
 			self.assertNotRegex(" ".join(call.args[1:3]).replace(MONTH[5:7] + "/" + MONTH[:4], ""), r"\d")
 		self.push.reset_mock()
 		self.assertEqual(notices.send_workday_notice(MONTH), 0)  # a replay of the finished job
+
+	def test_the_card_of_the_1st_waits_for_the_recompute_and_goes_late_at_noon_with_a_note_to_hr(self):
+		self.switch()
+		first = "2027-02-01"
+		mark = f"vet_hrm:recomputed:{MONTH}"
+		frappe.cache.delete_value(mark)
+
+		def run(hour: int) -> mock.MagicMock:
+			with (
+				mock.patch.object(notices, "nowdate", return_value=first),
+				mock.patch.object(notices, "now_datetime", return_value=datetime(2027, 2, 1, hour, 0)),
+				mock.patch.object(notices.frappe, "enqueue") as enqueue,
+			):
+				notices.remind_workday_confirm()
+			return enqueue
+
+		run(7).assert_not_called()  # not recomputed yet: the next hourly run tries again
+		run(11).assert_not_called()
+		self.assertTrue(run(12).call_args.kwargs["late"])
+		frappe.cache.set_value(mark, first)
+		self.assertFalse(run(8).call_args.kwargs["late"])
+		frappe.cache.set_value(mark, "2027-01-31")  # the run of the day before is not the night's
+		run(9).assert_not_called()
+		frappe.cache.delete_value(mark)
+		with mock.patch.object(notices, "_holders", return_value=[PAYER_USER]):
+			self.assertTrue(notices.send_workday_notice(MONTH, late=True))
+		note = [call for call in self.push.call_args_list if call.args[0] == PAYER_USER]
+		self.assertEqual(len(note), 1)
+		self.assertNotRegex(note[0].args[2].replace(MONTH[5:7] + "/" + MONTH[:4], ""), r"\d")
 
 	def test_the_payslip_cards_go_to_those_who_have_not_confirmed_and_carry_no_amount(self):
 		self.switch()

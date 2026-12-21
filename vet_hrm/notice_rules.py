@@ -70,3 +70,15 @@ def previous_month(day: date) -> str:
 def month_label(month: str) -> str:
 	""" "01/2027" from "2027-01": the only figure a monthly notice carries."""
 	return f"{month[5:7]}/{month[:4]}"
+
+
+# The workday card of the 1st waits for the last recompute of the month it is about: tried at 07:30, then each hour.
+WORKDAY_RETRY_UNTIL = 12
+
+
+def workday_card_step(recomputed: bool, hour: int) -> str | None:
+	""" "send" once the month is recomputed; "late" at the last hour without it (sent, with a note to HR); else None: the
+	next hourly run tries again."""
+	if recomputed:
+		return "send"
+	return "late" if hour >= WORKDAY_RETRY_UNTIL else None

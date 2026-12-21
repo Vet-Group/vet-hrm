@@ -318,6 +318,15 @@ def _recompute(month: str) -> dict:
 	return counts
 
 
+RECOMPUTED = "vet_hrm:recomputed:{}"
+
+
+def is_recomputed(month: str, day) -> bool:
+	"""Whether `month` has been recomputed on `day` (the nightly run of that day is done), or is locked and needs no
+	run. The mark is a cache key: a lost one only delays what waits for it (the notice of the 1st goes by noon anyway)."""
+	return is_locked(month) or frappe.cache.get_value(RECOMPUTED.format(month)) == str(getdate(day))
+
+
 def recompute(month: str) -> dict:
 	"""Recompute every employee's record of `month` from today's data; a record whose result did not change is not
 	saved. HR's extra công and override stay. An employee with unverified check-ins gets a blocked record and the
@@ -327,7 +336,9 @@ def recompute(month: str) -> dict:
 	serialize_month_write()
 	if is_locked(month):
 		frappe.throw(_("The workdays of {0} are locked.").format(month))
-	return _recompute(month)
+	counts = _recompute(month)
+	frappe.cache.set_value(RECOMPUTED.format(month), nowdate(), expires_in_sec=3 * 86400)
+	return counts
 
 
 def enqueue_recompute(month: str) -> None:
