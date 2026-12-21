@@ -179,6 +179,7 @@ def _carry(record, first, all_states, types, employees, carried, counts, skipped
 	try:
 		status = (R.LARK_STATES if all_states else {R.LARK_APPROVED: R.APPROVED}).get(row["lark_status"])
 		if status is None and all_states and R.ends_on_or_after(row, first):
+			_withdraw(existing, counts)  # Lark no longer grants what ERP carried
 			skipped.setdefault("undecided", []).append(record["record_id"])
 			return
 		if status is None or not R.ends_on_or_after(row, first):

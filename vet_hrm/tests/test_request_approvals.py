@@ -902,6 +902,17 @@ class TestCarriedLeave(ApprovalCase):
 		self.assertEqual(self.carried("recLeaveT30").status, rules.CANCELLED)
 		self.assertEqual(sum(self.ledger()), 0)
 
+		records[0]["fields"]["2M_Status"] = "Approved"
+		self.assertEqual(self.carry(records, **options)["updated"], 1)
+		self.assertEqual(sum(self.ledger()), -1)
+		records[0]["fields"]["2M_Status"] = "Waiting"  # Lark took the approval back
+		reopened = self.carry(records, **options)
+		self.assertEqual(
+			(reopened["cancelled"], sorted(reopened["skipped"]["undecided"])),
+			(1, ["recLeaveT30", "recLeaveT33"]),
+		)
+		self.assertEqual(sum(self.ledger()), 0)
+
 	def test_a_lark_leave_that_does_not_use_annual_leave_is_carried_as_leave_without_pay(self):
 		record = fake.lark_request(
 			"recLeaveT16", self.NUMBER, rules.SHORT_LEAVE, "2027-01-26T07:30", "2027-01-27T16:30"
