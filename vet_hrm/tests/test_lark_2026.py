@@ -174,6 +174,14 @@ class TestLark2026(IntegrationTestCase):
 		self.assertEqual(report["missing_from_dump"], ["recP6"])
 		self.assertEqual(len(self.stored()), 5)
 
+	def test_a_run_that_would_delete_too_many_punches_lists_them_instead(self):
+		self.run_import(PUNCHES)
+		with patch.object(lark_2026, "DELETE_FLOOR", 0):
+			report = self.run_import(PUNCHES[:1] + PUNCHES[5:6])
+		self.assertEqual((report["punches"]["deleted"], report["deletion_refused"]), (0, 4))
+		self.assertEqual(report["missing_from_dump"], ["recP2", "recP3", "recP4", "recP5"])
+		self.assertEqual(len(self.stored()), 5)
+
 	def test_a_month_the_dump_lacks_or_that_is_locked_is_refused(self):
 		with self.assertRaises(frappe.ValidationError) as caught:
 			self.run_import(PUNCHES, wanted=("2026-10",))
@@ -212,48 +220,77 @@ class TestLark2026(IntegrationTestCase):
 		self.assertEqual(again["workdays"], {"unchanged": 1})
 
 	def test_a_month_without_punches_is_the_total_of_the_base_locked_and_recompute_leaves_it(self):
-		rows = [month_row("recM3", "2026-03", REC_A, 21.5, 1), month_row("recM4", "2026-03", REC_A, 20)]
-		first = self.run_import(PUNCHES, rows[:1], wanted=("2026-03",))
+		rows = [month_row("recM3", "2026-07", REC_A, 21.5, 1), month_row("recM4", "2026-07", REC_A, 20)]
+		first = self.run_import(PUNCHES, rows[:1], wanted=("2026-07",))
 		self.assertEqual(first["workdays"], {"created": 1})
-		record = frappe.get_doc(workday.DOCTYPE, {"employee": self.a, "month": "2026-03"})
+		record = frappe.get_doc(workday.DOCTYPE, {"employee": self.a, "month": "2026-07"})
 		self.assertEqual(
 			(record.lark, record.locked, record.month_total, record.holiday_credit, record.day_total),
 			("copy", 1, 21.5, 1, 20.5),
 		)
 		self.assertEqual(record.days, [])
 		self.assertEqual(
-			self.run_import(PUNCHES, rows[:1], wanted=("2026-03",))["workdays"], {"unchanged": 1}
+			self.run_import(PUNCHES, rows[:1], wanted=("2026-07",))["workdays"], {"unchanged": 1}
 		)
 		# The same employee-month twice in the Base has no single total: nothing is changed.
-		twice = self.run_import(PUNCHES, rows, wanted=("2026-03",))
+		twice = self.run_import(PUNCHES, rows, wanted=("2026-07",))
 		self.assertEqual(twice["workdays_skipped"], {"month_row_repeated": ["recM3", "recM4"]})
 		# Neither a recompute that ignores the lock nor the nightly job touches it.
-		workday._recompute("2026-03")
+		workday._recompute("2026-07")
 		with self.assertRaises(frappe.ValidationError):
-			workday.recompute("2026-03")
+			workday.recompute("2026-07")
 		queued = []
 		with (
-			patch.object(workday, "nowdate", return_value="2026-04-10"),
+			patch.object(workday, "nowdate", return_value="2026-08-10"),
 			patch.object(workday, "enqueue_recompute", queued.append),
 		):
 			workday.nightly()
-		self.assertEqual(queued, ["2026-04"])
+		self.assertEqual(queued, ["2026-08"])
 		after = frappe.get_doc(workday.DOCTYPE, record.name)
 		self.assertEqual((after.month_total, after.lark, after.locked), (21.5, "copy", 1))
 		# The Base corrects the month: the copy follows, still locked.
-		fixed = [month_row("recM3", "2026-03", REC_A, 22, 1)]
-		self.assertEqual(self.run_import(PUNCHES, fixed, wanted=("2026-03",))["workdays"], {"updated": 1})
+		fixed = [month_row("recM3", "2026-07", REC_A, 22, 1)]
+		self.assertEqual(self.run_import(PUNCHES, fixed, wanted=("2026-07",))["workdays"], {"updated": 1})
 		after = frappe.get_doc(workday.DOCTYPE, record.name)
 		self.assertEqual((after.month_total, after.locked), (22, 1))
 
+	def test_a_punch_moved_to_another_month_waits_until_both_months_are_asked_for(self):
+		self.run_import(PUNCHES, wanted=("2026-11", "2026-12"))
+		moved = [dict(row) for row in PUNCHES]
+		moved[5] = punch_row("recP6", "2026-12-06 07:25:00", seq=16)
+		moved.append(punch_row("recP7", "2026-11-06 07:25:00", seq=20))  # the dump still holds November
+		report = self.run_import(moved)
+		self.assertEqual(report["skipped"]["moved_from_other_month"], ["recP6"])
+		self.assertEqual(frappe.db.get_value(CHECKIN, {KEY: f"{F.ATTENDANCE}:recP6"}, "time").month, 11)
+		report = self.run_import(moved, wanted=("2026-11", "2026-12"))
+		self.assertEqual(report["punches"]["updated"], 1)
+		self.assertEqual(frappe.db.get_value(CHECKIN, {KEY: f"{F.ATTENDANCE}:recP6"}, "time").month, 12)
+
+	def test_a_save_cannot_set_the_lark_total_of_a_month_or_clear_the_no_credit_tick_of_a_punch(self):
+		self.run_import(PUNCHES, [month_row("recM7", "2026-12", REC_A, 5)])
+		record = frappe.get_doc(workday.DOCTYPE, {"employee": self.a, "month": "2026-12"})
+		for change in ({"lark": "copy"}, {"lark_total": 9}):
+			record.update(change)
+			with self.assertRaises(frappe.ValidationError):
+				record.save()
+			record.reload()
+		punch = frappe.get_doc(CHECKIN, {KEY: f"{F.ATTENDANCE}:recP4"})
+		for change in ({workday.CHECKIN_NO_CREDIT: 0}, {KEY: f"{F.ATTENDANCE}:recOther"}):
+			punch.update(change)
+			with self.assertRaises(frappe.PermissionError):
+				punch.save()
+			punch.reload()
+
 	def test_the_import_sends_no_notification_todo_share_or_email(self):
 		before = {doctype: frappe.db.count(doctype) for doctype in NOTICES}
-		rows = [month_row("recM5", "2026-03", REC_A, 21), month_row("recM6", "2026-12", REC_A, 5)]
-		self.run_import(PUNCHES, rows, wanted=("2026-03", "2026-12"))
+		rows = [month_row("recM5", "2026-07", REC_A, 21), month_row("recM6", "2026-12", REC_A, 5)]
+		self.run_import(PUNCHES, rows, wanted=("2026-07", "2026-12"))
 		self.assertEqual({doctype: frappe.db.count(doctype) for doctype in NOTICES}, before)
 
-	def test_only_hr_reads_an_imported_punch(self):
+	def test_an_employee_reads_no_imported_punch_of_a_colleague(self):
 		self.run_import(PUNCHES)
-		name = frappe.db.get_value(CHECKIN, {KEY: f"{F.ATTENDANCE}:recP1"})
-		self.assertTrue(frappe.has_permission(CHECKIN, "read", doc=name, user="Administrator"))
-		self.assertFalse(frappe.has_permission(CHECKIN, "read", doc=name, user=self.own_user))
+		own = frappe.db.get_value(CHECKIN, {KEY: f"{F.ATTENDANCE}:recP1"})
+		colleague = frappe.db.get_value(CHECKIN, {KEY: f"{F.ATTENDANCE}:recP3"})
+		self.assertTrue(frappe.has_permission(CHECKIN, "read", doc=colleague, user="Administrator"))
+		self.assertFalse(frappe.has_permission(CHECKIN, "read", doc=colleague, user=self.own_user))
+		self.assertTrue(frappe.has_permission(CHECKIN, "read", doc=own, user=self.own_user))

@@ -19,7 +19,11 @@ class VETMonthlyWorkday(Document):
 		if before and (before.employee != self.employee or before.month != self.month):
 			frappe.throw(_("The employee and month cannot be changed."))
 		if not self.flags.workday_calculation and (
-			before is None or workday._stored(before) != workday._stored(self) or before.locked != self.locked
+			before is None
+			or workday._stored(before) != workday._stored(self)
+			or before.locked != self.locked
+			or (before.lark or None) != (self.lark or None)  # the import writes these two, never a save
+			or flt(before.lark_total) != flt(self.lark_total)
 		):
 			frappe.throw(_("Calculated workdays can only be changed by recomputing the month."))
 		if before and before.locked:

@@ -402,7 +402,13 @@ def void(name: str, reason: str) -> None:
 
 
 def _refuse_certification(doc):
-	fields = ("custom_vet_source", "custom_vet_location_ok", "custom_vet_distance_m")
+	fields = (
+		"custom_vet_source",
+		"custom_vet_location_ok",
+		"custom_vet_distance_m",
+		"custom_vet_no_credit",
+		"custom_lark_legacy_key",
+	)
 	if doc.is_new():
 		if any(doc.get(field) not in (None, "", 0) for field in fields):
 			frappe.throw(

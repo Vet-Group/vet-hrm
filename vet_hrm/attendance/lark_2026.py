@@ -51,7 +51,10 @@ LOCATION_OK, DISTANCE, NO_CREDIT = (
 	workday.CHECKIN_NO_CREDIT,
 )
 # What an update of a stored punch compares, field by field.
-PUNCH_FIELDS = ("employee", "time", "log_type", LOCATION_OK, DISTANCE, NO_CREDIT)
+PUNCH_FIELDS = ("employee", "time", "log_type", workday.CHECKIN_SOURCE, LOCATION_OK, DISTANCE, NO_CREDIT)
+# A run deletes at most this many punches, or one in twenty of the stored ones of its months, whichever is more: a dump
+# that came out short must not wipe a month. More is listed, not deleted.
+DELETE_FLOOR = 20
 
 
 def _months(months) -> list[str]:
@@ -166,13 +169,13 @@ def _guarded(counts: collections.Counter, skipped: dict, record: str, write) -> 
 # ---------------------------------------------------------------- punches
 
 
-def _employee(punch: dict, employees: dict[str, str], by_user: dict[str, str]) -> tuple[str | None, str]:
+def _employee(punch: dict, employees: dict[str, str], by_user: dict[str, set[str]]) -> tuple[str | None, str]:
 	"""The employee of a punch and, without one, why: the Base's own attribution, else the one employee of its Lark
 	users."""
 	if punch["employee_record"]:
 		name = employees.get(lark_map.legacy_key(F.EMPLOYEES, punch["employee_record"]))
 		return name, "unknown_employee"
-	found = {by_user[user] for user in punch["lark_users"] if user in by_user}
+	found = {name for user in punch["lark_users"] for name in by_user.get(user, ())}
 	return (next(iter(found)) if len(found) == 1 else None), "no_employee"
 
 
@@ -183,7 +186,6 @@ def _insert(key: str, values: dict, employee_name: str, seq: int) -> str:
 			**values,
 			"employee_name": employee_name,
 			KEY: key,
-			workday.CHECKIN_SOURCE: SOURCE,
 			"skip_auto_attendance": 1,  # công is computed by vet_hrm, never by hrms
 		}
 	)
@@ -204,14 +206,14 @@ def _punches(punches: list[dict], months: list[str], employees: dict[str, str], 
 	"""Store the punches of `months`; the counts, with the skipped and the gone listed in `report`."""
 	counts = collections.Counter(created=0, updated=0, unchanged=0, deleted=0)
 	skipped: dict[str, list[str]] = {}
-	by_user = dict(
-		frappe.get_all(
-			"Employee",
-			filters={"custom_lark_user_id": ["is", "set"]},
-			fields=["custom_lark_user_id", "name"],
-			as_list=True,
-		)
-	)
+	by_user: dict[str, set[str]] = collections.defaultdict(set)
+	for user, name in frappe.get_all(
+		"Employee",
+		filters={"custom_lark_user_id": ["is", "set"]},
+		fields=["custom_lark_user_id", "name"],
+		as_list=True,
+	):
+		by_user[user].add(name)  # a rehired person may hold the same Lark user twice: then no one
 	names = dict(frappe.get_all("Employee", fields=["name", "employee_name"], as_list=True))
 	stored = {
 		row[KEY]: row
@@ -233,6 +235,7 @@ def _punches(punches: list[dict], months: list[str], employees: dict[str, str], 
 			"employee": employee,
 			"time": punch["time"],
 			"log_type": punch["log_type"],
+			workday.CHECKIN_SOURCE: SOURCE,  # restored when HR edited the row: the Base is the source
 			LOCATION_OK: punch["location_ok"],
 			DISTANCE: punch["distance_m"],
 			NO_CREDIT: punch["no_credit"],
@@ -246,6 +249,10 @@ def _punches(punches: list[dict], months: list[str], employees: dict[str, str], 
 				lambda p=punch, v=values, e=employee: _insert(p["key"], v, names.get(e) or "", p["seq"]),
 			)
 		elif any((have[field] or None) != (values[field] or None) for field in PUNCH_FIELDS):
+			if calendar.month_of(have["time"].date()) not in months:
+				# Moved from a month not asked for: that month would lose a punch without being recomputed.
+				skipped.setdefault("moved_from_other_month", []).append(punch["record"])
+				continue
 			_guarded(counts, skipped, punch["record"], lambda n=have["name"], v=values: _update(n, v))
 		else:
 			counts["unchanged"] += 1
@@ -254,13 +261,15 @@ def _punches(punches: list[dict], months: list[str], employees: dict[str, str], 
 	gone = [row for key, row in stored.items() if key not in in_dump]
 	# The dump holds every punch of a month in `months` (`_run` checked it): a stored punch it lacks was deleted in the Base.
 	deleted = [row for row in gone if calendar.month_of(row["time"].date()) in months]
+	inside = sum(calendar.month_of(row["time"].date()) in months for row in stored.values())
+	if len(deleted) > max(DELETE_FLOOR, inside // 20):
+		report["deletion_refused"] = len(deleted)
+		deleted = []
 	if deleted:
 		frappe.db.delete(CHECKIN, {"name": ["in", [row["name"] for row in deleted]]})
 	counts["deleted"] = len(deleted)
 	report["deleted"] = sorted(row[KEY].rpartition(":")[2] for row in deleted)
-	report["missing_from_dump"] = sorted(
-		row[KEY].rpartition(":")[2] for row in gone if calendar.month_of(row["time"].date()) not in months
-	)
+	report["missing_from_dump"] = sorted(row[KEY].rpartition(":")[2] for row in gone if row not in deleted)
 	return dict(counts)
 
 
@@ -330,10 +339,10 @@ def _workdays(
 		employee = (
 			employees.get(lark_map.legacy_key(F.EMPLOYEES, employee_record)) if employee_record else None
 		)
-		if len(twins) > 1:
-			reason = "month_row_repeated"  # the Base has no single total for it
-		elif not employee_record:
+		if not employee_record:
 			reason = "no_employee"
+		elif len(twins) > 1:
+			reason = "month_row_repeated"  # the Base has no single total for it
 		elif not employee:
 			reason = "unknown_employee"
 		elif twins[0]["total"] is None:
