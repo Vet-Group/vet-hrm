@@ -173,17 +173,22 @@ def _guarded(counts: collections.Counter, skipped: dict, record: str, write) -> 
 
 def _employee(punch: dict, employees: dict[str, str], by_code: dict, by_user: dict) -> tuple[str | None, str]:
 	"""The employee of a punch and, without one, why: the Base's own attribution (a link to the employee, else the
-	employee code its formula returns, which must name one employee), else the one employee of its Lark users."""
+	employee code its formula returns, which must name one employee), else the one employee of its Lark users. A code
+	and a Lark user that each name one employee, and not the same one, are a conflict: nobody is guessed."""
 	if punch["employee_record"]:
 		name = employees.get(lark_map.legacy_key(F.EMPLOYEES, punch["employee_record"]))
 		return name, "unknown_employee"
-	for found in (
-		by_code.get(punch["employee_code"], ()),
-		{n for u in punch["lark_users"] for n in by_user.get(u, ())},
-	):
-		if len(found) == 1:
-			return next(iter(found)), "no_employee"
-	return None, "no_employee"
+	named = [
+		found
+		for found in (
+			by_code.get(punch["employee_code"], ()),
+			{n for u in punch["lark_users"] for n in by_user.get(u, ())},
+		)
+		if len(found) == 1
+	]
+	if len({next(iter(found)) for found in named}) > 1:
+		return None, "code_user_conflict"
+	return (next(iter(named[0])) if named else None), "no_employee"
 
 
 def _insert(key: str, values: dict, employee_name: str, seq: int) -> str:

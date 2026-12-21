@@ -275,10 +275,15 @@ class TestLark2026(IntegrationTestCase):
 			punch_row(
 				"recQ4", "2026-12-08 11:40:00", employee=None, code="tst0053", user="ou_unknown", seq=24
 			),
+			# The code names D alone, the Lark user B alone: the Base and ERP disagree, so nobody is guessed.
+			punch_row("recQ5", "2026-12-09 07:20:00", employee=None, code="tst77", user="ou_att_b", seq=25),
 		]
+		frappe.db.set_value("Employee", make_employee("Lark Att D"), "employee_number", "TST077")
 		report = self.run_import(punches)
 		self.assertEqual(report["punches"]["created"], 2)
-		self.assertEqual(report["skipped"], {"no_employee": ["recQ3", "recQ4"]})
+		self.assertEqual(
+			report["skipped"], {"no_employee": ["recQ3", "recQ4"], "code_user_conflict": ["recQ5"]}
+		)
 		self.assertEqual({row.employee for row in self.stored()}, {self.b})
 
 	def test_a_punch_moved_to_another_month_waits_until_both_months_are_asked_for(self):
