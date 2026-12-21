@@ -314,6 +314,26 @@ the staff; the slips are a trial computation to reconcile in 2027. `vet_hrm/payr
 - Not sourced: the cash lunch exemption cap of January to June 2026 (`vn_pit.RULES`, `None`): no lunch is exempt in
   those months.
 
+### Monthly payroll totals for the ledger (2026)
+
+`vet_hrm.payroll.ledger_totals.monthly_totals(month, through=None)` (GET, `YYYY-MM` of 2026, `through` inclusive) adds up
+the closed Lark months (`VET Lark Payslip`) per month, department and line group for vet-accounting, which books one
+aggregate payroll journal per month. Rows: `month, department, line_group, amount` (whole VND), `rows` (payslips that
+count), `computed`, `provisional`; beside them `missing`. No name, no id, no per-person amount; a department with one
+payslip is that person's figure, so the caller decides what to book for it.
+
+- Groups: `gross_salary` (total pay of table 41, the Base's frozen "Paste" copy when written, else the live line, less
+  the bonuses), `bonus`, `employee_insurance` (the Base's total line),
+  `employer_insurance` (`computed`: the month's rule row rates x the insurance salary of the slip, the union levy left
+  out), `pit_base` (the tax the Base withholds, 0 while its "not taxed" tick is set; `provisional`: MISA is the truth), `advance_deduction`, `other_deduction` (clawbacks, union fee),
+  `net_pay`. The column map is `LINE_GROUPS` of `payroll/ledger_totals_rules.py`; the 39.5 parts of a split month are
+  never read, table 40 and 41 hold the month total.
+- A payslip with employee insurance but no insurance salary gets no employer insurance and is counted in `missing`. The
+  employer insurance is capped at the funds' caps and rounded per fund, unlike the Base's own lines; a payslip without
+  the total pay line, or a net pay the Base set by hand, is not flagged: the caller balances its journal.
+- Only `VET Payroll Ledger` and `VET Payroll Reader` (and the Administrator) read it, not System Manager, checked before
+  any pay is read; each call writes one Access Log row. The department is the employee's current one.
+
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
 and System Manager holds a role that reads Employee at permlevel 0 without a User Permission on Employee (for all
