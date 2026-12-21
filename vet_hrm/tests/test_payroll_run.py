@@ -18,7 +18,7 @@ from vet_hrm.access_fields import PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError
 from vet_hrm.patches import payroll_structure
-from vet_hrm.payroll import bank_file, misa_export, overtime, run
+from vet_hrm.payroll import bank_file, design_overtime, misa_export, overtime, run, split
 from vet_hrm.payroll import month as rules
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
@@ -32,7 +32,10 @@ HOLIDAYS = "VET HRM Run Test 2027"  # not the structure tests' list: they make t
 MONTH = "2027-01"
 OFFICIAL, PART_TIME = "VET HRM Run Test Official", "VET HRM Run Test Part-time"
 TC, TCVG, TU = "Tang ca", "Tang ca vuot gioi han", "Tam ung luong"
+OLD_SALARY, OLD_LUNCH, DESIGN = "Luong theo cong LS cu", "Phu cap an trua LS cu", "Tang ca thiet ke"
+SUNDAY_TRIP = "Cong tac chu nhat"
 JOB = "vet_hrm.payroll.run.draft_slips_job"
+RATE = "VET Designer OT Rate"
 _enqueue = frappe.enqueue
 
 
@@ -168,7 +171,7 @@ class TestPayrollRun(IntegrationTestCase):
 		self.addCleanup(frappe.db.rollback, save_point="payroll_run_test")
 		self.rng = random.Random(7)
 		self.queued = []
-		self.entries, self.advances = {}, []
+		self.entries, self.advances, self.design = {}, [], []
 		stubs = (
 			patch.object(workday, "assert_trusted_ingress"),
 			patch.object(workday, "_month_requests", lambda employee, month: []),
@@ -176,6 +179,7 @@ class TestPayrollRun(IntegrationTestCase):
 			patch.object(workday, "get_system_timezone", lambda: workday.TIMEZONE),
 			patch.object(run.requests_api, "month_overtime", self._overtime),
 			patch.object(run.requests_api, "month_advance_amounts", lambda month: self.advances),
+			patch.object(run.requests_api, "month_design_overtime", lambda month: self.design),
 			patch.object(frappe, "enqueue", self._enqueue),
 		)
 		for stub in stubs:
@@ -372,25 +376,186 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry"), entry)
 		self.assertEqual(frappe.db.count("Salary Slip", {"payroll_entry": entry, "docstatus": 0}), 2)
 
-	def test_a_change_of_structure_inside_the_month_is_left_to_hr(self):
-		other = "flat10" if self.official.regime == "progressive" else "progressive"
+	def _raise_on(self, person, day: date) -> frappe._dict:
+		"""A made-up raise of `person` from `day`, on the same structure; returns the row it replaces and the new one."""
+		old = frappe.get_all(
+			"Salary Structure Assignment",
+			{"employee": person.employee, "docstatus": 1},
+			["base", "custom_vn_lunch", "custom_vn_si_base"],
+		)[0]
+		ssa = fake.assignment(self.rng)
+		ssa["base"] = old.base + fake.amount(self.rng)
+		ssa["custom_vn_si_base"] = min(ssa["custom_vn_si_base"], ssa["base"])
 		frappe.get_doc(
 			{
 				"doctype": "Salary Structure Assignment",
-				"employee": self.official.employee,
-				"salary_structure": self.structures[other],
+				"employee": person.employee,
+				"salary_structure": self.structures[person.regime],
 				"company": COMPANY,
 				"currency": "VND",
-				"from_date": date(2027, 1, 15),
-				"base": self.official.base,
+				"from_date": day,
+				"custom_vn_full_cong": 1,
+				**ssa,
 				"docstatus": 1,
 			}
 		).insert(ignore_permissions=True)
+		return frappe._dict(old=old, new=ssa)
+
+	def _credit_of_working_days(self):
+		"""A day credit of 1 for every day of the month but Sundays, as the workday records of the people would hold."""
+		days = {day: 1 for day in (date(2027, 1, n) for n in range(1, 32)) if day.weekday() != 6}
+		return patch.object(run, "_day_finals", lambda names, month: {name: days for name in names}), days
+
+	def test_a_raise_inside_the_month_is_paid_in_parts_on_the_two_rows(self):
+		rows = self._raise_on(self.official, date(2027, 1, 20))
+		stub, days = self._credit_of_working_days()
 		self._month()
-		self._go(rules.DRAFTED)
+		with stub:
+			self._go(rules.DRAFTED)
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
-		self.assertEqual(report["problems"], {"mid_month_structure_change": [self.official.employee]})
+		self.assertEqual(report["problems"], {})
+		self.assertEqual(report["slips"], {"draft": 2, "submitted": 0})
+		month_days = calendar.standard_days(MONTH)
+		standard = vn_payroll.standard_days(month_days, "CT")
+		new_days = split.days_in(days, date(2027, 1, 20), date(2027, 1, 31))
+		slip = self._slip(self.official)
+		# The slip is the new row's, from the day of the raise; the days before it are earnings of the run.
+		self.assertEqual(slip.start_date, date(2027, 1, 20))
+		self.assertEqual(slip.custom_vn_paid_days, new_days)
+		self.assertEqual(slip.custom_vn_insured, 1)  # a raise does not drop the insurance of the month
+		old_salary, old_lunch = split.old_amounts([(rows.old, standard - new_days)], standard, month_days)
+		paid = self._rows(self.official)
+		self.assertEqual(paid[OLD_SALARY], old_salary)
+		self.assertEqual(paid.get(OLD_LUNCH, 0), old_lunch)
+		# Whoever had no raise is paid as before.
+		self.assertNotIn(OLD_SALARY, self._rows(self.part_time))
+
+	def test_a_raise_without_day_rows_gets_no_slip(self):
+		self._raise_on(self.official, date(2027, 1, 20))
+		self._month()
+		with patch.object(run, "_day_finals", lambda names, month: {name: {} for name in names}):
+			self._go(rules.DRAFTED)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"], {"mid_month_without_day_rows": [self.official.employee]})
 		self.assertEqual(report["slips"], {"draft": 1, "submitted": 0})
+
+	def test_overtime_is_paid_on_the_row_of_each_overtime_day(self):
+		rows = self._raise_on(self.official, date(2027, 1, 20))
+		stub, _days = self._credit_of_working_days()
+		self.entries[self.official.employee] = [
+			(date(2027, 1, 5), 120, 0, "NT"),
+			(date(2027, 1, 25), 120, 0, "NT"),
+		]
+		self._month()
+		with stub:
+			self._go(rules.INPUTS)
+		month_days = calendar.standard_days(MONTH)
+		expected = overtime.half_up(
+			sum(
+				overtime.entry_pay(120, 0, "NT", overtime.hourly_wage(base, month_days))
+				for base in (rows.old.base, rows.new["base"])
+			)
+		)
+		self.assertEqual(self._rows(self.official)[TC], expected)
+
+	def test_a_sunday_business_trip_is_paid_in_money_as_the_sunday_trip_line(self):
+		trips = [{"employee": self.official.employee, "day": date(2027, 1, 10), "cong": 1}]
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.INPUTS)
+		month_days = calendar.standard_days(MONTH)
+		expected = overtime.sunday_trip_pay(
+			[(date(2027, 1, 10), 1)], lambda day: self.official.base, month_days
+		)
+		self.assertEqual(self._rows(self.official)[SUNDAY_TRIP], expected)
+
+	def test_a_sunday_trip_of_someone_without_a_slip_is_a_problem(self):
+		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.INPUTS)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"], {"sunday_trip_without_slip": ["HR-EMP-00000"]})
+
+	def test_hr_forces_the_insurance_on_or_off_for_a_month_with_a_reason(self):
+		self._month()
+		doc = frappe.get_doc(run.DOCTYPE, MONTH)
+		doc.append("insurance_overrides", {"employee": self.official.employee, "mode": rules.INSURANCE_ON})
+		with self.assertRaises(frappe.ValidationError):  # no reason
+			doc.save()
+		doc = frappe.get_doc(run.DOCTYPE, MONTH)
+		doc.append(
+			"insurance_overrides",
+			{"employee": self.official.employee, "mode": rules.INSURANCE_OFF, "reason": "Made-up reason."},
+		)
+		# A part-time employee carries no insurance by the rules: HR forces it on.
+		doc.append(
+			"insurance_overrides",
+			{"employee": self.part_time.employee, "mode": rules.INSURANCE_ON, "reason": "Made-up reason."},
+		)
+		doc.save()
+		row = frappe.get_doc(run.DOCTYPE, MONTH).insurance_overrides[0]
+		self.assertEqual((row.set_by, bool(row.set_on)), (frappe.session.user, True))
+		self._go(rules.DRAFTED)
+		self.assertEqual(self._slip(self.official).custom_vn_insured, 0)
+		self.assertEqual(self._slip(self.part_time).custom_vn_insured, 1)
+		# Once the slips are drafted the month is not changed under them.
+		doc = frappe.get_doc(run.DOCTYPE, MONTH)
+		doc.insurance_overrides[0].mode = rules.INSURANCE_ON
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+
+	def test_one_override_a_month_for_an_employee(self):
+		self._month()
+		doc = frappe.get_doc(run.DOCTYPE, MONTH)
+		for mode in (rules.INSURANCE_ON, rules.INSURANCE_OFF):
+			doc.append(
+				"insurance_overrides",
+				{"employee": self.official.employee, "mode": mode, "reason": "Made up."},
+			)
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+
+	def _design_item(self, name: str, price: int | None) -> None:
+		if frappe.db.exists(RATE, name):
+			frappe.db.set_value(RATE, name, {"unit_price": price or 0, "disabled": 0})
+		else:
+			frappe.get_doc({"doctype": RATE, "item": name, "unit_price": price or 0}).insert(
+				ignore_permissions=True
+			)
+
+	def test_approved_designer_overtime_is_paid_as_the_taxable_bonus_line(self):
+		self._design_item("VET HRM Run Test Item A", fake.amount(self.rng))
+		prices = {row.name: row.unit_price for row in frappe.get_all(RATE, fields=["name", "unit_price"])}
+		asked = [("NT", [("VET HRM Run Test Item A", 3)]), ("CN", [("VET HRM Run Test Item A", 1)])]
+		self.design = [
+			{
+				"employee": self.official.employee,
+				"day": date(2027, 1, 5 + n),
+				"day_type": kind,
+				"items": items,
+			}
+			for n, (kind, items) in enumerate(asked)
+		]
+		self._month()
+		self._go(rules.INPUTS)
+		self.assertEqual(self._rows(self.official)[DESIGN], design_overtime.month_pay(asked, prices))
+
+	def test_designer_overtime_without_a_unit_price_is_a_problem_not_a_zero(self):
+		self._design_item("VET HRM Run Test Item B", None)
+		self.design = [
+			{
+				"employee": self.official.employee,
+				"day": date(2027, 1, 5),
+				"day_type": "NT",
+				"items": [("VET HRM Run Test Item B", 1)],
+			}
+		]
+		self._month()
+		self._go(rules.INPUTS)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"], {"design_overtime_without_price": [self.official.employee]})
+		self.assertNotIn(DESIGN, self._rows(self.official))
 
 	def test_a_submitted_slip_cannot_go_back(self):
 		self._month()

@@ -21,6 +21,7 @@ vet_hrm.patches.payroll_structure
 vet_hrm.patches.requests_setup
 vet_hrm.patches.overtime_leader_then_hr
 vet_hrm.patches.go_out_and_assigned_work_void_punches
+vet_hrm.patches.late_early_chain_with_leave
 # --- requests (end) ---
 # --- check-in (begin) ---
 vet_hrm.patches.checkin_setup
@@ -61,3 +62,6 @@ vet_hrm.patches.lark_attendance_setup
 # --- payroll parallel run 2026 (begin) ---
 vet_hrm.patches.payroll_parallel_setup
 # --- payroll parallel run 2026 (end) ---
+# --- designer overtime and the payroll split (begin) ---
+vet_hrm.patches.design_overtime_setup
+# --- designer overtime and the payroll split (end) ---

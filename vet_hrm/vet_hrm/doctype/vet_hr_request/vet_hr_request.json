@@ -19,6 +19,8 @@
   "uses_annual_leave",
   "section_reason",
   "reason",
+  "section_design",
+  "design_items",
   "section_approval",
   "status",
   "approval_chain",
@@ -128,6 +130,20 @@
    "fieldname": "reason",
    "fieldtype": "Small Text",
    "label": "Lý do"
+  },
+  {
+   "depends_on": "eval:doc.request_type=='Tăng ca thiết kế'",
+   "fieldname": "section_design",
+   "fieldtype": "Section Break",
+   "label": "Hạng mục tăng ca thiết kế"
+  },
+  {
+   "depends_on": "eval:doc.request_type=='Tăng ca thiết kế'",
+   "description": "Hạng mục và số lượng. Đơn giá chỉ HR xem, người duyệt không thấy.",
+   "fieldname": "design_items",
+   "fieldtype": "Table",
+   "label": "Hạng mục",
+   "options": "VET Designer OT Item"
   },
   {
    "fieldname": "section_approval",

@@ -4,7 +4,7 @@ from frappe.model.document import Document
 from frappe.utils import get_datetime
 
 from vet_hrm import leave_ledger
-from vet_hrm.requests import approval, rules
+from vet_hrm.requests import approval, design_items, rules
 
 
 class VETHRRequest(Document):
@@ -15,6 +15,7 @@ class VETHRRequest(Document):
 		):
 			frappe.throw(_("A request spans at most {0} days.").format(rules.MAX_SPAN_DAYS))
 		approval.check_save(self)
+		design_items.check_save(self)
 		kind = frappe.get_cached_doc("VET Request Type", self.request_type)
 		carried = bool(self.lark_legacy_key)
 		if (

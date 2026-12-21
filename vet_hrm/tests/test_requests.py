@@ -301,3 +301,81 @@ class TestAdvance(RequestsCase):
 		doc.status = rules.APPROVED
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()
+
+
+class TestDesignOvertime(RequestsCase):
+	RATE = "VET Designer OT Rate"
+	ITEM = "VET Test Design Item"
+
+	def setUp(self):
+		super().setUp()
+		frappe.get_doc({"doctype": self.RATE, "item": self.ITEM, "unit_price": fake.FAKE_AMOUNT}).insert(
+			ignore_permissions=True
+		)
+
+	def design(self, items, **values):
+		return self.request(kind=rules.DESIGN_OVERTIME, design_items=items, **values)
+
+	def test_the_type_is_a_leader_then_hr_request_and_not_overtime_by_the_hour(self):
+		masters.install()
+		self.assertEqual(
+			frappe.db.get_value("VET Request Type", rules.DESIGN_OVERTIME, ["approval_chain", "is_overtime"]),
+			(rules.CHAINS[1], 0),
+		)
+
+	def test_a_request_lists_items_with_quantities(self):
+		doc = self.design([{"item": self.ITEM, "quantity": 3}])
+		self.assertEqual([(row.item, row.quantity) for row in doc.design_items], [(self.ITEM, 3)])
+
+	def test_items_are_required_positive_and_listed_once(self):
+		for items in (
+			[],
+			[{"item": self.ITEM, "quantity": 0}],
+			[{"item": self.ITEM, "quantity": 1}, {"item": self.ITEM, "quantity": 2}],
+		):
+			with self.assertRaises(frappe.ValidationError):
+				self.design(items)
+
+	def test_another_type_has_no_items(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.request(design_items=[{"item": self.ITEM, "quantity": 1}])
+
+	def test_the_items_freeze_once_the_request_is_sent(self):
+		doc = self.decide(
+			self.design([{"item": self.ITEM, "quantity": 1}]), status=rules.PENDING, waiting_on=rules.QLTT
+		)
+		doc.reload()
+		doc.design_items[0].quantity = 2
+		doc.flags[approval.DECISION_FLAG] = approval._DECISION_TOKEN
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+
+	def test_a_disabled_item_is_not_picked_for_a_new_request(self):
+		frappe.db.set_value(self.RATE, self.ITEM, "disabled", 1)
+		with self.assertRaises(frappe.ValidationError):
+			self.design([{"item": self.ITEM, "quantity": 1}])
+
+	def test_the_unit_price_is_for_hr_only(self):
+		meta = frappe.get_meta(self.RATE)
+		self.assertEqual(meta.get_field("unit_price").permlevel, 8)
+		doc = self.design([{"item": self.ITEM, "quantity": 1}])
+		frappe.set_user(REQUESTER)
+		self.assertTrue(frappe.has_permission(self.RATE, "read", doc=self.ITEM))  # to pick the item
+		self.assertNotIn(str(fake.FAKE_AMOUNT), self.read_back(self.RATE, self.ITEM))
+		self.assertNotIn(str(fake.FAKE_AMOUNT), self.read_back(REQUEST, doc.name))
+		frappe.set_user(HR)
+		self.assertIn(str(fake.FAKE_AMOUNT), self.read_back(self.RATE, self.ITEM))
+
+	def test_a_rate_row_is_disabled_never_deleted(self):
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(self.RATE, self.ITEM, ignore_permissions=True)
+
+	def test_an_employee_cannot_filter_sort_or_select_the_unit_price(self):
+		frappe.set_user(REQUESTER)
+		for kwargs in ({"filters": [["unit_price", ">", 0]]}, {"order_by": "unit_price asc"}):
+			with self.assertRaises(frappe.PermissionError, msg=str(kwargs)):
+				frappe.get_list(self.RATE, **kwargs)
+		# A selected column the user may not read is left out of the rows.
+		rows = frappe.get_list(self.RATE, fields=["name", "unit_price"])
+		self.assertTrue(rows)
+		self.assertTrue(all("unit_price" not in row for row in rows))

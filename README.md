@@ -200,8 +200,39 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 Closed by owner decision (2026-12-18, accounting to reconfirm): no employee union fee is collected, so the app has no
 union-fee deduction. The employer union levy memo line (`KPCD_DN`) is separate and its rate stays TODO-verify.
 
-Historical parallel-run overrides, automatic mid-month splitting, filing and payment orchestration are outside this
-structure patch under the cutover plan; the requirements above are not.
+Historical parallel-run overrides, filing and payment orchestration are outside this structure patch under the cutover
+plan; the requirements above are not. Automatic mid-month splitting is below.
+
+## Months with a salary change, forced insurance, designer overtime (2027 run)
+
+- A month with a second salary row (a raise, probation to official) is paid in parts, with nothing typed by HR
+  (`payroll/split.py`). The slip is the newest row's, dated from that row's start; the days paid on each older row
+  become two earnings made by the run, `LTC_LSC` (base over the position's standard days) and `PCAN_LSC` (lunch over the
+  month's standard days), rounded per row. The paid days of the month (HR's extra credit included, at most the standard
+  days, the whole standard for a full-cong row) are shared between the parts by the days of the workday record from the
+  newest row's start. A salary change with no day rows to split by, with no paid days on the newest row, or with an
+  Additional Salary of HR dated before the newest row starts gives no slip and is listed (`mid_month_without_day_rows`,
+  `new_salary_row_without_paid_days`, `additional_salary_before_new_row`); the slips step refuses when the inputs of the
+  older rows no longer match the salary rows. Overtime is paid on the row in force on each overtime day. A raise does not drop the
+  insurance of the month (the 14-day rule counts the whole month). The 2026 parallel run is unchanged: one row per slip,
+  `mid_month_salary_row` and `mid_month_structure_change`.
+- The Sunday credit HR types on an approved business trip (`sunday_cong`) is paid in money, not counted as a workday, as
+  in the Base: the `CTCN` earning is the base of the salary row in force on the trip's start day over the month's
+  standard days, times the credit, summed over the trips starting in the month and rounded once (taxable, outside the
+  insurance). A trip of someone with no slip is listed (`sunday_trip_without_slip`). Not made in the 2026 parallel run.
+- Designer overtime requests are filed and decided in the Desk (the portal form has no items to pick); the portal does
+  not list the type.
+- HR forces the insurance on or off per employee per month on the payroll month (`insurance_overrides`: mode, reason
+  required, stamped with the user and time, one row per employee, changed only before the slips are drafted). It wins
+  over the 14-day rule in both directions; Version history keeps the changes.
+- Designer overtime is a request type of its own (leader, then HR, the common approval engine;
+  not overtime by the hour). The requester lists items and quantities (`VET Designer OT Item`). The unit prices live in
+  `VET Designer OT Rate` and are readable by HR only (field level 8, kept out of history); every employee can pick an
+  item. At `prepare_inputs` the run pays each approved request as items times the current unit price times 1, 2 or 3
+  (a weekday, a weekly rest day, a public holiday by the day the request starts), summed over the month and rounded
+  once, into the taxable `TCTK` earning, which never enters the insurance salary. An item with no unit price is
+  listed (`design_overtime_without_price`) and paid nothing until HR fills the price and runs the step again. HR
+  enters the unit prices; no price is seeded.
 
 ## Lark profile import
 
@@ -500,8 +531,8 @@ Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 202
 Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).
 
 Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) accept POST only. The direct-manager
-step uses the Employee's leave approver or the nearest Department's first enabled leave approver, then falls back
-to HR. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
+step uses the Employee's leave approver, else the login of the Employee they report to (`reports_to`), else the
+nearest Department's first enabled leave approver, then falls back to HR. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
 as approved by them with the note "Same approver as the previous step" (a Version row per step); a later step that is
 not next to it still waits. Nobody approves their own request:
 a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.
@@ -570,6 +601,29 @@ unpaid leave type and Leave Type, never deducted from annual leave. A full-day l
 early leave using annual leave are carried as requests; the Lark import deducts 0.25 day for each (see
 `late_early_leave`), carried ones included. `overlaps_native_leave` lists carried records that overlap another Leave
 Application. An apply that fails with an unexpected error part way writes nothing.
+
+A request type may have a longer chain for a request that takes annual leave (`chain_with_annual_leave` of **VET
+Request Type**): a late arrival or an early leave on annual leave goes manager, then HR, as in the Base (the patch
+`late_early_chain_with_leave` sets it on existing sites; a chain HR set is kept). The three annual leave types
+(half day, short, over 3 days) carry the switch "Dùng phép năm" on the form: off, the leave is filed as leave without
+pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
+lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
+a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than the balance the portal
+shows is flagged to who decides it ("Vượt phép: còn X, xin Y"); it never blocks the decision.
+
+## Staff notices
+
+Three notices replace Base workflows (30.A1-A4, 37.W2, 26.A1). They go out as Web Push through
+`vet_erp.contract.notices.push` to the people who subscribed in the Workspace; nothing goes to Lark. Each has a switch
+in **VET HR Settings**, **off by default on every site**, to turn on when the Base workflow it replaces is off (the
+runbook of the cutover lists them): `punch_reminders` (07:15 and 11:30 Monday to Saturday, 12:45 and 16:30 Monday to
+Friday; not on Sundays or company holidays, not before check-in opens on 2027-01-01, and not to someone on approved leave or a business trip for that part of the day), `decision_notices` (the person
+who filed a request hears it was approved or rejected, kind of request only, never a reason or an amount) and
+`leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). The
+reminders are cron lines of `hooks.py` that queue one job on the `notify` queue (job id per day and slot, so a repeat
+does nothing) and look at the switch again in the job. The report **VET Leave Payout** (Desk, HR only) lists the days
+left of the carry-forward that expires on 31 March per employee, as hrms works the expiry out; it stays right after 31
+March. Days only: HR types the days and the unit price in the payroll.
 
 ## Leave year opening
 

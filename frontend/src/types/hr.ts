@@ -119,6 +119,10 @@ export interface RequestType {
   is_health: 0 | 1
   is_overtime: 0 | 1
   steps: string[]
+  /** The steps when the request takes annual leave, where they differ (a late arrival or an early leave adds HR). */
+  steps_with_annual_leave: string[] | null
+  /** A late arrival or an early leave: one day and one session (morning or afternoon). */
+  at_one_time: boolean
   /** The most leave days the type takes, where it has a limit (0.5: one day, one session). */
   max_days: number | null
 }
@@ -179,6 +183,8 @@ export interface RequestDetail {
   leave_application?: string | null
   /** Minutes of an overtime request, by day and night. */
   overtime?: { day: number; night: number } | null
+  /** For who decides: the request asks more annual leave than is left (the balance the portal shows). */
+  over_balance?: { balance: number | null; asked: number } | null
 }
 
 /** An approved leave HR has still to post to the ledger (`leave_to_submit`). */

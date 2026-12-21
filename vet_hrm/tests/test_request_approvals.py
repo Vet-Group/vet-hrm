@@ -210,6 +210,29 @@ class TestChain(ApprovalCase):
 		self.assertEqual(self.act(HR, approval.approve, REQUEST, doc.name), rules.PENDING)
 		self.assertEqual(self.act(both, approval.approve, REQUEST, doc.name), rules.APPROVED)
 
+	def test_a_late_arrival_on_annual_leave_goes_to_the_leader_then_hr(self):
+		doc = self.request(kind="Đi trễ", uses_annual_leave=1)
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "approval_chain"), rules.CHAINS[1])
+		self.assertEqual(self.act(MANAGER, approval.approve, REQUEST, doc.name), rules.PENDING)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "waiting_on"), rules.HCNS)
+		self.assertEqual(self.act(HR, approval.approve, REQUEST, doc.name), rules.APPROVED)
+
+	def test_an_early_leave_without_annual_leave_stops_at_the_leader(self):
+		doc = self.request(kind="Về sớm")
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		self.assertEqual(self.act(MANAGER, approval.approve, REQUEST, doc.name), rules.APPROVED)
+
+	def test_the_direct_manager_is_the_leave_approver_else_the_login_of_reports_to(self):
+		frappe.db.set_value("Employee", self.requester, "reports_to", self.other)
+		self.assertEqual(approval.first_approver(self.requester), MANAGER)  # the leave approver comes first
+		frappe.db.set_value("Employee", self.requester, {"leave_approver": None, "reports_to": self.manager})
+		self.assertEqual(approval.first_approver(self.requester), MANAGER)
+		frappe.db.set_value("User", MANAGER, "enabled", 0)
+		self.assertNotEqual(
+			approval.first_approver(self.requester), MANAGER
+		)  # a disabled login is never named
+
 	def test_sending_a_request_of_a_type_with_a_broken_chain_says_why(self):
 		doc = self.request(kind="Đi trễ")
 		frappe.db.set_value("VET Request Type", "Đi trễ", "approval_chain", "Nobody")

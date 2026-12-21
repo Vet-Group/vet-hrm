@@ -228,6 +228,8 @@ FIELDS = {
 	"Project": {PAY: ("total_costing_amount", "gross_margin", "per_gross_margin")},
 	# The amount of an advance on pay (vet_hrm's own DocType: the field is at level 8 in its definition).
 	"VET Salary Advance": {PAY: ("amount",)},
+	# The unit prices of designer overtime: HR roles only (the DocType lists no viewer); every employee picks an item.
+	"VET Designer OT Rate": {PAY: ("unit_price",)},
 	# Imported pay (`vet_hrm.lark_pay_import`): every line of a month, and the account of an employee.
 	PAYSLIP_LINE: {PAY: ("value",)},
 	REHEARSAL_LINE: {PAY: ("lark_value", "erp_value", "difference")},
@@ -277,6 +279,8 @@ REPORT_ROLES = {
 	"Accrued Earnings Report": HR,
 	# Over the payroll rehearsal: counts per month and line, read like the rehearsal itself.
 	"VET Payroll Rehearsal Summary": _PAY_READERS,
+	# Over Leave Allocation: days of old leave to pay out per employee, for HR only.
+	"VET Leave Payout": HR,
 	# These two list bank accounts.
 	"Bank Remittance": _BANK_READERS,
 	"Salary Payments via ECS": _BANK_READERS,

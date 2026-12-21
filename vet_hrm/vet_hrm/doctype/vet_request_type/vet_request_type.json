@@ -9,6 +9,7 @@
   "request_type",
   "request_group",
   "approval_chain",
+  "chain_with_annual_leave",
   "target_doctype",
   "leave_type",
   "disabled",
@@ -45,6 +46,13 @@
    "label": "Luồng phê duyệt",
    "options": "Quản lý trực tiếp\nQuản lý trực tiếp → HCNS\nQuản lý trực tiếp → HCNS → CEO\nHCNS → CEO",
    "reqd": 1
+  },
+  {
+   "description": "Để trống: đơn dùng phép năm đi cùng luồng trên. Đi trễ, về sớm có dùng phép năm đi thêm bước HCNS.",
+   "fieldname": "chain_with_annual_leave",
+   "fieldtype": "Select",
+   "label": "Luồng phê duyệt khi dùng phép năm",
+   "options": "\nQuản lý trực tiếp\nQuản lý trực tiếp → HCNS\nQuản lý trực tiếp → HCNS → CEO\nHCNS → CEO"
   },
   {
    "default": "VET HR Request",
@@ -113,7 +121,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-18 20:00:00.000000",
+ "modified": "2026-12-22 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET Request Type",

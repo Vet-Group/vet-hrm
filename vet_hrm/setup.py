@@ -109,7 +109,7 @@ SALARY_COMPONENTS = (
 		{"description": "Tăng ca thiết kế tính theo sản phẩm: chịu thuế."},
 	),
 	("Cong tac chu nhat", "CTCN", "Earning", {"description": "Công tác Chủ nhật: chịu thuế."}),
-	# A month with a salary change: the part paid on the old salary row, entered by HR.
+	# A month with a salary change: the part paid on the old salary row, made by the payroll run (`payroll.split`).
 	("Luong theo cong LS cu", "LTC_LSC", "Earning", {"description": "Phần lương theo dòng lương cũ."}),
 	("Phu cap an trua LS cu", "PCAN_LSC", "Earning", {"description": "Phần ăn trưa theo dòng lương cũ."}),
 	(
