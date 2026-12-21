@@ -222,7 +222,9 @@ function RequestsAndLeave({ data }: { data: MyRequestsAndLeave }) {
                     <span className="text-[13.5px] font-medium [overflow-wrap:anywhere]">{row.label}</span>
                     <span className="text-[12.5px] text-muted">{spanText(row.start, row.end, row.session)}</span>
                   </span>
-                  <RequestStatus status={row.status} waitingOn={row.waiting_on} />
+                  <span className="justify-self-start">
+                    <RequestStatus status={row.status} waitingOn={row.waiting_on} />
+                  </span>
                 </Link>
               </li>
             ))}

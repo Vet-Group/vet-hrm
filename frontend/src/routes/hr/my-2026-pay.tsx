@@ -60,6 +60,19 @@ function MonthBlock({ month, erpReady }: { month: PayslipMonth; erpReady: boolea
   )
 }
 
+// A bordered, chevron-led row (full width, with the border of the workday tab's button): the native marker is gone with
+// `flex`, so the chevron says "opens", and it turns down while the <details> is open.
+const SUMMARY =
+  'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-card border border-line px-3 text-fg-2 hover:bg-selected focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden'
+
+function Chevron() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" className="shrink-0 transition-transform group-open:rotate-90">
+      <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 const BLOCK = 'flex min-w-0 flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3'
 
 function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
@@ -72,8 +85,11 @@ function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
       {lark ? (
         <>
           <Headline label="Thực nhận" value={lark.paid} />
-          <details className="text-[13.5px]">
-            <summary className="flex min-h-11 cursor-pointer items-center text-fg-2">Xem từng dòng của phiếu Lark</summary>
+          <details className="group text-[13.5px]">
+            <summary className={SUMMARY}>
+              <Chevron />
+              Xem từng dòng của phiếu Lark
+            </summary>
             {lark.sections.map((section) => (
               <section key={section.title} aria-label={section.title} className="mt-2 flex flex-col gap-1">
                 <h4 className="m-0 text-[12.5px] font-medium text-muted">{section.title}</h4>
@@ -121,8 +137,11 @@ function ErpSlip({ slip, several }: { slip: ErpPayslip; several: boolean }) {
         <Row label="Tổng thu nhập" value={formatVnd(slip.gross)} />
         <Row label="Tổng khấu trừ" value={formatVnd(slip.deduction)} />
       </dl>
-      <details className="text-[13.5px]">
-        <summary className="flex min-h-11 cursor-pointer items-center text-fg-2">Xem từng khoản của phiếu ERP</summary>
+      <details className="group text-[13.5px]">
+        <summary className={SUMMARY}>
+          <Chevron />
+          Xem từng khoản của phiếu ERP
+        </summary>
         <Components title="Thu nhập" rows={slip.earnings} />
         <Components title="Khấu trừ" rows={slip.deductions} />
         <Components title="Chỉ để xem, không trừ vào lương" rows={slip.memo} />

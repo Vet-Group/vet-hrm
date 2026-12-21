@@ -85,6 +85,21 @@ describe('the pay tab', () => {
     expect(within(erp).getByRole('region', { name: 'Chỉ để xem, không trừ vào lương' })).toBeTruthy()
   })
 
+  it('shows a chevron on each payslip disclosure and opens it to the lines', () => {
+    vi.mocked(api.useMyPayslips).mockReturnValue(answer(slips))
+    page()
+    const march = within(screen.getByRole('region', { name: 'Tháng 3/2026' }))
+    for (const name of ['Xem từng dòng của phiếu Lark', 'Xem từng khoản của phiếu ERP']) {
+      const summary = march.getByText(name).closest('summary')!
+      expect(summary.querySelector('svg[aria-hidden="true"]')).toBeTruthy()
+      const details = summary.closest('details')!
+      expect(details.className).toContain('group')
+      expect(details.open).toBe(false)
+      fireEvent.click(summary)
+      expect(details.open).toBe(true)
+    }
+  })
+
   it('says what is missing for a month with no payslip, and where the ERP side is not ready', () => {
     vi.mocked(api.useMyPayslips).mockReturnValue(answer({ ...slips, erp_ready: false }))
     page()
@@ -158,6 +173,8 @@ describe('the requests tab', () => {
     expect(screen.getByText('Còn 5,5 / 12 ngày')).toBeTruthy()
     const list = screen.getByRole('list', { name: 'Đơn từ 2026' })
     expect(within(list).getByRole('link').getAttribute('href')).toBe('/hr/my/requests/VHR-00001')
+    // The status badge sizes to its content instead of stretching across the phone card.
+    expect(within(list).getByText('Đã duyệt').closest('span.justify-self-start')).toBeTruthy()
     expect(screen.getByRole('list', { name: 'Nghỉ phép ghi thẳng sổ' })).toBeTruthy()
   })
 })
