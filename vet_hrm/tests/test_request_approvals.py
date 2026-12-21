@@ -10,6 +10,7 @@ from unittest import mock
 import frappe
 
 from vet_hrm import lark_fields as F
+from vet_hrm import lark_import
 from vet_hrm.patches import overtime_leader_then_hr
 from vet_hrm.requests import api, approval, lark_carry_over, rules
 from vet_hrm.tests import fake_lark_dump
@@ -73,12 +74,19 @@ class ApprovalCase(RequestsCase):
 		leave.reload()
 		return leave, name
 
-	def carry(self, records: list, apply: int = 1) -> dict:
+	def carry(self, records: list, apply: int = 1, **options) -> dict:
 		root = Path(tempfile.mkdtemp())
 		dump = fake_lark_dump.write_dump(root / "dump", fake_lark_dump.TABLES | {F.REQUESTS: records})
 		return lark_carry_over.run(
-			str(dump), str(root / "report.json"), apply=apply, confirm=frappe.local.site if apply else None
+			str(dump),
+			str(root / "report.json"),
+			apply=apply,
+			confirm=frappe.local.site if apply else None,
+			**options,
 		)
+
+	def notices(self) -> dict:
+		return {doctype: frappe.db.count(doctype) for doctype in ("Notification Log", "ToDo", "Email Queue")}
 
 	def bells(self, user: str, name: str) -> list[str]:
 		return frappe.get_all(
@@ -858,6 +866,53 @@ class TestCarriedLeave(ApprovalCase):
 		self.assertEqual(self.carried("recLeaveT05").status, rules.APPROVED)
 		self.assertEqual(sum(self.ledger()), -1)
 
+	def test_since_and_all_states_carry_the_decided_rows_of_the_year_in_progress(self):
+		def row(record_id: str, day: str, status: str = "Approved") -> dict:
+			return fake.lark_request(
+				record_id, self.NUMBER, rules.SHORT_LEAVE, f"{day}T07:30", f"{day}T16:30", status, annual=True
+			)
+
+		records = [
+			row("recLeaveT30", "2026-03-02"),
+			row("recLeaveT31", "2026-03-10", "Rejected"),
+			row("recLeaveT32", "2026-03-17", "Withdrawn"),
+			row("recLeaveT33", "2026-03-24", "Waiting"),
+			row("recLeaveT34", "2025-12-29"),  # ended before `since`
+		]
+		options = {"since": "2026-01", "all_states": 1}
+		told = self.notices()
+		report = self.carry(records, **options)
+		self.assertEqual(self.notices(), told)  # a sync tells nobody: no bell, ToDo or e-mail
+		self.assertEqual((report["created"], report["from"]), (3, "2026-01-01"))
+		self.assertEqual(report["skipped"], {"undecided": ["recLeaveT33"]})
+		self.assertEqual(report["lark_states"], {"Approved": 2, "Rejected": 1, "Waiting": 1, "Withdrawn": 1})
+		self.assertEqual(
+			[self.carried(r).status for r in ("recLeaveT30", "recLeaveT31", "recLeaveT32")],
+			[rules.APPROVED, rules.REJECTED, rules.CANCELLED],
+		)
+		self.assertFalse(frappe.db.exists(REQUEST, {"lark_legacy_key": f"{F.REQUESTS}:recLeaveT34"}))
+		self.assertEqual(frappe.db.count("Leave Application", {"employee": self.requester}), 1)
+		self.assertEqual(self.ledger(), [-1])
+		self.assertFalse(self.carried("recLeaveT31").leave_application)
+
+		self.assertEqual(self.carry(records, **options)["unchanged"], 3)
+		records[0]["fields"]["2M_Status"] = "Withdrawn"
+		changed = self.carry(records, **options)
+		self.assertEqual((changed["updated"], changed["unchanged"]), (1, 2))
+		self.assertEqual(self.carried("recLeaveT30").status, rules.CANCELLED)
+		self.assertEqual(sum(self.ledger()), 0)
+
+		records[0]["fields"]["2M_Status"] = "Approved"
+		self.assertEqual(self.carry(records, **options)["updated"], 1)
+		self.assertEqual(sum(self.ledger()), -1)
+		records[0]["fields"]["2M_Status"] = "Waiting"  # Lark took the approval back
+		reopened = self.carry(records, **options)
+		self.assertEqual(
+			(reopened["cancelled"], sorted(reopened["skipped"]["undecided"])),
+			(1, ["recLeaveT30", "recLeaveT33"]),
+		)
+		self.assertEqual(sum(self.ledger()), 0)
+
 	def test_a_lark_leave_that_does_not_use_annual_leave_is_carried_as_leave_without_pay(self):
 		record = fake.lark_request(
 			"recLeaveT16", self.NUMBER, rules.SHORT_LEAVE, "2027-01-26T07:30", "2027-01-27T16:30"
@@ -940,6 +995,58 @@ class TestCarriedLeave(ApprovalCase):
 			(report["overlaps_native_leave"], report["skipped"]),
 			(["recLeaveT08"], {"leave_refused": ["recLeaveT08"]}),
 		)
+
+	def test_a_leave_the_import_already_reduced_is_listed_and_a_later_since_is_refused(self):
+		record = self.annual("recLeaveT36", "2026-03-02T07:30", "2026-03-02T16:30")
+		options = {"since": "2026-01", "all_states": 1}
+		allocation = frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"from_date": "2026-01-01",
+				"to_date": "2026-12-31",
+				"new_leaves_allocated": 12,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		adjustment = frappe.get_doc(
+			{
+				"doctype": "Leave Adjustment",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"leave_allocation": allocation.name,
+				"from_date": allocation.from_date,
+				"to_date": allocation.to_date,
+				"allocated_leaves": 12,
+				"posting_date": allocation.from_date,
+				"adjustment_type": "Reduce",
+				"leaves_to_adjust": 1,
+				"reason_for_adjustment": lark_import.USED_REASON,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		report = self.carry([record], **options)
+		self.assertEqual((report["created"], report["skipped"]), (0, {"used_days_adjusted": ["recLeaveT36"]}))
+		adjustment.cancel()  # what the import does once its switch is `leave_applications`
+		self.assertEqual(self.carry([record], **options)["created"], 1)
+		with self.assertRaisesRegex(frappe.ValidationError, "keep the `since` of the site"):
+			self.carry([record])  # the default `since` would give the 2026 days back
+
+	def test_a_rejected_carried_leave_does_not_hold_its_day_for_a_native_leave(self):
+		record = fake.lark_request(
+			"recLeaveT35",
+			self.NUMBER,
+			rules.SHORT_LEAVE,
+			"2027-01-27T07:30",
+			"2027-01-27T16:30",
+			"Rejected",
+			True,
+		)
+		self.assertEqual(self.carry([record], since="2027-01", all_states=1)["created"], 1)
+		leave, _name = self.approved_leave(from_date="2027-01-27", to_date="2027-01-27")
+		leave.submit()
+		self.assertEqual(leave.docstatus, 1)
 
 	def test_a_refused_row_is_listed_and_the_others_are_carried_in_a_dry_run_too(self):
 		good = fake.lark_request(

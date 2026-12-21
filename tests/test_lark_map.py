@@ -102,6 +102,7 @@ def test_config_defaults_and_checks():
 		"companies": {},
 		"transfer_status": "Active",
 		"leave_type": "Phép năm",
+		"leave_used": "lark_adjustment",
 		"year": 2026,
 		"holiday_list_name": "VET 2026",
 	}
@@ -111,6 +112,12 @@ def test_config_defaults_and_checks():
 		M.config({"transfer_status": "Gone"}, date(2026, 12, 18))
 	with pytest.raises(ValueError, match="companies"):
 		M.config({"companies": ["x"]}, date(2026, 12, 18))
+	assert (
+		M.config({"leave_used": "leave_applications"}, date(2026, 12, 18))["leave_used"]
+		== "leave_applications"
+	)
+	with pytest.raises(ValueError, match="leave_used"):
+		M.config({"leave_used": "both"}, date(2026, 12, 18))
 
 
 def test_employees(planned):
@@ -487,6 +494,18 @@ def test_used_days_beyond_the_allocation_are_capped_and_reported(tmp_path):
 	assert planned["report"]["leave_used_exceeds_allocation"] == [
 		{"record": f"{F.LEAVE}:recLeaveTB", "reasons": ["used_exceeds_allocation"], "shortfall": 3}
 	]
+
+
+def test_leave_applications_deduct_so_the_plan_reduces_nothing(tmp_path):
+	tables = copy.deepcopy(fake.TABLES)
+	leave_b = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTB")
+	leave_b["fields"]["2M_Ngày phép đã dùng thêm 2 (manual)"] = 9  # more than the 6 days allocated
+	conf = M.config(CONFIG | {"leave_used": "leave_applications"}, date(2026, 12, 18))
+	planned = M.plan(M.load_dump(fake.write_dump(tmp_path, tables)), conf)
+	leave = by_key(planned["leave"])
+	assert [leave[f"{F.LEAVE}:recLeave{x}"]["used"] for x in ("TA", "TB")] == [0, 0]
+	assert leave[f"{F.LEAVE}:recLeaveTB"]["new_leaves_allocated"] == 6
+	assert planned["report"]["leave_used_exceeds_allocation"] == []
 
 
 @pytest.mark.parametrize(
