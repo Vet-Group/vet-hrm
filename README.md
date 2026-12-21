@@ -184,10 +184,10 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
   policy; Law 53 lets an employer agree to insure an employee unpaid for 14 or more working days of a month (Article 34
   clause 3 of the Law on Social Insurance), which the slip has no input for. April 2027 onward is not verified. The 2028
   base salary and minimum wages are unknown. Map the actual work location to a region.
-- A February or March slip is computed on a structure of its own rule period (`VET Chinh thuc 2027-02 R2 - <company abbr>` and its `VET Khong HD 10%` twin): before that
-  run, `make_structures(company, date(2027, 2, 1))` and one assignment per employee from 2027-02-01 pointing at it are
-  still to be made (not part of the policy); the pay import keeps pointing its rows at the January structure, so a Lark
-  salary row dated 2027-02-01 or later needs the same hand-made assignment, not an import.
+- A February or March slip is computed on a structure of its own rule period (`VET Chinh thuc 2027-02 R2 - <company
+  abbr>` and its `VET Khong HD 10%` twin). Before that run, roll the company to the period with
+  `vet_hrm.period_rollover.run` (structures and one assignment per employee from 2027-02-01, see "Rolling payroll to a
+  later verified period"); a slip on January's structure is refused.
 - Union member fee is not deducted until VET sets up a union in 2027. Then it is 0.5 % of the social insurance
   salary, at most 10 % of the base salary (Decision 61/QD-TLD, from 2025-07-01, trade-union members of private companies).
 - Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
@@ -261,8 +261,8 @@ sends no notification, ToDo, share or e-mail. Run it after the nightly dump, bef
 ### Pay import (salary history, bank accounts, closed payslip months)
 
 `vet_hrm/lark_pay_import.py` reads a second dump, the pay dump, and writes: one submitted Salary Structure Assignment
-per Lark salary-history row (key `custom_lark_legacy_key`, structure of the stage's regime for the first verified
-rule period (January 2027), `from_date` of the row), the VietQR code of each Vietnamese bank (`Bank.custom_vietqr_code`), the account
+per Lark salary-history row (key `custom_lark_legacy_key`, structure of the stage's regime for the verified rule
+period of the row's date (January 2027 for earlier dates), `from_date` of the row), the VietQR code of each Vietnamese bank (`Bank.custom_vietqr_code`), the account
 of each employee on the HR-only `VET Employee Bank` (Employee `bank_ac_no` and `iban` stay empty), and one
 `VET Lark Payslip` per employee and closed month from 2025-07 to config `payslips_through` (`YYYY-MM`; none when it is
 absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no GL, never edited.
@@ -280,6 +280,35 @@ absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no G
    (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never
    rewritten. The report and every message hold counts, record keys and field names only, never an amount, a name or an
    account number. Left out: the OT piece rates (37.6) and the exchange rates.
+
+### Rolling payroll to a later verified period (`vet_hrm.period_rollover`)
+
+A slip is refused unless its salary structure carries its own rule period's formulas, so each verified period after
+the first (January 2027) needs its structures and, per employee, an assignment from the period's first day. The pay
+import points rows dated in a verified period at that period's structure (a date after the last verified period waits:
+`structure_missing`), and this command makes everything else:
+
+- the two structures of the period (`payroll_structure.make_structures`, only what is missing);
+- per active employee of the company with no assignment starting on the period's first day, one assignment from that
+  day, copying the pay values and the cost-center split of the assignment in force the day before (nothing is typed)
+  onto the same regime's structure of the period. Its Lark key is `rollover:<date>:<employee>`; when its source row is
+  amended later (a pay import), run the command again and it makes the assignment again from the source, unless a
+  Salary Slip exists since its start (`slip_since_start`). A real Lark row of that same day replaces it on the next pay
+  import;
+- an assignment starting inside the period on another period's structure (a Lark row the import made earlier) is
+  cancelled and made again on the period's structure, its Lark key moving with it; with a Salary Slip since its
+  start it stays and is listed (`slip_since_start`).
+
+It refuses a start that is not the first day of a verified period after the first, an employee whose structure is not
+a VET one (listed as `other_structure`), and any apply without `confirm` equal to the site name, site config
+`vet_hrm_pay_import_allowed`, the company in `vet_hrm_payroll_companies` and an access inventory of the same day. A
+dry run (the default) writes nothing; the report holds counts and employee ids, never an amount. A second apply changes
+nothing.
+
+```
+bench --site <site> execute vet_hrm.period_rollover.run --kwargs '{"company": "<company>", "period_start": "2027-02-01"}'
+bench --site <site> execute vet_hrm.period_rollover.run --kwargs '{"company": "<company>", "period_start": "2027-02-01", "apply": 1, "confirm": "<site>"}'
+```
 
 ### Payroll rehearsal of 2026 (ERP beside the closed Lark months)
 
