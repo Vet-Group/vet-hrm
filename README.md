@@ -150,7 +150,7 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
   create structures automatically. Submitted structures are left untouched.
 - After statutory and business-policy review, `payroll_structure.make_structures(company, day, region)` creates the
   two date-and-region-specific structures. Existing structure formulas must match that period and region, and
-  incompatible component flags cause refusal rather than silently changing HR configuration. It currently works for January 2027 and region II only (the one entry of `VERIFIED_POLICIES`). Component accounts remain accounting's.
+  incompatible component flags cause refusal rather than silently changing HR configuration. It works for the verified policies only: January 2027, and February-March 2027 (`VERIFIED_POLICIES`), region II. Component accounts remain accounting's.
 - Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
   Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
   region must also reach every draft before validation**. The field default `PAYROLL_REGION` supplies it.
@@ -176,12 +176,18 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 
 ### Outstanding payroll requirements (release blockers, not dropped scope)
 
-- Insurance rates, caps, base salary and the regional minimum wages are read in primary sources for January 2027,
-  region II, and that one policy is verified (`vn_payroll.policy(date(2027, 1, 1), date(2027, 1, 31), (2,))`). From
-  2027-02-01 the occupational accident fund is 0.3 % (Decree 424/2026/ND-CP, until 2027-12-31, then 0.5 % again); that
-  period has its own `RULES` row and is **not** promoted, and a policy cannot span two rule rows. Laws 52/2026/QH16 and
-  53/2026/QH16 amend the social insurance and employment laws from 2027-03-01: re-check them before approving any month
-  from then. The 2028 base salary and minimum wages are unknown. Map the actual work location to a region.
+- Insurance rates, caps, base salary and the regional minimum wages are read in primary sources for January 2027 and
+  for February-March 2027, region II, and those two policies are verified (`vn_payroll.VERIFIED_POLICIES`). From
+  2027-02-01 the occupational accident fund is 0.3 % (Decree 424/2026/ND-CP Article 3 clause 1, until 2027-12-31, then
+  0.5 % again); that period has its own `RULES` row, so January and February-March are two policies. Laws 52/2026/QH16
+  and 53/2026/QH16 take effect on 2027-03-01 and change no rate, cap, wage or tax figure, so March shares the February
+  policy; Law 53 lets an employer agree to insure an employee unpaid for 14 or more working days of a month (Article 34
+  clause 3 of the Law on Social Insurance), which the slip has no input for. April 2027 onward is not verified. The 2028
+  base salary and minimum wages are unknown. Map the actual work location to a region.
+- A February or March slip is computed on a structure of its own rule period (`VET Chinh thuc 2027-02 R2 - <company abbr>` and its `VET Khong HD 10%` twin): before that
+  run, `make_structures(company, date(2027, 2, 1))` and one assignment per employee from 2027-02-01 pointing at it are
+  still to be made (not part of the policy); the pay import keeps pointing its rows at the January structure, so a Lark
+  salary row dated 2027-02-01 or later needs the same hand-made assignment, not an import.
 - Union member fee is not deducted until VET sets up a union in 2027. Then it is 0.5 % of the social insurance
   salary, at most 10 % of the base salary (Decision 61/QD-TLD, from 2025-07-01, trade-union members of private companies).
 - Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
@@ -255,8 +261,8 @@ sends no notification, ToDo, share or e-mail. Run it after the nightly dump, bef
 ### Pay import (salary history, bank accounts, closed payslip months)
 
 `vet_hrm/lark_pay_import.py` reads a second dump, the pay dump, and writes: one submitted Salary Structure Assignment
-per Lark salary-history row (key `custom_lark_legacy_key`, structure of the stage's regime for the latest verified
-rule period, `from_date` of the row), the VietQR code of each Vietnamese bank (`Bank.custom_vietqr_code`), the account
+per Lark salary-history row (key `custom_lark_legacy_key`, structure of the stage's regime for the first verified
+rule period (January 2027), `from_date` of the row), the VietQR code of each Vietnamese bank (`Bank.custom_vietqr_code`), the account
 of each employee on the HR-only `VET Employee Bank` (Employee `bank_ac_no` and `iban` stay empty), and one
 `VET Lark Payslip` per employee and closed month from 2025-07 to config `payslips_through` (`YYYY-MM`; none when it is
 absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no GL, never edited.
@@ -268,7 +274,7 @@ absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no G
    `bench --site <site> execute vet_hrm.lark_pay_import.run --kwargs '{"dump_dir": "<profile dump>", "pay_dir": "<pay dump>", "config": "<config.json>", "report_path": "<report.json>"}'`
    The config is the profile import's plus `payslips_through`. An apply needs everything the profile import needs, site
    config `vet_hrm_pay_import_allowed`, an access inventory of the same day (`vet_hrm.access.inventory` clean), the
-   structures of the company for the latest verified period, and two dumps less than 6 hours apart.
+   structures of the company for the first verified period, and two dumps less than 6 hours apart.
 3. Re-runs change nothing; a changed row amends its assignment (cancel and make again); a row deleted in Lark cancels
    it, unless a Salary Slip exists since its date. Two rows of one employee and day are reported and none is written
    (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never

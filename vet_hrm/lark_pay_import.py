@@ -11,7 +11,7 @@ never an amount, a name or an account number.
 - A dry-run is the default: the whole run in one transaction, then rolled back. `apply=1` needs everything the profile
   import needs (`confirm` equal to the site name, config `company`, ...), site config `vet_hrm_pay_import_allowed` on
   every site but a test run, a clean `vet_hrm.access.inventory` of the same day, the DocTypes and custom fields of the
-  pay import (made by a patch), and the salary structures of config `company` for the latest verified policy.
+  pay import (made by a patch), and the salary structures of config `company` for the first verified policy (January 2027).
 - Steps: Banks (table 3.1: the VietQR code of each Vietnamese bank), `VET Employee Bank` (table 20: bank, account
   number and holder; Employee keeps none), one Salary Structure Assignment per table 21 row (the structure of the stage's
   regime, submitted, `from_date` of the row), the cancelling of assignments whose row left the Base, and one
@@ -53,8 +53,9 @@ NEEDED_FIELDS = {doctype: [df["fieldname"] for df in CUSTOM_FIELDS[doctype]] for
 
 
 def _structure_day():
-	"""The rule period the assignments point at: the latest verified one, where the first payroll run is."""
-	return max(policy["from"] for policy in vn_payroll.VERIFIED_POLICIES)
+	"""The rule period the assignments point at: the first verified one, where the first payroll run is. A later period
+	needs its own structure and assignments from its start date, never a repoint of these rows."""
+	return min(policy["from"] for policy in vn_payroll.VERIFIED_POLICIES)
 
 
 def _pay_problems(conf: dict, dump: dict, pay: dict, plan: dict, allow_mass_cancel: bool) -> list[str]:
