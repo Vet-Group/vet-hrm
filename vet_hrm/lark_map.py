@@ -642,12 +642,16 @@ def approvers(dump: dict) -> dict[tuple[str, str], list[str]]:
 	return {pair: ids for pair, ids in out.items() if ids}
 
 
-def accrued_days(year: int, official: date | None, joined: date | None, as_of: date) -> int:
-	"""Leave days earned this year by `as_of`: one a month from the month of the official contract (or January), plus
-	one when the employee joined more than five years before. The Base's "14 workdays" test needs attendance (phase 3)."""
+def accrued_days(
+	year: int, official: date | None, joined: date | None, as_of: date, created: date | None = None
+) -> int:
+	"""Leave days earned this year by `as_of`: one a month from the month of the official contract, or, for one official
+	before the year, from the month the Base row was created (January unless it was made later), plus one when the
+	employee joined more than five years before. The Base's "14 workdays" test needs attendance (phase 3)."""
 	months = 0
 	if official and official.year <= year:
-		start = max(official, date(year, 1, 1))
+		row_start = created if created and created.year == year else date(year, 1, 1)
+		start = official if official.year == year else row_start
 		end = min(as_of, date(year, 12, 31))
 		months = max(0, (end.year - start.year) * 12 + end.month - start.month + 1)
 	senior = bool(joined) and (as_of.year - 5, as_of.month, as_of.day) > (
@@ -686,7 +690,7 @@ def leave(
 	official = min((row["date"] for row in rows if row["stage"] == OFFICIAL and row["date"]), default=None)
 	joined = joined_of.get(ids[0])
 	relieved = (relieved_of or {}).get(ids[0])
-	accrued = accrued_days(year, official, joined, min(as_of, relieved) if relieved else as_of)
+	accrued = accrued_days(year, official, joined, min(as_of, relieved) if relieved else as_of, created)
 	lark = number(f.get("1F_Số phép từ đầu năm 3 (final)"))
 	extra, manual = (
 		number(f.get("2M_Nghỉ phép (Cộng thêm)")),
@@ -711,6 +715,8 @@ def leave(
 		# Frappe saves a Float at the system precision (3 by default): round first, so a re-run compares equal.
 		"new_leaves_allocated": round(earned + (extra or 0), DAY_PRECISION),
 		"used": round(used, DAY_PRECISION) if conf["leave_used"] == LARK_ADJUSTMENT else 0,
+		# HR's own used days are not requests, so Leave Applications cannot carry them: a ledger line of their own.
+		"manual_used": 0 if conf["leave_used"] == LARK_ADJUSTMENT else round(manual or 0, DAY_PRECISION),
 		"shortfall": 0,
 		"differs_from_lark": lark is not None and lark + (senior or 0) != accrued,
 	}
@@ -719,6 +725,9 @@ def leave(
 	if values["used"] > values["new_leaves_allocated"] > 0:
 		values["shortfall"] = round(values["used"] - values["new_leaves_allocated"], DAY_PRECISION)
 		values["used"] = values["new_leaves_allocated"]
+	# HR's own days are a ledger line, which hrms does not refuse: counted as the Base does, only reported.
+	if not values["shortfall"] and values["manual_used"] > values["new_leaves_allocated"] > 0:
+		values["shortfall"] = round(values["manual_used"] - values["new_leaves_allocated"], DAY_PRECISION)
 	return ids[0], values, ([] if values["new_leaves_allocated"] > 0 else ["no_days"])
 
 

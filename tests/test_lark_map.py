@@ -505,6 +505,12 @@ def test_leave_applications_deduct_so_the_plan_reduces_nothing(tmp_path):
 	leave = by_key(planned["leave"])
 	assert [leave[f"{F.LEAVE}:recLeave{x}"]["used"] for x in ("TA", "TB")] == [0, 0]
 	assert leave[f"{F.LEAVE}:recLeaveTB"]["new_leaves_allocated"] == 6
+	# HR's own days are no request: they stay out of the adjustment and become a ledger line of their own.
+	assert [leave[f"{F.LEAVE}:recLeave{x}"]["manual_used"] for x in ("TA", "TB")] == [1, 9]
+	# Not capped (a ledger line hrms does not refuse), only reported: 9 manual days against 6 allocated.
+	assert planned["report"]["leave_used_exceeds_allocation"] == [
+		{"record": f"{F.LEAVE}:recLeaveTB", "reasons": ["used_exceeds_allocation"], "shortfall": 3}
+	]
 
 
 @pytest.mark.parametrize(
@@ -722,6 +728,8 @@ def test_leave_applications_mode_reduces_nothing_whatever_the_used_cells_hold(tm
 		mode="leave_applications",
 	)
 	assert a["used"] == 0
+	assert a["manual_used"] == 1  # the cell HR typed, not the final one
+	assert _leave_of(tmp_path, {})["manual_used"] == 0  # lark_adjustment: the days are in `used`
 
 
 def test_the_allocation_takes_the_accrual_cell_of_the_base_with_its_14_day_and_14_workday_rules(tmp_path):
@@ -732,3 +740,14 @@ def test_the_allocation_takes_the_accrual_cell_of_the_base_with_its_14_day_and_1
 	# A row without the cell falls back to ERP's own count.
 	planned = _plan_with(tmp_path, {}, drop=("1F_Số phép từ đầu năm 3 (final)",))
 	assert by_key(planned["leave"])[f"{F.LEAVE}:recLeaveTA"]["new_leaves_allocated"] == 15
+
+
+def test_a_row_made_after_the_first_month_counts_from_its_creation_month_as_the_base_does():
+	official, as_of = date(2025, 3, 1), date(2026, 9, 20)
+	assert M.accrued_days(2026, official, None, as_of) == 9  # row made in January: January to September
+	assert (
+		M.accrued_days(2026, official, None, as_of, date(2026, 7, 10)) == 3
+	)  # row made in July: July to September
+	# A row of another year, or an official contract of the year itself, ignores the creation month.
+	assert M.accrued_days(2026, official, None, as_of, date(2025, 7, 10)) == 9
+	assert M.accrued_days(2026, date(2026, 5, 4), None, as_of, date(2026, 2, 1)) == 5

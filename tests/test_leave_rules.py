@@ -224,3 +224,14 @@ def test_the_months_of_annual_leave_follow_the_base_rule_of_14_days_and_14_workd
 	official, as_of, worked, relieved, months
 ):
 	assert L.accrued_months(official, 2027, as_of, worked, relieved) == months
+
+
+def test_the_months_of_a_row_made_mid_year_start_at_its_creation_month():
+	official, as_of = date(2025, 3, 1), date(2027, 9, 20)
+	assert L.accrued_months(official, 2027, as_of, 14) == 9
+	assert L.accrued_months(official, 2027, as_of, 14, created=date(2027, 7, 10)) == 3
+	assert L.accrued_months(official, 2027, as_of, 13, created=date(2027, 7, 10)) == 2
+	assert L.accrued_months(official, 2027, as_of, 14, created=date(2026, 7, 10)) == 9  # another year's row
+	assert (
+		L.accrued_months(date(2027, 5, 4), 2027, as_of, 14, created=date(2027, 2, 1)) == 5
+	)  # official this year

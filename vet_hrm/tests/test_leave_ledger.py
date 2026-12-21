@@ -9,7 +9,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import flt
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
-from vet_hrm import leave_ledger, leave_opening
+from vet_hrm import leave_ledger, leave_opening, leave_payout, portal
 from vet_hrm.requests import approval, rules
 from vet_hrm.requests import leave_types as masters
 from vet_hrm.requests.rules import ANNUAL_LEAVE
@@ -329,3 +329,40 @@ class TestLeaveLedger(IntegrationTestCase):
 		row = self.window_row(leave_ledger.SATURDAY_CARRIED, allocation)
 		self.assertEqual((flt(row.leaves), str(row.to_date)), (0.5, "2027-03-31"))
 		self.assertIsNone(self.window_row(leave_ledger.SATURDAY_WINDOW, allocation))
+
+	def test_manual_used_days_are_one_encashment_line_that_hrms_counts_and_zero_removes_it(self):
+		allocation = self.allocate(10)
+		start = frappe.db.get_value("Leave Allocation", allocation, "from_date")
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 2.5, start)
+		leave_ledger.set_manual(
+			self.employee, "tbl:recManual", 2.5, start
+		)  # the same again writes nothing new
+		key = f"{leave_ledger.MARK}:{leave_ledger.MANUAL}:tbl:recManual"
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 1)
+		self.assertAlmostEqual(self.balance(), 7.5, places=3)
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 1, start)  # HR changed the number in the Base
+		self.assertAlmostEqual(self.balance(), 9.0, places=3)
+		leave_ledger.sync(self.employee)  # the nightly run leaves it alone
+		self.assertAlmostEqual(self.balance(), 9.0, places=3)
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 0, start)
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
+		self.assertAlmostEqual(self.balance(), 10.0, places=3)
+
+	def test_the_payout_days_equal_the_carried_balance_the_portal_shows_on_25_march(self):
+		"""The "VET Leave Payout" report reads hrms's carry-forward row: with derived lines in the window (two quarter
+		days, a leave over two Saturdays) it must give the days the portal shows left on 25 March, new days aside."""
+		self.carried(20, 0)  # no new days: every day left on 25 March is a carried one
+		self.post_leave_over_two_saturdays()
+		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-03-25"):
+			for day in ("2027-02-16", "2027-02-17"):
+				self.request(day)
+			leave_ledger.sync(self.employee)
+			leave_ledger.sync(self.employee)  # settled: a second run changes nothing
+		self.assertEqual(len(self.late_rows()), 2)
+		with patch("vet_hrm.portal.nowdate", return_value="2027-03-25"):
+			shown = flt(portal._annual_details(self.employee)["remaining_leaves"])
+		paid = {row["employee"]: row["days"] for row in leave_payout.rows(2027)}
+		self.assertGreater(shown, 0)
+		self.assertAlmostEqual(paid[self.employee], shown, places=3)
+		# Without the give-back the report would pay half a day less than the Base's count.
+		self.assertGreater(leave_ledger.window_giveback(self.employee, "2027-01-01"), 0)

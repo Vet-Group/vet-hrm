@@ -56,5 +56,6 @@ def stale(slot: str, now: datetime, grace_minutes: int = 30) -> bool:
 
 def payout_days(carried: float, taken: float) -> float:
 	"""The carried days that are paid out: what is left of the carry-forward once the leave taken in its period (`taken`,
-	negative, as hrms's `get_leaves_for_period` returns it) is counted; never below 0."""
+	negative, as hrms's `get_leaves_for_period` returns it, less the Saturday give-back the caller adds) is counted;
+	never below 0."""
 	return round(max(carried + taken, 0.0), 3)

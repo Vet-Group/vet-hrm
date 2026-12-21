@@ -166,15 +166,26 @@ def changed_rows(existing: dict[str, tuple], wanted: dict[str, tuple]) -> tuple[
 
 
 def accrued_months(
-	official: date, year: int, as_of: date, worked_this_month: float, relieved: date | None = None
+	official: date,
+	year: int,
+	as_of: date,
+	worked_this_month: float,
+	relieved: date | None = None,
+	created: date | None = None,
 ) -> int:
 	"""Months of annual leave earned in `year` by `as_of` (a leaver earns none after the relieving day), as the Base
 	counts them: every month elapsed since the official contract (the month the contract starts earns nothing when
-	fewer than 14 days are left in it, its start day counted), and the month of `as_of` only once it has 14 workdays."""
+	fewer than 14 days are left in it, its start day counted), and the month of `as_of` only once it has 14 workdays.
+	For one official before the year the count starts at the month the Base row was created (`created`, January when
+	the row is from the new year's start)."""
 	today = min(as_of, relieved) if relieved else as_of
 	if today.year != year or official > today:
 		return 0
-	first = official if official.year == year else date(year, 1, 1)
+	first = (
+		official
+		if official.year == year
+		else (created if created and created.year == year else date(year, 1, 1))
+	)
 	elapsed = today.month - first.month
 	remaining = _days_in_month(first) - first.day + 1
 	# The Base's formula for a leaver (the second accrual formula of table 26) has no short-first-month rule.

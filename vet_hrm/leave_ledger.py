@@ -11,6 +11,8 @@ recomputed from the source (`sync`), never accumulated:
 - `SAT`: the Base counts half a day for every work Saturday of a leave range from 2026-11-01, hrms a whole day for each
   one but the half day a Leave Application names, so each other Saturday gives half a day back (`SATW` and `SATC` for
   the Saturdays inside the carry window, see `_saturday_rows`).
+- `MAN`: the days HR entered by hand as used in the Base (`set_manual`), for the 2026 allocations whose other used days
+  are Leave Applications.
 - `NEG`: a negative closing balance of the year before, carried as the Base does (`leave_opening`).
 
 The Base takes every deduction from the carried days until they expire (31 March) and then from the new ones, as hrms
@@ -44,9 +46,10 @@ ROW_TYPE = "Leave Adjustment"
 ENCASHMENT = "Leave Encashment"  # hrms counts only these (and leave applications) as leaves taken
 MARK = "VETHRM"
 LATE, SATURDAY, SATURDAY_WINDOW, SATURDAY_CARRIED, NEGATIVE = "LATE", "SAT", "SATW", "SATC", "NEG"
+MANUAL = "MAN"
 SATURDAYS = f"{MARK}:{SATURDAY}"  # the prefix of all three Saturday kinds
 SIMULATION = "leave_ledger_late"
-TYPE_OF = {LATE: ENCASHMENT}  # the others are Leave Adjustment
+TYPE_OF = {LATE: ENCASHMENT, MANUAL: ENCASHMENT}  # the others are Leave Adjustment
 FROM = lark_map.CUTOVER  # the quarter days of requests starting from here are this module's
 JOB = "vet_hrm:leave_ledger"
 
@@ -55,7 +58,9 @@ def _key(kind: str, *parts: str) -> str:
 	return ":".join((MARK, kind, *parts))
 
 
-def _rows(employee: str, prefix: str, extras: list | None = None) -> dict[str, tuple[str, tuple]]:
+def _rows(
+	employee: str, prefix: str, extras: list | None = None, leave_type: str = R.ANNUAL_LEAVE
+) -> dict[str, tuple[str, tuple]]:
 	"""The derived rows of the employee whose key starts with `prefix`: key -> (row name, (leaves, from, to)). A key
 	found twice (two runs at once) keeps its first row; the names of the others go to `extras`."""
 	found: dict[str, tuple[str, tuple]] = {}
@@ -63,7 +68,7 @@ def _rows(employee: str, prefix: str, extras: list | None = None) -> dict[str, t
 		LEDGER,
 		{
 			"employee": employee,
-			"leave_type": R.ANNUAL_LEAVE,
+			"leave_type": leave_type,
 			"transaction_type": ["in", [ROW_TYPE, ENCASHMENT]],
 			"transaction_name": ["like", f"{prefix}%"],
 			"docstatus": 1,
@@ -87,28 +92,32 @@ def _lock(employee: str) -> None:
 	frappe.db.get_value("Employee", employee, "name", for_update=True)
 
 
-def _apply(employee: str, prefix: str, wanted: dict[str, tuple], lock: bool = True) -> None:
-	"""Make the rows under `prefix` the wanted ones: the changed or unwanted go, the missing are written."""
+def _apply(
+	employee: str, prefix: str, wanted: dict[str, tuple], lock: bool = True, leave_type: str = R.ANNUAL_LEAVE
+) -> bool:
+	"""Make the rows under `prefix` the wanted ones: the changed or unwanted go, the missing are written. True when
+	anything was written or removed."""
 	if lock:
 		_lock(employee)
 	extras: list[str] = []
-	have = _rows(employee, prefix, extras)
+	have = _rows(employee, prefix, extras, leave_type)
 	drop, write = L.changed_rows({key: row for key, (_, row) in have.items()}, wanted)
 	for name in extras:
 		frappe.db.delete(LEDGER, {"name": name})
 	for key in drop:
 		frappe.db.delete(LEDGER, {"name": have[key][0]})
 	for key in write:
-		_insert(employee, key, *wanted[key])
+		_insert(employee, key, *wanted[key], leave_type)
+	return bool(extras or drop or write)
 
 
-def _insert(employee: str, key: str, leaves: float, start, end) -> str:
+def _insert(employee: str, key: str, leaves: float, start, end, leave_type: str = R.ANNUAL_LEAVE) -> str:
 	doc = frappe.get_doc(
 		{
 			"doctype": LEDGER,
 			"employee": employee,
 			"company": frappe.db.get_value("Employee", employee, "company"),  # ignore_links skips the fetch
-			"leave_type": R.ANNUAL_LEAVE,
+			"leave_type": leave_type,
 			"transaction_type": TYPE_OF.get(key.split(":")[1], ROW_TYPE),
 			"transaction_name": key,
 			"leaves": leaves,
@@ -230,6 +239,9 @@ def _late_rows(employee: str, allocations: list) -> tuple[dict, list[str]]:
 		stale = _rows(employee, _key(LATE, ""), extras)
 		for name in [name for name, _ in stale.values()] + extras:
 			frappe.db.delete(LEDGER, {"name": name})
+		_settle_saturdays(
+			employee, allocations, lock=False
+		)  # the balance below has the give-backs of the leaves
 		for allocation in allocations:
 			last = getdate(allocation.to_date)
 			first = max(getdate(allocation.from_date), FROM)
@@ -259,12 +271,12 @@ def _late_rows(employee: str, allocations: list) -> tuple[dict, list[str]]:
 				name = _insert(employee, key, -L.QUARTER_DAY, day, day)
 				if in_window := bool(expiry and day <= expiry):
 					_settle_saturdays(
-						employee, [allocation], lock=False
+						employee, allocations, lock=False
 					)  # a day taken there moves their give-back
 				if round(_balance(employee, on), L.P) < 0:
 					frappe.db.delete(LEDGER, {"name": name})
 					if in_window:
-						_settle_saturdays(employee, [allocation], lock=False)
+						_settle_saturdays(employee, allocations, lock=False)
 					short.append(request.name)
 				else:
 					rows[key] = (-L.QUARTER_DAY, day, day)
@@ -305,6 +317,42 @@ def set_negative(employee: str, year: int, days: float) -> None:
 	key = _key(NEGATIVE, employee, str(year))
 	row = {key: (-round(days, L.P), date(year, 1, 1), date(year, 12, 31))} if days > 0 else {}
 	_apply(employee, key, row)
+
+
+def set_manual(employee: str, source: str, days: float, start, leave_type: str = R.ANNUAL_LEAVE) -> bool:
+	"""The days HR entered by hand as used in the Base (no request behind them), for the allocation the Lark record
+	`source` made: one Leave Encashment row dated `start`, the allocation's first day, so hrms counts them as leave taken
+	(none: no row). Written by the 2026 import when Leave Applications carry the rest of the used days."""
+	key = _key(MANUAL, source)
+	start = getdate(start)
+	row = {key: (-round(days, L.P), start, start)} if days > 0 else {}
+	return _apply(employee, key, row, leave_type=leave_type)
+
+
+def window_giveback(employee: str, first) -> float:
+	"""The half days given back for Saturdays inside the carry window of the allocation that starts on `first` (the
+	`SATW` and `SATC` rows, dated that day): the days the carry-forward loses to a whole Saturday that the Base counts
+	as half."""
+	rows = frappe.get_all(
+		LEDGER,
+		{
+			"employee": employee,
+			"leave_type": R.ANNUAL_LEAVE,
+			"transaction_type": ROW_TYPE,
+			"transaction_name": ["like", f"{SATURDAYS}_:%"],
+			"from_date": getdate(first),
+			"docstatus": 1,
+		},
+		["transaction_name", "leaves"],
+	)
+	return round(
+		sum(
+			flt(r.leaves)
+			for r in rows
+			if r.transaction_name.split(":")[1] in (SATURDAY_WINDOW, SATURDAY_CARRIED)
+		),
+		L.P,
+	)
 
 
 def negative_year(employee: str, year: int) -> float:

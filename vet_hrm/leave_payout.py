@@ -7,6 +7,7 @@ import frappe
 from frappe.utils import cint, flt, getdate, nowdate
 from hrms.hr.doctype.leave_application.leave_application import get_leaves_for_period
 
+from vet_hrm import leave_ledger
 from vet_hrm import notice_rules as N
 from vet_hrm.requests.rules import ANNUAL_LEAVE
 
@@ -41,9 +42,11 @@ def rows(year: int | None = None) -> list[dict]:
 	for entry in carried:
 		if entry.employee not in staff:
 			continue
+		# The leave taken in the window, less the half days the Base gives back for its Saturdays (hrms deducts them
+		# whole): `leave_ledger` keeps those as rows of the allocation's first day, which hrms does not count as taken.
+		taken = get_leaves_for_period(entry.employee, ANNUAL_LEAVE, entry.from_date, entry.to_date)
 		days = N.payout_days(
-			flt(entry.leaves),
-			get_leaves_for_period(entry.employee, ANNUAL_LEAVE, entry.from_date, entry.to_date),
+			flt(entry.leaves), taken + leave_ledger.window_giveback(entry.employee, entry.from_date)
 		)
 		if days > 0:
 			person = staff[entry.employee]

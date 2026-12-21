@@ -43,7 +43,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.utils import cint, flt
 from frappe.utils.synchronization import filelock
 
-from vet_hrm import lark_map
+from vet_hrm import lark_map, leave_ledger
 from vet_hrm import late_early_leave as LE
 from vet_hrm.setup import DEPENDANT_PERMLEVEL, DEPENDANT_TABLE
 
@@ -698,6 +698,13 @@ def _short(ctx: frappe._dict, row: dict, days: float) -> None:
 	)
 
 
+def _manual_days(row: dict, employee: str, allocation, by_applications: bool) -> bool:
+	"""HR's own used days (no request behind them) as a ledger line of their own when Leave Applications carry the rest;
+	with Lark's used days in the one adjustment there is none."""
+	days = row["manual_used"] if by_applications else 0
+	return leave_ledger.set_manual(employee, row[KEY], days, allocation.from_date, allocation.leave_type)
+
+
 def leave(ctx: frappe._dict) -> None:
 	known = _known("Leave Allocation")
 	leave_type = ctx.conf["leave_type"]
@@ -745,6 +752,10 @@ def leave(ctx: frappe._dict) -> None:
 				and same_period
 				and flt(allocation.new_leaves_allocated) == flt(row["new_leaves_allocated"])
 			)
+			# Before the quarter days are capped on the balance: HR's days are part of it.
+			manual_changed = bool(
+				allocation and same_period and _manual_days(row, employee, allocation, by_applications)
+			)
 			used, wanted = row["used"], 0.0
 			if by_applications:
 				wanted = LE.days(employee, row["from_date"], row["to_date"])
@@ -763,7 +774,7 @@ def leave(ctx: frappe._dict) -> None:
 				else not used
 			)
 			if same_days and same_used:
-				return "unchanged"
+				return "updated" if manual_changed else "unchanged"
 			# Anything changed: the adjustment goes, then comes back against the allocation as it now is.
 			if current:
 				frappe.get_doc("Leave Adjustment", current.name).cancel()
@@ -794,6 +805,7 @@ def leave(ctx: frappe._dict) -> None:
 			elif not same_days:
 				allocation.new_leaves_allocated = row["new_leaves_allocated"]
 				allocation.save(ignore_permissions=True, ignore_version=True)
+			_manual_days(row, employee, allocation, by_applications)  # an allocation made or moved just now
 			if used is None:  # the allocation changed: its balance is read now, with no adjustment left
 				used = LE.within_balance(employee, leave_type, row["to_date"], wanted)
 				if used < wanted:
