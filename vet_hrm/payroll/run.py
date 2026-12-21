@@ -789,13 +789,40 @@ def publish(month: str) -> None:
 	doc = _open(month, rules.DRAFTED)
 	_need_draft_slips(doc)
 	_move(doc, rules.PUBLISHED)
+	# The staff card of the new slips, behind its switch (`notices`); named by string: notices imports the request modules.
+	frappe.enqueue(
+		"vet_hrm.notices.send_payslip_notice",
+		queue="notify",
+		month=month,
+		kind="published",
+		enqueue_after_commit=True,
+	)
+
+
+def unconfirmed(doc) -> list[str]:
+	"""The employees of the month whose slip they have not confirmed. HR decides what to do with them: nothing blocks."""
+	return sorted(
+		set(
+			frappe.get_all(
+				SLIP,
+				{
+					"payroll_entry": doc.payroll_entry,
+					"docstatus": ["<", 2],
+					"custom_vn_confirmed_on": ["is", "not set"],
+				},
+				pluck="employee",
+			)
+		)
+	)
 
 
 @frappe.whitelist(methods=["POST"])
-def confirm(month: str) -> None:
+def confirm(month: str) -> dict:
+	"""The month's own confirmation by HR; answers the employees who have not confirmed their slip (they do not block it)."""
 	doc = _open(month, rules.PUBLISHED)
 	_need_draft_slips(doc)
 	_move(doc, rules.CONFIRMED)
+	return {"unconfirmed": unconfirmed(doc)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -890,12 +917,15 @@ def download_bank_file(month: str, allow_missing: int = 0) -> None:
 		)
 	if not rows:
 		raise VetHrmError(f"{DOCTYPE} {doc.name} has nothing to transfer")
-	content = bank_file.workbook_bytes(rows)
+	waiting = unconfirmed(doc)
+	content = bank_file.workbook_bytes(rows, waiting)
 	make_access_log(
 		doctype=DOCTYPE,
 		document=doc.name,
 		file_type="xlsx",
-		method="Export bank file, missing allowed" if problems else "Export bank file",
+		method="Export bank file"
+		+ (", missing allowed" if problems else "")
+		+ (", with unconfirmed slips" if waiting else ""),
 	)
 	frappe.local.response.update(
 		type="download",

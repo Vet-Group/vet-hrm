@@ -7,6 +7,7 @@ export const MyDaysSpec: MyWorkdayMonth = {
   month: '2026-11',
   months: ['2026-11', '2026-10'],
   lark_total: 21,
+  confirm: { confirmed_on: null, can_confirm: false, can_complain: false },
   totals: { month: '2026-11', month_total: 21.5, day_total: 20, punch_total: 20, holiday_credit: 1.5, locked: true, blocked: false, unverified_checkins: 0, has_days: true },
   days: [
     { date: '2026-11-02', morning: 0.5, afternoon: 0.5, request_cong: 0, day_final: 1, late: false, early: false, forgot_out: false, wrong_location: false, no_credit: false, holiday: false },

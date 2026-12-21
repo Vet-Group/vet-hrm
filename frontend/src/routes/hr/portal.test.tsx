@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { MyLeave, MyRequestRow, MyRequests, MyWorkdayMonth, PortalCheckin, PortalHome } from '../../types/hr'
+import type { ConfirmState, IncomePayslip, MyIncome, MyLeave, MyRequestRow, MyRequests, MyWorkdayMonth, PortalCheckin, PortalHome } from '../../types/hr'
 import { MyLeaveSpec, MyDaysSpec } from './portal.fixtures'
 import { CheckinCard } from './checkin-card'
 import { HrMyDays } from './my-days'
+import { HrMyIncome } from './my-income'
 import { HrMyLeave } from './my-leave'
 import { HrMyRequests } from './my-requests'
 import { HrPortalHome } from './portal-home'
@@ -18,6 +19,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
   useMyHome: vi.fn(),
   useMyDays: vi.fn(),
+  useMyIncome: vi.fn(),
   useMyLeave: vi.fn(),
   useMyRequests: vi.fn(),
 }))
@@ -72,6 +74,7 @@ describe('the frame of the portal', () => {
             <Route path="requests/new" element={<h1>screen new request</h1>} />
             <Route path="requests" element={<h1>screen requests</h1>} />
             <Route path="leave" element={<h1>screen leave</h1>} />
+            <Route path="thu-nhap" element={<h1>screen thu nhap</h1>} />
             <Route path="2026" element={<h1>screen 2026</h1>} />
           </Route>
         </Routes>
@@ -84,11 +87,12 @@ describe('the frame of the portal', () => {
     ['/hr/my/requests', 'Đơn từ của tôi'],
     ['/hr/my/requests/new', 'Đơn từ của tôi'],
     ['/hr/my/leave', 'Phép năm'],
+    ['/hr/my/thu-nhap', 'Thu nhập'],
     ['/hr/my/2026', 'Lịch sử 2026'],
   ])('marks the tab of %s', (path, tab) => {
     open(path)
     const tabs = within(screen.getByRole('navigation', { name: 'Cổng nhân viên' })).getAllByRole('link')
-    expect(tabs.map((link) => link.textContent)).toEqual(['Chấm công', 'Công của tôi', 'Đơn từ của tôi', 'Phép năm', 'Lịch sử 2026'])
+    expect(tabs.map((link) => link.textContent)).toEqual(['Chấm công', 'Công của tôi', 'Đơn từ của tôi', 'Phép năm', 'Thu nhập', 'Lịch sử 2026'])
     expect(tabs.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([tab])
   })
 
@@ -310,5 +314,80 @@ describe('the annual leave', () => {
     render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
     expect(screen.getByText('Đã hết hạn ngày 31/03/2027')).toBeTruthy()
     expect(screen.getByText('Đã hết hạn')).toBeTruthy()
+  })
+})
+
+const MAY: ConfirmState = { confirmed_on: null, can_confirm: true, can_complain: true }
+const OPEN_MONTH: MyWorkdayMonth = { ...MyDaysSpec, month: '2027-01', months: ['2027-01'], lark_total: null, confirm: MAY, totals: { ...MyDaysSpec.totals!, month: '2027-01', locked: false } }
+
+describe('the confirmation of a workday month', () => {
+  it('confirms the month and reloads', async () => {
+    const reload = vi.fn()
+    vi.mocked(api.useMyDays).mockReturnValue({ ...answer<MyWorkdayMonth>(OPEN_MONTH), reload })
+    run.mockResolvedValue({ month: '2027-01', confirmed_on: '2027-02-03 08:00:00' })
+    render(<MemoryRouter initialEntries={['/hr/my/cong?month=2027-01']}><HrMyDays /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận công' }))
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    expect(run).toHaveBeenCalledWith({ month: '2027-01' })
+  })
+
+  it('files a complaint with its text, and shows no button once the month is confirmed or cannot be', async () => {
+    vi.mocked(api.useMyDays).mockReturnValue(answer<MyWorkdayMonth>(OPEN_MONTH))
+    run.mockResolvedValue({ name: 'HR-GRIEV-2027-00001' })
+    render(<MemoryRouter initialEntries={['/hr/my/cong?month=2027-01']}><HrMyDays /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Khiếu nại' }))
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Nội dung khiếu nại' }), { target: { value: 'Thiếu một ngày' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi khiếu nại' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ kind: 'workday', month: '2027-01', text: 'Thiếu một ngày' }))
+    await screen.findByText('Đã gửi khiếu nại, HR sẽ xem')
+    cleanup()
+    vi.mocked(api.useMyDays).mockReturnValue(answer<MyWorkdayMonth>({ ...OPEN_MONTH, confirm: { confirmed_on: '2027-02-03 08:00:00', can_confirm: false, can_complain: false } }))
+    render(<MemoryRouter initialEntries={['/hr/my/cong?month=2027-01']}><HrMyDays /></MemoryRouter>)
+    expect(screen.getByText(/Đã xác nhận lúc 03\/02\/2027/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Khiếu nại' })).toBeNull()
+    cleanup()
+    vi.mocked(api.useMyDays).mockReturnValue(answer<MyWorkdayMonth>({ ...OPEN_MONTH, confirm: { confirmed_on: null, can_confirm: false, can_complain: false } }))
+    render(<MemoryRouter initialEntries={['/hr/my/cong?month=2027-01']}><HrMyDays /></MemoryRouter>)
+    expect(screen.queryByRole('button', { name: /Xác nhận|Khiếu nại/ })).toBeNull()
+  })
+})
+
+const SLIP: IncomePayslip = {
+  month: '2027-01',
+  from: '2027-01-01',
+  to: '2027-01-31',
+  payment_days: 20,
+  gross: 12_000_000,
+  deduction: 2_000_000,
+  net: 10_000_000,
+  earnings: [{ label: 'Lương theo công', amount: 12_000_000 }],
+  deductions: [{ label: 'Bảo hiểm', amount: 2_000_000 }],
+  memo: [],
+  ...MAY,
+}
+
+describe('the payslips of 2027', () => {
+  it('shows every group of lines of a published slip and confirms it', async () => {
+    const reload = vi.fn()
+    vi.mocked(api.useMyIncome).mockReturnValue({ ...answer<MyIncome>({ employee: true, slips: [SLIP] }), reload })
+    run.mockResolvedValue({ month: '2027-01', confirmed_on: '2027-02-03 08:00:00' })
+    render(<MemoryRouter><HrMyIncome /></MemoryRouter>)
+    expect(screen.getByText('Chưa xác nhận')).toBeTruthy()
+    expect(screen.getByText('Lương theo công')).toBeTruthy()
+    expect(screen.getByText('Bảo hiểm')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận phiếu lương' }))
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    expect(run).toHaveBeenCalledWith({ month: '2027-01' })
+  })
+
+  it('says there is nothing while no month is published, and no confirm button for a confirmed slip', () => {
+    vi.mocked(api.useMyIncome).mockReturnValue(answer<MyIncome>({ employee: true, slips: [] }))
+    render(<MemoryRouter><HrMyIncome /></MemoryRouter>)
+    expect(screen.getByText(/Chưa có phiếu lương nào được công bố/)).toBeTruthy()
+    cleanup()
+    vi.mocked(api.useMyIncome).mockReturnValue(answer<MyIncome>({ employee: true, slips: [{ ...SLIP, confirmed_on: '2027-02-03 08:00:00', can_confirm: false, can_complain: false }] }))
+    render(<MemoryRouter><HrMyIncome /></MemoryRouter>)
+    expect(screen.getByText(/Đã xác nhận lúc 03\/02\/2027/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Xác nhận|Khiếu nại/ })).toBeNull()
   })
 })

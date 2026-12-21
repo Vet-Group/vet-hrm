@@ -17,6 +17,7 @@ vi.mock('./routes/hr/my-requests', () => ({ HrMyRequests: () => <h1>screen my-re
 vi.mock('./routes/hr/my-2026', () => ({ HrMy2026: () => <h1>screen my-2026</h1> }))
 vi.mock('./routes/hr/portal-home', () => ({ HrPortalHome: () => <h1>screen my-home</h1> }))
 vi.mock('./routes/hr/my-days', () => ({ HrMyDays: () => <h1>screen my-days</h1> }))
+vi.mock('./routes/hr/my-income', () => ({ HrMyIncome: () => <h1>screen my-income</h1> }))
 vi.mock('./routes/hr/my-leave', () => ({ HrMyLeave: () => <h1>screen my-leave</h1> }))
 vi.mock('./routes/hr/settings', () => ({ HrSettings: () => <h1>screen settings</h1> }))
 vi.mock('./routes/hr/request-form', () => ({ HrRequestForm: ({ onBehalf }: { onBehalf?: boolean }) => <h1>{onBehalf ? 'screen file on behalf' : 'screen new request'}</h1> }))
@@ -72,10 +73,10 @@ describe('the data of the space', () => {
   })
 
   it('shows a person their own entries first and keeps the HR entries to the HR keys', () => {
-    const own = SPACE.sub.slice(0, 5)
-    expect(own.map((screen) => screen.path)).toEqual(['/hr/my/home', '/hr/my/cong', '/hr/my/requests', '/hr/my/leave', '/hr/my/2026'])
+    const own = SPACE.sub.slice(0, 6)
+    expect(own.map((screen) => screen.path)).toEqual(['/hr/my/home', '/hr/my/cong', '/hr/my/requests', '/hr/my/leave', '/hr/my/thu-nhap', '/hr/my/2026'])
     for (const screen of own) expect(screen.features).toEqual([HR_SELF_FEATURE])
-    for (const screen of SPACE.sub.slice(5)) expect([[HR_FEATURE], [HR_OPS_FEATURE], [HR_PAY_FEATURE, HR_FEATURE]]).toContainEqual(screen.features)
+    for (const screen of SPACE.sub.slice(6)) expect([[HR_FEATURE], [HR_OPS_FEATURE], [HR_PAY_FEATURE, HR_FEATURE]]).toContainEqual(screen.features)
   })
 })
 

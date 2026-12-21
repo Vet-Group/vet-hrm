@@ -7,6 +7,7 @@ const TABS = [
   { label: 'Công của tôi', to: HR_PATH.myDays },
   { label: 'Đơn từ của tôi', to: HR_PATH.myRequests },
   { label: 'Phép năm', to: HR_PATH.myLeave },
+  { label: 'Thu nhập', to: HR_PATH.myIncome },
   { label: 'Lịch sử 2026', to: HR_PATH.my2026 },
 ] as const
 

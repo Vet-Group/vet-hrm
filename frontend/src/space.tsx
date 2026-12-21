@@ -4,6 +4,7 @@ import { HrEmployees } from './routes/hr/employees'
 import { HrLeaveToSubmit } from './routes/hr/leave-to-submit'
 import { HrMy2026 } from './routes/hr/my-2026'
 import { HrMyDays } from './routes/hr/my-days'
+import { HrMyIncome } from './routes/hr/my-income'
 import { HrMyLeave } from './routes/hr/my-leave'
 import { HrMyRequests } from './routes/hr/my-requests'
 import { HrOverview } from './routes/hr/overview'
@@ -35,6 +36,7 @@ export default function HrSpace() {
         <Route path="requests" element={<HrMyRequests />} />
         <Route path="requests/new" element={<HrRequestForm />} />
         <Route path="requests/:name" element={<HrRequestDetail />} />
+        <Route path="thu-nhap" element={<HrMyIncome />} />
         <Route path="2026" element={<HrMy2026 />} />
       </Route>
       <Route path="overview" element={<HrOverview />} />

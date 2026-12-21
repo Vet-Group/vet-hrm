@@ -6,6 +6,7 @@ import type {
   HrRequestRow,
   HrRequestSummary,
   LeaveToSubmit,
+  MyIncome,
   MyLeave,
   MyPayslips,
   MyRequests,
@@ -81,6 +82,16 @@ export const PORTAL_METHOD = {
   consent: 'vet_hrm.checkin.give_consent',
 } as const
 
+const CONFIRM = 'vet_hrm.confirm'
+
+/** Server methods of the confirmation of a month and of a payslip (`vet_hrm/confirm.py`): each is for the session user's own Employee. */
+export const CONFIRM_METHOD = {
+  payslips: `${CONFIRM}.my_payslips`,
+  confirmWorkday: `${CONFIRM}.my_confirm_workday`,
+  confirmPayslip: `${CONFIRM}.my_confirm_payslip`,
+  complaint: `${CONFIRM}.my_file_complaint`,
+} as const
+
 export const HR_PATH = {
   overview: '/hr/overview',
   requests: '/hr/requests',
@@ -91,6 +102,7 @@ export const HR_PATH = {
   myLeave: '/hr/my/leave',
   myRequests: '/hr/my/requests',
   my2026: '/hr/my/2026',
+  myIncome: '/hr/my/thu-nhap',
   newRequest: '/hr/my/requests/new',
   fileOnBehalf: '/hr/requests/new',
   leaveToSubmit: '/hr/requests/to-submit',
@@ -179,6 +191,8 @@ export const useMyLeave = (): Query<MyLeave> => useQuery(PORTAL_METHOD.leave, un
 /** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). */
 export const useRequestPreview = (params: Record<string, unknown> | null): Query<RequestPreview> =>
   useQuery(PORTAL_METHOD.preview, params ?? undefined, params !== null, { keepPrevious: true })
+
+export const useMyIncome = (): Query<MyIncome> => useQuery(CONFIRM_METHOD.payslips, undefined)
 
 export const useMyPayslips = (): Query<MyPayslips> => useQuery(SELF_2026_METHOD.payslips, undefined)
 

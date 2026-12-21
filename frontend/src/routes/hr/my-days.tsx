@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Badge, Field, PageHeader, QueryState, Select, formatNumber } from '@vet/ui'
 import { monthLabel, useMyDays } from '../../lib/hr-api'
 import type { MyWorkdayMonth } from '../../types/hr'
+import { ConfirmBar } from './confirm-bar'
 import { DayRows } from './day-table'
 import { Empty, Panel } from './table'
 
@@ -28,7 +29,7 @@ export function HrMyDays() {
                   ))}
                 </Select>
               </Field>
-              <Month data={data} />
+              <Month data={data} reload={query.reload} />
             </>
           ) : (
             <Panel label="Công của tôi">
@@ -46,7 +47,7 @@ function monthOptions(data: MyWorkdayMonth): string[] {
   return data.months.includes(data.month) ? data.months : [data.month, ...data.months].sort().reverse()
 }
 
-function Month({ data }: { data: MyWorkdayMonth }) {
+function Month({ data, reload }: { data: MyWorkdayMonth; reload: () => void }) {
   if (!data.found || !data.totals)
     return (
       <Panel label={monthLabel(data.month)}>
@@ -68,6 +69,7 @@ function Month({ data }: { data: MyWorkdayMonth }) {
         <span className="self-start">
           <Badge tone={totals.locked ? 'neutral' : 'info'}>{totals.locked ? 'Đã chốt' : 'Chưa chốt, công còn có thể đổi'}</Badge>
         </span>
+        {data.confirm ? <ConfirmBar kind="workday" month={data.month} state={data.confirm} reload={reload} /> : null}
         {totals.blocked ? (
           <p className="m-0 text-[13px] text-warn">{`Tháng này đang chờ vì còn ${totals.unverified_checkins} lần chấm công chưa xác thực. Báo HR để xác thực.`}</p>
         ) : null}

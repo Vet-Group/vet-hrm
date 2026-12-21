@@ -59,3 +59,14 @@ def payout_days(carried: float, taken: float) -> float:
 	negative, as hrms's `get_leaves_for_period` returns it, less the Saturday give-back the caller adds) is counted;
 	never below 0."""
 	return round(max(carried + taken, 0.0), 3)
+
+
+def previous_month(day: date) -> str:
+	"""The month before the one `day` is in, "YYYY-MM": the month a card of the 1st is about."""
+	last = day.replace(day=1) - timedelta(days=1)
+	return f"{last.year:04d}-{last.month:02d}"
+
+
+def month_label(month: str) -> str:
+	""" "01/2027" from "2027-01": the only figure a monthly notice carries."""
+	return f"{month[5:7]}/{month[:4]}"

@@ -17,7 +17,7 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 
-from vet_hrm import checkin, leave_rules, self_2026, vet_contract
+from vet_hrm import checkin, confirm, leave_rules, self_2026, vet_contract
 from vet_hrm.attendance import engine, workday
 from vet_hrm.errors import safe_error
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
@@ -334,6 +334,7 @@ def _workday(employee: str, month: str) -> dict:
 		order_by="month desc",
 		limit_page_length=MONTHS_LISTED,
 	)
+	answer["confirm"] = confirm.workday_state(month, answer["totals"]) if answer["found"] else None
 	answer["lark_total"] = None
 	if answer["found"] and month.startswith(f"{self_2026.YEAR}-"):
 		# Level 1 of the record, read through the Employee filter of this method: the person's own Base total.

@@ -1,0 +1,262 @@
+"""The staff side of the monthly confirmation: the own payslips of 2027 on, the confirmation of a workday month or of a
+payslip, and the complaint that stands beside them (an Employee Grievance of hrms, which only HR reads).
+
+None of these methods takes an Employee: each acts for the Employee whose confirmed identity is the session user
+(`identity.employee_of`), so a person never reaches another's record, whatever the roles of the account. A slip is shown
+only once its payroll month is published, and its amounts are read for its owner only, with one Access Log row per read.
+Confirming writes one field of the record and freezes nothing the Base did not: HR's lock of the month and the submit of
+the slips stay HR's steps, and HR's own edits of a confirmed month need a new reason (`VET Monthly Workday`). The rules
+are in `confirm_rules`.
+"""
+
+import re
+
+import frappe
+from frappe import _
+from frappe.core.doctype.access_log.access_log import make_access_log
+from frappe.rate_limiter import rate_limit
+from frappe.utils import now_datetime, nowdate
+
+from vet_hrm import confirm_rules as C
+from vet_hrm import self_2026
+from vet_hrm.attendance import workday
+
+WORKDAY, SLIP, PAYROLL_MONTH = workday.DOCTYPE, self_2026.SALARY_SLIP, "VET Payroll Month"
+GRIEVANCE, GRIEVANCE_TYPE = "Employee Grievance", "Grievance Type"
+MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+LABELS = {C.WORKDAY: "Chấm công", C.PAYSLIP: "Phiếu lương"}  # the types of grievance, made on first use
+MAX_TEXT = 2000
+SLIP_COLUMNS = [*self_2026.SLIP_FIELDS, "custom_vn_payroll_month", "custom_vn_confirmed_on", "docstatus"]
+
+
+def _employee() -> str:
+	employee = self_2026._own()
+	if not employee:
+		frappe.throw(_("Tài khoản chưa gắn với hồ sơ nhân viên đang làm."), frappe.PermissionError)
+	return employee
+
+
+def _month(month: str) -> str:
+	if not MONTH.fullmatch(month or ""):
+		frappe.throw(_("The month is written YYYY-MM."), frappe.ValidationError)
+	return month
+
+
+def _refuse(problem: str) -> None:
+	frappe.throw(
+		{
+			"out_of_scope": _("Tháng này chưa xác nhận trong ERP."),
+			"not_finished": _("Tháng chưa kết thúc: chưa xác nhận được."),
+			"locked": _("HR đã chốt công tháng này."),
+			"blocked": _("Tháng này đang chờ vì còn lần chấm công chưa xác thực. Báo HR."),
+			"confirmed": _("Bạn đã xác nhận rồi."),
+			"not_published": _("Phiếu lương tháng này chưa công bố."),
+			"closed": _("Phiếu lương tháng này đã chốt, không xác nhận được nữa."),
+		}[problem],
+		frappe.ValidationError,
+	)
+
+
+# ---------------------------------------------------------------- workday month
+
+
+def workday_state(month: str, totals: dict) -> dict:
+	"""What the person may do with the workday record of `month` (`totals`: its row of `self_2026._month_row`)."""
+	confirmed = bool(totals["confirmed_on"])
+	return {
+		"confirmed_on": totals["confirmed_on"],
+		"can_confirm": C.workday_problem(month, nowdate()[:7], totals["locked"], totals["blocked"], confirmed)
+		is None,
+		"can_complain": C.complaint_problem(month, confirmed) is None,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+@rate_limit(limit=10, seconds=60, ip_based=False, user_based=True)
+def my_confirm_workday(month: str) -> dict:
+	"""The session user confirms the workday total of `month` (a finished month, not yet locked by HR). The write is the
+	one field `employee_confirmed_on`, set past the save on purpose: a save of the record is HR's."""
+	employee, month = _employee(), _month(month)
+	workday.serialize_month_write()
+	# Locking reads: they see what the HR lock committed while this request waited for the month's write lock.
+	row = frappe.db.get_value(
+		WORKDAY,
+		{"employee": employee, "month": month},
+		["name", "locked", "blocked", "employee_confirmed_on"],
+		as_dict=True,
+		for_update=True,
+	)
+	if not row:
+		frappe.throw(_("ERP chưa có công của tháng {0}.").format(month), frappe.ValidationError)
+	if problem := C.workday_problem(
+		month, nowdate()[:7], bool(row.locked), bool(row.blocked), bool(row.employee_confirmed_on)
+	):
+		_refuse(problem)
+	now = now_datetime()
+	frappe.db.set_value(WORKDAY, row.name, "employee_confirmed_on", now)
+	frappe.get_doc(WORKDAY, row.name).add_comment("Info", _("Confirmed by the employee."))
+	return {"month": month, "confirmed_on": str(now)}
+
+
+# ---------------------------------------------------------------- payslips
+
+
+@frappe.whitelist(methods=["GET"])
+def my_payslips() -> dict:
+	"""The session user's own payslips of 2027 on whose payroll month is published, newest first, with every group of
+	lines, and what the person may do with each. Writes an Access Log row for the read."""
+	employee = self_2026._own()
+	if not employee:
+		return {"employee": False, "slips": []}
+	return self_2026._safe(_payslips, employee)
+
+
+def _payslips(employee: str) -> dict:
+	slips = frappe.get_all(
+		SLIP,
+		filters={
+			"employee": employee,
+			"docstatus": ["<", 2],
+			"start_date": [">=", f"{C.FIRST_MONTH}-01"],
+			"custom_vn_payroll_month": ["is", "set"],
+		},
+		fields=SLIP_COLUMNS,
+		order_by="start_date desc",
+		limit_page_length=self_2026.MAX_ROWS,
+	)
+	statuses = (
+		dict(
+			frappe.get_all(
+				PAYROLL_MONTH,
+				filters={
+					"name": ["in", sorted({s.custom_vn_payroll_month for s in slips})],
+					"status": ["in", list(C.VISIBLE)],
+				},
+				fields=["name", "status"],
+				as_list=True,
+			)
+		)
+		if slips
+		else {}
+	)
+	shown = [slip for slip in slips if slip.custom_vn_payroll_month in statuses]
+	if shown:
+		make_access_log(doctype=SLIP, document=employee, file_type="json", method="Own payslips read")
+	rows = self_2026._slip_rows(shown)
+	for row, slip in zip(rows, shown, strict=True):
+		month, confirmed = slip.custom_vn_payroll_month, bool(slip.custom_vn_confirmed_on)
+		row["month"] = month
+		row["confirmed_on"] = str(slip.custom_vn_confirmed_on) if confirmed else None
+		row["can_confirm"] = C.payslip_problem(month, statuses[month], slip.docstatus == 1, confirmed) is None
+		row["can_complain"] = C.complaint_problem(month, confirmed) is None
+	return {"employee": True, "slips": rows}
+
+
+@frappe.whitelist(methods=["POST"])
+@rate_limit(limit=10, seconds=60, ip_based=False, user_based=True)
+def my_confirm_payslip(month: str) -> dict:
+	"""The session user confirms their slip(s) of payroll `month`: published, not submitted, not confirmed yet. The write
+	is the one field `custom_vn_confirmed_on`, past the save of the slip. Once the last slip of the month is confirmed,
+	the people who pay are told (`notices`, behind its switch)."""
+	employee, month = _employee(), _month(month)
+	# Locking reads, taken in the order of HR's steps (the month, then its slips): a publish, a return to the inputs or a
+	# submit that committed while this request waited is seen, never the snapshot from before.
+	status = frappe.db.get_value(PAYROLL_MONTH, month, "status", for_update=True)
+	slips = frappe.db.get_values(
+		SLIP,
+		{"employee": employee, "custom_vn_payroll_month": month, "docstatus": ["<", 2]},
+		["name", "docstatus", "custom_vn_confirmed_on"],
+		as_dict=True,
+		for_update=True,
+	)
+	if not slips:
+		_refuse("not_published")
+	waiting = [slip for slip in slips if not slip.custom_vn_confirmed_on]
+	if problem := C.payslip_problem(month, status, any(slip.docstatus == 1 for slip in waiting), not waiting):
+		_refuse(problem)
+	now = now_datetime()
+	for slip in waiting:
+		frappe.db.set_value(SLIP, slip.name, "custom_vn_confirmed_on", now)
+	if not frappe.db.exists(
+		SLIP,
+		{
+			"custom_vn_payroll_month": month,
+			"docstatus": ["<", 2],
+			"custom_vn_confirmed_on": ["is", "not set"],
+		},
+	):
+		frappe.enqueue(
+			"vet_hrm.notices.send_all_confirmed", queue="notify", month=month, enqueue_after_commit=True
+		)
+	return {"month": month, "confirmed_on": str(now)}
+
+
+# ---------------------------------------------------------------- complaint
+
+
+def _target(employee: str, kind: str, month: str) -> tuple[str, str, bool]:
+	"""(DocType, name, confirmed) of what the complaint is about; refuses a month the person cannot see."""
+	if kind == C.WORKDAY:
+		row = frappe.db.get_value(
+			WORKDAY, {"employee": employee, "month": month}, ["name", "employee_confirmed_on"], as_dict=True
+		)
+		if not row:
+			frappe.throw(_("ERP chưa có công của tháng {0}.").format(month), frappe.ValidationError)
+		return WORKDAY, row.name, bool(row.employee_confirmed_on)
+	slips = frappe.get_all(
+		SLIP,
+		filters={"employee": employee, "custom_vn_payroll_month": month, "docstatus": ["<", 2]},
+		fields=["name", "custom_vn_confirmed_on"],
+		order_by="name asc",
+	)
+	if not slips or C.payslip_problem(
+		month, frappe.db.get_value(PAYROLL_MONTH, month, "status"), False, False
+	):
+		_refuse("not_published")
+	return SLIP, slips[0].name, all(slip.custom_vn_confirmed_on for slip in slips)
+
+
+@frappe.whitelist(methods=["POST"])
+@rate_limit(limit=10, seconds=3600, ip_based=False, user_based=True)
+def my_file_complaint(kind: str, month: str, text: str) -> dict:
+	"""The session user complains of their workday month (`kind` "workday") or of their payslip ("payslip") before
+	confirming it: an Employee Grievance that names the record, which only HR reads. One open complaint per record."""
+	employee, month = _employee(), _month(month)
+	if kind not in LABELS:
+		frappe.throw(_("Complaint of workday or payslip only."), frappe.ValidationError)
+	text = (text or "").strip()
+	if not text or len(text) > MAX_TEXT:
+		frappe.throw(
+			_("Write the complaint in at most {0} characters.").format(MAX_TEXT), frappe.ValidationError
+		)
+	label = LABELS[kind]
+	doctype, name, confirmed = _target(employee, kind, month)
+	if problem := C.complaint_problem(month, confirmed):
+		_refuse(problem)
+	if frappe.db.exists(
+		GRIEVANCE,
+		{
+			"raised_by": employee,
+			"associated_document_type": doctype,
+			"associated_document": name,
+			"status": "Open",
+		},
+	):
+		frappe.throw(_("Bạn đã gửi khiếu nại cho tháng này, HR đang xử lý."), frappe.ValidationError)
+	if not frappe.db.exists(GRIEVANCE_TYPE, label):
+		frappe.get_doc({"doctype": GRIEVANCE_TYPE, "__newname": label}).insert(ignore_permissions=True)
+	grievance = frappe.get_doc(
+		{
+			"doctype": GRIEVANCE,
+			"raised_by": employee,
+			"grievance_type": label,
+			"date": nowdate(),
+			"subject": f"{label} {month}",
+			"description": text,
+			"grievance_against_party": "Company",
+			"grievance_against": frappe.db.get_value("Employee", employee, "company"),
+			"associated_document_type": doctype,
+			"associated_document": name,
+		}
+	).insert(ignore_permissions=True)
+	return {"name": grievance.name}
