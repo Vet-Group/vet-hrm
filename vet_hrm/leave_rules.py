@@ -152,10 +152,11 @@ def saturday_credit(saturdays: list[date], half_day: date | None) -> float:
 	return round(SATURDAY_HALF * sum(1 for d in saturdays if d >= HALF_SATURDAY_FROM and d != half_day), P)
 
 
-def quarter_days_kept(count: int, balance: float) -> int:
-	"""How many of `count` late or early requests (earliest first) can take a quarter day from `balance` without it
-	going below zero; the rest are short."""
-	return min(count, int((max(balance, 0.0) + 1e-9) // QUARTER_DAY))
+def window_credit(carry: float, taken: float, credit: float) -> float:
+	"""The days of `credit` (the half days the Base gives back for Saturdays inside the window where carried days are
+	used first) that reach the new days: hrms took `taken` days in the window and the Base `taken - credit`, and
+	only what goes beyond the `carry` falls on the new days."""
+	return round(max(taken - carry, 0.0) - max(taken - credit - carry, 0.0), P)
 
 
 def changed_rows(existing: dict[str, tuple], wanted: dict[str, tuple]) -> tuple[list[str], list[str]]:
@@ -176,7 +177,8 @@ def accrued_months(
 	first = official if official.year == year else date(year, 1, 1)
 	elapsed = today.month - first.month
 	remaining = _days_in_month(first) - first.day + 1
-	if official.year == year and remaining < SHORT_MONTH_DAYS:
+	# The Base's formula for a leaver (the second accrual formula of table 26) has no short-first-month rule.
+	if official.year == year and remaining < SHORT_MONTH_DAYS and relieved is None:
 		elapsed -= 1
 	return max(elapsed + (1 if worked_this_month >= WORKED_DAYS else 0), 0)
 

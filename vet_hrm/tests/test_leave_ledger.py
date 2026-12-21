@@ -2,13 +2,14 @@
 rolled back to a savepoint."""
 
 from datetime import date
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import flt
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
-from vet_hrm import leave_ledger
+from vet_hrm import leave_ledger, leave_opening
 from vet_hrm.requests import approval, rules
 from vet_hrm.requests import leave_types as masters
 from vet_hrm.requests.rules import ANNUAL_LEAVE
@@ -77,7 +78,7 @@ class TestLeaveLedger(IntegrationTestCase):
 			"Leave Ledger Entry",
 			{
 				"employee": self.employee,
-				"transaction_type": "Leave Adjustment",
+				"transaction_type": leave_ledger.ENCASHMENT,
 				"transaction_name": ["like", f"{leave_ledger.MARK}:{leave_ledger.LATE}:%"],
 				"docstatus": 1,
 			},
@@ -219,3 +220,112 @@ class TestLeaveLedger(IntegrationTestCase):
 		leave_ledger.sync(self.employee)
 		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 1)
 		self.assertAlmostEqual(self.balance(), 9.75, places=3)
+
+	def carried(self, carry: float, new: float) -> str:
+		"""An allocation of 2027 that carries `carry` days in until 31 March, as the opening makes it."""
+		if changes := leave_opening._leave_type_changes(2027):
+			frappe.get_doc("Leave Type", ANNUAL_LEAVE).update(changes).save(ignore_permissions=True)
+		period = leave_opening._period(fake.COMPANY, "2027-01-01", YEAR_END) or leave_opening._make_period(
+			fake.COMPANY, "2027-01-01", YEAR_END
+		)
+		row = {
+			"employee": self.employee,
+			"from_date": "2027-01-01",
+			"to_date": YEAR_END,
+			"seniority": new,
+			"carry": carry,
+		}
+		leave_opening._create(row, period, "Test opening")
+		return frappe.db.get_value("Leave Allocation", {"employee": self.employee, "docstatus": 1})
+
+	def balance_after_expiry(self) -> float:
+		"""The balance on the last day of the year as hrms reports it once 31 March has passed."""
+		return flt(get_leave_balance_on(self.employee, ANNUAL_LEAVE, YEAR_END, to_date=YEAR_END))
+
+	def test_the_quarter_days_come_from_the_carried_days_first_and_31_march_is_still_inside(self):
+		self.carried(1, 1)
+		days = ("2027-01-05", "2027-03-31", "2027-04-01")
+		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
+			names = [self.request(day) for day in days]
+			self.assertEqual(len(self.late_rows()), 3)
+			# 0.25 + 0.25 inside the carry window fall on the carried days, which expire; only 1 April takes a new day.
+			self.assertAlmostEqual(self.balance_after_expiry(), 0.75, places=3)
+			self.decide(names[0], rules.CANCELLED)
+			self.decide(names[2], rules.CANCELLED)
+			self.assertAlmostEqual(self.balance_after_expiry(), 1.0, places=3)  # 31 March alone: carried
+			self.decide(names[1], rules.CANCELLED)
+			self.decide(names[2], rules.APPROVED)
+			self.assertAlmostEqual(self.balance_after_expiry(), 0.75, places=3)  # 1 April alone: new days
+
+	def test_the_cap_counts_the_carried_days_before_31_march_and_the_new_days_after(self):
+		self.carried(0.25, 0)
+		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
+			first, second = self.request("2027-01-05"), self.request("2027-02-01")
+			self.assertEqual(leave_ledger.sync(self.employee), [second])  # 0.25 of carried days, nothing new
+			self.assertEqual(len(self.late_rows()), 1)
+			self.assertAlmostEqual(self.balance_after_expiry(), 0.0, places=3)
+			self.assertEqual(self.late_rows()[0].transaction_name.split(":")[-1], first)
+
+	def post_leave_over_two_saturdays(self) -> str:
+		leave = frappe.get_doc(
+			{
+				"doctype": "Leave Application",
+				"employee": self.employee,
+				"leave_type": ANNUAL_LEAVE,
+				"from_date": "2027-02-01",
+				"to_date": "2027-02-14",
+				"half_day": 1,
+				"half_day_date": "2027-02-06",
+				"custom_request_type": rules.OVER_3_DAYS,
+				"custom_session": rules.MORNING,
+				"company": fake.COMPANY,
+				"status": "Approved",
+			}
+		).insert(ignore_permissions=True)
+		frappe.db.set_value("Leave Application", leave.name, {"docstatus": 1, "status": "Approved"})
+		frappe.get_doc("Leave Application", leave.name).create_leave_ledger_entry()
+		return leave.name
+
+	def window_row(self, kind: str, allocation: str):
+		return frappe.db.get_value(
+			"Leave Ledger Entry",
+			{"transaction_name": f"{leave_ledger.MARK}:{kind}:{allocation}", "docstatus": 1},
+			["leaves", "to_date"],
+			as_dict=True,
+		)
+
+	def test_a_saturday_in_the_carry_window_gives_back_only_what_the_carried_days_did_not_cover(self):
+		allocation = self.carried(1, 10)
+		leave = self.post_leave_over_two_saturdays()
+		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
+			leave_ledger.sync(self.employee)
+			leave_ledger.sync(self.employee)  # a second run writes nothing more
+		# The leave takes more than the one carried day, so the 13th's half day falls on the new days in full.
+		self.assertEqual(flt(self.window_row(leave_ledger.SATURDAY_WINDOW, allocation).leaves), 0.5)
+		self.assertIsNone(self.window_row(leave_ledger.SATURDAY_CARRIED, allocation))
+		self.assertEqual(
+			frappe.db.count(
+				"Leave Ledger Entry", {"transaction_name": ["like", f"{leave_ledger.MARK}:SAT%"]}
+			),
+			1,
+		)
+		self.assertFalse(
+			frappe.db.exists("Leave Ledger Entry", {"transaction_name": ["like", f"%:SAT:{leave}:%"]})
+		)
+		frappe.db.set_value("Leave Application", leave, "docstatus", 2)
+		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
+			leave_ledger.sync(self.employee)
+		self.assertEqual(
+			frappe.db.count(
+				"Leave Ledger Entry", {"transaction_name": ["like", f"{leave_ledger.MARK}:SAT%"]}
+			),
+			0,
+		)
+
+	def test_the_carried_part_of_a_give_back_lasts_until_the_carried_days_expire(self):
+		allocation = self.carried(20, 10)
+		self.post_leave_over_two_saturdays()
+		leave_ledger.sync(self.employee)
+		row = self.window_row(leave_ledger.SATURDAY_CARRIED, allocation)
+		self.assertEqual((flt(row.leaves), str(row.to_date)), (0.5, "2027-03-31"))
+		self.assertIsNone(self.window_row(leave_ledger.SATURDAY_WINDOW, allocation))
