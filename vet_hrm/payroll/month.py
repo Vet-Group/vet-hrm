@@ -4,7 +4,7 @@ no reviewed policy covers, and the slip fields the run sets before a Salary Slip
 from vet_hrm import vn_payroll
 from vet_hrm.attendance import calendar
 
-DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED = (
+DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED, LARK_CLOSED = (
 	"Draft",
 	"Công locked",
 	"Inputs ready",
@@ -13,18 +13,22 @@ DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED = (
 	"Confirmed",
 	"Paid",
 	"Closed",
+	"Closed by Lark",
 )
-STATUSES = (DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED)
+STATUSES = (DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED, LARK_CLOSED)
 # status -> the statuses it may move to. Back to INPUTS discards the draft slips (never after a slip is submitted).
+# A month of 2026 (`is_past`) goes from INPUTS straight to LARK_CLOSED: its slips are submitted at once, paid through
+# Lark, and it moves back to LOCKED only when the run cancels its slips to make them again.
 MOVES = {
 	DRAFT: (LOCKED,),
 	LOCKED: (INPUTS,),
-	INPUTS: (DRAFTED,),
+	INPUTS: (DRAFTED, LARK_CLOSED),
 	DRAFTED: (PUBLISHED, INPUTS),
 	PUBLISHED: (CONFIRMED, INPUTS),
 	CONFIRMED: (PAID, INPUTS),
 	PAID: (CLOSED,),
 	CLOSED: (),
+	LARK_CLOSED: (LOCKED,),
 }
 
 # Components whose Additional Salary rows the run owns: it replaces them every time it prepares the inputs. Every other
@@ -40,6 +44,22 @@ ADVANCE_KINDS = {"Ứng lương": ADVANCE_SALARY, "Ứng thưởng": ADVANCE_BON
 
 def can_move(current: str, wanted: str) -> bool:
 	return wanted in MOVES.get(current, ())
+
+
+def is_past(month: str) -> bool:
+	"""Whether the whole month lies in a 2026 policy (`vn_payroll.PAST_POLICIES`): it runs only as the parallel run."""
+	start, end = calendar.month_bounds(month)
+	return vn_payroll.is_past(start) and vn_payroll.is_past(end)
+
+
+def past_skips(people: list, start, split: list) -> tuple[set, dict]:
+	"""The employees of a month of 2026 that get no slip: those with a second salary row inside the month (the Base
+	pays them in two parts) and the joiners whose workday record holds no day rows (a month copied from the Base has
+	only its total), whose days from the start of the row would count 0. `people` are (employee, row start, has day
+	rows). Returns the ids and the problems to list."""
+	skipped = set(split)
+	bare = sorted(e for e, row_from, rows in people if row_from > start and not rows and e not in skipped)
+	return skipped | set(bare), ({"joiner_without_day_rows": bare} if bare else {})
 
 
 def require_verified(month: str, region: int = vn_payroll.PAYROLL_REGION) -> None:

@@ -67,6 +67,15 @@ SLIP_FIELDS = [
 		"read_only": 1,
 		"insert_after": "custom_vn_new_ls_days",
 	},
+	# A slip of 2026 made by the parallel run: paid through Lark, no Payroll Entry, nothing posted to the ledger.
+	{
+		"fieldname": "custom_vn_paid_via_lark",
+		"label": "Đã trả qua Lark",
+		"fieldtype": "Check",
+		"read_only": 1,
+		"no_copy": 1,
+		"insert_after": "custom_vn_insured",
+	},
 	{
 		"fieldname": "custom_vn_confirmed_on",
 		"label": "Nhân viên xác nhận lúc",
