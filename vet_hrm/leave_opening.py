@@ -7,6 +7,12 @@
 `dump_dir` is a profile dump of `scripts/dump_lark_hrm.py` taken after the last Base change of the year before (the
 Base makes its own new-year rows only at 01/01 08:00). The rules are `leave_rules`'.
 
+With `"source": "erp"` the days carried in are ERP's own closing balance of the year before (the hrms leave balance of
+the annual Leave Type on 31/12, Leave Applications and Leave Adjustments counted) instead of the Base's: no dump is
+needed, and an employee without a submitted allocation on that day is listed under `no_previous_row`. `compare` reads
+both closing balances and reports where they differ (Employee ids and counts only), to check the ERP ledger against
+the Base before the opening.
+
 - The allocation runs from 1 January (or the first day of work) to 31 December. Its carry-forward (`unused_leaves`)
   is the Base's closing balance, which hrms expires after 31 March; its new days are the seniority days. Monthly
   accrual belongs to the month close, which owns `new_leaves_allocated` from then on: a later run never changes it.
@@ -29,6 +35,7 @@ from datetime import datetime
 
 import frappe
 from frappe.utils import cint, flt, getdate
+from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 from hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry import create_leave_ledger_entry
 
 from vet_hrm import lark_fields as F
@@ -37,6 +44,7 @@ from vet_hrm import leave_rules as L
 from vet_hrm.lark_import import KEY
 from vet_hrm.requests.rules import ANNUAL_LEAVE
 
+LARK, ERP = "lark", "erp"
 ALLOCATION = "Leave Allocation"
 LEDGER = "Leave Ledger Entry"
 
@@ -46,12 +54,21 @@ def note(year: int) -> str:
 	return f"Mở phép năm {year}: phép tồn {year - 1} chuyển sang (dùng đến 31/03) và phép thâm niên"
 
 
-def run(year: int = 2027, dump_dir: str | None = None, apply: int = 0, confirm: str | None = None) -> dict:
-	"""Plan (and with `apply`, make) the opening allocations of `year`; returns the report."""
+def run(
+	year: int = 2027,
+	dump_dir: str | None = None,
+	apply: int = 0,
+	confirm: str | None = None,
+	source: str = LARK,
+) -> dict:
+	"""Plan (and with `apply`, make) the opening allocations of `year`; returns the report. `source` is the closing
+	balance the days carried in come from: the Base's (`lark`, needs `dump_dir`) or ERP's own (`erp`)."""
 	year, apply = cint(year), bool(cint(apply))
-	if not dump_dir:
+	if source not in (LARK, ERP):
+		raise ValueError(f"source must be {LARK} or {ERP}")
+	if source == LARK and not dump_dir:
 		raise ValueError("dump_dir is required: the days carried in are the Base's closing balances")
-	dump = lark_map.load_dump(dump_dir)
+	dump = lark_map.load_dump(dump_dir) if source == LARK else None
 	problems = _problems(dump, confirm, year)
 	if apply and problems:
 		raise frappe.ValidationError("Leave opening refused: " + "; ".join(problems))
@@ -59,8 +76,12 @@ def run(year: int = 2027, dump_dir: str | None = None, apply: int = 0, confirm: 
 	employees = frappe.get_all(
 		"Employee", filters={"status": "Active"}, fields=["name", "date_of_joining", "company", KEY]
 	)
-	lark_of = {e.name: _lark_id(e.get(KEY)) for e in employees}
-	rows_of, orphans = L.closing_balances(dump["tables"][F.LEAVE], year - 1)
+	if source == ERP:
+		lark_of = {e.name: e.name for e in employees}  # the plan looks a row up by this id
+		rows_of, orphans = _erp_rows(employees, year - 1), []
+	else:
+		lark_of = {e.name: _lark_id(e.get(KEY)) for e in employees}
+		rows_of, orphans = L.closing_balances(dump["tables"][F.LEAVE], year - 1)
 	plan = L.opening(
 		year,
 		[
@@ -121,7 +142,8 @@ def run(year: int = 2027, dump_dir: str | None = None, apply: int = 0, confirm: 
 		"site": frappe.local.site,
 		"mode": "apply" if apply else "dry-run",
 		"year": year,
-		"dumped_at": dump["dumped_at"].isoformat(),
+		"source": source,
+		"dumped_at": dump["dumped_at"].isoformat() if dump else None,
 		"apply_problems": problems,
 		"counts": {
 			"employees": len(employees),
@@ -156,21 +178,87 @@ def run(year: int = 2027, dump_dir: str | None = None, apply: int = 0, confirm: 
 	}
 
 
+def _erp_rows(employees: list, year: int) -> dict[str, list[dict]]:
+	"""Per Employee, the closing balance on 31/12 of `year` that hrms holds for the annual leave, as the plan's rows; an
+	employee with no submitted allocation on that day has none."""
+	end = f"{year}-12-31"
+	holders = set(
+		frappe.get_all(
+			ALLOCATION,
+			filters={
+				"leave_type": ANNUAL_LEAVE,
+				"docstatus": 1,
+				"from_date": ["<=", end],
+				"to_date": [">=", end],
+			},
+			pluck="employee",
+		)
+	)
+	return {
+		e.name: [
+			{"record": e.name, "balance": round(flt(get_leave_balance_on(e.name, ANNUAL_LEAVE, end)), L.P)}
+		]
+		for e in employees
+		if e.name in holders
+	}
+
+
+def compare(year: int = 2027, dump_dir: str | None = None) -> dict:
+	"""Read-only: per active employee, ERP's closing balance of the year before `year` against the Base's (the rule of
+	`leave_rules.closing_balances`). The report holds counts and Employee ids, never a day count."""
+	if not dump_dir:
+		raise ValueError("dump_dir is required: it holds the Base's closing balances")
+	year = cint(year)
+	dump = lark_map.load_dump(dump_dir)
+	employees = frappe.get_all("Employee", filters={"status": "Active"}, fields=["name", KEY])
+	lark_rows, _ = L.closing_balances(dump["tables"][F.LEAVE], year - 1)
+	erp_rows = _erp_rows(employees, year - 1)
+	missing: dict[str, list[str]] = {"no_lark_balance": [], "no_erp_allocation": []}
+	differ: dict[str, list[str]] = {label: [] for _, label in L.DIFFERENCES}
+	higher = lower = equal = 0
+	for e in employees:
+		rows = lark_rows.get(_lark_id(e.get(KEY)) or "", [])
+		lark = rows[0]["balance"] if len(rows) == 1 else None
+		if lark is None:
+			missing["no_lark_balance"].append(e.name)
+		elif e.name not in erp_rows:
+			missing["no_erp_allocation"].append(e.name)
+		elif difference := round(erp_rows[e.name][0]["balance"] - lark, L.P):
+			higher, lower = higher + (difference > 0), lower + (difference < 0)
+			differ[L.difference_label(abs(difference))].append(e.name)
+		else:
+			equal += 1
+	return {
+		"site": frappe.local.site,
+		"year": year,
+		"dumped_at": dump["dumped_at"].isoformat(),
+		"counts": {
+			"employees": len(employees),
+			"equal": equal,
+			"erp_higher": higher,
+			"erp_lower": lower,
+			**{reason: len(ids) for reason, ids in missing.items()},
+		},
+		"differ_by_size": {label: sorted(ids) for label, ids in differ.items()},
+		**{reason: sorted(ids) for reason, ids in missing.items()},
+	}
+
+
 def _lark_id(key: str | None) -> str | None:
 	"""The Lark record id of an Employee imported from table 20."""
 	prefix = f"{F.EMPLOYEES}:"
 	return key.removeprefix(prefix) if key and key.startswith(prefix) else None
 
 
-def _problems(dump: dict, confirm: str | None, year: int) -> list[str]:
-	"""What an apply needs; a dry-run reports them and goes on."""
+def _problems(dump: dict | None, confirm: str | None, year: int) -> list[str]:
+	"""What an apply needs; a dry-run reports them and goes on. `dump` is None when the balances are ERP's own."""
 	problems = []
 	if _today().year < year:
 		# The carry-forward closes ERP's allocation of the year before, which the Lark import still updates until then.
 		problems.append(f"the leave year {year} has not started")
-	if datetime.now(lark_map.TZ) - dump["dumped_at"] > lark_map.MAX_DUMP_AGE:
+	if dump and datetime.now(lark_map.TZ) - dump["dumped_at"] > lark_map.MAX_DUMP_AGE:
 		problems.append("the dump is older than 48 hours, dump again")
-	if {L.ARCHIVED, L.BALANCE} & set(dump["ignored_fields"].get(F.LEAVE, ())):
+	if dump and {L.ARCHIVED, L.BALANCE} & set(dump["ignored_fields"].get(F.LEAVE, ())):
 		problems.append("the dump lacks the leave balance fields (ignored_fields)")
 	if confirm != frappe.local.site:
 		problems.append("confirm must be the site name")

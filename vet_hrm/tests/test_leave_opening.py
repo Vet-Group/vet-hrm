@@ -145,6 +145,66 @@ class TestLeaveOpening(IntegrationTestCase):
 			leave_opening.run(year=YEAR, dump_dir=self.dump(), apply=1, confirm="another-site")
 		self.assertIsNone(self.allocation(self.senior))
 
+	def last_year_allocation(self, employee: str, days: float) -> None:
+		frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": employee,
+				"leave_type": ANNUAL_LEAVE,
+				"from_date": "2026-01-01",
+				"to_date": "2026-12-31",
+				"new_leaves_allocated": days,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+
+	def test_the_erp_source_carries_the_erp_closing_balance_and_needs_no_dump(self):
+		self.last_year_allocation(self.senior, 8)  # the Base's 4.5 is not what carries here
+		with self.assertRaises(ValueError):
+			leave_opening.run(year=YEAR, source="somewhere")
+		with self.assertRaises(ValueError):
+			leave_opening.run(year=YEAR)  # the Base source needs its dump
+
+		dry = leave_opening.run(year=YEAR, source="erp")
+		self.assertEqual((dry["source"], dry["dumped_at"], dry["lark_rows_not_opened"]), ("erp", None, []))
+		self.assertIn(self.senior, dry["create"])
+		self.assertIn(self.veteran, dry["no_previous_row"])  # no 2026 allocation: nothing to carry
+		self.assertIsNone(self.allocation(self.senior))
+
+		report = leave_opening.run(year=YEAR, source="erp", apply=1, confirm=frappe.local.site)
+		self.assertEqual([e for e in report["errors"] if e["employee"] in self.mine], [])
+		senior = self.allocation(self.senior)
+		self.assertEqual(
+			(flt(senior.unused_leaves), flt(senior.new_leaves_allocated), flt(senior.total_leaves_allocated)),
+			(8.0, 1.0, 9.0),
+		)
+		self.assertEqual(
+			[(flt(r.leaves), getdate(r.to_date)) for r in self.carry_rows(senior.name)],
+			[(8.0, getdate("2027-03-31"))],
+		)
+		again = leave_opening.run(year=YEAR, source="erp", apply=1, confirm=frappe.local.site)
+		self.assertIn(self.senior, again["unchanged"])
+
+	def test_compare_lists_the_employees_whose_closing_balances_differ(self):
+		self.last_year_allocation(self.senior, 8)  # the Base says 4.5
+		self.last_year_allocation(self.by_hr, 6)  # the Base says 6
+		before = {doctype: frappe.db.count(doctype) for doctype in ("Leave Allocation", "Leave Ledger Entry")}
+
+		report = leave_opening.compare(year=YEAR, dump_dir=self.dump())
+
+		self.assertEqual(
+			before,
+			{doctype: frappe.db.count(doctype) for doctype in ("Leave Allocation", "Leave Ledger Entry")},
+		)
+		self.assertIn(self.senior, report["differ_by_size"]["over 3"])
+		self.assertNotIn(self.by_hr, [e for ids in report["differ_by_size"].values() for e in ids])
+		self.assertIn(self.joiner, report["no_erp_allocation"])  # the Base has its row, ERP no allocation
+		self.assertIn(self.veteran, report["no_lark_balance"])
+		self.assertGreaterEqual(report["counts"]["erp_higher"], 1)
+		self.assertGreaterEqual(report["counts"]["equal"], 1)
+		with self.assertRaises(ValueError):
+			leave_opening.compare(year=YEAR)
+
 	def test_an_apply_opens_the_year_with_the_base_balance_carried_until_31_march(self):
 		hr = self.hr_allocation()
 		# ERP's own 2026 allocation says 8 days left: the Base's 4.5 is what carries.

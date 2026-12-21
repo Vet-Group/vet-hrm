@@ -111,3 +111,8 @@ def test_buckets_count_employees_and_days_by_size():
 		"5-10": {"employees": 1, "days": 7.0},
 		"10+": {"employees": 1, "days": 12.0},
 	}
+
+
+def test_difference_label_sorts_a_gap_in_days_into_its_size_class():
+	labels = [L.difference_label(gap) for gap in (0.25, 0.5, 0.75, 1, 2.5, 3.001, 40)]
+	assert labels == ["up to 0.5", "up to 0.5", "up to 1", "up to 1", "up to 3", "over 3", "over 3"]
