@@ -2,6 +2,7 @@
 
 import copy
 import json
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,6 +27,8 @@ A_OFFICIAL, A_PROBATION, B_ROW = (f"{F.HISTORY}:{r}" for r in ("recHistTA2", "re
 def make_structures() -> dict[str, str]:
 	"""A bare submitted Salary Structure per regime, named as the import looks for it."""
 	names = {}
+	# Not the latest verified period: a February-March row would repoint every salary row away from January's structure.
+	assert lark_pay_import._structure_day() == date(2027, 1, 1)
 	for regime in vn_payroll.STRUCTURES:
 		name = vn_payroll.structure_name(
 			regime, lark_pay_import._structure_day(), ABBR, vn_payroll.PAYROLL_REGION

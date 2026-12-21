@@ -14,6 +14,7 @@ from vet_hrm.tests import fake_payroll as fake
 JUNE = date(2026, 6, 30)
 DEC = date(2026, 12, 31)
 JAN = date(2027, 1, 31)
+MAR = date(2027, 3, 31)
 REVIEWED = P.VERIFIED_POLICIES  # before the fixture below replaces it
 
 
@@ -88,19 +89,39 @@ def test_a_policy_missing_a_fund_refuses_instead_of_crashing(monkeypatch):
 
 def test_january_2027_region_ii_is_verified_with_the_occupational_accident_rate_of_0_5_percent(monkeypatch):
 	monkeypatch.setattr(P, "VERIFIED_POLICIES", REVIEWED)
-	(entry,) = REVIEWED
+	entry = REVIEWED[0]
 	assert (entry["from"], entry["through"], tuple(entry["caps"])) == (date(2027, 1, 1), JAN, (2,))
 	assert P.rates(JAN, region=2)["BHTNLD_DN"] == 0.005
 	assert P.caps(JAN, region=2) == {"BHXH": 50_600_000, "BHYT": 50_600_000, "BHTN": 101_600_000}
 	assert "0.005" in P.formulas(JAN, region=2)["BHTNLD_DN"]
 
 
-def test_february_2027_uses_0_3_percent_and_is_not_verified(monkeypatch):
+def test_february_and_march_2027_region_ii_are_verified_with_the_occupational_accident_rate_of_0_3_percent(
+	monkeypatch,
+):
 	monkeypatch.setattr(P, "VERIFIED_POLICIES", REVIEWED)
-	feb = date(2027, 2, 28)
-	assert P.rules_on(feb)["employer"]["BHTNLD_DN"] == 0.003
-	assert P.policy(date(2027, 2, 1), feb, (2,))["rates"]["BHTNLD_DN"] == 0.003
-	for day, region in ((feb, 2), (date(2027, 2, 1), 2), (date(2028, 1, 31), 2), (JAN, 1)):
+	entry = REVIEWED[1]
+	assert (entry["from"], entry["through"], tuple(entry["caps"])) == (date(2027, 2, 1), MAR, (2,))
+	for day in (date(2027, 2, 1), date(2027, 2, 28), date(2027, 3, 1), MAR):
+		assert P.rates(day, region=2)["BHTNLD_DN"] == 0.003
+		assert P.caps(day, region=2) == {"BHXH": 50_600_000, "BHYT": 50_600_000, "BHTN": 101_600_000}
+		assert "0.003" in P.formulas(day, region=2)["BHTNLD_DN"]
+		assert P.period_start(day) == date(2027, 2, 1)
+
+
+def test_the_verified_months_end_where_the_reviewed_policies_end(monkeypatch):
+	monkeypatch.setattr(P, "VERIFIED_POLICIES", REVIEWED)
+	# 31/1 to 1/2 changes the occupational accident rate; 28/2 to 1/3 changes no figure; 31/3 to 1/4 leaves review.
+	assert P.rates(JAN, region=2)["BHTNLD_DN"] == 0.005
+	assert P.rates(date(2027, 2, 1), region=2)["BHTNLD_DN"] == 0.003
+	assert P.rates(date(2027, 2, 28), region=2) == P.rates(date(2027, 3, 1), region=2)
+	assert P.caps(date(2027, 2, 28), region=2) == P.caps(date(2027, 3, 1), region=2)
+	for day, region in (
+		(date(2027, 4, 1), 2),
+		(date(2028, 1, 31), 2),
+		(date(2027, 2, 1), 1),
+		(date(2027, 3, 1), 3),
+	):
 		with pytest.raises(P.UnverifiedPayrollPolicy):
 			P.formulas(day, region=region)
 

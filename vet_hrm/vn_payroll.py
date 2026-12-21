@@ -35,8 +35,8 @@ _EMPLOYER_RATES = {
 	"BHTN_DN": 0.01,  # Decree 374/2025/ND-CP Article 4 clause 2 (Law 74/2025/QH15 Article 33 clause 1 point b)
 	"KPCD_DN": 0.02,  # trade union levy: Law 50/2024/QH15 Article 29 clause 1 point b, kept by Law 97/2025/QH15
 }
-# Decree 424/2026/ND-CP Article 3 clause 1 and Article 8 clause 1: 0.3 % from 2027-02-01 through 2027-12-31, 0.5 % again
-# from 2028-01-01. The 0 % rate of newly founded businesses does not apply to an existing company.
+# Decree 424/2026/ND-CP Article 3 clause 1 points a and b, Article 8 clause 1: 0.3 % from 2027-02-01 through 2027-12-31,
+# 0.5 % again from 2028-01-01. The 0 % rate of newly founded businesses does not apply to an existing company.
 _EMPLOYER_RATES_2027 = {**_EMPLOYER_RATES, "BHTNLD_DN": 0.003}
 # The cap each contribution is taken on (fund of the cap below).
 CAP_OF = {
@@ -135,6 +135,7 @@ RULES = (
 	{
 		# Occupational accident fund 0.3 % (`_EMPLOYER_RATES_2027`); the other figures are those of 2027-01-01.
 		"from": date(2027, 2, 1),
+		# Decree 161/2026/ND-CP Article 3 clause 2 stays in force: no later base salary decree found on 2026-12-22.
 		"base_salary": 2_530_000,
 		"regional_minimum": {1: 5_700_000, 2: 5_080_000, 3: 4_450_000, 4: 4_040_000},
 		"employee": _EMPLOYEE_RATES,
@@ -177,10 +178,17 @@ def policy(rule_from: date, through: date, regions: tuple[int, ...]) -> dict:
 
 # Add a bounded, source-reviewed policy only after every required statutory input and the resident/contract and
 # uniform requirements are resolved; never promote a candidate just to unblock pay. An entry is a `policy(...)` call,
-# so its figures are the labelled ones above. Verified: January 2027, region II (primary sources read 2026-12-19).
-# February 2027 onward is not promoted: Laws 52/2026/QH16 and 53/2026/QH16 amend the social insurance and employment
-# laws from 2027-03-01; re-check them before approving any later month.
-VERIFIED_POLICIES = (policy(date(2027, 1, 1), date(2027, 1, 31), (2,)),)
+# so its figures are the labelled ones above. Verified: January 2027 and February-March 2027, region II (primary
+# sources read 2026-12-19 and 2026-12-22). One policy covers February and March because no figure changes on
+# 2027-03-01: Law 52/2026/QH16 Article 6 clause 1 and Law 53/2026/QH16 Article 2 clause 1 take effect that day, yet
+# neither touches a contribution rate, a cap, the base salary, the minimum wage or the income tax. Law 53 Article 1
+# clause 11 (Article 34 clause 3 of Law 41/2024/QH15) lets an employer agree to insure an employee who was unpaid for
+# 14 or more working days of a month; the slip keeps the default of `insured` (no insurance) and has no input for such
+# an agreement. April 2027 onward is not promoted.
+VERIFIED_POLICIES = (
+	policy(date(2027, 1, 1), date(2027, 1, 31), (2,)),
+	policy(date(2027, 2, 1), date(2027, 3, 31), (2,)),
+)
 # 2026 beside the Base (owner decision 2026-12-21): the rule rows above are in force by law (sources on each row), and the
 # slips of these months are drafts that post nothing. They count only inside `past_policies()`. One policy per rule
 # period; the first period has no cash lunch exemption cap (`vn_pit.RULES`, TODO-verify), so no lunch is exempt in it.
