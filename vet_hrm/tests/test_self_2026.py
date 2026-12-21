@@ -136,8 +136,10 @@ class TestSelf2026(RequestsCase):
 	def test_hr_keeps_its_own_access_and_staff_gain_none(self):
 		self.assertTrue(frappe.has_permission(mine.LARK_PAYSLIP, "read", user=HR))
 		self.assertTrue(frappe.has_permission(mine.WORKDAY, "read", user=HR))
-		names = frappe.get_list(mine.WORKDAY, filters={"month": MONTH}, pluck="employee", user=HR)
-		self.assertEqual({self.requester, self.other} & set(names), {self.requester, self.other})
+		self.assertEqual(workday.query_conditions(HR), "")
+		for employee in (self.requester, self.other):
+			doc = frappe.get_doc(mine.WORKDAY, f"{employee}-{MONTH}")
+			self.assertTrue(frappe.has_permission(doc=doc, ptype="read", user=HR))
 		self.assertFalse(frappe.has_permission(mine.LARK_PAYSLIP, "read", user=REQUESTER))
 		self.assertFalse(frappe.has_permission(mine.SALARY_SLIP, "read", user=REQUESTER))
 		# The new methods answer HR as a person too: HR's own data, never everyone's.
