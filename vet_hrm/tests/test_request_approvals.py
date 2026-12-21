@@ -410,7 +410,7 @@ class TestCarryOver(ApprovalCase):
 		self.assertEqual((second["created"], second["updated"], second["unchanged"]), (0, 0, 2))
 		self.assertEqual(frappe.db.count(REQUEST, {"lark_legacy_key": ["is", "set"]}), 2)
 
-		records[0]["fields"]["2M_Status"] = "Withdrawn"
+		records[0]["fields"]["2M_Status"] = "Recalled"
 		fake_lark_dump.write_dump(root / "dump", fake_lark_dump.TABLES | {F.REQUESTS: records})
 		third = run(str(dump), report, apply=1, confirm=frappe.local.site)
 		self.assertEqual((third["cancelled"], third["unchanged"]), (1, 1))
@@ -875,7 +875,8 @@ class TestCarriedLeave(ApprovalCase):
 		records = [
 			row("recLeaveT30", "2026-03-02"),
 			row("recLeaveT31", "2026-03-10", "Rejected"),
-			row("recLeaveT32", "2026-03-17", "Withdrawn"),
+			row("recLeaveT32", "2026-03-17", "Recalled"),
+			row("recLeaveT35", "2026-03-30", "Deleted"),
 			row("recLeaveT33", "2026-03-24", "Waiting"),
 			row("recLeaveT34", "2025-12-29"),  # ended before `since`
 		]
@@ -883,22 +884,24 @@ class TestCarriedLeave(ApprovalCase):
 		told = self.notices()
 		report = self.carry(records, **options)
 		self.assertEqual(self.notices(), told)  # a sync tells nobody: no bell, ToDo or e-mail
-		self.assertEqual((report["created"], report["from"]), (3, "2026-01-01"))
+		self.assertEqual((report["created"], report["from"]), (4, "2026-01-01"))
 		self.assertEqual(report["skipped"], {"undecided": ["recLeaveT33"]})
-		self.assertEqual(report["lark_states"], {"Approved": 2, "Rejected": 1, "Waiting": 1, "Withdrawn": 1})
 		self.assertEqual(
-			[self.carried(r).status for r in ("recLeaveT30", "recLeaveT31", "recLeaveT32")],
-			[rules.APPROVED, rules.REJECTED, rules.CANCELLED],
+			report["lark_states"], {"Approved": 2, "Rejected": 1, "Waiting": 1, "Recalled": 1, "Deleted": 1}
+		)
+		self.assertEqual(
+			[self.carried(r).status for r in ("recLeaveT30", "recLeaveT31", "recLeaveT32", "recLeaveT35")],
+			[rules.APPROVED, rules.REJECTED, rules.CANCELLED, rules.CANCELLED],
 		)
 		self.assertFalse(frappe.db.exists(REQUEST, {"lark_legacy_key": f"{F.REQUESTS}:recLeaveT34"}))
 		self.assertEqual(frappe.db.count("Leave Application", {"employee": self.requester}), 1)
 		self.assertEqual(self.ledger(), [-1])
 		self.assertFalse(self.carried("recLeaveT31").leave_application)
 
-		self.assertEqual(self.carry(records, **options)["unchanged"], 3)
-		records[0]["fields"]["2M_Status"] = "Withdrawn"
+		self.assertEqual(self.carry(records, **options)["unchanged"], 4)
+		records[0]["fields"]["2M_Status"] = "Recalled"
 		changed = self.carry(records, **options)
-		self.assertEqual((changed["updated"], changed["unchanged"]), (1, 2))
+		self.assertEqual((changed["updated"], changed["unchanged"]), (1, 3))
 		self.assertEqual(self.carried("recLeaveT30").status, rules.CANCELLED)
 		self.assertEqual(sum(self.ledger()), 0)
 
@@ -930,6 +933,22 @@ class TestCarriedLeave(ApprovalCase):
 				"Leave Ledger Entry", {"employee": self.requester, "leave_type": rules.ANNUAL_LEAVE}
 			)
 		)
+
+	def test_a_request_voids_the_punches_it_covers_only_when_it_pays_cong_and_leave_without_pay_never(self):
+		def record(record_id: str, day: int, kind: str, annual: bool = False) -> dict:
+			return fake.lark_request(
+				record_id, self.NUMBER, kind, f"2027-01-{day}T07:30", f"2027-01-{day}T16:30", annual=annual
+			)
+
+		records = [
+			record("recVoidT01", 11, "Ra ngoài trong giờ làm việc"),
+			record("recVoidT02", 12, rules.SHORT_LEAVE),  # annual leave not used: leave without pay
+			record("recVoidT03", 13, "Nghỉ Ốm đau (Bản thân)"),
+			record("recVoidT04", 14, rules.SHORT_LEAVE, annual=True),
+		]
+		self.assertEqual(self.carry(records)["created"], 4)
+		voids = {row["date"].day: row["voids_punch"] for row in api.month_requests(self.requester, "2027-01")}
+		self.assertEqual(voids, {11: 1, 12: 0, 13: 0, 14: 1})
 
 	def test_a_leave_over_a_saturday_deducts_the_saturday_as_a_half_day(self):
 		week = self.annual("recLeaveT11", "2027-01-11T07:30", "2027-01-16T16:30", kind=rules.OVER_3_DAYS)

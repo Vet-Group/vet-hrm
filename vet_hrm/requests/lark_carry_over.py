@@ -17,7 +17,7 @@ half day), linked to the carried request as its approval and submitted, so the h
 Saturday is a half workday: a full-day leave takes the first Saturday of its range as the half day of its morning (hrms
 holds one half day per leave, so each further Saturday of a range deducts a whole day). When the Lark dates or type
 change, that Leave Application is cancelled (its ledger entry reverses) and a new one is submitted. The same Lark record
-withdrawn, rejected or moved wholly before 2027 cancels the Leave Application and the carried request; a carried
+recalled, deleted, rejected or moved wholly before 2027 cancels the Leave Application and the carried request; a carried
 request whose record is not in the dump at all is left as it is and listed under `missing_from_dump`, so a short or
 older dump never cancels leave. A record whose Leave Application hrms refuses is skipped whole: `insufficient_balance`
 for a Leave Type that may not go negative, `leave_refused` for any other refusal (an afternoon half day on a Saturday,
@@ -28,7 +28,7 @@ A Lark half-day, short or long leave request whose "use annual leave" cell is No
 as the leave-without-pay request type and Leave Type, never deducted from annual leave.
 
 Run it for the leave year in progress with `"since": "2026-01", "all_states": 1`: every row that reaches a day of
-2026 or later is carried, the rejected and the withdrawn ones too (status as in the Base; a row still open in the
+2026 or later is carried, the rejected, recalled and deleted ones too (status as in the Base; a row still open in the
 Base waits, listed as `undecided`), and the leave days deduct from the 2026 allocation through Leave Applications
 (the Lark import then runs with `leave_used` = `leave_applications`, so the days are not reduced twice). The Lark
 import runs first: a Leave Application needs its allocation. Keep one `since` for a site: a run with a later `since`
@@ -89,7 +89,7 @@ def run(
 ) -> dict:
 	"""Create or update one carried request per approved table-37 row that reaches a day of `since` (a month,
 	"YYYY-MM") or later, with its submitted Leave Application for a leave type; a carried request whose Lark row is no
-	longer approved, or now lies wholly before `since`, is cancelled. With `all_states` a rejected or withdrawn row is
+	longer approved, or now lies wholly before `since`, is cancelled. With `all_states` a rejected, recalled or deleted row is
 	carried with that status too and a row still open in the Base is listed as `undecided`. A row ERP refuses is
 	skipped and listed. Returns the counts written to `report_path`."""
 	with quiet():  # submitting a Leave Application would tell its employee and approvers

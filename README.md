@@ -150,7 +150,7 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
   create structures automatically. Submitted structures are left untouched.
 - After statutory and business-policy review, `payroll_structure.make_structures(company, day, region)` creates the
   two date-and-region-specific structures. Existing structure formulas must match that period and region, and
-  incompatible component flags cause refusal rather than silently changing HR configuration. It currently works for January 2027 and region II only (the one entry of `VERIFIED_POLICIES`). Component accounts remain accounting's.
+  incompatible component flags cause refusal rather than silently changing HR configuration. It works for the verified policies only: January 2027, and February-March 2027 (`VERIFIED_POLICIES`), region II. Component accounts remain accounting's.
 - Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
   Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
   region must also reach every draft before validation**. The field default `PAYROLL_REGION` supplies it.
@@ -176,12 +176,18 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 
 ### Outstanding payroll requirements (release blockers, not dropped scope)
 
-- Insurance rates, caps, base salary and the regional minimum wages are read in primary sources for January 2027,
-  region II, and that one policy is verified (`vn_payroll.policy(date(2027, 1, 1), date(2027, 1, 31), (2,))`). From
-  2027-02-01 the occupational accident fund is 0.3 % (Decree 424/2026/ND-CP, until 2027-12-31, then 0.5 % again); that
-  period has its own `RULES` row and is **not** promoted, and a policy cannot span two rule rows. Laws 52/2026/QH16 and
-  53/2026/QH16 amend the social insurance and employment laws from 2027-03-01: re-check them before approving any month
-  from then. The 2028 base salary and minimum wages are unknown. Map the actual work location to a region.
+- Insurance rates, caps, base salary and the regional minimum wages are read in primary sources for January 2027 and
+  for February-March 2027, region II, and those two policies are verified (`vn_payroll.VERIFIED_POLICIES`). From
+  2027-02-01 the occupational accident fund is 0.3 % (Decree 424/2026/ND-CP Article 3 clause 1, until 2027-12-31, then
+  0.5 % again); that period has its own `RULES` row, so January and February-March are two policies. Laws 52/2026/QH16
+  and 53/2026/QH16 take effect on 2027-03-01 and change no rate, cap, wage or tax figure, so March shares the February
+  policy; Law 53 lets an employer agree to insure an employee unpaid for 14 or more working days of a month (Article 34
+  clause 3 of the Law on Social Insurance), which the slip has no input for. April 2027 onward is not verified. The 2028
+  base salary and minimum wages are unknown. Map the actual work location to a region.
+- A February or March slip is computed on a structure of its own rule period (`VET Chinh thuc 2027-02 R2 - <company
+  abbr>` and its `VET Khong HD 10%` twin). Before that run, roll the company to the period with
+  `vet_hrm.period_rollover.run` (structures and one assignment per employee from 2027-02-01, see "Rolling payroll to a
+  later verified period"); a slip on January's structure is refused.
 - Union member fee is not deducted until VET sets up a union in 2027. Then it is 0.5 % of the social insurance
   salary, at most 10 % of the base salary (Decision 61/QD-TLD, from 2025-07-01, trade-union members of private companies).
 - Design 5.6 requires resident status and contract-duration routing. The existing stage helper is provisional and
@@ -255,8 +261,8 @@ sends no notification, ToDo, share or e-mail. Run it after the nightly dump, bef
 ### Pay import (salary history, bank accounts, closed payslip months)
 
 `vet_hrm/lark_pay_import.py` reads a second dump, the pay dump, and writes: one submitted Salary Structure Assignment
-per Lark salary-history row (key `custom_lark_legacy_key`, structure of the stage's regime for the latest verified
-rule period, `from_date` of the row), the VietQR code of each Vietnamese bank (`Bank.custom_vietqr_code`), the account
+per Lark salary-history row (key `custom_lark_legacy_key`, structure of the stage's regime for the verified rule
+period of the row's date (January 2027 for earlier dates), `from_date` of the row), the VietQR code of each Vietnamese bank (`Bank.custom_vietqr_code`), the account
 of each employee on the HR-only `VET Employee Bank` (Employee `bank_ac_no` and `iban` stay empty), and one
 `VET Lark Payslip` per employee and closed month from 2025-07 to config `payslips_through` (`YYYY-MM`; none when it is
 absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no GL, never edited.
@@ -268,12 +274,41 @@ absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no G
    `bench --site <site> execute vet_hrm.lark_pay_import.run --kwargs '{"dump_dir": "<profile dump>", "pay_dir": "<pay dump>", "config": "<config.json>", "report_path": "<report.json>"}'`
    The config is the profile import's plus `payslips_through`. An apply needs everything the profile import needs, site
    config `vet_hrm_pay_import_allowed`, an access inventory of the same day (`vet_hrm.access.inventory` clean), the
-   structures of the company for the latest verified period, and two dumps less than 6 hours apart.
+   structures of the company for the first verified period, and two dumps less than 6 hours apart.
 3. Re-runs change nothing; a changed row amends its assignment (cancel and make again); a row deleted in Lark cancels
    it, unless a Salary Slip exists since its date. Two rows of one employee and day are reported and none is written
    (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never
    rewritten. The report and every message hold counts, record keys and field names only, never an amount, a name or an
    account number. Left out: the OT piece rates (37.6) and the exchange rates.
+
+### Rolling payroll to a later verified period (`vet_hrm.period_rollover`)
+
+A slip is refused unless its salary structure carries its own rule period's formulas, so each verified period after
+the first (January 2027) needs its structures and, per employee, an assignment from the period's first day. The pay
+import points rows dated in a verified period at that period's structure (a date after the last verified period waits:
+`structure_missing`), and this command makes everything else:
+
+- the two structures of the period (`payroll_structure.make_structures`, only what is missing);
+- per active employee of the company with no assignment starting on the period's first day, one assignment from that
+  day, copying the pay values and the cost-center split of the assignment in force the day before (nothing is typed)
+  onto the same regime's structure of the period. Its Lark key is `rollover:<date>:<employee>`; when its source row is
+  amended later (a pay import), run the command again and it makes the assignment again from the source, unless a
+  Salary Slip exists since its start (`slip_since_start`). A real Lark row of that same day replaces it on the next pay
+  import;
+- an assignment starting inside the period on another period's structure (a Lark row the import made earlier) is
+  cancelled and made again on the period's structure, its Lark key moving with it; with a Salary Slip since its
+  start it stays and is listed (`slip_since_start`).
+
+It refuses a start that is not the first day of a verified period after the first, an employee whose structure is not
+a VET one (listed as `other_structure`), and any apply without `confirm` equal to the site name, site config
+`vet_hrm_pay_import_allowed`, the company in `vet_hrm_payroll_companies` and an access inventory of the same day. A
+dry run (the default) writes nothing; the report holds counts and employee ids, never an amount. A second apply changes
+nothing.
+
+```
+bench --site <site> execute vet_hrm.period_rollover.run --kwargs '{"company": "<company>", "period_start": "2027-02-01"}'
+bench --site <site> execute vet_hrm.period_rollover.run --kwargs '{"company": "<company>", "period_start": "2027-02-01", "apply": 1, "confirm": "<site>"}'
+```
 
 ### Payroll rehearsal of 2026 (ERP beside the closed Lark months)
 
@@ -490,14 +525,18 @@ and dates.
 Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
 
 - `month_requests(employee, month)`: dictionaries with `date`, `session`, `type`, `counts_as_workday`, `voids_punch`,
-  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime.
+  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime. As
+  in the Base (35.W1.1) a row voids the punches it covers only when it pays công: the go-out and assigned-work requests
+  pay their half day in place of the punches, while sick, social-insurance, unpaid and suspension leave void nothing.
+  The Sunday công HR types on a business trip (`sunday_cong`) is not a workday credit: the Base pays it in money, and
+  the payroll line for it is not built yet.
 - `month_overtime(employee, month)`: tuples `(date, day_minutes, night_minutes, day_type)`; night is 22:00–06:00,
   day types are `NL` (public holiday), `CN` (Sunday), `NT` (other). The start date owns an overnight span.
 - `month_advances(employee, month)`: approved advance names, never amounts.
 
 Until the cutover ERP can also run the year in progress from the Base (the Base stays the source and staff keep filing
 there until 31/12): `requests.lark_carry_over.run` with `since="2026-01", all_states=1` carries every table-37 row that
-reaches 2026, rejected and withdrawn ones with that status, a row still open in the Base listed as `undecided`, and each
+reaches 2026, rejected ones and recalled, deleted, canceled or terminated ones (cancelled in ERP) with that status, a row still open in the Base listed as `undecided`, and each
 approved leave becomes a submitted Leave Application against the 2026 allocation. The nightly order is the Lark import
 with `leave_used` = `leave_applications` (the allocation, no Leave Adjustment of the used days), then this carry;
 the report counts the rows by Base status (`lark_states`), so a status the mapping misses shows up. Keep the same
@@ -513,7 +552,7 @@ import run is counted by the next night's run. `leave_opening.compare` then show
 At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
 It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
 February included; a request that ended before 2027-01-01 stays in the Base. It does not call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
-unchanged records; a carried record withdrawn or rejected in Lark (the same record, still in the dump) becomes
+unchanged records; a carried record recalled, deleted, canceled, terminated or rejected in Lark (the same record, still in the dump) becomes
 Cancelled, while one missing from the dump is left as it is and listed as `missing_from_dump`. A dump is refused when a
 table holds another number of records than `_meta.json` says (a short copy) or no employee at all. A row ERP refuses
 is listed with its Lark record id under `skipped` (`request_refused`, `missing_dates`) and the rest is carried, in a
@@ -523,7 +562,7 @@ unmapped employee codes before payroll. The dump must use the current allow-list
 ERP opens with the closing 2026 leave balance, so ERP deducts the carried January leave: a carried request of a leave
 type gets a Leave Application from January 1 (same Leave Type, end and half day), linked to it as its approval and
 submitted to the leave ledger. A rerun leaves it as it is; a date or type change in Lark cancels it (the ledger entry
-reverses) and submits a new one; a withdrawn, rejected or deleted Lark row cancels it and the carried request. A
+reverses) and submits a new one; a recalled, deleted, rejected or otherwise cancelled Lark row cancels it and the carried request. A
 record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
 not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
 overlap; HR files it in ERP). A Lark half-day, short or long leave whose "use annual leave" cell is No is leave without pay: it is carried as the
@@ -614,18 +653,28 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
 
 Where the app differs from the Base on purpose:
 
-- `missed_time_rule` = Proportional (default): a matrix row flagged `deducts_beyond_missed_time` (late or early without
-  excuse, a forgotten punch on a worked day, an arrival in the 08:01-09:30 or 13:31-15:00 window) takes more công than
-  the time missed, which the Labour Code (Article 127) does not allow in place of discipline. Such a session is paid
-  for the time between its earliest and its latest valid punch inside it, and a schedule boundary never stands in for a
-  missing punch; a session with one punch gets the Base forgotten-punch score for the first `forgot_out_tolerance`
-  such sessions of the month and nothing beyond them, unless an approved explanation request (it voids the punches of
-  the session and pays its own công) covers it; with an annual-leave excuse the missed time is paid as leave. "Base matrix" restores the Base scores and is set only once HR and the owner sign the
-  matrix.
+- `missed_time_rule` = Base matrix (default; the owner signed it on 2026-12-22, decision D1, which closes question H2
+  of the design note): the Base scores as the Lark Base paid them. A first arrival after the grace (08:00 in the
+  morning, 13:30 in the afternoon) and before the check-out window (09:30, 15:00) earns the session nothing, even
+  with an approved late request; a late or early session with an approved request earns 0.25, with annual leave 0.5;
+  a first arrival without a check-out earns 0.4 (0.15 when late with a request) for the first `forgot_out_tolerance`
+  such sessions of the month and 0.25 after. The patch `base_matrix_default` switches the sites seeded under the old
+  default, whose morning check-out window opened at 10:00 (the Base's is 09:30 from 2026-11-01; the second schedule
+  version of 2026-11-25 goes). "Proportional" stays a choice for HR and the owner: a matrix row flagged
+  `deducts_beyond_missed_time` (late or early without excuse, a forgotten punch on a worked day, an arrival in the
+  no-credit window) then pays the time between the session's earliest and latest valid punch, since the Labour Code
+  (Article 127) does not allow taking more công than the time missed in place of discipline; the money-affecting
+  values the owner may still change (D8: early leave without a request 0.25, a forgotten check-out with a request
+  0.15) are one constant each in `attendance/base_rules.py`.
+- The portal card says so plainly when a punch would fall in the no-credit window (after the last arrival of the
+  session): the session no longer earns công, whatever late request is filed; an approved explanation request is
+  what pays it. The button keeps the label of the engine's reading of the time.
+- Decision D4 (owner, 2026-12-22): three approved deviations from the Base stay. Request công comes per day, so a
+  request over several days no longer adds its whole công to each day; holiday công is counted per date in its own
+  month; a holiday inside a leave takes no leave day (the Base takes it).
 - A punch on a public holiday earns nothing (the Base needed HR to tick it). Holiday credit counts each holiday date in
   its own month, never a Sunday (a Sunday holiday gets a compensatory day in the Holiday List), and only dates the
   person was employed; a Saturday holiday counts 0.5 from 2026-11-01.
-- Request công comes per day, so a request over several days no longer adds its whole công to each day.
 - Only a check-in the employee made themselves (`custom_vet_source` = self) at a certified location earns công; a
   punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
   Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch

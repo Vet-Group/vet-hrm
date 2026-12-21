@@ -70,7 +70,7 @@
    "precision": "3"
   },
   {
-   "description": "Dòng trừ công nhiều hơn thời gian thực thiếu. Khi cài đặt chọn Proportional, buổi này tính theo thời gian làm thực tế.",
+   "description": "Dòng trừ công nhiều hơn thời gian thực thiếu. Chỉ khi cài đặt chọn Proportional, buổi này tính theo thời gian làm thực tế; mặc định (Base matrix) giữ điểm của ma trận.",
    "fieldname": "deducts_beyond_missed_time",
    "fieldtype": "Check",
    "label": "Trừ quá thời gian thiếu"

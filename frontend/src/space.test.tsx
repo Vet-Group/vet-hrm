@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseAppSpace } from '@vet/ui'
 import { HR_FEATURE, HR_OPS_FEATURE, HR_SELF_FEATURE } from './lib/hr-api'
 import HrSpace from './space'
@@ -21,6 +21,9 @@ vi.mock('./routes/hr/request-form', () => ({ HrRequestForm: ({ onBehalf }: { onB
 vi.mock('./routes/hr/request-detail', () => ({ HrRequestDetail: () => <h1>screen request</h1> }))
 vi.mock('./routes/hr/leave-to-submit', () => ({ HrLeaveToSubmit: () => <h1>screen leave to submit</h1> }))
 
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn() // jsdom has no layout; the tab strip of the portal scrolls its active tab into view
+})
 afterEach(cleanup)
 
 /** The space as the shell mounts it: at `/hr/*`, inside the Workspace's own routes. */
@@ -37,7 +40,13 @@ function open(path: string) {
 
 describe('the data of the space', () => {
   it('is a space the shell reads', () => {
-    expect(parseAppSpace({ app: 'vet_hrm', ...SPACE })).toEqual({ app: 'vet_hrm', ...SPACE })
+    // `parseAppSpace` of this `@vet/ui` keeps only the screen keys it knows, so `phoneTab` (read by the shell from the raw JSON) is left out.
+    const known = { ...SPACE, sub: SPACE.sub.map(({ id, label, path, features }) => ({ id, label, path, features })) }
+    expect(parseAppSpace({ app: 'vet_hrm', ...SPACE })).toEqual({ app: 'vet_hrm', ...known })
+  })
+
+  it('puts the check-in on the phone bottom bar and nothing else', () => {
+    expect(SPACE.sub.filter((screen) => 'phoneTab' in screen).map((screen) => [screen.id, screen.phoneTab])).toEqual([['hr-my-home', { icon: 'clock' }]])
   })
 
   // The rules of vet_erp.vet_workspace.app_spaces, which leaves out a space that breaks one of them.

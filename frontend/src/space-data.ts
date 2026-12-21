@@ -1,4 +1,7 @@
-import type { AppSpaceData } from '@vet/ui'
+import type { AppSpaceData, SpaceScreenData } from '@vet/ui'
+
+// `@vet/ui`'s SpaceScreenData has no `phoneTab` yet: the shell reads it from the raw session JSON (erp#1612).
+type Screen = SpaceScreenData & { phoneTab?: { icon: string } }
 
 /**
  * The data of the HR space (ADR-14), written by `npm run build` to `vet_hrm/public/workspace/space.json` and read by
@@ -15,7 +18,7 @@ export const SPACE = {
   order: 30,
   sub: [
     // A person's own entries first, then HR's.
-    { id: 'hr-my-home', label: 'Chấm công', path: '/hr/my/home', features: ['hr.self'] },
+    { id: 'hr-my-home', label: 'Chấm công', path: '/hr/my/home', features: ['hr.self'], phoneTab: { icon: 'clock' } },
     { id: 'hr-my-days', label: 'Công của tôi', path: '/hr/my/cong', features: ['hr.self'] },
     { id: 'hr-my-requests', label: 'Đơn từ của tôi', path: '/hr/my/requests', features: ['hr.self'] },
     { id: 'hr-my-leave', label: 'Phép năm', path: '/hr/my/leave', features: ['hr.self'] },
@@ -26,4 +29,4 @@ export const SPACE = {
     { id: 'hr-employees', label: 'Nhân viên', path: '/hr/employees', features: ['hr.page'] },
     { id: 'hr-settings', label: 'Cài đặt', path: '/hr/settings', features: ['hr.ops'] },
   ],
-} satisfies Omit<AppSpaceData, 'app'>
+} satisfies Omit<AppSpaceData, 'app' | 'sub'> & { sub: Screen[] }

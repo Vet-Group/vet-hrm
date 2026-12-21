@@ -7,10 +7,11 @@ from unittest.mock import patch
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.tests import IntegrationTestCase
-from frappe.utils import now_datetime
+from frappe.utils import getdate, now_datetime
 
 from vet_hrm.attendance import base_rules, engine, workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
+from vet_hrm.patches import base_matrix_default
 from vet_hrm.tests.test_lark_import import COMPANY, ensure_company, make_user
 
 MONTH = "2027-01"
@@ -111,13 +112,61 @@ class TestWorkday(IntegrationTestCase):
 	def record(self, employee: str):
 		return frappe.get_doc(workday.DOCTYPE, {"employee": employee, "month": MONTH})
 
-	def test_the_base_rules_are_seeded_once_with_the_lawful_default(self):
+	def test_the_base_rules_are_seeded_once_with_the_base_matrix_as_the_default(self):
 		workday.install()
 		rules = workday.settings()
 		self.assertEqual(rules.schedule, base_rules.SCHEDULE)
 		self.assertEqual(rules.scores, base_rules.SCORES)
-		self.assertEqual(rules.missed_time_rule, engine.PROPORTIONAL)
+		self.assertEqual(rules.missed_time_rule, engine.BASE_MATRIX)
 		self.assertEqual((rules.forgot_out_tolerance, rules.saturday_day_cap), (2, 0.5))
+
+	def seed_as_before_the_base_matrix_default(self, edit_later_version: bool = False):
+		"""The settings of a site seeded by the old code: the lawful rule, a morning check-out window from 10:00 and a
+		second schedule version from 2026-11-25."""
+		doc = frappe.get_single(workday.SETTINGS)
+		doc.missed_time_rule = engine.PROPORTIONAL
+		current = [r for r in doc.schedule_rules if getdate(r.effective_from) == base_rules.V2]
+		for row in current:
+			doc.append(
+				"schedule_rules",
+				{"effective_from": base_matrix_default.OLD_SEED_VERSION}
+				| {field: row.get(field) for field in base_matrix_default.FIELDS},
+			)
+		for row in current:
+			if (row.session, row.check_type) == (engine.MORNING, engine.OUT):
+				row.grace_hour = base_matrix_default.OLD_SEED_GRACE
+		if edit_later_version:
+			later = [
+				r
+				for r in doc.schedule_rules
+				if getdate(r.effective_from) == base_matrix_default.OLD_SEED_VERSION
+			]
+			later[0].session_cong = 0.4
+		doc.save(ignore_permissions=True)
+
+	def test_the_patch_moves_a_site_seeded_with_the_old_defaults_to_the_base(self):
+		self.seed_as_before_the_base_matrix_default()
+		base_matrix_default.execute()
+		rules = workday.settings()
+		self.assertEqual(rules.missed_time_rule, engine.BASE_MATRIX)
+		self.assertEqual(set(rules.schedule), set(base_rules.SCHEDULE))
+		self.assertEqual(len(rules.schedule), len(base_rules.SCHEDULE))
+		modified = frappe.get_single(workday.SETTINGS).modified
+		base_matrix_default.execute()  # a second run changes nothing
+		self.assertEqual(frappe.get_single(workday.SETTINGS).modified, modified)
+
+	def test_the_patch_keeps_a_schedule_version_hr_edited(self):
+		self.seed_as_before_the_base_matrix_default(edit_later_version=True)
+		base_matrix_default.execute()
+		versions = {rule.effective_from for rule in workday.settings().schedule}
+		self.assertIn(base_matrix_default.OLD_SEED_VERSION, versions)
+		self.assertEqual(workday.settings().missed_time_rule, engine.BASE_MATRIX)
+		morning_out = next(
+			r
+			for r in workday.settings().schedule
+			if (r.effective_from, r.session, r.check) == (base_rules.V2, engine.MORNING, engine.OUT)
+		)
+		self.assertEqual(morning_out.grace, base_rules.MORNING_CHECKOUT_FROM)
 
 	def test_recompute_builds_the_month_and_a_second_run_changes_nothing(self):
 		for moment in (

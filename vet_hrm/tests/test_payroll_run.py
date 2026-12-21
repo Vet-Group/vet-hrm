@@ -416,7 +416,7 @@ class TestPayrollRun(IntegrationTestCase):
 
 	def test_a_month_without_a_reviewed_policy_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):
-			self._month("2027-02")
+			self._month("2027-04")
 		self._month()
 		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
 			with self.assertRaises(frappe.ValidationError) as caught:

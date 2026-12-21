@@ -112,8 +112,9 @@ def test_the_hourly_wage_is_an_exact_fraction_rounded_once_at_the_end():
 
 
 def test_only_a_month_with_a_reviewed_policy_runs():
-	month.require_verified("2027-01")
-	for refused in ("2027-02", "2026-12", "2028-01"):
+	for allowed in ("2027-01", "2027-02", "2027-03"):
+		month.require_verified(allowed)
+	for refused in ("2026-12", "2027-04", "2028-01"):
 		with pytest.raises(vn_payroll.UnverifiedPayrollPolicy, match=refused):
 			month.require_verified(refused)
 

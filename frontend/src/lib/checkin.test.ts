@@ -4,7 +4,7 @@ import { clockText, dayText, distanceMeters, parseStamp, punchBlock, type Place 
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
 const NOW = parseStamp('2027-01-04 09:30:00')
-const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
+const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', no_credit: null, refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
 const inside: Place = { state: 'ready', lat: 1.0003, lng: 100, distance_m: 33, read_at: 0 }
 const block = (over: { employee?: boolean; checkin?: PortalCheckin; place?: Place; busy?: boolean } = {}) =>
   punchBlock({ employee: true, checkin: checkin(), place: inside, now: NOW, busy: false, ...over })

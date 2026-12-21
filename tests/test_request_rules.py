@@ -88,14 +88,9 @@ def test_request_days_half_session_type_credit_and_not_counted():
 
 
 def test_request_days_overrides_and_month_clip():
-	# Thu 2027-01-28 to Tue 02-02: workdays 28, 29, 30, Feb 1, 2 (Sunday 31 aside); HR typed 4 for all and 1 Sunday.
-	rows = R.request_days(D(2027, 1, 28), D(2027, 2, 2), "2027-01", None, True, None, set(), 4, 1)
-	assert rows == [
-		(D(2027, 1, 28), 0.8),
-		(D(2027, 1, 29), 0.8),
-		(D(2027, 1, 30), 0.8),
-		(D(2027, 1, 31), 1.0),
-	]
+	# Thu 2027-01-28 to Tue 02-02: workdays 28, 29, 30, Feb 1, 2 (Sunday 31 aside, never a workday credit); HR typed 4.
+	rows = R.request_days(D(2027, 1, 28), D(2027, 2, 2), "2027-01", None, True, None, set(), 4)
+	assert rows == [(D(2027, 1, 28), 0.8), (D(2027, 1, 29), 0.8), (D(2027, 1, 30), 0.8)]
 	assert [
 		d for d, _ in R.request_days(D(2027, 1, 28), D(2027, 2, 2), "2027-02", None, True, None, set())
 	] == [
@@ -197,9 +192,9 @@ def test_a_type_covers_leave_up_to_its_limit_only():
 	assert set(R.MAX_LEAVE_DAYS) <= {kind["request_type"] for kind in R.REQUEST_TYPES}
 
 
-# One Monday of schedule V2 under the lawful rule: only the morning is worked (arrival 07:45, leave 11:35) and a
+# One Monday of schedule V2: only the morning is worked (arrival 07:45, leave 11:35) and a
 # late-arrival request covers it. The request must not add a credit on top of what the engine pays the session.
-def _day_with_late_request(session, uses_annual_leave):
+def _day_with_late_request(session, uses_annual_leave, rule=E.BASE_MATRIX):
 	monday = D(2027, 1, 18)
 	counts = R.earns_cong("Đi trễ", False, uses_annual_leave)
 	rows = R.request_days(monday, monday, "2027-01", session, counts, None, set())
@@ -210,7 +205,7 @@ def _day_with_late_request(session, uses_annual_leave):
 		for day, cong in rows
 	]
 	punches = [E.Punch(datetime(2027, 1, 18, hour, minute)) for hour, minute in ((7, 45), (11, 35))]
-	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES, missed_time_rule=rule)
 	return E.compute(punches, requests, [], settings).days[0]
 
 
@@ -221,8 +216,14 @@ def test_a_late_request_with_annual_leave_pays_the_missed_time_once(session):
 
 
 @pytest.mark.parametrize("session", [R.MORNING, R.FULL_DAY])
-def test_a_late_request_without_annual_leave_keeps_the_proportional_pay(session):
+def test_a_late_request_without_annual_leave_pays_a_quarter_under_the_base_matrix(session):
 	day = _day_with_late_request(session, uses_annual_leave=False)
+	assert (day.morning, day.request_cong, day.final) == (0.25, 0.0, 0.25)
+
+
+@pytest.mark.parametrize("session", [R.MORNING, R.FULL_DAY])
+def test_a_late_request_without_annual_leave_keeps_the_proportional_pay_when_hr_chooses_it(session):
+	day = _day_with_late_request(session, uses_annual_leave=False, rule=E.PROPORTIONAL)
 	assert (day.morning, day.request_cong, day.final) == (0.469, 0.0, 0.469)
 
 
@@ -243,4 +244,67 @@ def test_a_filed_request_spans_a_year_at_most():
 
 
 def test_the_decided_states_of_the_base_take_their_erp_status():
-	assert R.LARK_STATES == {"Approved": R.APPROVED, "Rejected": R.REJECTED, "Withdrawn": R.CANCELLED}
+	assert R.LARK_STATES == {
+		"Approved": R.APPROVED,
+		"Rejected": R.REJECTED,
+		"Recalled": R.CANCELLED,
+		"Deleted": R.CANCELLED,
+		"Canceled": R.CANCELLED,
+		"Terminated": R.CANCELLED,
+	}
+
+
+GO_OUT, ASSIGNED = "Ra ngoài trong giờ làm việc", "Làm việc theo phân công của cấp trên"
+
+
+@pytest.mark.parametrize("label", [GO_OUT, ASSIGNED])
+def test_a_go_out_or_assigned_work_request_pays_its_half_day_in_place_of_the_punches(label):
+	kind = next(k for k in R.REQUEST_TYPES if k["request_type"] == label)
+	assert (kind["voids_punch"], kind["counts_as_workday"], kind["cong_per_shift"]) == (1, 1, 0.5)
+	monday = D(2027, 1, 18)
+	earns = R.earns_cong(label, kind["counts_as_workday"], False)
+	requests = [
+		E.RequestDay(day, R.AFTERNOON, label, cong > 0, bool(kind["voids_punch"]) and cong > 0, False, cong)
+		for day, cong in R.request_days(
+			monday, monday, "2027-01", R.AFTERNOON, earns, kind["cong_per_shift"], set()
+		)
+	]
+	punches = [E.Punch(datetime(2027, 1, 18, hour, minute)) for hour, minute in ((13, 0), (16, 35))]
+	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+	day = E.compute(punches, requests, [], settings).days[0]
+	assert (day.afternoon, day.request_cong, day.final) == (0, 0.5, 0.5)
+
+
+def test_the_types_that_pay_nothing_or_are_paid_by_insurance_void_no_punch():
+	by_label = {k["request_type"]: k for k in R.REQUEST_TYPES}
+	for label in (R.UNPAID_LEAVE, "Nghỉ Ốm đau (Bản thân)", "Tăng ca", "Đi trễ", "Về sớm"):
+		assert not by_label[label]["counts_as_workday"], label
+	for label in ("Đi trễ", "Về sớm", "Tăng ca"):
+		assert not by_label[label]["voids_punch"], label
+
+
+def test_a_recalled_or_deleted_lark_request_is_cancelled_not_left_undecided():
+	for state in ("Recalled", "Deleted", "Canceled", "Terminated"):
+		assert R.LARK_STATES[state] == R.CANCELLED
+	assert "Withdrawn" not in R.LARK_STATES
+	assert "Under Review" not in R.LARK_STATES  # still waiting in the Base
+
+
+@pytest.mark.parametrize("session", [R.FULL_DAY, None])
+def test_a_whole_day_go_out_request_pays_half_a_day_as_the_base_does(session):
+	"""The Base gives 0.5 for these requests whatever the session (LN05, LN37); asked of the owner whether a whole-day
+	one should pay a half day per session instead."""
+	kind = next(k for k in R.REQUEST_TYPES if k["request_type"] == GO_OUT)
+	monday = D(2027, 1, 18)
+	requests = [
+		E.RequestDay(day, session, GO_OUT, cong > 0, cong > 0, False, cong)
+		for day, cong in R.request_days(
+			monday, monday, "2027-01", session, True, kind["cong_per_shift"], set()
+		)
+	]
+	punches = [
+		E.Punch(datetime(2027, 1, 18, hour, minute))
+		for hour, minute in ((7, 20), (11, 35), (13, 0), (16, 35))
+	]
+	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+	assert E.compute(punches, requests, [], settings).days[0].final == 0.5

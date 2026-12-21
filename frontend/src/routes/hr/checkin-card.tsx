@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, ErrorNotice, Notice, useMutation, type UiError } from '@vet/ui'
 import { clockText, dayText, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
-import type { PortalCheckin, PortalHome, PunchAnswer } from '../../types/hr'
+import type { NoCreditWindow, PortalCheckin, PortalHome, PunchAnswer } from '../../types/hr'
 
 /** A position read this recently is the one a punch sends; an older one is read again first. */
 const FRESH_MS = 30_000
@@ -11,6 +11,7 @@ const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
   on_time: 'Đúng giờ',
   late: 'Đi trễ',
   early: 'Về sớm',
+  no_credit: 'Lần chấm này không tính công',
   wrong_location: 'Sai vị trí',
 }
 
@@ -133,6 +134,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
               </Box>
             ) : null}
             {ready && checkin ? <PlaceRow checkin={checkin} place={place} onRead={read} /> : null}
+            {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : null}
             <Button
               variant="primary"
               className="h-16 w-full text-[16px]"
@@ -153,6 +155,16 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
         )
       }}
     </ServerClock>
+  )
+}
+
+/** Said before the punch, whenever the server's time is past the last arrival of a session and before its check-out window. */
+function NoCreditNotice({ limits }: { limits: NoCreditWindow }) {
+  return (
+    <Notice tone="warn" title={`Buổi ${limits.session.toLowerCase()} này không còn được tính công`}>
+      Đã quá {limits.last_in}, hạn chấm công vào của buổi. Lần chấm công lúc này vẫn được ghi lại nhưng buổi này không có công, kể cả khi đã có đơn đi
+      trễ. Từ {limits.out_from} lần chấm được tính là chấm công ra. Nếu bạn đã làm việc, hãy nộp đơn Giải trình công.
+    </Notice>
   )
 }
 
@@ -180,7 +192,7 @@ function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: P
 
 function Feedback({ answer }: { answer: PunchAnswer }) {
   const verdict = answer.verdict ? VERDICT_LABEL[answer.verdict] : null
-  const tone = !answer.location_ok || answer.verdict === 'late' || answer.verdict === 'early' || answer.verdict === 'wrong_location' ? 'warn' : 'success'
+  const tone = !answer.location_ok || answer.verdict === 'late' || answer.verdict === 'early' || answer.verdict === 'no_credit' || answer.verdict === 'wrong_location' ? 'warn' : 'success'
   const parts = [answer.session ? `Buổi ${answer.session.toLowerCase()}` : null, verdict, answer.location_ok ? `Vị trí hợp lệ (cách khoảng ${answer.distance_m} m)` : 'Vị trí không hợp lệ']
   return (
     <Notice tone={tone} title={`Đã chấm công ${LOG_LABEL[answer.log_type].toLowerCase()} lúc ${clockText(parseStamp(answer.time))}`}>
