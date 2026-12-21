@@ -1,7 +1,7 @@
 """Pure rules of the staff notices that replace the Base's workflows (30.A1-A4 check-in reminders, 26.A1 leave payout).
 No frappe here, so they are tested without a site; `notices` sends what they decide."""
 
-from datetime import date
+from datetime import date, datetime, time, timedelta
 
 SUNDAY, SATURDAY = 6, 5
 
@@ -35,6 +35,13 @@ def slot_runs(slot: str, day: date, holiday: bool, start: date) -> bool:
 	if day < start or holiday or day.weekday() == SUNDAY:
 		return False
 	return saturday or day.weekday() != SATURDAY
+
+
+def stale(slot: str, now: datetime, grace_minutes: int = 30) -> bool:
+	"""Whether `now` is too long after the time of the reminder `slot` for it to be of use: a scheduler that was down
+	and runs the missed lines late must not tell people at 10:00 to check in at 07:15."""
+	_, hour, minute, _ = next(row for row in PUNCH_SLOTS if row[0] == slot)
+	return now > datetime.combine(now.date(), time(hour, minute)) + timedelta(minutes=grace_minutes)
 
 
 def payout_days(carried: float, taken: float) -> float:

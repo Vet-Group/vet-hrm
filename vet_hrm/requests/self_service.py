@@ -216,6 +216,11 @@ def file_request(
 	if session and session not in (R.MORNING, R.AFTERNOON, R.FULL_DAY):
 		frappe.throw(_("Buổi không hợp lệ."))
 	reason = (reason or "").strip() or None
+	if kind.name in R.LATE_EARLY_TYPES:
+		# One day and one session: the end is the start.
+		if session not in R.POINT_SESSIONS:
+			frappe.throw(_("Chọn buổi Sáng hoặc Chiều."))
+		end_at = start_at
 	if kind.is_health and reason:
 		frappe.throw(_("A health request carries no reason: leave the reason empty."))
 	if get_datetime(end_at) < get_datetime(start_at):
@@ -223,11 +228,6 @@ def file_request(
 	# Before the Leave Application or the request is built: both count the days one by one.
 	if R.span_too_wide(get_datetime(start_at), get_datetime(end_at)):
 		frappe.throw(_("A request spans at most {0} days.").format(R.MAX_SPAN_DAYS))
-	if kind.name in R.LATE_EARLY_TYPES:
-		# One day and one session: the end is the start.
-		if session not in R.POINT_SESSIONS:
-			frappe.throw(_("Chọn buổi Sáng hoặc Chiều."))
-		end_at = start_at
 	if kind.target_doctype == LEAVE:
 		annual = (
 			kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
@@ -464,8 +464,21 @@ def _over_balance(doc) -> dict | None:
 		asked = DAY
 	else:
 		return None
-	balance = _annual_leave(doc.employee)
+	balance = _balance_for_decider(doc.employee)
 	return {"balance": balance, "asked": asked} if R.over_balance(balance, asked) else None
+
+
+def _balance_for_decider(employee: str) -> float | None:
+	"""The balance the portal shows, read for who decides the request. hrms refuses the number to anyone but the employee,
+	their hrms leave approver and readers of the Employee, and the VET direct manager (a `reports_to` or department
+	approver) is none of them, so it is read as the system; the caller has passed the read check of the request, and the
+	Base shows the approver this number too."""
+	user = frappe.session.user
+	frappe.set_user("Administrator")
+	try:
+		return _annual_leave(employee)
+	finally:
+		frappe.set_user(user)
 
 
 # ---------------------------------------------------------------- decisions

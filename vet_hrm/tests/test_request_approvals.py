@@ -218,7 +218,7 @@ class TestChain(ApprovalCase):
 		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "waiting_on"), rules.HCNS)
 		self.assertEqual(self.act(HR, approval.approve, REQUEST, doc.name), rules.APPROVED)
 
-	def test_a_late_arrival_without_annual_leave_stops_at_the_leader(self):
+	def test_an_early_leave_without_annual_leave_stops_at_the_leader(self):
 		doc = self.request(kind="Về sớm")
 		self.act(REQUESTER, approval.send, REQUEST, doc.name)
 		self.assertEqual(self.act(MANAGER, approval.approve, REQUEST, doc.name), rules.APPROVED)

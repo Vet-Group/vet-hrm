@@ -180,7 +180,7 @@ describe('the request form', () => {
         start_at: '2027-01-05 00:00:00',
         end_at: '2027-01-05 23:59:59',
         session: 'Chiều',
-        uses_annual_leave: 0,
+        uses_annual_leave: 1,
         reason: '',
       }),
     )
@@ -235,7 +235,7 @@ describe('the request form', () => {
       start_at: '2027-01-05 00:00:00',
       end_at: '2027-01-05 23:59:59',
       session: 'Sáng',
-      uses_annual_leave: 0,
+      uses_annual_leave: 1,
     })
     expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này cộng 0,5 công, trừ 0,5 ngày phép năm.')
   })

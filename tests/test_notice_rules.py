@@ -1,5 +1,5 @@
 import re
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -49,6 +49,14 @@ def test_cron_lines_are_five_fields_and_unique():
 	lines = [N.cron(hour, minute, saturday) for _, hour, minute, saturday in N.PUNCH_SLOTS]
 	assert len(set(lines)) == 4 and all(len(line.split()) == 5 for line in lines)
 	assert re.fullmatch(r"15 7 \* \* 1-6", lines[0]) and lines[2] == "45 12 * * 1-5"
+
+
+def test_a_reminder_that_runs_late_is_dropped():
+	assert not N.stale("morning_in", datetime(2027, 1, 5, 7, 16))
+	assert not N.stale("morning_in", datetime(2027, 1, 5, 7, 45))
+	assert N.stale("morning_in", datetime(2027, 1, 5, 7, 46))
+	assert N.stale("morning_in", datetime(2027, 1, 5, 10, 0))
+	assert not N.stale("afternoon_out", datetime(2027, 1, 5, 16, 30))
 
 
 def test_payout_is_what_the_leave_taken_leaves_of_the_carry_and_never_negative():

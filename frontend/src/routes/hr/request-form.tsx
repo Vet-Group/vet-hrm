@@ -106,7 +106,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const oneDay = leave && values.from !== '' && (halfDay || values.to === '' || values.to === values.from)
   // A late arrival or an early leave names a day and a morning or an afternoon, like a half day of leave.
   const atOneTime = kind?.at_one_time === true
-  const annual = values.annual ?? (leave && !halfDay)
+  const annual = values.annual ?? leave
   const usesAnnualLeave = annual && (kind?.may_use_annual_leave === 1)
   const busy = fileRequest.busy || fileAdvance.busy
   // What the request would count, asked of the server once its dates are chosen: only for the person's own requests.

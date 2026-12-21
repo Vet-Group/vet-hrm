@@ -90,7 +90,7 @@ class TestAnnualLeaveSwitch(ScreensCase):
 			"Leave Application", frappe.db.get_value(REQUEST, name, "leave_application"), "leave_type"
 		)
 
-	def test_a_leave_takes_annual_leave_unless_the_switch_is_off(self):
+	def test_a_leave_takes_annual_leave_by_default_and_when_the_switch_is_on(self):
 		self.assertEqual(self.leave_type(self.file_leave()), rules.ANNUAL_LEAVE)
 		self.assertEqual(
 			self.leave_type(
@@ -106,8 +106,15 @@ class TestAnnualLeaveSwitch(ScreensCase):
 		self.assertEqual(self.leave_type(name), rules.UNPAID)
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "approval_chain"), rules.CHAINS[2])
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "uses_annual_leave"), 0)
-		with self.assertRaises(frappe.ValidationError):  # five days are not a short leave, paid or not
-			self.file_leave(rules.SHORT_LEAVE, uses_annual_leave=0, end_at="2027-01-12 23:59:59")
+		with self.assertRaisesRegex(
+			frappe.ValidationError, "covers at most"
+		):  # five days are not a short leave
+			self.file_leave(
+				rules.SHORT_LEAVE,
+				uses_annual_leave=0,
+				start_at="2027-01-18 00:00:00",
+				end_at="2027-01-22 23:59:59",
+			)
 
 	def test_the_form_lists_the_switch_and_hides_the_unpaid_type(self):
 		types = {row.name: row for row in self.as_user(REQUESTER, screens.request_types)["types"]}

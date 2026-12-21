@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import frappe
 from frappe import _
-from frappe.utils import cint, getdate, nowdate
+from frappe.utils import cint, getdate, now_datetime, nowdate
 from vet_erp.contract.notices import push
 from vet_erp.contract.ops import log_error_without_locals
 
@@ -23,12 +23,28 @@ from vet_hrm.requests import api as requests_api
 SETTINGS = "VET HR Settings"
 PUNCH, DECISION, PAYOUT = "punch_reminders", "decision_notices", "leave_payout_reminder"
 QUEUE = "notify"
+DAY_SECONDS = 86400
 # Pages of the Workspace (a push links inside /workspace/): the punch card of the home page, a request, HR's overview.
 HOME, OVERVIEW = "/workspace/hr/my/home", "/workspace/hr/overview"
 
 
 def is_on(switch: str) -> bool:
 	return bool(cint(frappe.db.get_single_value(SETTINGS, switch)))
+
+
+def punch_job(slot: str, day) -> str:
+	return f"vet_hrm:punch:{day}:{slot}"
+
+
+def payout_job(year: int) -> str:
+	return f"vet_hrm:payout:{year}"
+
+
+def _claim(job: str, seconds: int) -> bool:
+	"""True the first time `job` is claimed within `seconds`. The job id of the queue stops a second copy only while one
+	is waiting or running, so a replay of a job that has finished would send again: the claim (Redis, atomic) stops it.
+	A job that dies after its claim is not run again: a missed reminder is better than a repeated one."""
+	return bool(frappe.cache.set(frappe.cache.make_key(job), 1, ex=seconds, nx=True))
 
 
 def tell(user: str, title: str, body: str, url: str) -> bool:
@@ -74,12 +90,16 @@ def remind_afternoon_out():
 def _queue_reminder(slot: str) -> None:
 	today = getdate(nowdate())
 	# Holidays are looked up per employee in `send_reminder`; here only the days that no one works.
-	if not is_on(PUNCH) or not N.slot_runs(slot, today, False, checkin.START):
+	if (
+		not is_on(PUNCH)
+		or not N.slot_runs(slot, today, False, checkin.START)
+		or N.stale(slot, now_datetime())
+	):
 		return
 	frappe.enqueue(
 		"vet_hrm.notices.send_reminder",
 		queue=QUEUE,
-		job_id=f"vet_hrm:punch:{today}:{slot}",
+		job_id=punch_job(slot, today),
 		deduplicate=True,
 		slot=slot,
 		day=str(today),
@@ -88,9 +108,11 @@ def _queue_reminder(slot: str) -> None:
 
 def send_reminder(slot: str, day: str) -> int:
 	"""Push the check-in reminder `slot` to every working employee with a confirmed account who has no holiday on `day`;
-	returns how many were sent. Looks at the switch again: a job queued before it was turned off sends nothing."""
+	returns how many pushes were handed to the queue (an employee who never subscribed counts). Looks at the switch again: a job queued before it was turned off sends nothing."""
 	day = getdate(day)
 	if not is_on(PUNCH) or not N.slot_runs(slot, day, False, checkin.START):
+		return 0
+	if not _claim(punch_job(slot, day), 3 * DAY_SECONDS):
 		return 0
 	rows = frappe.get_all(
 		"Employee",
@@ -116,7 +138,7 @@ def remind_leave_payout() -> None:
 	frappe.enqueue(
 		"vet_hrm.notices.send_leave_payout",
 		queue=QUEUE,
-		job_id=f"vet_hrm:payout:{year}",
+		job_id=payout_job(year),
 		deduplicate=True,
 	)
 
@@ -124,7 +146,7 @@ def remind_leave_payout() -> None:
 def send_leave_payout() -> int:
 	"""Push the reminder to the enabled HR Managers, with how many employees have old leave to pay out; returns how many
 	were sent. The report "VET Leave Payout" lists them (HR only)."""
-	if not is_on(PAYOUT):
+	if not is_on(PAYOUT) or not _claim(payout_job(getdate(nowdate()).year), 400 * DAY_SECONDS):
 		return 0
 	from vet_hrm import leave_payout
 

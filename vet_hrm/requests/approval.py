@@ -196,7 +196,11 @@ def first_approver(employee: str) -> str | None:
 	own_user, leave_approver, reports_to, department = frappe.db.get_value(
 		"Employee", employee, ["user_id", "leave_approver", "reports_to", "department"]
 	)
-	manager_user = frappe.db.get_value("Employee", reports_to, "user_id") if reports_to else None
+	manager_user = (
+		frappe.db.get_value("Employee", {"name": reports_to, "status": "Active"}, "user_id")
+		if reports_to
+		else None
+	)
 	department_approvers = []
 	if department and (bounds := frappe.db.get_value("Department", department, ["lft", "rgt"])):
 		for parent in frappe.get_all(

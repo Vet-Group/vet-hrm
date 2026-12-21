@@ -2,6 +2,7 @@
 leave to pay out in March. The Web Push helper is replaced by a recorder: nothing is sent to anyone. Each test is rolled
 back to a savepoint."""
 
+from datetime import datetime
 from unittest import mock
 
 import frappe
@@ -21,6 +22,10 @@ class NoticesCase(ApprovalCase):
 		patched = mock.patch.object(notices, "push", return_value=True)
 		self.push = patched.start()
 		self.addCleanup(patched.stop)
+
+		for slot, *_ in N.PUNCH_SLOTS:  # the claims live in Redis, which a test's rollback does not reach
+			frappe.cache.delete(frappe.cache.make_key(notices.punch_job(slot, "2027-01-05")))
+		frappe.cache.delete(frappe.cache.make_key(notices.payout_job(2027)))
 
 	def switch(self, name: str, on: int = 1) -> None:
 		frappe.db.set_single_value(SETTINGS, name, on)
@@ -70,6 +75,11 @@ class TestPunchReminders(NoticesCase):
 		self.assertIn(REQUESTER, self.pushed_to())
 		for call in self.push.call_args_list:
 			self.assertEqual(call.args[2:], (N.PUNCH_TEXT["morning_in"], notices.HOME))
+		self.push.reset_mock()
+		self.assertEqual(
+			notices.send_reminder("morning_in", self.DAY), 0
+		)  # a replay of the finished job sends nothing
+		self.push.assert_not_called()
 
 	def test_no_reminder_with_the_switch_off_on_a_sunday_a_holiday_or_before_check_in_opens(self):
 		self.assertEqual(notices.send_reminder("morning_in", self.DAY), 0)
@@ -77,17 +87,21 @@ class TestPunchReminders(NoticesCase):
 		self.assertEqual(notices.send_reminder("morning_in", "2027-01-10"), 0)
 		self.assertEqual(notices.send_reminder("morning_in", "2026-12-31"), 0)
 		self.holiday(self.DAY)
-		self.assertEqual(notices.send_reminder("morning_in", self.DAY), 0)
-		self.push.assert_not_called()
+		notices.send_reminder("morning_in", self.DAY)
+		self.assertNotIn(REQUESTER, self.pushed_to())  # a holiday of the employee's list
 
 	def test_a_reminder_is_queued_once_a_day_and_only_while_the_switch_is_on(self):
+		on_time = datetime(2027, 1, 5, 16, 31)
 		with (
 			mock.patch("vet_hrm.notices.nowdate", return_value=self.DAY),
+			mock.patch("vet_hrm.notices.now_datetime", return_value=on_time),
 			mock.patch("frappe.enqueue") as enqueue,
 		):
-			notices.remind_morning_in()
-			enqueue.assert_not_called()
+			notices.remind_afternoon_out()
+			enqueue.assert_not_called()  # the switch is off
 			self.switch(notices.PUNCH)
+			notices.remind_morning_in()
+			enqueue.assert_not_called()  # 07:15 at 16:31 is too late to be of use
 			notices.remind_afternoon_out()
 			(call,) = enqueue.call_args_list
 		self.assertEqual(call.kwargs["queue"], "notify")
@@ -129,9 +143,13 @@ class TestLeavePayout(NoticesCase):
 		)
 		ours = [row for row in leave_payout.rows(2027) if row["employee"] == self.requester]
 		self.assertEqual([(row["carried"], row["days"]) for row in ours], [(5.0, 3.0)])
-		self.assertEqual(leave_payout.rows(2028), [])
+		self.assertEqual([row for row in leave_payout.rows(2028) if row["employee"] == self.requester], [])
 		self.switch(notices.PAYOUT)
-		notices.send_leave_payout()
+		with mock.patch("vet_hrm.notices.nowdate", return_value="2027-03-25"):
+			self.assertTrue(notices.send_leave_payout())
+			sent = self.push.call_count
+			self.assertEqual(notices.send_leave_payout(), 0)  # once a year, even when the job is replayed
+		self.assertEqual(self.push.call_count, sent)
 		self.assertTrue(self.pushed_to())
 		self.assertNotIn(REQUESTER, self.pushed_to())
 		self.assertNotIn(HR, self.pushed_to())  # a HR User is not an HR Manager: only the managers are told
