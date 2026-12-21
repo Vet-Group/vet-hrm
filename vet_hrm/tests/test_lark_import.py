@@ -13,12 +13,16 @@ import frappe
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.permissions import add_permission, update_permission_property
 from frappe.tests import IntegrationTestCase
+from frappe.utils import flt
 from frappe.utils.file_lock import LockTimeoutError
 from frappe.utils.synchronization import filelock
+from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 from hrms.utils.holiday_list import get_holiday_list_for_employee
 
-from vet_hrm import identity, lark_import
+from vet_hrm import identity, lark_import, late_early_leave, leave_opening, leave_rules
 from vet_hrm import lark_map as M
+from vet_hrm.requests import approval, rules
+from vet_hrm.requests import leave_types as masters
 from vet_hrm.tests import fake_lark_dump as fake
 
 COMPANY = "VET HRM Lark Test Company"
@@ -559,6 +563,171 @@ class TestApply(LarkImportCase):
 			self.apply(config={"company": COMPANY, "leave_used": "lark_adjustment"})
 			self.assertEqual(frappe.db.count("Leave Adjustment", used), 1)
 		self.assertEqual(notices(), before)
+
+	def late_early(
+		self, kind: str = "Đi trễ", day: str = "2026-03-02", status: str = rules.APPROVED, annual: int = 1
+	):
+		"""A made-up request of NV-T001 (the import makes it), decided as the approval actions would."""
+		doc = frappe.get_doc(
+			{
+				"doctype": "VET HR Request",
+				"employee": "NV-T001",
+				"request_type": kind,
+				"session": rules.MORNING,
+				"start_at": f"{day} 07:30:00",
+				"end_at": f"{day} 11:30:00",
+				"uses_annual_leave": annual,
+			}
+		).insert(ignore_permissions=True)
+		return self.decide(doc.name, status)
+
+	def decide(self, name: str, status: str) -> str:
+		doc = frappe.get_doc("VET HR Request", name)
+		doc.status = status
+		doc.flags[approval.DECISION_FLAG] = approval._DECISION_TOKEN
+		doc.save(ignore_permissions=True)
+		return name
+
+	def late_early_adjustments(self) -> list:
+		return frappe.get_all(
+			"Leave Adjustment",
+			{
+				"employee": "NV-T001",
+				"docstatus": 1,
+				"reason_for_adjustment": late_early_leave.REASON,
+			},
+			["name", "leaves_to_adjust", "leave_allocation"],
+		)
+
+	def balance(self) -> float:
+		return flt(get_leave_balance_on("NV-T001", "Phép năm", "2026-12-31"))
+
+	def test_late_and_early_requests_on_annual_leave_deduct_a_quarter_day_each_and_follow_the_requests(self):
+		config = {"company": COMPANY, "leave_used": "leave_applications"}
+		self.apply(config=config)
+		masters.install()
+		start = self.balance()
+		counted = [
+			self.late_early("Đi trễ", "2026-03-02"),
+			self.late_early("Đi trễ", "2026-03-03"),
+			self.late_early("Về sớm", "2026-03-04"),
+		]
+		self.late_early("Đi trễ", "2026-03-05", annual=0)  # not on annual leave
+		self.late_early("Về sớm", "2026-03-06", status=rules.PENDING)  # not decided
+		self.late_early("Đi trễ", "2026-03-09", status=rules.REJECTED)
+		self.late_early("Đi trễ", "2027-01-04")  # another year
+		before = notices()
+
+		summary = self.apply(config=config)
+		self.assertEqual(summary["errors"], 0, self.report.read_text(encoding="utf-8"))
+		self.assertEqual(summary["steps"]["leave"], {"updated": 1, "unchanged": 1})
+		(adjustment,) = self.late_early_adjustments()
+		self.assertEqual(adjustment.leaves_to_adjust, 0.75)
+		self.assertAlmostEqual(self.balance(), start - 0.75, places=3)
+
+		again = self.apply(config=config)  # a second run changes nothing
+		self.assertEqual(again["steps"]["leave"], {"unchanged": 2})
+		self.assertEqual([a.name for a in self.late_early_adjustments()], [adjustment.name])
+
+		self.decide(counted[0], rules.CANCELLED)  # withdrawn later: the quarter day comes back
+		self.apply(config=config)
+		(adjustment,) = self.late_early_adjustments()
+		self.assertEqual(adjustment.leaves_to_adjust, 0.5)
+		self.assertAlmostEqual(self.balance(), start - 0.5, places=3)
+
+		self.decide(counted[1], rules.REJECTED)
+		self.decide(counted[2], rules.CANCELLED)
+		self.apply(config=config)
+		self.assertEqual(self.late_early_adjustments(), [])
+		self.assertAlmostEqual(self.balance(), start, places=3)
+		self.assertEqual(notices(), before)  # nobody is told, no ToDo
+
+	def test_a_late_arrival_deducts_nothing_while_lark_adjustment_carries_the_used_days(self):
+		self.apply()
+		masters.install()
+		self.late_early()
+		self.apply()
+		self.assertEqual(self.late_early_adjustments(), [])
+		self.apply(config={"company": COMPANY, "leave_used": "leave_applications"})
+		self.assertEqual(len(self.late_early_adjustments()), 1)  # the mode's slot replaced the used days one
+		self.assertEqual(frappe.db.count("Leave Adjustment", {"docstatus": 1, "employee": "NV-T001"}), 1)
+		self.apply()  # back to Lark's used days
+		self.assertEqual(self.late_early_adjustments(), [])
+		self.assertEqual(frappe.db.count("Leave Adjustment", {"docstatus": 1, "employee": "NV-T001"}), 1)
+
+	def test_an_adjustment_of_hr_keeps_its_allocation_out_of_the_deduction(self):
+		config = {"company": COMPANY, "leave_used": "leave_applications"}
+		self.apply(config=config)
+		masters.install()
+		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
+		hr = frappe.get_doc(
+			{
+				"doctype": "Leave Adjustment",
+				"employee": allocation.employee,
+				"leave_type": allocation.leave_type,
+				"leave_allocation": allocation.name,
+				"posting_date": allocation.from_date,
+				"adjustment_type": "Allocate",
+				"leaves_to_adjust": 2,
+				"reason_for_adjustment": "HR",
+			}
+		).submit()
+		self.late_early()
+		summary = self.apply(config=config)
+		self.assertEqual(summary["steps"]["leave"], {"skipped": 1, "unchanged": 1})
+		self.assertEqual(self.late_early_adjustments(), [])
+		self.assertEqual(frappe.db.get_value("Leave Adjustment", hr.name, "docstatus"), 1)
+		report = late_early_leave.report(2026)
+		self.assertIn(allocation.employee, report["other_adjustment"])
+		self.assertNotIn(allocation.employee, report["to_change"])
+
+	def test_days_beyond_the_balance_are_not_deducted_and_the_record_is_listed(self):
+		config = {"company": COMPANY, "leave_used": "leave_applications"}
+		self.apply(config=config)
+		masters.install()
+		for day in ("2026-03-02", "2026-03-03", "2026-03-04"):
+			self.late_early(day=day)
+		real = late_early_leave.get_leave_balance_on
+		taken = self.balance() - 0.5  # leave already taken, as if only half a day were left
+
+		def balance_left(*args, **kwargs):
+			return real(*args, **kwargs) - taken
+
+		with patch.object(late_early_leave, "get_leave_balance_on", balance_left):
+			self.apply(config=config)
+			(adjustment,) = self.late_early_adjustments()
+			self.assertEqual(adjustment.leaves_to_adjust, 0.5)
+			short = [{"record": f"{F.LEAVE}:recLeaveTA", "days": 0.25}]
+			self.assertEqual(
+				json.loads(self.report.read_text(encoding="utf-8"))["late_early_leave_short"], short
+			)
+			self.assertIn("NV-T001", late_early_leave.report(2026)["short_of_balance"])
+			again = self.apply(config=config)  # a second run changes nothing, and lists it again
+			self.assertEqual(again["steps"]["leave"], {"unchanged": 2})
+			self.assertEqual([a.name for a in self.late_early_adjustments()], [adjustment.name])
+			self.assertEqual(
+				json.loads(self.report.read_text(encoding="utf-8"))["late_early_leave_short"], short
+			)
+
+	def test_the_comparison_with_the_base_shows_the_balance_after_the_deduction(self):
+		config = {"company": COMPANY, "leave_used": "leave_applications"}
+		self.apply(config=config)
+		masters.install()
+		for day in ("2026-03-02", "2026-03-03", "2026-03-04"):
+			self.late_early(day=day)
+		# The Base closes 2026 with the balance it holds after its own 0.25 day for each of the three requests.
+		tables = json.loads(json.dumps(fake.TABLES))
+		leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")
+		leave_a["fields"][leave_rules.BALANCE] = self.balance() - 0.75
+		fake.write_dump(self.dump, tables)
+
+		gap = leave_opening.compare(year=2027, dump_dir=str(self.dump))
+		self.assertIn("NV-T001", gap["differ_by_size"]["up to 1"])  # ERP is higher by 0.75
+		self.apply(config=config)
+		report = leave_opening.compare(year=2027, dump_dir=str(self.dump))
+		self.assertNotIn("NV-T001", [e for ids in report["differ_by_size"].values() for e in ids])
+		self.assertEqual(report["counts"]["equal"], gap["counts"]["equal"] + 1)
+		self.assertEqual(report["counts"]["erp_higher"], gap["counts"]["erp_higher"] - 1)
 
 	def test_what_lark_does_not_give_is_never_cleared(self):
 		self.apply()

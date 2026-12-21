@@ -376,7 +376,7 @@ Config (a JSON file or a dict):
 | `companies` | VET GROUP, VET Books and VETaz → `company` | Lark company name → ERP Company; an employee or department of another Lark company is skipped (departments are listed in `dropped_departments`); one with no Lark company gets `company` |
 | `transfer_status` | `Active` | Employee status for the Lark status "transfer" |
 | `leave_type` | `Phép năm` | Leave Type of the allocations (created when missing) |
-| `leave_used` | `lark_adjustment` | `lark_adjustment`: one Leave Adjustment reduces by the days used in Lark. `leave_applications`: no adjustment (and the import's own is cancelled), because the carried requests of `lark_carry_over` deduct through Leave Applications. A run whose config names none reads the site config `vet_hrm_leave_used` (`bench --site <site> set-config vet_hrm_leave_used leave_applications`), so a nightly run follows the site; unset it stays `lark_adjustment` |
+| `leave_used` | `lark_adjustment` | `lark_adjustment`: one Leave Adjustment reduces by the days used in Lark. `leave_applications`: the leave days deduct through the carried requests of `lark_carry_over` (Leave Applications), so the adjustment holds only 0.25 day per approved late-arrival or early-leave request on annual leave of the allocation's year (`late_early_leave`; none when there are none; the import's own used-days adjustment is cancelled). A run whose config names none reads the site config `vet_hrm_leave_used` (`bench --site <site> set-config vet_hrm_leave_used leave_applications`), so a nightly run follows the site; unset it stays `lark_adjustment` |
 | `year` | the dump's year | year of the leave allocations and the holiday list |
 | `holiday_list_name` | `VET <year>` | Holiday List the holidays go to; assigned to `company` from 1 January (a Holiday List Assignment, which hrms reads) unless an assignment HR made already covers the year: then it is left alone and the report counts `holiday_assignment_conflict` |
 
@@ -501,8 +501,14 @@ reaches 2026, rejected and withdrawn ones with that status, a row still open in 
 approved leave becomes a submitted Leave Application against the 2026 allocation. The nightly order is the Lark import
 with `leave_used` = `leave_applications` (the allocation, no Leave Adjustment of the used days), then this carry;
 the report counts the rows by Base status (`lark_states`), so a status the mapping misses shows up. Keep the same
-`since` on every run of a site. A late arrival or early leave on annual leave is still a request only: no monthly close
-exists on main yet to deduct its 0.25 day, so the ERP balance stays above the Base's by those days.
+`since` on every run of a site. A late arrival or early leave on annual leave stays a request only; the Lark import in
+`leave_applications` mode deducts its 0.25 day (`late_early_leave`): the allocation's one Leave Adjustment is
+recomputed on every run from the approved requests that start in its period, Lark-carried and native alike, so a
+withdrawn request gives the day back and a second run changes nothing. An allocation HR adjusted by hand is left alone;
+days beyond the balance at the end of the year are not deducted and are listed under `late_early_leave_short` of the
+import report (Lark record and days). Preview, read-only, counts and Employee ids only:
+`bench --site <site> execute vet_hrm.late_early_leave.report --kwargs '{"year": 2026}'`. A request carried after the
+import run is counted by the next night's run. `leave_opening.compare` then shows the balance after the deduction.
 
 At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
 It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
@@ -522,8 +528,8 @@ record whose Leave Application hrms refuses is skipped whole and listed: `insuff
 not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
 overlap; HR files it in ERP). A Lark half-day, short or long leave whose "use annual leave" cell is No is leave without pay: it is carried as the
 unpaid leave type and Leave Type, never deducted from annual leave. A full-day leave takes the first Saturday of its range as its morning half day. Late arrival and
-early leave using annual leave are carried as requests; the monthly leave close deducts 0.25 day for each, carried
-ones included. `overlaps_native_leave` lists carried records that overlap another Leave
+early leave using annual leave are carried as requests; the Lark import deducts 0.25 day for each (see
+`late_early_leave`), carried ones included. `overlaps_native_leave` lists carried records that overlap another Leave
 Application. An apply that fails with an unexpected error part way writes nothing.
 
 ## Leave year opening
