@@ -116,7 +116,9 @@ def report(year: int) -> dict:
 			},
 			pluck="employee",
 		)
-		short += [employee for employee in set(holders) if leave_ledger.sync(employee, apply=False)]
+		short += [
+			employee for employee in set(holders) if leave_ledger.sync(employee, apply=False, year=year)
+		]
 	return {
 		"site": frappe.local.site,
 		"year": year,

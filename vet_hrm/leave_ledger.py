@@ -47,28 +47,46 @@ def _key(kind: str, *parts: str) -> str:
 	return ":".join((MARK, kind, *parts))
 
 
-def _rows(employee: str, prefix: str) -> dict[str, tuple[str, tuple]]:
-	"""The derived rows of the employee whose key starts with `prefix`: key -> (row name, (leaves, from, to))."""
-	return {
-		row.transaction_name: (row.name, (flt(row.leaves), getdate(row.from_date), getdate(row.to_date)))
-		for row in frappe.get_all(
-			LEDGER,
-			{
-				"employee": employee,
-				"leave_type": R.ANNUAL_LEAVE,
-				"transaction_type": ROW_TYPE,
-				"transaction_name": ["like", f"{prefix}%"],
-				"docstatus": 1,
-			},
-			["name", "transaction_name", "leaves", "from_date", "to_date"],
+def _rows(employee: str, prefix: str, extras: list | None = None) -> dict[str, tuple[str, tuple]]:
+	"""The derived rows of the employee whose key starts with `prefix`: key -> (row name, (leaves, from, to)). A key
+	found twice (two runs at once) keeps its first row; the names of the others go to `extras`."""
+	found: dict[str, tuple[str, tuple]] = {}
+	for row in frappe.get_all(
+		LEDGER,
+		{
+			"employee": employee,
+			"leave_type": R.ANNUAL_LEAVE,
+			"transaction_type": ROW_TYPE,
+			"transaction_name": ["like", f"{prefix}%"],
+			"docstatus": 1,
+		},
+		["name", "transaction_name", "leaves", "from_date", "to_date"],
+		order_by="creation asc, name asc",
+	):
+		if row.transaction_name in found:
+			if extras is not None:
+				extras.append(row.name)
+			continue
+		found[row.transaction_name] = (
+			row.name,
+			(flt(row.leaves), getdate(row.from_date), getdate(row.to_date)),
 		)
-	}
+	return found
+
+
+def _lock(employee: str) -> None:
+	"""One writer per employee: a second run waits here and then reads the rows the first one wrote."""
+	frappe.db.get_value("Employee", employee, "name", for_update=True)
 
 
 def _apply(employee: str, prefix: str, wanted: dict[str, tuple]) -> None:
 	"""Make the rows under `prefix` the wanted ones: the changed or unwanted go, the missing are written."""
-	have = _rows(employee, prefix)
+	_lock(employee)
+	extras: list[str] = []
+	have = _rows(employee, prefix, extras)
 	drop, write = L.changed_rows({key: row for key, (_, row) in have.items()}, wanted)
+	for name in extras:
+		frappe.db.delete(LEDGER, {"name": name})
 	for key in drop:
 		frappe.db.delete(LEDGER, {"name": have[key][0]})
 	for key in write:
@@ -77,6 +95,9 @@ def _apply(employee: str, prefix: str, wanted: dict[str, tuple]) -> None:
 			{
 				"doctype": LEDGER,
 				"employee": employee,
+				"company": frappe.db.get_value(
+					"Employee", employee, "company"
+				),  # ignore_links skips the fetch
 				"leave_type": R.ANNUAL_LEAVE,
 				"transaction_type": ROW_TYPE,
 				"transaction_name": key,
@@ -171,7 +192,7 @@ def _late_rows(employee: str, allocation, have: dict[str, tuple[str, tuple]]) ->
 	# The balance today (the carried days still count), or on the last request when it is later, without the rows this
 	# allocation already holds, so a second run decides on the same number.
 	on = min(last, max(getdate(nowdate()), getdate(requests[-1].start_at)))
-	taken = sum(leaves for _, (leaves, start, _end) in have.values() if first <= start <= last)
+	taken = sum(leaves for _, (leaves, start, _end) in have.values() if first <= start <= on)
 	kept = L.quarter_days_kept(len(requests), _balance(employee, on) - taken)
 	rows = {
 		_key(LATE, request.name): (-L.QUARTER_DAY, getdate(request.start_at), last)
@@ -180,9 +201,12 @@ def _late_rows(employee: str, allocation, have: dict[str, tuple[str, tuple]]) ->
 	return rows, [request.name for request in requests[kept:]]
 
 
-def sync(employee: str, apply: bool = True) -> list[str]:
+def sync(employee: str, apply: bool = True, year: int | None = None) -> list[str]:
 	"""Make the `SAT` and `LATE` rows of the employee what their sources say; returns the late or early requests that
-	could not take their quarter day because the balance was short. Without `apply` nothing is written."""
+	could not take their quarter day because the balance was short (of the allocations of `year` when given). Without
+	`apply` nothing is written."""
+	if apply:
+		_lock(employee)
 	allocations = frappe.get_all(
 		ALLOCATION,
 		{
@@ -194,6 +218,8 @@ def sync(employee: str, apply: bool = True) -> list[str]:
 		["name", "from_date", "to_date"],
 		order_by="from_date asc",
 	)
+	if year:
+		allocations = [a for a in allocations if getdate(a.from_date).year <= year <= getdate(a.to_date).year]
 	if apply:
 		_apply(
 			employee,

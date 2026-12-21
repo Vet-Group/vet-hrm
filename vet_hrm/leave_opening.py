@@ -149,8 +149,11 @@ def run(
 		for name, row in list(update):
 			if not _write(errors, row["employee"], lambda n=name, r=row: _set_carry(n, r["carry"], until)):
 				update.remove((name, row))
-		# A negative row for each employee the plan opens, and none for one who is no longer below zero.
-		for employee in sorted((set(negative) | set(leave_ledger.negative_employees(year))) & known_open):
+		# A negative row for each employee the plan opens, and none for one who is no longer below zero or whose
+		# allocation is HR's.
+		held = set(leave_ledger.negative_employees(year))
+		hr = set(skipped.get("allocation_of_hr", ()))
+		for employee in sorted((set(negative) | held) & (known_open | hr)):
 			_write(
 				errors, employee, lambda e=employee: leave_ledger.set_negative(e, year, negative.get(e, 0.0))
 			)

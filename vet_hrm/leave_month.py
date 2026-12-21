@@ -49,14 +49,16 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 			**_counts(counts),
 		}
 	start, end = f"{year}-01-01", f"{year}-12-31"
-	existing = {
-		row.employee: row
-		for row in frappe.get_all(
-			ALLOCATION,
-			{"leave_type": ANNUAL_LEAVE, "docstatus": 1, "from_date": ["<=", end], "to_date": [">=", start]},
-			["name", "employee", "new_leaves_allocated", "description"],
-		)
-	}
+	held: dict[str, list] = {}
+	for row in frappe.get_all(
+		ALLOCATION,
+		{"leave_type": ANNUAL_LEAVE, "docstatus": 1, "from_date": ["<=", end], "to_date": [">=", start]},
+		["name", "employee", "new_leaves_allocated", "description"],
+	):
+		held.setdefault(row.employee, []).append(row)
+	# One allocation of the opening is ours; several, or one with another description, are HR's.
+	existing = {employee: rows[0] for employee, rows in held.items()}
+	of_hr = {employee for employee, rows in held.items() if len(rows) > 1}
 	for e in frappe.get_all(
 		"Employee",
 		fields=["name", "company", "status", "date_of_joining", "final_confirmation_date", "relieving_date"],
@@ -82,7 +84,7 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 			L.P,
 		)
 		allocation = existing.get(e.name)
-		if allocation and allocation.description != leave_opening.note(year):
+		if allocation and (e.name in of_hr or allocation.description != leave_opening.note(year)):
 			counts["allocation_of_hr"].append(e.name)
 		elif allocation:
 			if flt(allocation.new_leaves_allocated) == target:

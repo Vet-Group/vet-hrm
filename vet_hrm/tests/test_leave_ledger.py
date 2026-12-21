@@ -115,7 +115,6 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.assertEqual(self.late_rows(), [])
 
 	def test_a_request_of_2026_is_left_to_the_lark_import(self):
-		self.allocate(10)
 		frappe.get_doc(
 			{
 				"doctype": "Leave Allocation",
@@ -127,6 +126,7 @@ class TestLeaveLedger(IntegrationTestCase):
 				"docstatus": 1,
 			}
 		).insert(ignore_permissions=True)
+		self.allocate(10)
 		self.request("2026-12-30")
 		self.assertEqual(self.late_rows(), [])
 
@@ -204,3 +204,18 @@ class TestLeaveLedger(IntegrationTestCase):
 		frappe.db.set_value("Leave Application", days.name, "docstatus", 2)
 		leave_ledger.sync(self.employee)
 		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
+
+	def test_a_row_carries_the_company_of_the_employee_and_a_duplicate_of_a_key_is_removed(self):
+		self.allocate(10)
+		request = self.request("2027-02-01")
+		key = f"{leave_ledger.MARK}:{leave_ledger.LATE}:{request}"
+		row = frappe.get_doc("Leave Ledger Entry", {"transaction_name": key})
+		self.assertEqual(row.company, fake.COMPANY)
+		twin = frappe.copy_doc(row)  # what two runs at once would leave
+		twin.flags.ignore_links = True
+		twin.docstatus = 1
+		twin.insert(ignore_permissions=True)
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 2)
+		leave_ledger.sync(self.employee)
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 1)
+		self.assertAlmostEqual(self.balance(), 9.75, places=3)
