@@ -33,6 +33,7 @@ MONTH = "2027-01"
 OFFICIAL, PART_TIME = "VET HRM Run Test Official", "VET HRM Run Test Part-time"
 TC, TCVG, TU = "Tang ca", "Tang ca vuot gioi han", "Tam ung luong"
 OLD_SALARY, OLD_LUNCH, DESIGN = "Luong theo cong LS cu", "Phu cap an trua LS cu", "Tang ca thiet ke"
+SUNDAY_TRIP = "Cong tac chu nhat"
 JOB = "vet_hrm.payroll.run.draft_slips_job"
 RATE = "VET Designer OT Rate"
 _enqueue = frappe.enqueue
@@ -403,7 +404,7 @@ class TestPayrollRun(IntegrationTestCase):
 	def _credit_of_working_days(self):
 		"""A day credit of 1 for every day of the month but Sundays, as the workday records of the people would hold."""
 		days = {day: 1 for day in (date(2027, 1, n) for n in range(1, 32)) if day.weekday() != 6}
-		return patch.object(run, "_day_finals", lambda names: {name: days for name in names}), days
+		return patch.object(run, "_day_finals", lambda names, month: {name: days for name in names}), days
 
 	def test_a_raise_inside_the_month_is_paid_in_parts_on_the_two_rows(self):
 		rows = self._raise_on(self.official, date(2027, 1, 20))
@@ -432,7 +433,7 @@ class TestPayrollRun(IntegrationTestCase):
 	def test_a_raise_without_day_rows_gets_no_slip(self):
 		self._raise_on(self.official, date(2027, 1, 20))
 		self._month()
-		with patch.object(run, "_day_finals", lambda names: {name: {} for name in names}):
+		with patch.object(run, "_day_finals", lambda names, month: {name: {} for name in names}):
 			self._go(rules.DRAFTED)
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
 		self.assertEqual(report["problems"], {"mid_month_without_day_rows": [self.official.employee]})
@@ -456,6 +457,25 @@ class TestPayrollRun(IntegrationTestCase):
 			)
 		)
 		self.assertEqual(self._rows(self.official)[TC], expected)
+
+	def test_a_sunday_business_trip_is_paid_in_money_as_the_sunday_trip_line(self):
+		trips = [{"employee": self.official.employee, "day": date(2027, 1, 10), "cong": 1}]
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.INPUTS)
+		month_days = calendar.standard_days(MONTH)
+		expected = overtime.sunday_trip_pay(
+			[(date(2027, 1, 10), 1)], lambda day: self.official.base, month_days
+		)
+		self.assertEqual(self._rows(self.official)[SUNDAY_TRIP], expected)
+
+	def test_a_sunday_trip_of_someone_without_a_slip_is_a_problem(self):
+		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.INPUTS)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"], {"sunday_trip_without_slip": ["HR-EMP-00000"]})
 
 	def test_hr_forces_the_insurance_on_or_off_for_a_month_with_a_reason(self):
 		self._month()

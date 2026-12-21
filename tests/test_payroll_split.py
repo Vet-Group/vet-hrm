@@ -277,6 +277,50 @@ def test_a_designer_overtime_line_is_taxable_and_outside_the_insurance():
 	assert "TCTK" not in vn_pit.EXEMPT_EARNINGS
 
 
+def test_a_sunday_business_trip_is_paid_in_money_on_the_row_of_its_day():
+	rng = random.Random(12)
+	old, new = row(rng, date(2026, 6, 1)), row(rng, date(2027, 1, 20))
+	month = split.parts([old, new], START, END)
+	trips = [(date(2027, 1, 10), 1), (date(2027, 1, 24), 0.5)]
+	pay = overtime.sunday_trip_pay(trips, lambda day: split.row_on(month, day).base, MONTH_DAYS)
+	expected = (
+		Fraction(old.base) / Fraction(str(MONTH_DAYS)) + Fraction(new.base) / Fraction(str(MONTH_DAYS)) / 2
+	)
+	assert pay == overtime.half_up(expected)
+	assert overtime.sunday_trip_pay([], lambda day: old.base, MONTH_DAYS) == 0
+	with pytest.raises(ValueError):
+		overtime.sunday_trip_pay(trips, lambda day: old.base, 0)
+
+
+def test_the_sunday_trip_line_is_taxable_and_outside_the_insurance():
+	rng = random.Random(13)
+	ssa = fake.assignment(rng)
+	ssa["base"] *= 20
+	d = {
+		"custom_vn_month_days": MONTH_DAYS,
+		"custom_vn_standard_days": STANDARD,
+		"custom_vn_paid_days": STANDARD,
+	}
+	values = ssa | d | {"custom_vn_insured": 1, "custom_vn_dependants": 0}
+	without = vn_payroll.evaluate("progressive", JAN, values, region=1)
+	pay = fake.amount(rng)
+	with_line = vn_payroll.evaluate("progressive", JAN, values, {rules.SUNDAY_TRIP: pay}, region=1)
+	assert {a: with_line[a] for a in vn_payroll.EMPLOYEE_INSURANCE} == {
+		a: without[a] for a in vn_payroll.EMPLOYEE_INSURANCE
+	}
+	assert with_line["TNTT"] == without["TNTT"] + pay
+	assert rules.SUNDAY_TRIP not in vn_pit.EXEMPT_EARNINGS
+
+
+def test_a_holiday_credit_counts_in_the_part_of_the_month_it_falls_in():
+	rng = random.Random(14)
+	old, new = row(rng, date(2026, 6, 1)), row(rng, date(2027, 1, 20))
+	month = split.parts([old, new], START, END)
+	days = {date(2027, 1, 18): 1, date(2027, 1, 20): 1, date(2027, 1, 21): 1}  # a paid holiday on the 21st
+	paid = split.paid(month, days, 3, STANDARD, False)
+	assert [days_ for _row, days_ in paid.old] == [1] and paid.new == 2
+
+
 def test_the_parallel_run_owns_only_the_older_components():
 	assert rules.owned_components(True) == ("TC", "TCVG", "TU", "TUT")
 	assert rules.owned_components(False) == rules.OWNED_COMPONENTS

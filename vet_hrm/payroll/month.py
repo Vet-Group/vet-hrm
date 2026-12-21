@@ -36,6 +36,8 @@ MOVES = {
 OVERTIME_WITHIN, OVERTIME_OVER, ADVANCE_SALARY, ADVANCE_BONUS = "TC", "TCVG", "TU", "TUT"
 # A month with a salary change: the days paid on the older rows (`payroll.split`); designer overtime (piece rates, taxable).
 OLD_SALARY, OLD_LUNCH, DESIGN_OVERTIME = "LTC_LSC", "PCAN_LSC", "TCTK"
+# Sunday business-trip credit, paid in money (the Base does not count it as a workday).
+SUNDAY_TRIP = "CTCN"
 # Set on a month by a payroll step, never by a form: an object nobody can send in a request.
 RUN_TOKEN = object()
 
@@ -47,6 +49,7 @@ OWNED_COMPONENTS = (
 	OLD_SALARY,
 	OLD_LUNCH,
 	DESIGN_OVERTIME,
+	SUNDAY_TRIP,
 )
 
 

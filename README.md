@@ -216,6 +216,12 @@ plan; the requirements above are not. Automatic mid-month splitting is below.
   older rows no longer match the salary rows. Overtime is paid on the row in force on each overtime day. A raise does not drop the
   insurance of the month (the 14-day rule counts the whole month). The 2026 parallel run is unchanged: one row per slip,
   `mid_month_salary_row` and `mid_month_structure_change`.
+- The Sunday credit HR types on an approved business trip (`sunday_cong`) is paid in money, not counted as a workday, as
+  in the Base: the `CTCN` earning is the base of the salary row in force on the trip's start day over the month's
+  standard days, times the credit, summed over the trips starting in the month and rounded once (taxable, outside the
+  insurance). A trip of someone with no slip is listed (`sunday_trip_without_slip`). Not made in the 2026 parallel run.
+- Designer overtime requests are filed and decided in the Desk (the portal form has no items to pick); the portal does
+  not list the type.
 - HR forces the insurance on or off per employee per month on the payroll month (`insurance_overrides`: mode, reason
   required, stamped with the user and time, one row per employee, changed only before the slips are drafted). It wins
   over the 14-day rule in both directions; Version history keeps the changes.

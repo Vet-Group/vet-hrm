@@ -167,7 +167,8 @@ def request_types(employee: str | None = None) -> dict:
 	employee = _target_employee(employee)
 	types = frappe.get_all(
 		"VET Request Type",
-		filters={"disabled": 0},
+		# The portal form has no items to pick: designer overtime is filed and decided in the Desk.
+		filters={"disabled": 0, "name": ["!=", R.DESIGN_OVERTIME]},
 		fields=list(TYPE_FIELDS),
 		order_by="request_group asc, name asc",
 	)
@@ -391,8 +392,8 @@ def request_detail(name: str) -> dict:
 		"history": _history(doc),
 		"mine": own,
 		# An advance is decided in the Desk, where its deciders read the amount; the screens never show it.
-		"can_decide": may_decide and doctype == REQUEST,
-		"decide_in_desk": may_decide and doctype == ADVANCE,
+		"can_decide": may_decide and doctype == REQUEST and doc.request_type != R.DESIGN_OVERTIME,
+		"decide_in_desk": may_decide and (doctype == ADVANCE or doc.get("request_type") == R.DESIGN_OVERTIME),
 		"can_withdraw": own and doc.status in R.OPEN,
 		"can_cancel": hr and doc.status != R.CANCELLED and not (own and doc.status in R.OPEN),
 		"decision_note": doc.decision_note,

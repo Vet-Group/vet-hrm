@@ -53,6 +53,19 @@ def half_up(value: Fraction) -> int:
 	return math.floor(value + Fraction(1, 2))
 
 
+def sunday_trip_pay(
+	trips: list[tuple[date, float]], base_on: Callable[[date], float], standard_days: float
+) -> int:
+	"""The Sunday credit of business trips, paid in money as the Base does: the base of the salary row in force on the trip's
+	day over the month's standard days, times the credit. Summed over the month and rounded once."""
+	if not trips:
+		return 0
+	standard = Fraction(str(standard_days))
+	if not standard:
+		raise ValueError("A month with no standard days has no daily wage.")
+	return half_up(sum(Fraction(base_on(day)) * Fraction(str(cong)) / standard for day, cong in trips))
+
+
 def overtime_pay(
 	entries: list[tuple],
 	base: float | Callable[[date], float],

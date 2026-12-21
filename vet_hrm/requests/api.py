@@ -154,6 +154,26 @@ def month_overtime(employee: str, month) -> list[tuple]:
 	return rows
 
 
+def month_sunday_trips(month) -> list[dict]:
+	"""The Sunday credit of approved business trips dated by their start in the month, of everyone: employee, the day the
+	trip starts and the credit HR typed. The Base pays it in money, so it never counts as a workday (`request_days`)."""
+	first, last = R.month_bounds(month)
+	return [
+		{"employee": row.employee, "day": getdate(row.start_at), "cong": row.sunday_cong}
+		for row in frappe.get_all(
+			REQUEST,
+			filters={
+				"status": R.APPROVED,
+				"request_type": R.BUSINESS_TRIP,
+				"sunday_cong": [">", 0],
+				"start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
+			},
+			fields=["employee", "start_at", "sunday_cong"],
+			order_by="start_at asc, name asc",
+		)
+	]
+
+
 def month_design_overtime(month) -> list[dict]:
 	"""Approved designer overtime requests dated by their start in the month, of everyone, oldest first: employee, day,
 	day type (NL/CN/NT) and the items as (rate row, quantity). No price: the payroll run reads those."""

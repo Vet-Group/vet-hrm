@@ -88,6 +88,7 @@ UNPAID_LEAVE = "Nghỉ việc riêng không hưởng lương"
 
 # Designer overtime: a product bonus (items and quantities on the request, unit prices only in `VET Designer OT Rate`),
 # paid on the payroll as the component `TCTK`. Not overtime by the hour: `is_overtime` stays 0.
+BUSINESS_TRIP = "Nghỉ đi công tác"
 DESIGN_OVERTIME = "Tăng ca thiết kế"
 
 REQUEST_TYPES = (
@@ -98,7 +99,7 @@ REQUEST_TYPES = (
 	_type("Đi trễ", GROUP_5, QLTT, may_use_annual_leave=1),
 	_type("Về sớm", GROUP_5, QLTT, may_use_annual_leave=1),
 	_type("Làm việc từ xa / tại nhà", GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
-	_type("Nghỉ đi công tác", GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
+	_type(BUSINESS_TRIP, GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
 	_type(
 		"Ra ngoài trong giờ làm việc", GROUP_1, QLTT, counts_as_workday=1, voids_punch=1, cong_per_shift=0.5
 	),

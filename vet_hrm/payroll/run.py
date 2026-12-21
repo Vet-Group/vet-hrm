@@ -96,8 +96,10 @@ def _slip_counts(entry: str | None) -> dict:
 	}
 
 
-def _day_finals(workdays) -> dict[str, dict]:
-	"""workday record -> {date: the day's credit}, for the records whose days a part of the month is counted from."""
+def _day_finals(workdays: dict, month: str) -> dict[str, dict]:
+	"""workday record -> {date: the day's credit}, for the records whose days a part of the month is counted from (`workdays`
+	maps a record to its person). A paid holiday carries its credit on its own date: the engine keeps it apart from the
+	days, so the part of the month it falls in must count it."""
 	finals = {name: {} for name in workdays}
 	for row in (
 		frappe.get_all(
@@ -109,6 +111,15 @@ def _day_finals(workdays) -> dict[str, dict]:
 		else []
 	):
 		finals[row.parent][getdate(row.date)] = row.day_final or 0
+	if workdays:
+		start, end = calendar.month_bounds(month)
+		half_from = workday.settings().saturday_cap_from
+		for name, person in workdays.items():
+			for day in workday._holidays(person.employee, start, end):
+				if day.weekday() == 6 or day < person.joined or (person.relieving and day > person.relieving):
+					continue
+				credit = 0.5 if day.weekday() == 5 and day >= half_from else 1.0
+				finals[name][day] = finals[name].get(day, 0) + credit
 	return finals
 
 
@@ -123,6 +134,7 @@ def _dated_before_new_row(doc, split_staff: list, start) -> set[str]:
 		{
 			"employee": ["in", list(first)],
 			"docstatus": 1,
+			"disabled": 0,
 			"payroll_date": ["between", [start, max(first.values())]],
 		},
 		["employee", "payroll_date", "ref_doctype", "ref_docname"],
@@ -225,7 +237,9 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 				workday=workdays.get(person.name),
 			)
 		)
-	finals = _day_finals({p.workday.name for p in staff if p.workday and (len(p.parts) > 1 or p.joiner)})
+	finals = _day_finals(
+		{p.workday.name: p for p in staff if p.workday and (len(p.parts) > 1 or p.joiner)}, doc.month
+	)
 	early = _dated_before_new_row(doc, [p for p in staff if len(p.parts) > 1], start)
 	kept = []
 	for person in staff:
@@ -420,6 +434,23 @@ def prepare_inputs(month: str) -> dict:
 	if not doc.parallel:
 		for reason, ids in _design_overtime(doc.month, by_employee, add).items():
 			problems[reason] = ids
+		trips, unslipped_trips = {}, set()
+		for trip in requests_api.month_sunday_trips(doc.month):
+			if trip["employee"] in by_employee:
+				trips.setdefault(trip["employee"], []).append((trip["day"], trip["cong"]))
+			else:
+				unslipped_trips.add(trip["employee"])
+		for employee, asked in sorted(trips.items()):
+			parts = by_employee[employee].parts
+			add(
+				by_employee[employee],
+				rules.SUNDAY_TRIP,
+				overtime.sunday_trip_pay(
+					asked, lambda day, parts=parts: split.row_on(parts, day).base, month_days
+				),
+			)
+		if unslipped_trips:
+			problems["sunday_trip_without_slip"] = sorted(unslipped_trips)
 	advances, unslipped = {}, set()
 	for advance in requests_api.month_advance_amounts(doc.month):
 		component = rules.ADVANCE_KINDS[advance.kind]
