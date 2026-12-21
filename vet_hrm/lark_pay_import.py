@@ -31,7 +31,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import frappe
-from frappe.utils import cint, flt, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
 from frappe.utils.synchronization import filelock
 
 from vet_hrm import access, lark_import, lark_map, lark_pay_map, vn_payroll
@@ -42,6 +42,8 @@ from vet_hrm.payroll.fields import CUSTOM_FIELDS
 
 FLAG = "vet_hrm_pay_import_allowed"
 SSA = "Salary Structure Assignment"
+# Lark key of an assignment `period_rollover` generated; a real Lark row of the same day replaces it.
+CARRY_PREFIX = "rollover:"
 BANK = "Bank"
 KEY = lark_import.KEY
 DUMPS_APART = timedelta(hours=6)
@@ -52,10 +54,16 @@ SSA_VALUES = (*AMOUNTS, "custom_vn_full_cong", "custom_vn_union_exempt")
 NEEDED_FIELDS = {doctype: [df["fieldname"] for df in CUSTOM_FIELDS[doctype]] for doctype in (SSA, BANK)}
 
 
-def _structure_day():
-	"""The rule period the assignments point at: the first verified one, where the first payroll run is. A later period
-	needs its own structure and assignments from its start date, never a repoint of these rows."""
-	return min(policy["from"] for policy in vn_payroll.VERIFIED_POLICIES)
+def _structure_day(from_date=None):
+	"""The rule period the assignments point at. Without a date, the first verified one, where the first payroll run is:
+	the structures the import requires. For a salary row, the verified period its `from_date` falls in (the first one for
+	a date before it, None after the last, so the row waits). A later period's structures and its carried-over
+	assignments come from `period_rollover`."""
+	periods = sorted(vn_payroll.VERIFIED_POLICIES, key=lambda policy: policy["from"])
+	if from_date is None or getdate(from_date) < periods[0]["from"]:
+		return periods[0]["from"]
+	day = getdate(from_date)
+	return next((policy["from"] for policy in periods if policy["from"] <= day <= policy["through"]), None)
 
 
 def _pay_problems(conf: dict, dump: dict, pay: dict, plan: dict, allow_mass_cancel: bool) -> list[str]:
@@ -155,18 +163,17 @@ def employee_banks(ctx: frappe._dict) -> None:
 		lark_import._guarded(ctx, "employee_banks", row["employee_key"], write)
 
 
-def _structure(ctx: frappe._dict, company: str, regime: str) -> str | None:
-	"""The submitted structure of `regime` for `company`, or None."""
-	if (company, regime) not in ctx.structures:
+def _structure(ctx: frappe._dict, company: str, regime: str, from_date: str) -> str | None:
+	"""The submitted structure of `regime` for `company` in the rule period of a row dated `from_date`, or None."""
+	day = _structure_day(from_date)
+	if (company, regime, day) not in ctx.structures:
 		abbr = frappe.db.get_value("Company", company, "abbr")
 		name = (
-			vn_payroll.structure_name(regime, _structure_day(), abbr, vn_payroll.PAYROLL_REGION)
-			if abbr
-			else None
+			vn_payroll.structure_name(regime, day, abbr, vn_payroll.PAYROLL_REGION) if abbr and day else None
 		)
 		found = name and frappe.db.exists("Salary Structure", {"name": name, "docstatus": 1})
-		ctx.structures[company, regime] = name if found else None
-	return ctx.structures[company, regime]
+		ctx.structures[company, regime, day] = name if found else None
+	return ctx.structures[company, regime, day]
 
 
 def _differs(doc, values: dict) -> list[str]:
@@ -202,7 +209,19 @@ def assignments(ctx: frappe._dict) -> None:
 			company, joined, relieved = frappe.db.get_value(
 				"Employee", employee, ["company", "date_of_joining", "relieving_date"]
 			)
-			structure = _structure(ctx, company, row["regime"])
+			structure = _structure(ctx, company, row["regime"], row["from_date"])
+			# One assignment per day: the one on this date, unless it is this row's own (known) or can be replaced.
+			held = (
+				None
+				if row[KEY] in known
+				else frappe.db.get_value(
+					SSA,
+					{"employee": employee, "from_date": row["from_date"], "docstatus": 1},
+					["name", KEY],
+					as_dict=True,
+				)
+			)
+			replaceable = bool(held) and (held[KEY] or "").startswith(CARRY_PREFIX)
 			# hrms refuses a start before the joining day or after the relieving day: counted for HR, not an error.
 			reasons = [
 				reason
@@ -210,6 +229,7 @@ def assignments(ctx: frappe._dict) -> None:
 					("structure_missing", not structure),
 					("before_joining", bool(joined) and row["from_date"] < str(joined)),
 					("after_relieving", bool(relieved) and row["from_date"] > str(relieved)),
+					("date_taken", bool(held) and not replaceable),
 				)
 				if bad
 			]
@@ -225,6 +245,15 @@ def assignments(ctx: frappe._dict) -> None:
 				"from_date": row["from_date"],
 				**{field: row[field] for field in SSA_VALUES},
 			}
+			if replaceable:
+				# A generated carry-over gives way to the real salary row, unless a slip was made on it.
+				if _slip_since(employee, row["from_date"]):
+					ctx.report["skipped"].setdefault("assignments", []).append(
+						{"record": row[KEY], "reasons": ["slip_since_start"]}
+					)
+					return "blocked"
+				frappe.get_doc(SSA, held.name).cancel()
+				frappe.db.set_value(SSA, held.name, KEY, None, update_modified=False)
 			name = known.get(row[KEY])
 			if name:
 				doc = frappe.get_doc(SSA, name)
