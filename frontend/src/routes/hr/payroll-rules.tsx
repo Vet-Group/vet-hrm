@@ -1,0 +1,65 @@
+import { PageHeader, QueryState, formatDate, formatNumber, formatVnd } from '@vet/ui'
+import { AREA_LABEL, ruleLabel, useStatutoryRules } from '../../lib/payrun'
+import type { StatutoryRow } from '../../types/payrun'
+import { Panel, TABLE, TD, TH } from './table'
+
+const UNIT_SUFFIX: Record<string, string> = { rate: '%', multiple: ' lần', hours: ' giờ' }
+
+function valueOf(row: StatutoryRow): string {
+  if (row.unit === 'vnd') return formatVnd(Number(row.value))
+  if (row.unit === 'rate') return `${formatNumber(Number(row.value) * 100)}%`
+  if (row.unit === 'text') return String(row.value ?? '')
+  return `${formatNumber(Number(row.value))}${UNIT_SUFFIX[row.unit] ?? ''}`
+}
+
+function period(row: StatutoryRow): string {
+  if (!row.from && !row.through) return '—'
+  return `${row.from ? formatDate(row.from) : '…'} – ${row.through ? formatDate(row.through) : 'nay'}`
+}
+
+/** "Thuế và bảo hiểm luật định": the dated rules payroll runs on, one table per area, each row with its legal source. Read only. */
+export function HrPayrollRules() {
+  const query = useStatutoryRules()
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <PageHeader title="Thuế và bảo hiểm luật định" />
+      <QueryState query={query}>
+        {(rows) => (
+          <>
+            {Object.entries(AREA_LABEL).map(([area, label]) => {
+              const own = rows.filter((row) => row.area === area)
+              return own.length ? (
+                <Panel key={area} label={label}>
+                  <table aria-label={label} className={`${TABLE} min-w-[720px]`}>
+                    <caption className="px-4 pt-3 text-left text-[14px] font-semibold">{label}</caption>
+                    <thead>
+                      <tr>
+                        <th className={TH}>Khoản</th>
+                        <th className={`${TH} text-right`}>Giá trị</th>
+                        <th className={TH}>Hiệu lực</th>
+                        <th className={TH}>Căn cứ</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {own.map((row, index) => (
+                        <tr key={`${row.code}-${row.side ?? ''}-${row.region ?? ''}-${row.from ?? ''}-${index}`} className="border-t border-divider">
+                          <td className={TD}>{ruleLabel(row.code, row.region, row.side)}</td>
+                          <td className={`${TD} text-right tabular-nums`}>
+                            {area === 'policy' ? '' : valueOf(row)}
+                            {row.upto != null ? <div className="text-[12px] text-muted">{`đến ${formatVnd(row.upto)}`}</div> : null}
+                          </td>
+                          <td className={TD}>{period(row)}</td>
+                          <td className={`${TD} text-fg-2`}>{row.source}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Panel>
+              ) : null
+            })}
+          </>
+        )}
+      </QueryState>
+    </div>
+  )
+}

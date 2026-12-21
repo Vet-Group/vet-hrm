@@ -17,23 +17,30 @@ from datetime import date
 
 from vet_hrm import vn_pit
 
-# Shares of the insurance salary (primary sources, read 2026-12-19). Union member fee: not deducted (owner decision).
+# Shares of the insurance salary (primary sources, read 2026-12-19; the source of each is in `RATE_SOURCE`). Union member
+# fee: not deducted (owner decision).
 _EMPLOYEE_RATES = {
-	"BHXH": 0.08,  # pension and survivor fund: Law 41/2024/QH15 Article 33 clause 1 point a, from 2025-07-01
-	# 1/3 of 4.5 %: Decree 188/2025/ND-CP Article 6 clause 1 point a, from 2025-07-01
-	"BHYT": 0.015,
-	# Law 74/2025/QH15 Article 33 clause 1 point a (ceiling) and Decree 374/2025/ND-CP Article 4 clause 1, from 2026-01-01
+	"BHXH": 0.08,  # pension and survivor fund
+	"BHYT": 0.015,  # 1/3 of 4.5 %
 	"BHTN": 0.01,
 }
 # Employer shares: shown on the slip as memo lines, out of the totals and the ledger.
 _EMPLOYER_RATES = {
-	"BHXH_DN": 0.17,  # 3 % sickness and maternity + 14 % pension and survivor: Law 41/2024/QH15 Article 34 clause 1
-	# Occupational accident fund, normal rate: Decree 58/2020/ND-CP Article 4 clause 1 point a as amended by Decree
-	# 158/2025/ND-CP (consolidated 5/VBHN-BNV). 0.3 % in 2027, see `_EMPLOYER_RATES_2027`.
-	"BHTNLD_DN": 0.005,
-	"BHYT_DN": 0.03,  # 2/3 of 4.5 %: Decree 188/2025/ND-CP Article 6 clause 1 point a
-	"BHTN_DN": 0.01,  # Decree 374/2025/ND-CP Article 4 clause 2 (Law 74/2025/QH15 Article 33 clause 1 point b)
-	"KPCD_DN": 0.02,  # trade union levy: Law 50/2024/QH15 Article 29 clause 1 point b, kept by Law 97/2025/QH15
+	"BHXH_DN": 0.17,  # 3 % sickness and maternity + 14 % pension and survivor
+	"BHTNLD_DN": 0.005,  # occupational accident fund, normal rate; 0.3 % in 2027, see `_EMPLOYER_RATES_2027`
+	"BHYT_DN": 0.03,  # 2/3 of 4.5 %
+	"BHTN_DN": 0.01,
+	"KPCD_DN": 0.02,  # trade union levy
+}
+RATE_SOURCE = {
+	"BHXH": "Law 41/2024/QH15 Article 33 clause 1 point a, from 2025-07-01",
+	"BHYT": "Decree 188/2025/ND-CP Article 6 clause 1 point a, from 2025-07-01",
+	"BHTN": "Law 74/2025/QH15 Article 33 clause 1 point a (ceiling) and Decree 374/2025/ND-CP Article 4 clause 1, from 2026-01-01",
+	"BHXH_DN": "Law 41/2024/QH15 Article 34 clause 1",
+	"BHTNLD_DN": "Decree 58/2020/ND-CP Article 4 clause 1 point a as amended by Decree 158/2025/ND-CP (consolidated 5/VBHN-BNV); 0.3 % from 2027-02-01 through 2027-12-31: Decree 424/2026/ND-CP Article 3 clause 1 points a and b, Article 8 clause 1",
+	"BHYT_DN": "Decree 188/2025/ND-CP Article 6 clause 1 point a",
+	"BHTN_DN": "Decree 374/2025/ND-CP Article 4 clause 2 (Law 74/2025/QH15 Article 33 clause 1 point b)",
+	"KPCD_DN": "Law 50/2024/QH15 Article 29 clause 1 point b, kept by Law 97/2025/QH15",
 }
 # Decree 424/2026/ND-CP Article 3 clause 1 points a and b, Article 8 clause 1: 0.3 % from 2027-02-01 through 2027-12-31,
 # 0.5 % again from 2028-01-01. The 0 % rate of newly founded businesses does not apply to an existing company.
@@ -49,13 +56,16 @@ CAP_OF = {
 	"BHTN_DN": "BHTN",
 	"KPCD_DN": "BHXH",
 }
-# Caps as multiples of a dated figure. Social insurance: 20 x the reference level, which is the base salary while a
-# base salary exists (Law 41/2024/QH15 Article 31 clause 1 point đ and Article 141 clause 13).
+# Caps as multiples of a dated figure: social insurance 20 x the reference level, which is the base salary while a base
+# salary exists; health insurance 20 x the reference level; unemployment 20 x the regional minimum wage.
 SI_CAP_MULTIPLE = 20
-# Health insurance: 20 x the reference level (Law on Health Insurance Article 14 clause 5 as amended by Law 51/2024/QH15
-# Article 1 clause 12; the reference level follows the base salary, Law 51/2024/QH15 Article 3 clause 5 point b).
 HI_CAP_MULTIPLE = 20
-UI_CAP_MULTIPLE = 20  # unemployment: 20 x regional minimum wage, Law 74/2025/QH15 Article 34 clause 2
+UI_CAP_MULTIPLE = 20
+CAP_SOURCE = {
+	"BHXH": "Law 41/2024/QH15 Article 31 clause 1 point đ and Article 141 clause 13",
+	"BHYT": "Law on Health Insurance Article 14 clause 5 as amended by Law 51/2024/QH15 Article 1 clause 12; the reference level follows the base salary, Law 51/2024/QH15 Article 3 clause 5 point b",
+	"BHTN": "Law 74/2025/QH15 Article 34 clause 2",
+}
 
 # The payroll region of every slip and structure unless one is set explicitly; the one value to change.
 # Provisional region II, accounting to confirm (owner decision 2026-12-18): the only workplace is in Nha Trang,
@@ -103,20 +113,20 @@ def require_policy(day: date, region: int | None) -> dict:
 	raise UnverifiedPayrollPolicy("Payroll statutory policy is not verified for this period and region.")
 
 
-# Reference candidates only: these rows never authorize payroll or generate live formulas.
+# Reference candidates only: these rows never authorize payroll or generate live formulas. `source` names where the base
+# salary and the regional minimum wages of the row come from (the rates and caps: `RATE_SOURCE`, `CAP_SOURCE`).
 RULES = (
 	{
 		"from": date(2026, 1, 1),
-		# Decree 73/2024/ND-CP Article 3 clause 2, 2024-07-01 to 2026-06-30.
+		"source": "Decree 73/2024/ND-CP Article 3 clause 2 (base salary, 2024-07-01 to 2026-06-30); Decree 293/2025/ND-CP Article 3 clause 1, from 2026-01-01 (Article 5) (regional minimum)",
 		"base_salary": 2_340_000,
-		# Decree 293/2025/ND-CP Article 3 clause 1, from 2026-01-01 (Article 5).
 		"regional_minimum": {1: 5_310_000, 2: 4_730_000, 3: 4_140_000, 4: 3_700_000},
 		"employee": _EMPLOYEE_RATES,
 		"employer": _EMPLOYER_RATES,
 	},
 	{
 		"from": date(2026, 7, 1),
-		# Decree 161/2026/ND-CP Article 3 clause 2, from 2026-07-01.
+		"source": "Decree 161/2026/ND-CP Article 3 clause 2, from 2026-07-01 (base salary); Decree 293/2025/ND-CP Article 3 clause 1 (regional minimum)",
 		"base_salary": 2_530_000,
 		"regional_minimum": {1: 5_310_000, 2: 4_730_000, 3: 4_140_000, 4: 3_700_000},
 		"employee": _EMPLOYEE_RATES,
@@ -124,10 +134,8 @@ RULES = (
 	},
 	{
 		"from": date(2027, 1, 1),
-		# Decree 161/2026/ND-CP Article 3 clause 2 stays in force: no later base salary decree found on 2026-12-19.
+		"source": "Decree 161/2026/ND-CP Article 3 clause 2 stays in force: no later base salary decree found on 2026-12-19; Decree 399/2026/ND-CP Article 3.1 (primary), dated 2026-11-02, from 2027-01-01, replaces Decree 293/2025 Article 5 (regional minimum); Nha Trang, Khanh Hoa, stays region II under its annex item 24",
 		"base_salary": 2_530_000,
-		# Decree 399/2026/ND-CP, Article 3.1 (primary), dated 2026-11-02, from 2027-01-01 (replaces Decree 293/2025,
-		# Article 5). Nha Trang, Khanh Hoa, stays region II under its annex item 24.
 		"regional_minimum": {1: 5_700_000, 2: 5_080_000, 3: 4_450_000, 4: 4_040_000},
 		"employee": _EMPLOYEE_RATES,
 		"employer": _EMPLOYER_RATES,
@@ -135,16 +143,16 @@ RULES = (
 	{
 		# Occupational accident fund 0.3 % (`_EMPLOYER_RATES_2027`); the other figures are those of 2027-01-01.
 		"from": date(2027, 2, 1),
-		# Decree 161/2026/ND-CP Article 3 clause 2 stays in force: no later base salary decree found on 2026-12-22.
+		"source": "Decree 161/2026/ND-CP Article 3 clause 2 stays in force: no later base salary decree found on 2026-12-22 (base salary); Decree 399/2026/ND-CP Article 3.1 (regional minimum); Decree 424/2026/ND-CP Article 3 clause 1 points a and b (occupational accident fund 0.3 %)",
 		"base_salary": 2_530_000,
 		"regional_minimum": {1: 5_700_000, 2: 5_080_000, 3: 4_450_000, 4: 4_040_000},
 		"employee": _EMPLOYEE_RATES,
 		"employer": _EMPLOYER_RATES_2027,
 	},
 	{
-		# Occupational accident fund back to 0.5 %. TODO-verify: the 2028 base salary and minimum wages are not known, so
-		# no region has a minimum wage and no policy can be built for this period yet.
+		# Occupational accident fund back to 0.5 %.
 		"from": date(2028, 1, 1),
+		"source": "TODO-verify: the 2028 base salary and minimum wages are not known, so no region has a minimum wage and no policy can be built for this period yet; Decree 424/2026/ND-CP Article 8 clause 1 (occupational accident fund back to 0.5 %)",
 		"base_salary": 2_530_000,
 		"regional_minimum": {},
 		"employee": _EMPLOYEE_RATES,
@@ -196,6 +204,12 @@ PAST_POLICIES = (
 	policy(date(2026, 1, 1), date(2026, 6, 30), (2,)),
 	policy(date(2026, 7, 1), date(2026, 12, 31), (2,)),
 )
+
+# What stands behind each list of policies, for the screen of the statutory rules.
+POLICY_SOURCE = {
+	"verified": "Primary sources read 2026-12-19 (January 2027) and 2026-12-22 (February and March 2027), region II",
+	"past": "The rule rows in force by law (owner decision 2026-12-21): the 2026 parallel run beside the Base",
+}
 
 # Stage of an Employment Type (`custom_vn_stage_code`, from the Base stage table): days taken off the month's standard
 # days, and whether the stage is official staff. Company rules of the Base, not law.

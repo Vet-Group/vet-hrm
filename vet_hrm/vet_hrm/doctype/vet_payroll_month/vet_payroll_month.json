@@ -17,7 +17,13 @@
   "column_break_run",
   "report",
   "section_insurance",
-  "insurance_overrides"
+  "insurance_overrides",
+  "section_milestones",
+  "workday_notice_on",
+  "payslip_notice_on",
+  "column_break_milestones",
+  "cutoff_on",
+  "pay_on"
  ],
  "fields": [
   {
@@ -104,10 +110,39 @@
    "fieldtype": "Table",
    "label": "Ép bảo hiểm",
    "options": "VET Insurance Override"
+  },
+  {
+   "fieldname": "section_milestones",
+   "fieldtype": "Section Break",
+   "label": "Ngày mốc"
+  },
+  {
+   "fieldname": "workday_notice_on",
+   "fieldtype": "Date",
+   "label": "Gửi phiếu công"
+  },
+  {
+   "fieldname": "payslip_notice_on",
+   "fieldtype": "Date",
+   "label": "Gửi phiếu lương"
+  },
+  {
+   "fieldname": "column_break_milestones",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cutoff_on",
+   "fieldtype": "Date",
+   "label": "Chốt"
+  },
+  {
+   "fieldname": "pay_on",
+   "fieldtype": "Date",
+   "label": "Trả lương"
   }
  ],
  "links": [],
- "modified": "2026-12-19 14:00:00.000000",
+ "modified": "2026-12-22 06:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET Payroll Month",

@@ -18,7 +18,17 @@ from vet_hrm.access_fields import PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError
 from vet_hrm.patches import payroll_structure
-from vet_hrm.payroll import bank_file, dependants_run, design_overtime, misa_export, overtime, run, split
+from vet_hrm.payroll import (
+	bank_file,
+	dependants_run,
+	design_overtime,
+	misa_export,
+	overtime,
+	payrun,
+	run,
+	sheet,
+	split,
+)
 from vet_hrm.payroll import month as rules
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
@@ -759,3 +769,98 @@ class TestPayrollRun(IntegrationTestCase):
 		saved = frappe.db.get_value(run.DOCTYPE, MONTH, ["report", "payroll_entry", "status"])
 		self.assertNotIn(str(self.advances[0].amount), " ".join(map(str, saved)))
 		self.assertNotIn(str(self.official.base), " ".join(map(str, saved)))
+
+	# ------------------------------------------------------------ the pay-run screens
+
+	def _as(self, email: str, role: str):
+		frappe.set_user(make_user(email, role))
+		self.addCleanup(frappe.set_user, "Administrator")
+
+	def test_the_stepper_shows_the_open_step_and_a_count_is_the_rows_it_opens(self):
+		self._month()
+		got = payrun.month_steps(MONTH)
+		self.assertEqual((got["status"], got["actions"], got["slips"]), (rules.DRAFT, ["lock_workdays"], 0))
+		self.assertEqual([step["state"] for step in got["steps"]][:3], ["current", "todo", "todo"])
+		self._go(rules.CONFIRMED)
+		got = payrun.month_steps(MONTH)
+		blockers = {b["code"]: b for step in got["steps"] for b in step["blockers"]}
+		self.assertEqual(set(blockers), {"slips_not_submitted", "no_bank_account"})
+		everyone = {self.official.employee, self.part_time.employee}
+		self.assertEqual({row["id"] for row in blockers["slips_not_submitted"]["rows"]}, everyone)
+		for problem in [*blockers.values(), *got["warnings"]]:
+			self.assertEqual(problem["count"], len(problem["rows"]))
+		self.assertEqual(got["slips"], 2)
+		run.submit_slips(MONTH)
+		after = payrun.month_steps(MONTH)
+		self.assertEqual(
+			{b["code"] for step in after["steps"] for b in step["blockers"]}, {"no_bank_account"}
+		)
+
+	def test_the_stepper_is_read_by_the_hr_roles_and_started_by_the_hr_manager_only(self):
+		self._month()
+		self._as("payroll-run-steps-hr@example.test", "HR User")
+		self.assertEqual(payrun.month_steps(MONTH)["actions"], [])
+		self._as("payroll-run-steps-staff@example.test", "Employee")
+		with self.assertRaises(frappe.PermissionError):
+			payrun.month_steps(MONTH)
+
+	def test_the_milestone_dates_are_set_by_the_hr_manager_and_a_late_one_is_marked(self):
+		self._month()
+		dates = {
+			"workday_notice_on": "2027-01-03",
+			"payslip_notice_on": "2027-01-25",
+			"cutoff_on": "2027-01-28",
+			"pay_on": "2027-02-05",
+		}
+		self.assertEqual(payrun.set_milestones(MONTH, **dates), dates)
+		with patch.object(payrun, "nowdate", lambda: "2027-01-10"):
+			late = {m["key"]: m["overdue"] for m in payrun.month_steps(MONTH)["milestones"]}
+		self.assertEqual(
+			late, {"workday_notice_on": True, "payslip_notice_on": False, "cutoff_on": False, "pay_on": False}
+		)
+		self.assertEqual(payrun.set_milestones(MONTH)["pay_on"], None)
+		self._as("payroll-run-milestones-hr@example.test", "HR User")
+		with self.assertRaises(frappe.PermissionError):
+			payrun.set_milestones(MONTH, pay_on="2027-02-05")
+
+	def test_a_month_is_made_for_the_one_company_payroll_runs_for_and_a_month_without_a_policy_is_refused(
+		self,
+	):
+		self.assertEqual(payrun.create_month("2027-02"), {"month": "2027-02"})
+		self.assertEqual(
+			frappe.db.get_value(run.DOCTYPE, "2027-02", ["company", "status"]), (COMPANY, rules.DRAFT)
+		)
+		with self.assertRaises(frappe.ValidationError):
+			payrun.create_month("2027-04")
+
+	def test_the_sheet_is_for_the_pay_roles_only_and_each_read_is_logged(self):
+		self._plan()
+		self._month()
+		self._go(rules.DRAFTED)
+		for number, role in enumerate(("Employee", "System Manager")):
+			self._as(f"payroll-sheet-denied-{number}@example.test", role)
+			with self.assertRaises(frappe.PermissionError):
+				payrun.sheet_of(MONTH)
+		frappe.set_user("Administrator")
+		logs = frappe.db.count("Access Log", {"reference_document": MONTH})
+		for number, role in enumerate(("HR User", "VET HR Viewer", "VET Payroll Reader")):
+			self._as(f"payroll-sheet-reader-{number}@example.test", role)
+			got = payrun.sheet_of(MONTH)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.count("Access Log", {"reference_document": MONTH}), logs + 3)
+		self.assertEqual(len(got["rows"]), 2)
+		self.assertTrue(all(tuple(row) == sheet.ROW_FIELDS for row in got["rows"]))
+		self.assertTrue(all(tuple(line) == sheet.LINE_FIELDS for row in got["rows"] for line in row["lines"]))
+		slips = frappe.get_all(
+			"Salary Slip",
+			{"payroll_entry": frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")},
+			["net_pay"],
+		)
+		self.assertEqual(got["totals"]["net"], sum(slip.net_pay for slip in slips))
+		self.assertEqual(got["totals"]["flags"][sheet.NO_BANK], 2)  # neither person has a bank record here
+
+	def test_every_salary_component_falls_in_a_group_of_the_sheet(self):
+		for _name, abbr, kind, extra in SALARY_COMPONENTS:
+			group = sheet.group_of("earnings" if kind == "Earning" else "deductions", abbr)
+			self.assertIn(group, (*sheet.GROUPS, *sheet.MEMO_GROUPS), abbr)
+			self.assertEqual(group in sheet.MEMO_GROUPS, bool(extra.get("do_not_include_in_total")), abbr)

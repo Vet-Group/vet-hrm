@@ -8,6 +8,8 @@ import { HrMyLeave } from './routes/hr/my-leave'
 import { HrMyRequests } from './routes/hr/my-requests'
 import { HrOverview } from './routes/hr/overview'
 import { HrPayroll } from './routes/hr/payroll'
+import { HrPayrollRules } from './routes/hr/payroll-rules'
+import { HrPayrollSheet } from './routes/hr/payroll-sheet'
 import { HrPortalHome } from './routes/hr/portal-home'
 import { PortalFrame } from './routes/hr/portal-frame'
 import { HrRequestDetail } from './routes/hr/request-detail'
@@ -42,6 +44,8 @@ export default function HrSpace() {
       {/* The decision box: the bell and My Work open a request here (`self_service.request_route`). */}
       <Route path="requests/:name" element={<HrRequestDetail />} />
       <Route path="payroll" element={<HrPayroll />} />
+      <Route path="pay-sheet" element={<HrPayrollSheet />} />
+      <Route path="pay-rules" element={<HrPayrollRules />} />
       <Route path="employees" element={<HrEmployees />} />
       <Route path="settings" element={<HrSettings />} />
       <Route path="*" element={<NotFound />} />

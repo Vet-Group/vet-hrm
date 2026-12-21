@@ -121,6 +121,7 @@ export const PAYROLL_STATUS_LABEL: Record<string, string> = {
   Confirmed: 'Đã xác nhận',
   Paid: 'Đã trả',
   Closed: 'Đã đóng',
+  'Closed by Lark': 'Đã đóng qua Lark',
 }
 
 export const EMPLOYEE_STATUS_LABEL: Record<string, string> = {

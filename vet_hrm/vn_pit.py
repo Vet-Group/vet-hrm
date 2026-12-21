@@ -15,6 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 RULES = (
 	{
 		"from": date(2026, 1, 1),
+		"source": "Law 109/2025/QH15 Articles 9 and 10 and Article 29 clause 2 (brackets and family deductions); the cash lunch cap is not set (TODO-verify)",
 		"brackets": (
 			(10_000_000, 0.05),
 			(30_000_000, 0.10),
@@ -28,6 +29,7 @@ RULES = (
 	},
 	{
 		"from": date(2026, 7, 1),
+		"source": "Law 109/2025/QH15 Articles 9 and 10 and Article 29 clause 2 (brackets and family deductions); Decree 253/2026/ND-CP Article 8 clause 2 point g (cash lunch cap)",
 		"brackets": (
 			(10_000_000, 0.05),
 			(30_000_000, 0.10),
@@ -44,9 +46,11 @@ RULES = (
 # Decree 253 Article 50 clause 2: no contract or a contract under 3 months, from 5 million VND per payment.
 WITHHOLDING_RATE = 0.10
 WITHHOLDING_FROM = 5_000_000
+WITHHOLDING_SOURCE = "Decree 253/2026/ND-CP Article 50 clause 2"
 
 # Abbreviations of the components of setup.py the formulas read. A component missing from a structure reads as 0.
-EXEMPT_EARNINGS = ("TC",)  # overtime and night work within the legal limit (Law 109 Article 4 clause 8)
+EXEMPT_EARNINGS = ("TC",)  # overtime and night work within the legal limit
+EXEMPT_SOURCE = "Law 109/2025/QH15 Article 4 clause 8"
 # Cash lunch: the structure's line and the old salary row's part of a month with a salary change (Additional Salary).
 LUNCH = ("PCAN", "PCAN_LSC")
 
