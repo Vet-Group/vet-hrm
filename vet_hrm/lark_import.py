@@ -702,7 +702,7 @@ def _manual_days(row: dict, employee: str, allocation, by_applications: bool) ->
 	"""HR's own used days (no request behind them) as a ledger line of their own when Leave Applications carry the rest;
 	with Lark's used days in the one adjustment there is none."""
 	days = row["manual_used"] if by_applications else 0
-	return leave_ledger.set_manual(employee, row[KEY], days, allocation.from_date)
+	return leave_ledger.set_manual(employee, row[KEY], days, allocation.from_date, allocation.leave_type)
 
 
 def leave(ctx: frappe._dict) -> None:
