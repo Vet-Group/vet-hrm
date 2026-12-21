@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
 
-from vet_hrm import checkin
+from vet_hrm import checkin, leave_ledger
 from vet_hrm.identity import employee_of
 from vet_hrm.requests import approval
 from vet_hrm.requests import rules as R
@@ -249,8 +249,8 @@ def _file_leave(
 		frappe.throw(_("Nghỉ nửa ngày chỉ trong một ngày: chọn Cả ngày hoặc cùng một ngày."))
 	half_date, half_session = (start, session) if half else (None, None)
 	# As the carry-over does: a Saturday is a half workday, so a full-day range names its first one as the half day
-	# (hrms would deduct it whole). shortcut: hrms takes one half day per leave, a range over two Saturdays still
-	# deducts the second whole; split such a range when that matters.
+	# (hrms would deduct it whole). hrms takes one half day per leave: each further Saturday of a range is deducted
+	# whole, and `leave_ledger` gives half a day back for it once HR posts the leave.
 	if not half and (saturdays := work_saturdays(employee, kind.leave_type, start, end)):
 		half_date, half_session = saturdays[0], R.MORNING
 	leave = frappe.get_doc(
@@ -512,6 +512,7 @@ def submit_leave(name: str) -> dict:
 		frappe.throw(_("Phép này đã được ghi sổ hoặc đã huỷ."))
 	leave.status = "Approved"
 	leave.submit()
+	leave_ledger.sync_leave(leave.employee)  # the Saturdays of its range give half a day each back
 	return {"name": leave.name, "message": _("Đã ghi sổ phép {0}.").format(leave.name)}
 
 
