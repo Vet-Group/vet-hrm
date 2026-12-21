@@ -14,6 +14,8 @@ from fractions import Fraction
 
 RATE_SOURCE = "Labour Code 2019 Article 98, Decree 145/2020/ND-CP Article 55 (HR's answer of 2026-12-19)"
 LIMIT_SOURCE = "Labour Code 2019 Article 107"
+# The Labour Code 45/2019/QH14 is in force from 2021-01-01 (the limits); Decree 145/2020/ND-CP from 2021-02-01 (the rates).
+LIMIT_FROM, RATE_FROM = date(2021, 1, 1), date(2021, 2, 1)
 # Day types of `requests.rules.day_type`: a working day (Saturday included), Sunday, a public holiday.
 COEFFICIENT = {"NT": Fraction(3, 2), "CN": Fraction(2), "NL": Fraction(3)}
 NIGHT_PREMIUM = Fraction(3, 10)  # of the hourly wage, on each night minute

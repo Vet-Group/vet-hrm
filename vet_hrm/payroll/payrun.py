@@ -1,11 +1,11 @@
 """The reads and the one write of the pay-run screens of the HR space (the stepper "Kỳ lương", the sheet "Bảng lương" and
 the statutory rules), beside the steps of `payroll.run`, which the screen calls itself: this module adds no pay logic.
 
-- `month_steps` (the HR roles that may read the month): the eight steps of a month, what blocks the open one and what only warns, the
+- `month_steps` (the pay roles that may read the month): the eight steps of a month, what blocks the open one and what only warns, the
   milestone dates and the steps HR Manager may start. Counts and employee ids and names only, never an amount.
 - `sheet` (the roles that read pay, `SALARY_ROLES`): the month's slips with their lines, in the fields of `payroll.sheet`.
   One Access Log row a read; the answer is not cached.
-- `statutory_rules` (the roles of the HR space): the rows of `payroll.statutory`.
+- `statutory_rules` (the pay roles): the rows of `payroll.statutory`.
 - `set_milestones`, `create_month` (HR Manager).
 """
 
@@ -16,18 +16,18 @@ from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.utils import getdate, nowdate
 
-from vet_hrm import access_fields as A
 from vet_hrm import vn_payroll
 from vet_hrm.attendance import calendar
 from vet_hrm.errors import VetHrmError, safe_error
 from vet_hrm.patches.payroll_structure import covered_companies
-from vet_hrm.payroll import ledger_totals, run, sheet, statutory, stepper
 from vet_hrm.payroll import month as rules
-from vet_hrm.workspace import SPACE_ROLES
+from vet_hrm.payroll import run, sheet, statutory, stepper
+from vet_hrm.workspace import PAY_ROLES
 
 DOCTYPE, SLIP, DETAIL, BANK = run.DOCTYPE, run.SLIP, "Salary Detail", run.BANK_DOCTYPE
-# Who reads the pay of a month: HR, the board, and the ledger's payroll readers (the roles of `ledger_totals`).
-SALARY_ROLES = (*A.HR, A.VIEWER, *ledger_totals.ROLES)
+# Who reads the pay screens and the pay of a month: HR, the board and the accounting payroll readers. The ledger's own role
+# (`ledger_totals.LEDGER_ROLE`) is not here: it reads totals only.
+SALARY_ROLES = PAY_ROLES
 SLIP_FIELDS = (
 	"name",
 	"employee",
@@ -138,7 +138,7 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 def month_steps(month: str) -> dict:
 	"""The stepper of one month: the eight steps, the blockers of the open one, the warnings of the last step, the four
 	milestone dates, the number of slips and the run steps HR Manager may start now."""
-	frappe.only_for(SPACE_ROLES)
+	frappe.only_for(PAY_ROLES)
 	doc = _month(month)
 	try:
 		blockers, warnings = _blockers(doc)
@@ -296,5 +296,5 @@ def sheet_of(month: str) -> dict:
 @frappe.whitelist(methods=["GET"])
 def statutory_rules() -> list[dict]:
 	"""The dated statutory rows payroll runs on, each with its legal source."""
-	frappe.only_for(SPACE_ROLES)
+	frappe.only_for(PAY_ROLES)
 	return statutory.rows()

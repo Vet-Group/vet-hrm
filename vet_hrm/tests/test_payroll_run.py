@@ -22,6 +22,7 @@ from vet_hrm.payroll import (
 	bank_file,
 	dependants_run,
 	design_overtime,
+	ledger_totals,
 	misa_export,
 	overtime,
 	payrun,
@@ -876,3 +877,37 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual((got["rows"], got["totals"]["slips"]), ([], 0))
 		self.assertEqual(payrun.month_steps("2027-02")["slips"], 0)
 		self.assertEqual(len(payrun.sheet_of(MONTH)["rows"]), 2)
+
+	def test_the_ledger_role_reads_totals_only_and_no_per_person_screen(self):
+		self._plan()
+		self._month()
+		self._go(rules.DRAFTED)
+		self._as("payroll-ledger-role@example.test", ledger_totals.LEDGER_ROLE)
+		for call in (
+			lambda: payrun.sheet_of(MONTH),
+			lambda: payrun.month_steps(MONTH),
+			payrun.statutory_rules,
+		):
+			with self.assertRaises(frappe.PermissionError):
+				call()
+
+	def test_the_payroll_reader_and_the_board_read_the_stepper_and_the_sheet_but_start_nothing(self):
+		self._plan()
+		self._month()
+		self._go(rules.DRAFTED)
+		for number, role in enumerate(("VET Payroll Reader", "VET HR Viewer")):
+			self._as(f"payroll-pay-reader-{number}@example.test", role)
+			got = payrun.month_steps(MONTH)
+			self.assertEqual((got["status"], got["actions"], got["can_run"]), (rules.DRAFTED, [], False))
+			self.assertTrue(payrun.statutory_rules())
+			self.assertEqual(len(payrun.sheet_of(MONTH)["rows"]), 2)
+			with self.assertRaises(frappe.PermissionError):
+				payrun.set_milestones(MONTH, pay_on="2027-02-05")
+
+	def test_the_milestone_dates_must_follow_the_calendar_order(self):
+		self._month()
+		with self.assertRaises(frappe.ValidationError):
+			payrun.set_milestones(MONTH, workday_notice_on="2027-01-06", payslip_notice_on="2027-01-05")
+		self.assertEqual(
+			payrun.set_milestones(MONTH, payslip_notice_on="2027-01-05")["payslip_notice_on"], "2027-01-05"
+		)

@@ -63,3 +63,15 @@ def test_a_milestone_is_overdue_while_its_step_is_not_reached():
 	assert late == {"workday_notice_on": True, "payslip_notice_on": False, "cutoff_on": True, "pay_on": False}
 	done = {m["key"]: m["overdue"] for m in stepper.milestones(dates, rules.CONFIRMED, TODAY)}
 	assert done["workday_notice_on"] is False and done["cutoff_on"] is False
+
+
+def test_milestone_dates_follow_the_calendar_order_and_a_gap_is_allowed():
+	day = date(2027, 2, 1)
+	ordered = {"workday_notice_on": day, "payslip_notice_on": date(2027, 2, 5), "cutoff_on": date(2027, 2, 6)}
+	assert stepper.out_of_order(ordered) is None
+	assert stepper.out_of_order({"workday_notice_on": day, "pay_on": date(2027, 2, 9)}) is None
+	assert stepper.out_of_order({**ordered, "cutoff_on": date(2027, 2, 4)}) == "cutoff_on"
+	assert (
+		stepper.out_of_order({"payslip_notice_on": date(2027, 2, 5), "workday_notice_on": date(2027, 2, 6)})
+		== "payslip_notice_on"
+	)

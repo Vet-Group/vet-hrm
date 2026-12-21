@@ -84,17 +84,18 @@ def insurance() -> list[dict]:
 
 
 def overtime_rules() -> list[dict]:
-	"""The overtime rows have no date in code: they hold from the law they cite."""
-	rate, limit = overtime.RATE_SOURCE, overtime.LIMIT_SOURCE
+	"""The overtime rows hold from the day the law they cite is in force (`overtime.RATE_FROM`, `LIMIT_FROM`)."""
+	rate = overtime.RATE_SOURCE, overtime.RATE_FROM
+	limit = overtime.LIMIT_SOURCE, overtime.LIMIT_FROM
 	rows = [
-		_row(OVERTIME, f"coefficient_{day}", float(c), MULTIPLE, rate)
+		_row(OVERTIME, f"coefficient_{day}", float(c), MULTIPLE, *rate)
 		for day, c in overtime.COEFFICIENT.items()
 	]
 	rows += [
-		_row(OVERTIME, "night_premium", float(overtime.NIGHT_PREMIUM), RATE, rate),
-		_row(OVERTIME, "night_overtime_premium", float(overtime.NIGHT_OVERTIME_PREMIUM), RATE, rate),
-		_row(OVERTIME, "month_limit", overtime.MONTH_LIMIT_MINUTES // 60, HOURS, limit),
-		_row(OVERTIME, "year_limit", overtime.YEAR_LIMIT_MINUTES // 60, HOURS, limit),
+		_row(OVERTIME, "night_premium", float(overtime.NIGHT_PREMIUM), RATE, *rate),
+		_row(OVERTIME, "night_overtime_premium", float(overtime.NIGHT_OVERTIME_PREMIUM), RATE, *rate),
+		_row(OVERTIME, "month_limit", overtime.MONTH_LIMIT_MINUTES // 60, HOURS, *limit),
+		_row(OVERTIME, "year_limit", overtime.YEAR_LIMIT_MINUTES // 60, HOURS, *limit),
 	]
 	return rows
 

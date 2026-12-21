@@ -1,11 +1,12 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import getdate
 
 from vet_hrm import vn_payroll
 from vet_hrm.attendance import calendar
 from vet_hrm.patches.payroll_structure import covered_companies
-from vet_hrm.payroll import month
+from vet_hrm.payroll import month, stepper
 
 # Fields only a payroll step writes (the step sets `flags.payroll_run`).
 RUN_FIELDS = ("status", "payroll_entry", "month_days", "report")
@@ -22,6 +23,13 @@ class VETPayrollMonth(Document):
 			frappe.throw(_("Only a month of 2026 closes by Lark."))
 		before = self.get_doc_before_save()
 		self.check_insurance_overrides(before)
+		late = stepper.out_of_order(
+			{key: getdate(self.get(key)) if self.get(key) else None for key, _ in stepper.MILESTONES}
+		)
+		if late:
+			frappe.throw(
+				_("The milestone dates follow the order: workday notice, payslip notice, cut-off, pay date.")
+			)
 		if before is None:
 			if self.status != month.DRAFT or any(self.get(f) for f in RUN_FIELDS[1:]):
 				frappe.throw(_("A payroll month starts empty, as {0}.").format(month.DRAFT))

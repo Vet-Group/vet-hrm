@@ -364,3 +364,6 @@ msgstr "{0} {1} không tồn tại."
 msgid "Say the company the month is made for."
 msgstr "Cho biết công ty của tháng này."
 
+msgid "The milestone dates follow the order: workday notice, payslip notice, cut-off, pay date."
+msgstr "Các ngày mốc theo thứ tự: gửi phiếu công, gửi phiếu lương, chốt, trả lương."
+

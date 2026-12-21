@@ -25,9 +25,10 @@ export const SPACE = {
     { id: 'hr-my-2026', label: 'Lịch sử 2026', path: '/hr/my/2026', features: ['hr.self'] },
     { id: 'hr-overview', label: 'Tổng quan', path: '/hr/overview', features: ['hr.page'] },
     { id: 'hr-requests', label: 'Đơn từ', path: '/hr/requests', features: ['hr.page'] },
-    { id: 'hr-payroll', label: 'Kỳ lương', path: '/hr/payroll', features: ['hr.page'] },
-    { id: 'hr-pay-sheet', label: 'Bảng lương', path: '/hr/pay-sheet', features: ['hr.page'] },
-    { id: 'hr-pay-rules', label: 'Thuế và bảo hiểm luật định', path: '/hr/pay-rules', features: ['hr.page'] },
+    // The pay screens: `hr.pay` opens them to the accounting payroll readers; `hr.page` keeps them for HR and the board until erp declares the key.
+    { id: 'hr-payroll', label: 'Kỳ lương', path: '/hr/payroll', features: ['hr.pay', 'hr.page'] },
+    { id: 'hr-pay-sheet', label: 'Bảng lương', path: '/hr/pay-sheet', features: ['hr.pay', 'hr.page'] },
+    { id: 'hr-pay-rules', label: 'Thuế và bảo hiểm luật định', path: '/hr/pay-rules', features: ['hr.pay', 'hr.page'] },
     { id: 'hr-employees', label: 'Nhân viên', path: '/hr/employees', features: ['hr.page'] },
     { id: 'hr-settings', label: 'Cài đặt', path: '/hr/settings', features: ['hr.ops'] },
   ],

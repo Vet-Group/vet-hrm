@@ -71,3 +71,16 @@ def milestones(dates: dict, status: str, today: date) -> list[dict]:
 		}
 		for key, step in MILESTONES
 	]
+
+
+def out_of_order(dates: dict) -> str | None:
+	"""The first milestone date that falls before an earlier milestone's (the order of `MILESTONES`: the Base calendar's
+	workday notice, payslip notice, confirmation cut-off, then the pay date); None when the dates set follow it."""
+	previous = None
+	for key, _step in MILESTONES:
+		if dates.get(key) is None:
+			continue
+		if previous is not None and dates[key] < previous:
+			return key
+		previous = dates[key]
+	return None

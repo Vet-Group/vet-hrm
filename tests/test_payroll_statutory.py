@@ -42,3 +42,9 @@ def test_the_overtime_rows_hold_the_rates_and_the_limits_of_the_rules():
 	by = {r["code"]: r["value"] for r in statutory.overtime_rules()}
 	assert (by["coefficient_NT"], by["coefficient_CN"], by["coefficient_NL"]) == (1.5, 2.0, 3.0)
 	assert (by["month_limit"], by["year_limit"]) == (40, 200)
+
+
+def test_the_overtime_rows_start_the_day_their_law_is_in_force():
+	start = {r["code"]: r["from"] for r in statutory.overtime_rules()}
+	assert start["month_limit"] == start["year_limit"] == "2021-01-01"  # Labour Code 45/2019/QH14
+	assert start["coefficient_NT"] == start["night_premium"] == "2021-02-01"  # Decree 145/2020/ND-CP
