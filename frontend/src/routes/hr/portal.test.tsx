@@ -109,6 +109,14 @@ describe('the frame of the portal', () => {
     expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['true', 'false'])
   })
 
+  it('shows the tab strip on a phone only: the sidebar of the shell lists the same screens above it', () => {
+    open('/hr/my/home')
+    const classes = screen.getByRole('navigation', { name: 'Cổng nhân viên' }).className.split(' ')
+    expect(classes).toContain('hidden')
+    expect(classes).toContain('mobile:flex')
+    expect(classes).not.toContain('flex')
+  })
+
   it('fades nothing when every tab fits', () => {
     open('/hr/my/home')
     const strip = screen.getByRole('navigation', { name: 'Cổng nhân viên' })
@@ -257,6 +265,17 @@ describe('the home', () => {
     expect(within(screen.getByRole('list', { name: 'Lượt chấm hôm nay' })).getAllByRole('listitem')).toHaveLength(2)
     expect(within(cards[3]!).getByText('3')).toBeTruthy()
     expect(within(cards[4]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
+  })
+
+  it('shows a dash and the short text, not 0 days, on the leave card while ERP has no allocation', () => {
+    vi.mocked(api.useMyHome).mockReturnValue(
+      answer(home({ cards: { punches: 0, workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null } } })),
+    )
+    render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    const card = screen.getByRole('link', { name: /Phép năm còn/ })
+    expect(within(card).getByText('—')).toBeTruthy()
+    expect(within(card).getByText(api.LEAVE_NOT_OPENED)).toBeTruthy()
+    expect(card.textContent).not.toContain('0')
   })
 
   it('keeps the card for an account without an active employee, its button disabled with the reason', () => {

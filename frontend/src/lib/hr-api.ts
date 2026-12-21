@@ -92,6 +92,9 @@ export const CONFIRM_METHOD = {
   complaint: `${CONFIRM}.my_file_complaint`,
 } as const
 
+/** The short text where the annual leave of the year is not opened in ERP yet: a dash in place of the number, never 0. */
+export const LEAVE_NOT_OPENED = 'ERP chưa mở phép năm · báo HR'
+
 export const HR_PATH = {
   overview: '/hr/overview',
   requests: '/hr/requests',

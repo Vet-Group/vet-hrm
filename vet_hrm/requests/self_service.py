@@ -99,6 +99,24 @@ def _annual_leave(employee: str) -> float | None:
 	return flt(get_leave_balance_on(employee, R.ANNUAL_LEAVE, nowdate()), 2)
 
 
+def annual_opened(employee: str) -> bool:
+	"""Whether ERP holds an annual leave allocation of the employee that covers today. Without one the balance is not 0 days:
+	it is not opened yet, and every screen says so the same way."""
+	today = nowdate()
+	return bool(
+		frappe.db.exists(
+			"Leave Allocation",
+			{
+				"employee": employee,
+				"leave_type": R.ANNUAL_LEAVE,
+				"docstatus": 1,
+				"from_date": ["<=", today],
+				"to_date": [">=", today],
+			},
+		)
+	)
+
+
 def _health_types() -> set[str]:
 	return set(frappe.get_all("VET Request Type", filters={"is_health": 1}, pluck="name"))
 
@@ -159,7 +177,11 @@ def my_requests(limit: int = 100, status: str | None = None) -> dict:
 		for row in advances
 	]
 	rows.sort(key=lambda row: row["creation"], reverse=True)
-	return {"employee": True, "annual_leave": _annual_leave(employee), "rows": rows[:limit]}
+	return {
+		"employee": True,
+		"annual_leave": _annual_leave(employee) if annual_opened(employee) else None,
+		"rows": rows[:limit],
+	}
 
 
 @frappe.whitelist(methods=["GET"])

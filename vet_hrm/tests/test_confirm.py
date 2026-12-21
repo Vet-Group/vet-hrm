@@ -13,6 +13,7 @@ from vet_hrm import access_fields as A
 from vet_hrm import confirm, guards, notices, portal
 from vet_hrm.attendance import workday
 from vet_hrm.payroll import run
+from vet_hrm.requests import self_service
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.fake_pay import fake_amount
 from vet_hrm.tests.test_access import raw_insert
@@ -387,3 +388,14 @@ class TestCards(ConfirmCase):
 		self.assertEqual(notices.send_all_confirmed(MONTH), len(notices._holders(A.PAYER, "HR Manager")))
 		self.assertIn(PAYER_USER, self.pushed_to())
 		self.assertEqual(notices.send_all_confirmed(MONTH), 0)
+
+
+class TestLeaveNotOpened(ConfirmCase):
+	def test_without_an_allocation_both_screens_answer_not_opened_and_not_zero_days(self):
+		self.assertFalse(self_service.annual_opened(self.requester))  # the made-up people have no allocation
+		self.assertIsNone(self.as_user(REQUESTER, self_service.my_requests)["annual_leave"])
+		self.assertIsNone(self.as_user(REQUESTER, portal.my_home)["cards"]["leave_left"])
+
+	def test_an_allocation_that_covers_today_opens_it(self):
+		with mock.patch.object(self_service.frappe.db, "exists", return_value="HR-LAL-1"):
+			self.assertTrue(self_service.annual_opened(self.requester))

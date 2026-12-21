@@ -25,8 +25,9 @@ function fadeStyle(start: boolean, end: boolean): CSSProperties | undefined {
 
 /**
  * The frame of the employee portal: the tabs of `/hr/my/*` over the screen of the route. Every screen inside is the
- * session user's own (the server reads the Employee of the account), so there is no one to pick. On a phone the strip
- * scrolls: the active tab is brought into view and an edge fades where more tabs wait.
+ * session user's own (the server reads the Employee of the account), so there is no one to pick. The strip shows on
+ * a phone only, where the shell has no sidebar listing the same screens; it scrolls there: the active tab is brought
+ * into view and an edge fades where more tabs wait.
  */
 export function PortalFrame() {
   const strip = useRef<HTMLElement>(null)
@@ -56,7 +57,7 @@ export function PortalFrame() {
         data-fade-start={fade.start}
         data-fade-end={fade.end}
         style={fadeStyle(fade.start, fade.end)}
-        className="flex gap-1 overflow-x-auto border-b border-divider"
+        className="hidden gap-1 overflow-x-auto border-b border-divider mobile:flex"
       >
         {TABS.map((tab) => (
           <NavLink key={tab.to} to={tab.to} className={TAB}>
