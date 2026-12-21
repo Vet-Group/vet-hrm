@@ -214,7 +214,7 @@ def request_days(
 	override_cong: float | None = None,
 ) -> list[tuple[date, float]]:
 	"""(day, workday credit) of each day of a request inside `month`. Sundays and `holidays` carry none: the Sunday
-	credit HR types for a business trip is paid in money (`sunday_cong` of the request, read by payroll), as in the
+	credit HR types for a business trip is paid in money (`sunday_cong` of the request, kept for a payroll line that is not built yet), as in the
 	Base, never counted as a workday. HR's credit for the whole request (`override_cong`) is spread over its other days;
 	a request that does not count gets 0 on each."""
 	workdays = [d for d in days(start, end) if d.weekday() != SUNDAY and d not in holidays]

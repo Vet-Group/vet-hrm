@@ -124,7 +124,9 @@ def month_requests(employee: str, month) -> list[dict]:
 			session = (leave.custom_session or R.MORNING) if day == half else R.FULL_DAY
 			cong = R.session_cong(session, None, day) if paid else 0.0
 			label = leave.custom_request_type or leave.leave_type
-			rows.append(_row(day, session, label, paid, paid, leave.leave_type == "Phép năm", cong))
+			rows.append(
+				_row(day, session, label, paid, paid and cong > 0, leave.leave_type == "Phép năm", cong)
+			)
 	return sorted(rows, key=lambda row: row["date"])
 
 

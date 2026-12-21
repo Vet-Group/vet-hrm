@@ -11,7 +11,7 @@ const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
   on_time: 'Đúng giờ',
   late: 'Đi trễ',
   early: 'Về sớm',
-  no_credit: 'Không được tính công',
+  no_credit: 'Lần chấm này không tính công',
   wrong_location: 'Sai vị trí',
 }
 
@@ -134,7 +134,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
               </Box>
             ) : null}
             {ready && checkin ? <PlaceRow checkin={checkin} place={place} onRead={read} /> : null}
-            {checkin?.no_credit ? <NoCreditNotice window={checkin.no_credit} /> : null}
+            {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : null}
             <Button
               variant="primary"
               className="h-16 w-full text-[16px]"
@@ -159,11 +159,11 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
 }
 
 /** Said before the punch, whenever the server's time is past the last arrival of a session and before its check-out window. */
-function NoCreditNotice({ window }: { window: NoCreditWindow }) {
+function NoCreditNotice({ limits }: { limits: NoCreditWindow }) {
   return (
-    <Notice tone="warn" title={`Buổi ${window.session.toLowerCase()} này không còn được tính công`}>
-      Đã quá {window.last_in}, hạn chấm công vào của buổi. Lần chấm công lúc này vẫn được ghi lại nhưng buổi này không có công, kể cả khi đã có đơn đi
-      trễ. Từ {window.out_from} lần chấm được tính là chấm công ra. Nếu bạn đã làm việc, hãy nộp đơn Giải trình công.
+    <Notice tone="warn" title={`Buổi ${limits.session.toLowerCase()} này không còn được tính công`}>
+      Đã quá {limits.last_in}, hạn chấm công vào của buổi. Lần chấm công lúc này vẫn được ghi lại nhưng buổi này không có công, kể cả khi đã có đơn đi
+      trễ. Từ {limits.out_from} lần chấm được tính là chấm công ra. Nếu bạn đã làm việc, hãy nộp đơn Giải trình công.
     </Notice>
   )
 }

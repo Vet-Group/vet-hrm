@@ -102,10 +102,10 @@ def _way(now, punches: list) -> tuple[str, dict | None, datetime]:
 	midnight = datetime.combine(getdate(now) + timedelta(days=1), datetime.min.time())
 	try:
 		settings = workday.settings()
-		way, window = engine.way_of(now, settings), _no_credit(now, settings)
+		way, window = engine.way_of(now, settings), _no_credit(now, settings, punches)
 		moment = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
 		while moment < midnight:
-			if (engine.way_of(moment, settings), _no_credit(moment, settings)) != (way, window):
+			if (engine.way_of(moment, settings), _no_credit(moment, settings, punches)) != (way, window):
 				return way, window, moment
 			moment += timedelta(minutes=1)
 	except (ValueError, KeyError):
@@ -113,13 +113,20 @@ def _way(now, punches: list) -> tuple[str, dict | None, datetime]:
 	return way, window, midnight
 
 
-def _no_credit(moment, settings) -> dict | None:
+def _no_credit(moment, settings, punches: list = ()) -> dict | None:
 	"""Where a punch at `moment` earns its session nothing (the Base matrix): the session, the last time to arrive and
-	the time from which a punch is a check-out, as "HH:MM"; None elsewhere."""
+	the time from which a punch is a check-out, as "HH:MM"; None elsewhere, and None once one of the day's `punches`
+	already stands for the session (only the first valid punch of a session carries its score)."""
 	window = engine.no_credit_window(moment, settings)
-	if window is None:
+	if (
+		window is None or moment.weekday() == 6
+	):  # a Sunday earns nothing whatever the punch: nothing to warn of
 		return None
 	session, last_in, out_from = window
+	for row in punches:
+		punched, verdict = engine.check_of(get_datetime(row.time), bool(row.custom_vet_location_ok), settings)
+		if punched == session and verdict not in ("no_credit", "wrong_location"):
+			return None
 	return {"session": session, "last_in": _clock(last_in), "out_from": _clock(out_from)}
 
 
@@ -286,11 +293,10 @@ def _feedback(name: str) -> dict:
 	row = frappe.db.get_value(
 		PUNCH, name, ["time", "log_type", "custom_vet_location_ok", "custom_vet_distance_m"], as_dict=True
 	)
-	session = verdict = no_credit = None
+	session = verdict = None
 	try:
 		settings = workday.settings()
 		session, verdict = engine.check_of(get_datetime(row.time), bool(row.custom_vet_location_ok), settings)
-		no_credit = _no_credit(get_datetime(row.time), settings)
 	except (ValueError, KeyError):
 		pass  # the rules are not set up: the punch is stored, only the verdict is missing
 	return {
@@ -298,7 +304,6 @@ def _feedback(name: str) -> dict:
 		"log_type": row.log_type,
 		"session": session,
 		"verdict": verdict,
-		"no_credit": no_credit,
 		"location_ok": bool(row.custom_vet_location_ok),
 		"distance_m": cint(row.custom_vet_distance_m),
 	}

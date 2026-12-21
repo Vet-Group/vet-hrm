@@ -288,3 +288,23 @@ def test_a_recalled_or_deleted_lark_request_is_cancelled_not_left_undecided():
 		assert R.LARK_STATES[state] == R.CANCELLED
 	assert "Withdrawn" not in R.LARK_STATES
 	assert "Under Review" not in R.LARK_STATES  # still waiting in the Base
+
+
+@pytest.mark.parametrize("session", [R.FULL_DAY, None])
+def test_a_whole_day_go_out_request_pays_half_a_day_as_the_base_does(session):
+	"""The Base gives 0.5 for these requests whatever the session (LN05, LN37); asked of the owner whether a whole-day
+	one should pay a half day per session instead."""
+	kind = next(k for k in R.REQUEST_TYPES if k["request_type"] == GO_OUT)
+	monday = D(2027, 1, 18)
+	requests = [
+		E.RequestDay(day, session, GO_OUT, cong > 0, cong > 0, False, cong)
+		for day, cong in R.request_days(
+			monday, monday, "2027-01", session, True, kind["cong_per_shift"], set()
+		)
+	]
+	punches = [
+		E.Punch(datetime(2027, 1, 18, hour, minute))
+		for hour, minute in ((7, 20), (11, 35), (13, 0), (16, 35))
+	]
+	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+	assert E.compute(punches, requests, [], settings).days[0].final == 0.5

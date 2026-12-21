@@ -492,12 +492,22 @@ def test_the_card_names_the_no_credit_window_and_asks_again_when_it_opens_and_en
 	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 7, 45))
 	card = module.my_home()["checkin"]
 	assert (card["no_credit"], card["refresh_at"]) == (None, "2027-01-04 08:01:00")
-	# A punch is told the same: the verdict and the window it fell in.
-	answer = module.my_punch(10.0, 100.0)
-	assert (answer["verdict"], answer["no_credit"]) == (
-		"no_credit",
-		None,
-	)  # the stored row of the fake is at 09:30
+	# A Sunday earns nothing whatever the punch: no warning.
+	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 3, 8, 30))
+	assert module.my_home()["checkin"]["no_credit"] is None
+	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
+	# Someone who already punched on time in the session loses nothing by a later tap: no warning for them.
+	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
+	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 7, 20), "log_type": "IN"}]}
+	monkeypatch.setattr(module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "on_time"))
+	assert module.my_home()["checkin"]["no_credit"] is None
+	# A first punch that was itself in the window does not save it.
+	monkeypatch.setattr(
+		module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "no_credit")
+	)
+	assert module.my_home()["checkin"]["no_credit"]["session"] == "Sáng"
+	# A punch is told the same verdict.
+	assert module.my_punch(10.0, 100.0)["verdict"] == "no_credit"
 
 
 def test_the_card_says_when_the_employee_is_not_active(portal):

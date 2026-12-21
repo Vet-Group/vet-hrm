@@ -367,7 +367,6 @@ export interface PunchAnswer {
   log_type: 'IN' | 'OUT'
   session: string | null
   verdict: 'on_time' | 'late' | 'early' | 'no_credit' | 'wrong_location' | null
-  no_credit: NoCreditWindow | null
   location_ok: boolean
   distance_m: number
 }

@@ -25,12 +25,16 @@ vi.mock('../../lib/hr-api', async (original) => ({
 vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
 
 const run = vi.fn()
+const scrollIntoView = vi.fn() // jsdom has no layout, so no scrollIntoView
 beforeEach(() => {
   run.mockReset()
+  scrollIntoView.mockReset()
+  Element.prototype.scrollIntoView = scrollIntoView
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
 })
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   Reflect.deleteProperty(navigator, 'geolocation')
 })
 
@@ -88,6 +92,25 @@ describe('the frame of the portal', () => {
     expect(tabs.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([tab])
   })
 
+  it('brings the active tab into view and fades the edge that has more tabs beyond it', () => {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(600)
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
+    open('/hr/my/2026')
+    expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'center', block: 'nearest' })
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('link', { name: 'Lịch sử 2026' }))
+    const strip = screen.getByRole('navigation', { name: 'Cổng nhân viên' })
+    expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['false', 'true'])
+    Object.defineProperty(strip, 'scrollLeft', { configurable: true, value: 210 })
+    fireEvent.scroll(strip)
+    expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['true', 'false'])
+  })
+
+  it('fades nothing when every tab fits', () => {
+    open('/hr/my/home')
+    const strip = screen.getByRole('navigation', { name: 'Cổng nhân viên' })
+    expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['false', 'false'])
+  })
+
   it('has no one to pick: no employee list on any screen', () => {
     open('/hr/my/home')
     expect(screen.queryByRole('combobox')).toBeNull()
@@ -98,7 +121,7 @@ describe('the frame of the portal', () => {
 describe('the check-in card', () => {
   it('shows the server clock and punches in with the position and nothing else', async () => {
     at(1.0003, 100)
-    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'late', no_credit: null, location_ok: true, distance_m: 33 })
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'late', location_ok: true, distance_m: 33 })
     card(home())
     expect(screen.getByLabelText('Giờ máy chủ').textContent).toBe('09:30:00')
     expect(screen.getByText('Thứ Hai, 04/01/2027')).toBeTruthy()
@@ -136,11 +159,11 @@ describe('the check-in card', () => {
 
   it('tells a punch that fell in the no-credit window that it earns nothing', async () => {
     at(1.0003, 100)
-    run.mockResolvedValue({ time: '2027-01-04 08:30:05', log_type: 'IN', session: 'Sáng', verdict: 'no_credit', no_credit: { session: 'Sáng', last_in: '08:00', out_from: '09:30' }, location_ok: true, distance_m: 33 })
+    run.mockResolvedValue({ time: '2027-01-04 08:30:05', log_type: 'IN', session: 'Sáng', verdict: 'no_credit', location_ok: true, distance_m: 33 })
     card(home({ now: '2027-01-04 08:30:00', checkin: checkin({ no_credit: { session: 'Sáng', last_in: '08:00', out_from: '09:30' } }) }))
     await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(button())
-    expect(await screen.findByText(/Buổi sáng · Không được tính công · Vị trí hợp lệ/)).toBeTruthy()
+    expect(await screen.findByText(/Buổi sáng · Lần chấm này không tính công · Vị trí hợp lệ/)).toBeTruthy()
   })
 
   it('asks the server again once its clock passes the moment the way or the day changes', () => {

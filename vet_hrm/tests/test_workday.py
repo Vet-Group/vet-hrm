@@ -161,6 +161,12 @@ class TestWorkday(IntegrationTestCase):
 		versions = {rule.effective_from for rule in workday.settings().schedule}
 		self.assertIn(base_matrix_default.OLD_SEED_VERSION, versions)
 		self.assertEqual(workday.settings().missed_time_rule, engine.BASE_MATRIX)
+		morning_out = next(
+			r
+			for r in workday.settings().schedule
+			if (r.effective_from, r.session, r.check) == (base_rules.V2, engine.MORNING, engine.OUT)
+		)
+		self.assertEqual(morning_out.grace, base_rules.MORNING_CHECKOUT_FROM)
 
 	def test_recompute_builds_the_month_and_a_second_run_changes_nothing(self):
 		for moment in (

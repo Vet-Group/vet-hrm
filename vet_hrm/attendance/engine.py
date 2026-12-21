@@ -21,7 +21,7 @@ and 39.3), with these changes decided for the move to the ERP:
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from math import isfinite
+from math import ceil, floor, isfinite
 
 from vet_hrm.attendance.calendar import SATURDAY, SATURDAY_HALF_FROM, SUNDAY
 
@@ -245,8 +245,8 @@ def no_credit_window(moment: datetime, settings: Settings) -> tuple[str, int, in
 	rows = schedule_on(day, settings)
 	return (
 		session,
-		round(required_hour(rows[(session, IN)].grace) * 60) - 1,
-		round(required_hour(rows[(session, OUT)].grace) * 60),
+		floor(required_hour(rows[(session, IN)].grace) * 60),
+		ceil(required_hour(rows[(session, OUT)].grace) * 60),
 	)
 
 

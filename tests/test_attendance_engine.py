@@ -197,7 +197,7 @@ def test_an_arrival_after_the_last_allowed_check_in_earns_the_session_nothing_ev
 @pytest.mark.parametrize(("excuse", "cong"), [(None, 0.25), ("early", 0.25), ("leave", 0.5)])
 def test_an_early_leave_pays_a_quarter_with_a_request_and_half_with_annual_leave(excuse, cong):
 	excuse_day = (
-		[E.RequestDay(MON, E.MORNING, "Về sớm", uses_annual_leave=excuse == "leave", cong=0.25)]
+		[E.RequestDay(MON, E.MORNING, "Về sớm", uses_annual_leave=excuse == "leave", cong=0.0)]
 		if excuse
 		else []
 	)
@@ -564,3 +564,26 @@ def test_way_of_reads_a_punch_by_its_time_and_agrees_with_check_of(day, clock, w
 	verdict = E.check_of(moment, True, LAWFUL)[1]
 	assert verdict != "early" or way == E.OUT  # an early leave is never labelled an arrival
 	assert verdict != "late" or way == E.IN
+
+
+def test_no_credit_window_limits_follow_a_round_grace_without_a_minute_of_drift():
+	rows = tuple(
+		E.ScheduleRule(
+			r.effective_from,
+			r.session,
+			r.check,
+			r.on_time,
+			8.0,
+			r.out_max,
+			r.saturday_out_max,
+			r.session_cong,
+			r.saturday_factor,
+			r.work_start,
+			r.work_end,
+		)
+		if (r.session, r.check) == (E.MORNING, E.IN)
+		else r
+		for r in base_rules.SCHEDULE
+	)
+	settings = E.Settings(rows, base_rules.SCORES)
+	assert E.no_credit_window(datetime(2027, 1, 18, 8, 30), settings) == (E.MORNING, 480, 570)
