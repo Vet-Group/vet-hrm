@@ -329,6 +329,32 @@ def set_manual(employee: str, source: str, days: float, start, leave_type: str =
 	return _apply(employee, key, row, leave_type=leave_type)
 
 
+def window_giveback(employee: str, first) -> float:
+	"""The half days given back for Saturdays inside the carry window of the allocation that starts on `first` (the
+	`SATW` and `SATC` rows, dated that day): the days the carry-forward loses to a whole Saturday that the Base counts
+	as half."""
+	rows = frappe.get_all(
+		LEDGER,
+		{
+			"employee": employee,
+			"leave_type": R.ANNUAL_LEAVE,
+			"transaction_type": ROW_TYPE,
+			"transaction_name": ["like", f"{SATURDAYS}_:%"],
+			"from_date": getdate(first),
+			"docstatus": 1,
+		},
+		["transaction_name", "leaves"],
+	)
+	return round(
+		sum(
+			flt(r.leaves)
+			for r in rows
+			if r.transaction_name.split(":")[1] in (SATURDAY_WINDOW, SATURDAY_CARRIED)
+		),
+		L.P,
+	)
+
+
 def negative_year(employee: str, year: int) -> float:
 	"""The days below zero `set_negative` holds for the year."""
 	have = _rows(employee, _key(NEGATIVE, employee, str(year)))
