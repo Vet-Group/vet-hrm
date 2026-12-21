@@ -347,6 +347,8 @@ TABLES = {
 		{"record_id": "recStageXX", "fields": {"21. Giai đoạn": "Lạ", "Tính điểm giai đoạn": 0.5}},
 	],
 	F.REQUESTS: [],  # requests carry-over: its rows are built in fake_requests
+	F.ATTENDANCE: [],  # attendance 2026: its rows are built in test_lark_2026
+	F.WORKDAYS: [],
 }
 
 

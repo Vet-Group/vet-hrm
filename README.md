@@ -233,6 +233,25 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    `vet_hrm_import_after_cutover` is set. An Employee update writes a Version row; an empty education cell in Lark
    never clears the education rows of ERP, and an empty or invalid company e-mail cell never clears the ERP one.
 
+### Attendance of 2026 from the Lark Base
+
+Lark stays the source until the cutover and ERP copies the year, so 2026 runs on ERP as if it always had. Dump with
+`scripts/dump_lark_hrm.py` (tables 35 and 39.3 are in the allow-list: the Base's own verdict of each punch, never a
+position, photo or note), then:
+
+`bench --site <site> execute vet_hrm.attendance.lark_2026.run --kwargs '{"dump_dir": "<dir>", "months": ["2026-09", "2026-10"], "report_path": "<report.json>"}'`
+
+Dry-run by default; apply with `"apply": 1, "confirm": "<site>"` (same site config and 48-hour rules as the profile
+import). From `2026-09` (the Base keeps punches from there) each punch of the asked months becomes an `Employee Checkin`
+found again by its Lark record id, source "lark": it counts like the employee's own punch, with the Base's 200 m verdict,
+its distance and its "no credit" tick; no position is stored. It is written straight to the table, never through a
+save, so no guard is weakened. A punch the Base deleted is deleted from a month that is asked for (the dump holds the
+month) and listed otherwise. The workdays of those months are recomputed by the engine, with the Base's total beside
+them (`lark` = "compare"); `bench --site <site> execute vet_hrm.attendance.lark_2026.difference --kwargs '{"months": ["2026-09"]}'`
+lists the employees whose total differs (counts and employee ids only). Earlier months have no punches: their record is
+the Base's total (table 39.3), locked, with no day rows (`lark` = "copy"), and the engine never recomputes it. The import
+sends no notification, ToDo, share or e-mail. Run it after the nightly dump, before the nightly recompute.
+
 ### Pay import (salary history, bank accounts, closed payslip months)
 
 `vet_hrm/lark_pay_import.py` reads a second dump, the pay dump, and writes: one submitted Salary Structure Assignment
