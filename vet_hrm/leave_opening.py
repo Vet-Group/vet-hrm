@@ -16,8 +16,16 @@ the Base before the opening.
 - The allocation runs from 1 January (or the first day of work) to 31 December. Its carry-forward (`unused_leaves`)
   is the Base's closing balance, which hrms expires after 31 March; its new days are the seniority days. Monthly
   accrual belongs to the month close, which owns `new_leaves_allocated` from then on: a later run never changes it.
-- A negative balance carries 0 and is listed with its days for HR. An employee with nothing to carry and no seniority
-  day gets no allocation (hrms refuses an empty one) and is listed under `nothing_to_open`.
+- A negative balance is carried as the Base does: the allocation carries 0 and the year starts with a negative row of
+  the leave ledger (`leave_ledger.set_negative`), listed with its days for HR (`negative_carried`); the cap of the
+  quarter days is not lifted. An employee with nothing to carry and no seniority day gets no allocation (hrms refuses an
+  empty one) and is listed under `nothing_to_open`; their negative row is still written.
+- The Base deducts a request in the row of the year it was filed, so a request filed before 1 January for days of the new
+  year is already in the closing balance, and `lark_carry_over` deducts it again through a Leave Application. In the
+  `lark` source the opening adds those days back to the days carried in (`added_back`), counting the Leave Applications
+  of the carried requests: run it again once the carry-over has run (the final run of the cutover does). A request the
+  Base approved after its 31/12 23:30 archive was not in the balance, so its leave then goes undeducted: HR checks the
+  employees listed in `added_back` against the Base.
 - A dry-run (the default) only reads: no write, no DDL, no job. An apply needs `confirm` equal to the site name and a
   dump at most 48 hours old that holds the balance fields, on or after 1 January of the year. It sets the carry-forward expiry of the Leave Type, creates
   the Leave Period of the year per company when missing, then the allocations, each in its own savepoint (a refusal is
@@ -39,10 +47,10 @@ from hrms.hr.doctype.leave_application.leave_application import get_leave_balanc
 from hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry import create_leave_ledger_entry
 
 from vet_hrm import lark_fields as F
-from vet_hrm import lark_map
+from vet_hrm import lark_map, leave_ledger
 from vet_hrm import leave_rules as L
 from vet_hrm.lark_import import KEY
-from vet_hrm.requests.rules import ANNUAL_LEAVE
+from vet_hrm.requests.rules import ANNUAL_LEAVE, APPROVED
 
 LARK, ERP = "lark", "erp"
 ALLOCATION = "Leave Allocation"
@@ -82,6 +90,7 @@ def run(
 	else:
 		lark_of = {e.name: _lark_id(e.get(KEY)) for e in employees}
 		rows_of, orphans = L.closing_balances(dump["tables"][F.LEAVE], year - 1)
+	add_back = _carried_leave_days(year) if source == LARK else {}
 	plan = L.opening(
 		year,
 		[
@@ -93,6 +102,7 @@ def run(
 			for e in employees
 		],
 		rows_of,
+		add_back,
 	)
 	company_of = {e.name: e.company for e in employees}
 	known = set(lark_of.values())
@@ -118,6 +128,9 @@ def run(
 		else:
 			update.append((ours[employee].name, row))
 
+	# An employee whose allocation is HR's keeps HR's: no carried days and no negative row from here.
+	known_open = {row["employee"] for row in plan["open"]} - set(skipped.get("allocation_of_hr", ()))
+	negative = {e: days for e, days in plan["negative"].items() if e in known_open}
 	start, end = f"{year}-01-01", f"{year}-12-31"
 	companies = sorted({company_of[row["employee"]] for row in create})
 	periods = {c: _period(c, start, end) for c in companies}
@@ -136,6 +149,11 @@ def run(
 		for name, row in list(update):
 			if not _write(errors, row["employee"], lambda n=name, r=row: _set_carry(n, r["carry"], until)):
 				update.remove((name, row))
+		# A negative row for each employee the plan opens, and none for one who is no longer below zero.
+		for employee in sorted((set(negative) | set(leave_ledger.negative_employees(year))) & known_open):
+			_write(
+				errors, employee, lambda e=employee: leave_ledger.set_negative(e, year, negative.get(e, 0.0))
+			)
 
 	opened = [row for row in plan["open"] if row["employee"] not in skipped.get("allocation_of_hr", ())]
 	return {
@@ -161,9 +179,10 @@ def run(
 			"buckets": L.buckets([row["carry"] for row in opened]),
 		},
 		"seniority_days": sum(row["seniority"] for row in opened),
-		"negative_zeroed": {
-			"employees": sorted(plan["negative"]),
-			"days": round(sum(plan["negative"].values()), L.P),
+		"negative_carried": {"employees": sorted(negative), "days": round(sum(negative.values()), L.P)},
+		"added_back": {
+			"employees": sorted(e for e in add_back if add_back[e]),
+			"days": round(sum(add_back.values()), L.P),
 		},
 		"no_previous_row": sorted(plan["no_previous_row"]),
 		"skipped": {reason: sorted(ids) for reason, ids in skipped.items()},
@@ -176,6 +195,32 @@ def run(
 		"leave_type_changes": leave_type,
 		"errors": errors,
 	}
+
+
+def _carried_leave_days(year: int) -> dict[str, float]:
+	"""Per employee, the days the Leave Applications of the carried Lark requests of annual leave deduct in `year`, as the
+	Base counts them (a Saturday half a day): the Base took these days off the balance of the year before already."""
+	names = frappe.get_all(
+		"VET HR Request",
+		{"lark_legacy_key": ["is", "set"], "status": APPROVED, "leave_application": ["is", "set"]},
+		pluck="leave_application",
+	)
+	days: dict[str, float] = {}
+	for leave in frappe.get_all(
+		"Leave Application",
+		{
+			"name": ["in", names or [""]],
+			"docstatus": 1,
+			"status": "Approved",
+			"leave_type": ANNUAL_LEAVE,
+			"from_date": [">=", f"{year}-01-01"],
+			"to_date": ["<=", f"{year}-12-31"],
+		},
+		["employee", "total_leave_days", "from_date", "to_date", "half_day", "half_day_date"],
+	):
+		taken = flt(leave.total_leave_days) - leave_ledger.leave_credit(leave)
+		days[leave.employee] = round(days.get(leave.employee, 0.0) + taken, L.P)
+	return days
 
 
 def _erp_rows(employees: list, year: int) -> dict[str, list[dict]]:

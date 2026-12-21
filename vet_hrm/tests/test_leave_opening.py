@@ -9,9 +9,10 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, getdate
+from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
 from vet_hrm import lark_fields as F
-from vet_hrm import lark_map, leave_opening
+from vet_hrm import lark_map, leave_ledger, leave_opening
 from vet_hrm import leave_rules as L
 from vet_hrm.lark_import import KEY
 from vet_hrm.requests import leave_types as masters
@@ -130,7 +131,7 @@ class TestLeaveOpening(IntegrationTestCase):
 			self.assertIn(employee, report["create"])
 		self.assertNotIn(self.leaver, report["create"])
 		self.assertIn(self.negative, report["skipped"]["nothing_to_open"])
-		self.assertIn(self.negative, report["negative_zeroed"]["employees"])
+		self.assertIn(self.negative, report["negative_carried"]["employees"])
 		self.assertIn(self.veteran, report["no_previous_row"])
 		self.assertIn("recOpenLvLeaver", report["lark_rows_not_opened"])
 		self.assertEqual(report["leave_type_changes"].get("expire_carry_forwarded_leaves_after_days", 90), 90)
@@ -246,6 +247,12 @@ class TestLeaveOpening(IntegrationTestCase):
 		self.assertEqual((flt(veteran.unused_leaves), flt(veteran.new_leaves_allocated)), (0.0, 2.0))
 		self.assertEqual(self.carry_rows(veteran.name), [])
 		self.assertIsNone(self.allocation(self.negative))
+		# Its two negative days are a ledger row of the year, which hrms counts: the balance starts at -2, and a second
+		# apply writes nothing new.
+		self.assertEqual(leave_ledger.negative_year(self.negative, YEAR), 2.0)
+		self.assertEqual(flt(get_leave_balance_on(self.negative, ANNUAL_LEAVE, "2027-02-01")), -2.0)
+		self.run_opening(self.dump(), apply=True)
+		self.assertEqual(leave_ledger.negative_year(self.negative, YEAR), 2.0)
 		self.assertIsNone(self.allocation(self.leaver))
 		# HR's own allocation of the year is left as it is.
 		self.assertIn(self.by_hr, report["skipped"]["allocation_of_hr"])
