@@ -60,8 +60,8 @@ function MonthBlock({ month, erpReady }: { month: PayslipMonth; erpReady: boolea
   )
 }
 
-// A bordered, chevron-led row like the workday tab's button: the native marker is gone with `flex`, so the chevron says
-// "opens", and it turns down while the <details> is open.
+// A bordered, chevron-led row (full width, with the border of the workday tab's button): the native marker is gone with
+// `flex`, so the chevron says "opens", and it turns down while the <details> is open.
 const SUMMARY =
   'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-card border border-line px-3 text-fg-2 hover:bg-selected focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden'
 
