@@ -281,6 +281,22 @@ month the employees compared, skipped and differing, and per line the employees 
 - Writes nothing of real payroll: no Salary Slip, Additional Salary, Payroll Entry, ledger entry, payroll month status,
   bank file or MISA export; `VERIFIED_POLICIES` and the slip guards are untouched, so 2026 stays refused for real pay.
 
+### Monthly payroll totals for the ledger (2026)
+
+`vet_hrm.payroll.ledger_totals.monthly_totals(month, through=None)` (GET, `YYYY-MM` of 2026, `through` inclusive) adds up
+the closed Lark months (`VET Lark Payslip`) per month, department and line group for vet-accounting, which books one
+aggregate payroll journal per month. Rows: `month, department, line_group, amount` (whole VND), `rows` (payslips that
+count), `computed`, `provisional`; beside them `missing`. No name, no id, no per-person amount.
+
+- Groups: `gross_salary` (total pay of table 41 less the bonuses), `bonus`, `employee_insurance` (the Base's total line),
+  `employer_insurance` (`computed`: the month's rule row rates x the insurance salary of the slip, the union levy left
+  out), `pit_base` (`provisional`: MISA is the truth), `advance_deduction`, `other_deduction` (clawbacks, union fee),
+  `net_pay`. The column map is `LINE_GROUPS` of `payroll/ledger_totals_rules.py`; the 39.5 parts of a split month are
+  never read, table 40 and 41 hold the month total.
+- A payslip with employee insurance but no insurance salary gets no employer insurance and is counted in `missing`.
+- Only `VET Payroll Ledger`, `VET Payroll Reader` and `System Manager` (and the Administrator) read it, checked before
+  any pay is read; each call writes one Access Log row. The department is the employee's current one.
+
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
 and System Manager holds a role that reads Employee at permlevel 0 without a User Permission on Employee (for all
