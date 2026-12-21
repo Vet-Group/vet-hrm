@@ -370,12 +370,12 @@ class TestDesignOvertime(RequestsCase):
 		with self.assertRaises(frappe.ValidationError):
 			frappe.delete_doc(self.RATE, self.ITEM, ignore_permissions=True)
 
-	def test_an_employee_cannot_filter_or_sort_by_the_unit_price(self):
+	def test_an_employee_cannot_filter_sort_or_select_the_unit_price(self):
 		frappe.set_user(REQUESTER)
-		for kwargs in (
-			{"filters": [["unit_price", ">", 0]]},
-			{"order_by": "unit_price asc"},
-			{"fields": ["name", "unit_price"]},
-		):
+		for kwargs in ({"filters": [["unit_price", ">", 0]]}, {"order_by": "unit_price asc"}):
 			with self.assertRaises(frappe.PermissionError, msg=str(kwargs)):
 				frappe.get_list(self.RATE, **kwargs)
+		# A selected column the user may not read is left out of the rows.
+		rows = frappe.get_list(self.RATE, fields=["name", "unit_price"])
+		self.assertTrue(rows)
+		self.assertTrue(all("unit_price" not in row for row in rows))
