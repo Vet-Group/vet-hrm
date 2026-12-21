@@ -76,8 +76,9 @@ def _users_of(employees: set[str]) -> list[str]:
 		},
 		fields=["user_id", CONFIRMED, CONFIRMED_USER],
 	)
+	users = {row.user_id for row in rows if row.get(CONFIRMED) and row.get(CONFIRMED_USER) == row.user_id}
 	return sorted(
-		row.user_id for row in rows if row.get(CONFIRMED) and row.get(CONFIRMED_USER) == row.user_id
+		frappe.get_all("User", filters={"name": ["in", sorted(users) or [""]], "enabled": 1}, pluck="name")
 	)
 
 
@@ -347,7 +348,12 @@ def send_payslip_notice(month: str, kind: str) -> int:
 
 def send_all_confirmed(month: str) -> int:
 	"""Tell the people who pay that every slip of `month` is confirmed (queued by the last confirmation); once a month."""
-	if not is_on(MONTHLY) or not _claim(f"vet_hrm:payslip:{month}:all", 40 * DAY_SECONDS):
+	# The job reads with a fresh snapshot: two last confirmations at once are both seen here, though by neither request.
+	if (
+		not is_on(MONTHLY)
+		or _unconfirmed(month, False)
+		or not _claim(f"vet_hrm:payslip:{month}:all", 40 * DAY_SECONDS)
+	):
 		return 0
 	title = _("Xác nhận lương tháng {0}").format(N.month_label(month))
 	body = _("Tất cả nhân viên đã xác nhận phiếu lương.")

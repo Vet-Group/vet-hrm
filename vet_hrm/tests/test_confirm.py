@@ -300,8 +300,11 @@ class TestCards(ConfirmCase):
 		[to_payer] = [call for call in self.push.call_args_list if call.args[0] == PAYER_USER]
 		self.assertIn("2", to_payer.args[2])  # a count of people, nothing else
 
-	def test_the_last_confirmation_tells_the_payer_once(self):
+	def test_the_last_confirmation_tells_the_payer_once_and_only_when_it_is_the_last(self):
 		self.switch()
+		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
+		self.assertEqual(notices.send_all_confirmed(MONTH), 0)  # the other has not confirmed
+		self.as_user(OTHER, confirm.my_confirm_payslip, MONTH)
 		self.assertEqual(notices.send_all_confirmed(MONTH), len(notices._holders(A.PAYER, "HR Manager")))
 		self.assertIn(PAYER_USER, self.pushed_to())
 		self.assertEqual(notices.send_all_confirmed(MONTH), 0)

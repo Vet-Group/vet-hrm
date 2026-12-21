@@ -20,6 +20,7 @@ from frappe.utils import now_datetime, nowdate
 from vet_hrm import confirm_rules as C
 from vet_hrm import self_2026
 from vet_hrm.attendance import workday
+from vet_hrm.errors import safe_error
 
 WORKDAY, SLIP, PAYROLL_MONTH = workday.DOCTYPE, self_2026.SALARY_SLIP, "VET Payroll Month"
 GRIEVANCE, GRIEVANCE_TYPE = "Employee Grievance", "Grievance Type"
@@ -40,6 +41,17 @@ def _month(month: str) -> str:
 	if not MONTH.fullmatch(month or ""):
 		frappe.throw(_("The month is written YYYY-MM."), frappe.ValidationError)
 	return month
+
+
+def _guarded(compute, *args) -> dict:
+	"""`compute(*args)`: a refusal of its own (a validation or permission error) goes through, any other failure is
+	reported without its message, which can quote the complaint or a row."""
+	try:
+		return compute(*args)
+	except (frappe.ValidationError, frappe.PermissionError):
+		raise
+	except Exception as error:
+		raise safe_error(error) from None
 
 
 def _refuse(problem: str) -> None:
@@ -76,6 +88,10 @@ def workday_state(month: str, totals: dict) -> dict:
 def my_confirm_workday(month: str) -> dict:
 	"""The session user confirms the workday total of `month` (a finished month, not yet locked by HR). The write is the
 	one field `employee_confirmed_on`, set past the save on purpose: a save of the record is HR's."""
+	return _guarded(_confirm_workday, month)
+
+
+def _confirm_workday(month: str) -> dict:
 	employee, month = _employee(), _month(month)
 	workday.serialize_month_write()
 	# Locking reads: they see what the HR lock committed while this request waited for the month's write lock.
@@ -93,7 +109,7 @@ def my_confirm_workday(month: str) -> dict:
 	):
 		_refuse(problem)
 	now = now_datetime()
-	frappe.db.set_value(WORKDAY, row.name, "employee_confirmed_on", now)
+	frappe.db.set_value(WORKDAY, row.name, "employee_confirmed_on", now, update_modified=False)
 	frappe.get_doc(WORKDAY, row.name).add_comment("Info", _("Confirmed by the employee."))
 	return {"month": month, "confirmed_on": str(now)}
 
@@ -102,6 +118,7 @@ def my_confirm_workday(month: str) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
+@rate_limit(limit=30, seconds=60, ip_based=False, user_based=True)
 def my_payslips() -> dict:
 	"""The session user's own payslips of 2027 on whose payroll month is published, newest first, with every group of
 	lines, and what the person may do with each. Writes an Access Log row for the read."""
@@ -158,6 +175,10 @@ def my_confirm_payslip(month: str) -> dict:
 	"""The session user confirms their slip(s) of payroll `month`: published, not submitted, not confirmed yet. The write
 	is the one field `custom_vn_confirmed_on`, past the save of the slip. Once the last slip of the month is confirmed,
 	the people who pay are told (`notices`, behind its switch)."""
+	return _guarded(_confirm_payslip, month)
+
+
+def _confirm_payslip(month: str) -> dict:
 	employee, month = _employee(), _month(month)
 	# Locking reads, taken in the order of HR's steps (the month, then its slips): a publish, a return to the inputs or a
 	# submit that committed while this request waited is seen, never the snapshot from before.
@@ -176,7 +197,7 @@ def my_confirm_payslip(month: str) -> dict:
 		_refuse(problem)
 	now = now_datetime()
 	for slip in waiting:
-		frappe.db.set_value(SLIP, slip.name, "custom_vn_confirmed_on", now)
+		frappe.db.set_value(SLIP, slip.name, "custom_vn_confirmed_on", now, update_modified=False)
 	if not frappe.db.exists(
 		SLIP,
 		{
@@ -221,6 +242,10 @@ def _target(employee: str, kind: str, month: str) -> tuple[str, str, bool]:
 def my_file_complaint(kind: str, month: str, text: str) -> dict:
 	"""The session user complains of their workday month (`kind` "workday") or of their payslip ("payslip") before
 	confirming it: an Employee Grievance that names the record, which only HR reads. One open complaint per record."""
+	return _guarded(_file_complaint, kind, month, text)
+
+
+def _file_complaint(kind: str, month: str, text: str) -> dict:
 	employee, month = _employee(), _month(month)
 	if kind not in LABELS:
 		frappe.throw(_("Complaint of workday or payslip only."), frappe.ValidationError)
