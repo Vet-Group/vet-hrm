@@ -68,8 +68,8 @@ def run(
 		raise ValueError(f"source must be {LARK} or {ERP}")
 	if source == LARK and not dump_dir:
 		raise ValueError("dump_dir is required: the days carried in are the Base's closing balances")
-	dump = lark_map.load_dump(dump_dir) if dump_dir else None
-	problems = _problems(dump if source == LARK else None, confirm, year)
+	dump = lark_map.load_dump(dump_dir) if source == LARK else None
+	problems = _problems(dump, confirm, year)
 	if apply and problems:
 		raise frappe.ValidationError("Leave opening refused: " + "; ".join(problems))
 

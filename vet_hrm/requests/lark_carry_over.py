@@ -31,8 +31,11 @@ Run it for the leave year in progress with `"since": "2026-01", "all_states": 1`
 2026 or later is carried, the rejected and the withdrawn ones too (status as in the Base; a row still open in the
 Base waits, listed as `undecided`), and the leave days deduct from the 2026 allocation through Leave Applications
 (the Lark import then runs with `leave_used` = `leave_applications`, so the days are not reduced twice). The Lark
-import runs first: a Leave Application needs its allocation. Keep one `since` for a site: a request carried by a
-run with a later `since` loses its earlier days. `lark_states` of the report counts the rows by Base status.
+import runs first: a Leave Application needs its allocation. Keep one `since` for a site: a run with a later `since`
+is refused while a carried request still ends before it. A leave whose days the Lark import already reduced by its
+Adjustment is not carried (`used_days_adjusted`), so the days are never taken twice; `leave_used` of the report is the
+site's setting (`vet_hrm_leave_used`). `lark_states` counts the rows by Base status. The run sends no e-mail and
+makes no bell, ToDo or share.
 
 A late arrival or early leave that uses annual leave is carried as a request only. Contract of the monthly leave close
 (`leave_month.close`, leave work): it deducts 0.25 day of annual leave for every approved late-arrival or early-leave
@@ -51,6 +54,7 @@ from hrms.hr.doctype.leave_application.leave_application import InsufficientLeav
 
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map
+from vet_hrm.lark_import import LEAVE_USED_SETTING, USED_REASON, quiet
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.approval import _CARRY_TOKEN, _DECISION_TOKEN, CARRY_FLAG, DECISION_FLAG, REQUEST
 from vet_hrm.requests.guards import leave_fingerprint, work_saturdays
@@ -88,27 +92,49 @@ def run(
 	longer approved, or now lies wholly before `since`, is cancelled. With `all_states` a rejected or withdrawn row is
 	carried with that status too and a row still open in the Base is listed as `undecided`. A row ERP refuses is
 	skipped and listed. Returns the counts written to `report_path`."""
+	with quiet("in_import"):  # submitting a Leave Application would tell its employee and approvers
+		return _run(dump_dir, report_path, apply, confirm, since, all_states)
+
+
+def _run(dump_dir, report_path, apply, confirm, since, all_states) -> dict:
 	apply = bool(cint(apply))
 	if not Path(report_path).parent.is_dir():
 		raise ValueError("the folder of report_path does not exist")
 	if apply and confirm != frappe.local.site:
 		raise frappe.ValidationError("confirm must be the site name")
+	first = R.month_bounds(since)[0]
+	all_states = bool(cint(all_states))
 	records = lark_map.load_dump(dump_dir)["tables"][F.REQUESTS]
 	types = set(frappe.get_all("VET Request Type", pluck="name"))
 	employees = dict(frappe.get_all("Employee", fields=["employee_number", "name"], as_list=True))
 	existing = frappe.get_all(
-		REQUEST, filters={"lark_legacy_key": ["is", "set"]}, fields=["name", "lark_legacy_key", "status"]
+		REQUEST,
+		filters={"lark_legacy_key": ["is", "set"]},
+		fields=["name", "lark_legacy_key", "status", "end_at"],
+	)
+	if earlier := [
+		row.lark_legacy_key
+		for row in existing
+		if row.status not in (R.CANCELLED, R.REJECTED) and getdate(row.end_at) < first
+	]:
+		# A run with a later `since` would cancel them and give their leave days back.
+		raise frappe.ValidationError(
+			f"{len(earlier)} carried requests end before {first}: keep the `since` of the site"
+		)
+	# Days the Lark import already took off an allocation by one Adjustment: a Leave Application would take them twice.
+	adjusted = frappe.get_all(
+		"Leave Adjustment",
+		{"docstatus": 1, "reason_for_adjustment": USED_REASON},
+		["employee", "from_date", "to_date"],
 	)
 	carried = {row.lark_legacy_key: row.name for row in existing}
 	counts = dict.fromkeys(("created", "updated", "unchanged", "cancelled"), 0)
 	skipped: dict[str, list[str]] = {}
 	overlaps: list[str] = []
-	first = R.month_bounds(since)[0]
-	all_states = bool(cint(all_states))
 	frappe.db.savepoint("lark_carry_over")
 	try:
 		for record in records:
-			_carry(record, first, types, employees, carried, counts, skipped, overlaps)
+			_carry(record, first, all_states, types, employees, carried, counts, skipped, overlaps, adjusted)
 		seen = {lark_map.legacy_key(F.REQUESTS, record["record_id"]) for record in records}
 		# A carried request is cancelled by its own Lark row only, never by a row missing here.
 		for row in existing:
@@ -125,6 +151,8 @@ def run(
 		"mode": "apply" if apply else "dry-run",
 		"from": str(first),
 		"all_states": all_states,
+		# What the Lark import of this site does with the used days: with all_states it must be `leave_applications`.
+		"leave_used": frappe.conf.get(LEAVE_USED_SETTING) or lark_map.LARK_ADJUSTMENT,
 		"lark_states": dict(
 			sorted(Counter(lark_map.text(record["fields"].get("2M_Status")) for record in records).items())
 		),
@@ -138,7 +166,7 @@ def run(
 	return report
 
 
-def _carry(record, first, all_states, types, employees, carried, counts, skipped, overlaps) -> None:
+def _carry(record, first, all_states, types, employees, carried, counts, skipped, overlaps, adjusted) -> None:
 	row = R.lark_request(record)
 	key = row["lark_legacy_key"]
 	existing = frappe.get_doc(REQUEST, carried[key]) if key in carried else None
@@ -189,6 +217,9 @@ def _carry(record, first, all_states, types, employees, carried, counts, skipped
 			frappe.db.get_value("VET Request Type", values["request_type"], "target_doctype")
 			== R.LEAVE_APPLICATION
 		)
+		if is_leave and _adjusted(adjusted, values, first):
+			skipped.setdefault("used_days_adjusted", []).append(record["record_id"])
+			return
 		if existing is not None and _same(existing, values) and (not is_leave or _submitted(own_leave)):
 			counts["unchanged"] += 1
 			return
@@ -206,6 +237,16 @@ def _carry(record, first, all_states, types, employees, carried, counts, skipped
 		if isinstance(error, InsufficientLeaveBalanceError):
 			refusal = "insufficient_balance"
 		skipped.setdefault(refusal, []).append(record["record_id"])
+
+
+def _adjusted(adjusted: list, values: dict, first) -> bool:
+	"""Whether the Lark import's Adjustment of the used days covers a day the request takes from `first` on."""
+	return any(
+		a.employee == values["employee"]
+		and getdate(a.from_date) <= values["end_at"].date()
+		and getdate(a.to_date) >= max(values["start_at"].date(), first)
+		for a in adjusted
+	)
 
 
 def _submit_leave(doc, first) -> None:
@@ -252,7 +293,7 @@ def _cancel_leave(leave: str | None) -> None:
 
 
 def _withdraw(doc, counts) -> None:
-	if doc is None or doc.status == R.CANCELLED:
+	if doc is None or doc.status in (R.CANCELLED, R.REJECTED):
 		return
 	_cancel_leave(doc.leave_application)
 	_save(doc, {"status": R.CANCELLED, "waiting_on": None, "current_approver": None})

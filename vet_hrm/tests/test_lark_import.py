@@ -61,6 +61,11 @@ def counts() -> dict:
 	return {doctype: frappe.db.count(doctype) for doctype in DOCTYPES}
 
 
+def notices() -> dict:
+	"""What would tell somebody: bells, assignments and queued e-mail."""
+	return {doctype: frappe.db.count(doctype) for doctype in ("Notification Log", "ToDo", "Email Queue")}
+
+
 def level_personal_fields() -> None:
 	"""What the access baseline does on a real site: the personal Employee fields at the HR-only level. Inside the
 	test's savepoint; the caller clears the Employee meta after its rollback."""
@@ -538,6 +543,22 @@ class TestApply(LarkImportCase):
 		self.assertEqual(frappe.db.count("Leave Adjustment", {**adjustments, "docstatus": 2}), 1)
 		self.assertEqual(frappe.db.get_value("Leave Allocation", allocation, "total_leaves_allocated"), days)
 		self.assertEqual(self.apply(config=config)["steps"]["leave"], {"unchanged": 2})
+
+	def test_the_site_switch_names_leave_used_for_a_run_that_names_none_and_nobody_is_told(self):
+		before = notices()
+		self.apply()
+		used = {"docstatus": 1, "reason_for_adjustment": lark_import.USED_REASON}
+		self.assertEqual(frappe.db.count("Leave Adjustment", used), 1)  # the default: Lark's days reduce
+		with patch.dict(frappe.local.conf, {lark_import.LEAVE_USED_SETTING: "leave_applications"}):
+			self.apply()
+			self.assertEqual(frappe.db.count("Leave Adjustment", used), 0)
+			again = self.apply()
+			self.assertEqual(frappe.db.count("Leave Adjustment", used), 0)  # a second run makes none
+			self.assertEqual(again["steps"]["leave"], {"unchanged": 2})
+			# A config that names it wins over the site.
+			self.apply(config={"company": COMPANY, "leave_used": "lark_adjustment"})
+			self.assertEqual(frappe.db.count("Leave Adjustment", used), 1)
+		self.assertEqual(notices(), before)
 
 	def test_what_lark_does_not_give_is_never_cleared(self):
 		self.apply()

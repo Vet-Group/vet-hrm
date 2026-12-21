@@ -304,7 +304,7 @@ Config (a JSON file or a dict):
 | `companies` | VET GROUP, VET Books and VETaz → `company` | Lark company name → ERP Company; an employee or department of another Lark company is skipped (departments are listed in `dropped_departments`); one with no Lark company gets `company` |
 | `transfer_status` | `Active` | Employee status for the Lark status "transfer" |
 | `leave_type` | `Phép năm` | Leave Type of the allocations (created when missing) |
-| `leave_used` | `lark_adjustment` | `lark_adjustment`: one Leave Adjustment reduces by the days used in Lark. `leave_applications`: no adjustment (and the import's own is cancelled), because the carried requests of `lark_carry_over` deduct through Leave Applications |
+| `leave_used` | `lark_adjustment` | `lark_adjustment`: one Leave Adjustment reduces by the days used in Lark. `leave_applications`: no adjustment (and the import's own is cancelled), because the carried requests of `lark_carry_over` deduct through Leave Applications. A run whose config names none reads the site config `vet_hrm_leave_used` (`bench --site <site> set-config vet_hrm_leave_used leave_applications`), so a nightly run follows the site; unset it stays `lark_adjustment` |
 | `year` | the dump's year | year of the leave allocations and the holiday list |
 | `holiday_list_name` | `VET <year>` | Holiday List the holidays go to; assigned to `company` from 1 January (a Holiday List Assignment, which hrms reads) unless an assignment HR made already covers the year: then it is left alone and the report counts `holiday_assignment_conflict` |
 
@@ -427,7 +427,7 @@ Until the cutover ERP can also run the year in progress from the Base (the Base 
 there until 31/12): `requests.lark_carry_over.run` with `since="2026-01", all_states=1` carries every table-37 row that
 reaches 2026, rejected and withdrawn ones with that status, a row still open in the Base listed as `undecided`, and each
 approved leave becomes a submitted Leave Application against the 2026 allocation. The nightly order is the Lark import
-with config `leave_used` = `leave_applications` (the allocation, no Leave Adjustment of the used days), then this carry;
+with `leave_used` = `leave_applications` (the allocation, no Leave Adjustment of the used days), then this carry;
 the report counts the rows by Base status (`lark_states`), so a status the mapping misses shows up. Keep the same
 `since` on every run of a site. A late arrival or early leave on annual leave is still a request only: no monthly close
 exists on main yet to deduct its 0.25 day, so the ERP balance stays above the Base's by those days.

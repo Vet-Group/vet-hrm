@@ -10,6 +10,7 @@ from unittest import mock
 import frappe
 
 from vet_hrm import lark_fields as F
+from vet_hrm import lark_import
 from vet_hrm.patches import overtime_leader_then_hr
 from vet_hrm.requests import api, approval, lark_carry_over, rules
 from vet_hrm.tests import fake_lark_dump
@@ -83,6 +84,9 @@ class ApprovalCase(RequestsCase):
 			confirm=frappe.local.site if apply else None,
 			**options,
 		)
+
+	def notices(self) -> dict:
+		return {doctype: frappe.db.count(doctype) for doctype in ("Notification Log", "ToDo", "Email Queue")}
 
 	def bells(self, user: str, name: str) -> list[str]:
 		return frappe.get_all(
@@ -876,7 +880,9 @@ class TestCarriedLeave(ApprovalCase):
 			row("recLeaveT34", "2025-12-29"),  # ended before `since`
 		]
 		options = {"since": "2026-01", "all_states": 1}
+		told = self.notices()
 		report = self.carry(records, **options)
+		self.assertEqual(self.notices(), told)  # a sync tells nobody: no bell, ToDo or e-mail
 		self.assertEqual((report["created"], report["from"]), (3, "2026-01-01"))
 		self.assertEqual(report["skipped"], {"undecided": ["recLeaveT33"]})
 		self.assertEqual(report["lark_states"], {"Approved": 2, "Rejected": 1, "Waiting": 1, "Withdrawn": 1})
@@ -978,6 +984,43 @@ class TestCarriedLeave(ApprovalCase):
 			(report["overlaps_native_leave"], report["skipped"]),
 			(["recLeaveT08"], {"leave_refused": ["recLeaveT08"]}),
 		)
+
+	def test_a_leave_the_import_already_reduced_is_listed_and_a_later_since_is_refused(self):
+		record = self.annual("recLeaveT36", "2026-03-02T07:30", "2026-03-02T16:30")
+		options = {"since": "2026-01", "all_states": 1}
+		allocation = frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"from_date": "2026-01-01",
+				"to_date": "2026-12-31",
+				"new_leaves_allocated": 12,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		adjustment = frappe.get_doc(
+			{
+				"doctype": "Leave Adjustment",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"leave_allocation": allocation.name,
+				"from_date": allocation.from_date,
+				"to_date": allocation.to_date,
+				"allocated_leaves": 12,
+				"posting_date": allocation.from_date,
+				"adjustment_type": "Reduce",
+				"leaves_to_adjust": 1,
+				"reason_for_adjustment": lark_import.USED_REASON,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		report = self.carry([record], **options)
+		self.assertEqual((report["created"], report["skipped"]), (0, {"used_days_adjusted": ["recLeaveT36"]}))
+		adjustment.cancel()  # what the import does once its switch is `leave_applications`
+		self.assertEqual(self.carry([record], **options)["created"], 1)
+		with self.assertRaisesRegex(frappe.ValidationError, "keep the `since` of the site"):
+			self.carry([record])  # the default `since` would give the 2026 days back
 
 	def test_a_rejected_carried_leave_does_not_hold_its_day_for_a_native_leave(self):
 		record = fake.lark_request(
