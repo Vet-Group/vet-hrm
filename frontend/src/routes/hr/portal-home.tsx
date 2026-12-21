@@ -17,9 +17,8 @@ export function HrPortalHome() {
           home.employee ? (
             <Home home={home} reload={query.reload} />
           ) : (
-            <Panel label="Chấm công">
-              <Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên đang làm. Báo HR để gắn tài khoản trước khi chấm công.</Empty>
-            </Panel>
+            // An account without an employee, or a left one: the card stays, its button disabled with the reason.
+            <CheckinCard home={home} reload={query.reload} />
           )
         }
       </QueryState>

@@ -1,4 +1,4 @@
-import type { PortalCheckin, PortalPunch } from '../types/hr'
+import type { PortalCheckin } from '../types/hr'
 
 /** Where the device is, as the card knows it: being read, read (with the distance to the office), or why it is not. */
 export type Place =
@@ -37,9 +37,6 @@ const WEEKDAY = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ N�
 export const dayText = (moment: Date): string =>
   `${WEEKDAY[moment.getDay()]}, ${two(moment.getDate())}/${two(moment.getMonth() + 1)}/${moment.getFullYear()}`
 
-/** The way the next punch goes: in, then out, then in again, as the day's last punch says. */
-export const nextLogType = (punches: PortalPunch[]): 'IN' | 'OUT' => (punches.at(-1)?.log_type === 'IN' ? 'OUT' : 'IN')
-
 const NO_PLACE = {
   denied: 'Trình duyệt đang chặn vị trí. Cho phép vị trí cho trang này, rồi bấm Đọc lại vị trí.',
   unavailable: 'Thiết bị hoặc trình duyệt này không đọc được vị trí, nên không chấm công được.',
@@ -65,6 +62,7 @@ export function punchBlock({
   busy: boolean
 }): string | null {
   if (!employee || !checkin) return 'Tài khoản của bạn chưa gắn với hồ sơ nhân viên đang làm. Báo HR để gắn tài khoản.'
+  if (!checkin.active) return 'Hồ sơ nhân viên của bạn không ở trạng thái đang làm, nên không chấm công được. Báo HR.'
   if (!checkin.open) return 'Chấm công chưa mở. Báo HR để mở chấm công.'
   if (!checkin.consent) return 'Bạn cần đồng ý thông báo về vị trí trước khi chấm công.'
   if (busy) return 'Đang chấm công…'

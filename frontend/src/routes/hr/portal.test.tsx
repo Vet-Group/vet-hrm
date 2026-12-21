@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
@@ -45,7 +45,7 @@ function at(latitude: number, longitude: number) {
 }
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
-const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ open: true, consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
+const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
 const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   employee: true,
   now: '2027-01-04 09:30:00',
@@ -111,11 +111,37 @@ describe('the check-in card', () => {
     expect(screen.getByText(/Buổi sáng · Đi trễ · Vị trí hợp lệ/)).toBeTruthy()
   })
 
-  it('offers the way out after a punch in', async () => {
+  it('labels the button with the way the server says the next punch is recorded as', async () => {
     at(1.0003, 100)
-    card(home({ checkin: checkin({ punches: [{ time: '2027-01-04 07:20:00', log_type: 'IN', location_ok: true }] }) }))
+    card(home({ checkin: checkin({ way: 'OUT', punches: [{ time: '2027-01-04 07:20:00', log_type: 'IN', location_ok: true }] }) }))
     await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
     expect(button().textContent).toBe('Chấm công ra')
+    cleanup()
+    // After an in, the engine may still read the next punch as an in: the label follows the server, not the last punch.
+    card(home({ checkin: checkin({ way: 'IN', punches: [{ time: '2027-01-04 07:20:00', log_type: 'IN', location_ok: true }] }) }))
+    expect(button().textContent).toBe('Chấm công vào')
+  })
+
+  it('asks the server again once its clock passes the moment the way or the day changes', () => {
+    vi.useFakeTimers()
+    try {
+      const reload = vi.fn()
+      render(<MemoryRouter><CheckinCard home={home({ now: '2027-01-04 23:59:58', checkin: checkin({ refresh_at: '2027-01-05 00:00:00' }) })} reload={reload} /></MemoryRouter>)
+      act(() => void vi.advanceTimersByTime(1000))
+      expect(reload).not.toHaveBeenCalled()
+      act(() => void vi.advanceTimersByTime(3000))
+      expect(reload).toHaveBeenCalledTimes(1) // once, however long the page stays open
+      expect(screen.getByLabelText('Giờ máy chủ').textContent).toBe('00:00:02')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('is disabled with the reason when the employee is not active', () => {
+    at(1.0003, 100)
+    card(home({ checkin: checkin({ active: false }) }))
+    expect((button() as HTMLButtonElement).disabled).toBe(true)
+    expect(reason()).toContain('không ở trạng thái đang làm')
   })
 
   it('is disabled with the reason on screen while the person has not agreed, and records the agreement', async () => {
@@ -185,11 +211,12 @@ describe('the home', () => {
     expect(within(cards[4]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
   })
 
-  it('tells an account without an employee to ask HR', () => {
+  it('keeps the card for an account without an active employee, its button disabled with the reason', () => {
     vi.mocked(api.useMyHome).mockReturnValue(answer<PortalHome>({ employee: false, now: '2027-01-04 09:30:00' }))
     render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
-    expect(screen.getByText(/chưa gắn với hồ sơ nhân viên đang làm/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /Chấm công/ })).toBeNull()
+    expect((button() as HTMLButtonElement).disabled).toBe(true)
+    expect(reason()).toContain('chưa gắn với hồ sơ nhân viên đang làm')
+    expect(screen.queryByRole('list', { name: 'Tóm tắt' })).toBeNull()
   })
 
   it('opens the requests list on the pending ones only, as many as the card counts', () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, ErrorNotice, Notice, useMutation, type UiError } from '@vet/ui'
-import { clockText, dayText, nextLogType, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
+import { clockText, dayText, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
 import type { PortalCheckin, PortalHome, PunchAnswer } from '../../types/hr'
 
@@ -16,14 +16,39 @@ const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
 
 const LOG_LABEL = { IN: 'Vào', OUT: 'Ra' } as const
 
-/** The server's clock, ticking from the stamp of the answer; it is remounted on every new answer, so it never drifts. */
-function ServerClock({ stamp, children }: { stamp: string; children: (now: Date) => ReactNode }) {
+/**
+ * The server's clock, ticking from the stamp of the answer; it is remounted on every new answer, so it never drifts.
+ * When it reaches `refreshAt` (the way of the punch changes, or the day does) it asks for a new answer, once.
+ */
+function ServerClock({
+  stamp,
+  refreshAt,
+  onRefresh,
+  children,
+}: {
+  stamp: string
+  refreshAt: string | undefined
+  onRefresh: () => void
+  children: (now: Date) => ReactNode
+}) {
   const [elapsed, setElapsed] = useState(0)
+  const asked = useRef(false)
+  const refresh = useRef(onRefresh) // the timer must not restart when the parent hands a new function
+  useEffect(() => {
+    refresh.current = onRefresh
+  })
   useEffect(() => {
     const started = performance.now()
-    const timer = window.setInterval(() => setElapsed(performance.now() - started), 1000)
+    const timer = window.setInterval(() => {
+      const passed = performance.now() - started
+      setElapsed(passed)
+      if (refreshAt && !asked.current && parseStamp(stamp).getTime() + passed >= parseStamp(refreshAt).getTime()) {
+        asked.current = true
+        refresh.current()
+      }
+    }, 1000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [stamp, refreshAt])
   return <>{children(new Date(parseStamp(stamp).getTime() + elapsed))}</>
 }
 
@@ -87,10 +112,9 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   }
 
   return (
-    <ServerClock key={home.now} stamp={home.now}>
+    <ServerClock key={home.now} stamp={home.now} refreshAt={checkin?.refresh_at} onRefresh={reload}>
       {(now) => {
         const block = punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy })
-        const next = nextLogType(checkin?.punches ?? [])
         return (
           <section aria-label="Chấm công" className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface px-4 py-4">
             <div className="flex flex-col items-center gap-0.5">
@@ -116,7 +140,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
               aria-describedby={block ? 'punch-reason' : undefined}
               onClick={(event) => void press(now, event.timeStamp)}
             >
-              {next === 'IN' ? 'Chấm công vào' : 'Chấm công ra'}
+              {checkin?.way === 'OUT' ? 'Chấm công ra' : 'Chấm công vào'}
             </Button>
             {block ? (
               <p id="punch-reason" className="m-0 text-center text-[13px] text-fg-2">

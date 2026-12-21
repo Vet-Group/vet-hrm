@@ -22,7 +22,7 @@ from frappe.utils import get_datetime, get_url, getdate, now_datetime
 from vet_erp.contract.checkin import IngressMissing, assert_location_ingress
 from vet_erp.contract.guards import save_guard
 
-from vet_hrm import vet_contract
+from vet_hrm import identity, vet_contract
 
 SHIFT = "VET Hanh chinh"
 LOCATION = "DD01"
@@ -277,8 +277,8 @@ def _is_hr_manager() -> bool:
 
 
 def own_employee() -> str | None:
-	rows = frappe.get_all("Employee", filters={"user_id": frappe.session.user}, pluck="name", limit=2)
-	return rows[0] if len(rows) == 1 else None
+	"""The Employee of the session user through the confirmed binding (never a raw `user_id`), None for a left one."""
+	return identity.employee_of(frappe.session.user)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -324,9 +324,7 @@ def refuse_punch_for_others(doc, method=None):
 	"""Before the insert: a person punches only for their own employee (HR for anyone), and for their own only after
 	agreeing to the current location notice. Until the trusted ingress is in place only HR Manager inserts, never with a
 	position or a certificate."""
-	own = (
-		bool(doc.employee) and frappe.db.get_value("Employee", doc.employee, "user_id") == frappe.session.user
-	)
+	own = bool(doc.employee) and doc.employee == identity.employee_of(frappe.session.user)
 	if own and frappe.db.get_value(CONSENT, doc.employee, "notice_version") != NOTICE_VERSION:
 		frappe.throw(
 			_("Chưa đồng ý thông báo về vị trí và Google: không chấm công được. Hãy đồng ý tại {0}.").format(

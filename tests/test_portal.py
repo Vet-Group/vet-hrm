@@ -164,6 +164,16 @@ def portal(monkeypatch):
 	service._annual_leave = lambda employee: 5.5
 	api = types.ModuleType("vet_hrm.requests.api")
 	api._holidays = lambda employee, start, end: set()
+	limiter = types.ModuleType("frappe.rate_limiter")
+
+	def rate_limit(**kwargs):
+		def decorate(function):
+			function.rate_limited = kwargs
+			return function
+
+		return decorate
+
+	limiter.rate_limit = rate_limit
 	guards = types.ModuleType("vet_hrm.requests.guards")
 	guards.work_saturdays = lambda employee, leave_type, start, end: fake.saturdays(start, end)
 	late = types.ModuleType("vet_hrm.late_early_leave")
@@ -173,6 +183,7 @@ def portal(monkeypatch):
 	stubs = {
 		"frappe": fake,
 		"frappe.utils": utils,
+		"frappe.rate_limiter": limiter,
 		"frappe.core": types.ModuleType("frappe.core"),
 		"frappe.core.doctype": types.ModuleType("frappe.core.doctype"),
 		"frappe.core.doctype.access_log": types.ModuleType("frappe.core.doctype.access_log"),
@@ -430,3 +441,40 @@ def test_the_preview_refuses_what_filing_refuses(portal):
 		)
 	with pytest.raises(fake.ValidationError, match="không hợp lệ"):
 		module.my_request_preview("Nghỉ phép (≤ 3 ngày)", "not a time", "2027-01-04 23:59:59")
+
+
+def test_the_punch_is_rate_limited_per_user_and_nothing_else_is(portal):
+	module, _ = portal
+	assert module.my_punch.rate_limited == {
+		"limit": module.PUNCHES_PER_MINUTE,
+		"seconds": 60,
+		"ip_based": False,
+		"user_based": True,
+	}
+	assert module.PUNCHES_PER_MINUTE <= 10
+	for name, function in _whitelisted(module).items():
+		assert hasattr(function, "rate_limited") == (name == "my_punch"), name
+
+
+def test_the_way_of_a_punch_is_the_engines_and_the_card_asks_again_when_it_changes(portal, monkeypatch):
+	module, fake = portal
+	engine_way = lambda moment, settings: "OUT" if moment.hour >= 11 else "IN"  # noqa: E731
+	monkeypatch.setattr(module.engine, "way_of", engine_way)
+	monkeypatch.setattr(module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "on_time"))
+	fake.workday_settings.settings = lambda: object()
+	# At 09:30 the engine reads a punch as in until 11:00; the day's last punch (an in) does not decide the way.
+	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 8, 0, 0), "log_type": "IN"}]}
+	card = module.my_home()["checkin"]
+	assert (card["way"], card["refresh_at"]) == ("IN", "2027-01-04 11:00:00")
+	module.my_punch(10.0, 100.0)
+	assert fake.inserted[-1]["log_type"] == "IN"
+	# The day ends the way: no change before midnight means the card asks again at midnight, for the next day.
+	monkeypatch.setattr(module.engine, "way_of", lambda moment, settings: "IN")
+	assert module.my_home()["checkin"]["refresh_at"] == "2027-01-05 00:00:00"
+
+
+def test_the_card_says_when_the_employee_is_not_active(portal):
+	module, fake = portal
+	assert module.my_home()["checkin"]["active"] is True
+	fake.status = "Suspended"
+	assert module.my_home()["checkin"]["active"] is False

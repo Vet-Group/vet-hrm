@@ -232,6 +232,12 @@ def check_of(moment: datetime, location_ok: bool, settings: Settings) -> tuple[s
 	return session, "on_time" if klass == 1 else ("early" if kind == OUT else "late")
 
 
+def way_of(moment: datetime, settings: Settings) -> str:
+	"""The way (in or out) the engine reads a punch made at `moment`: out for a leave, in for any other punch, so the label
+	of a punch never disagrees with the verdict `check_of` gives it."""
+	return OUT if _classify(Punch(moment, location_ok=True), settings)[3] == OUT else IN
+
+
 def _matrix(day: date, settings: Settings, key: tuple) -> ScoreRule | None:
 	rows = [
 		row

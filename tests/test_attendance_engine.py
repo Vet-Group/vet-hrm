@@ -445,3 +445,17 @@ def test_incomplete_schedule_is_rejected_even_without_punches():
 def test_check_of_names_the_session_and_the_verdict_of_one_punch(clock, location_ok, expected):
 	hour, minute = (int(part) for part in clock.split(":"))
 	assert E.check_of(datetime(2027, 1, 18, hour, minute), location_ok, LAWFUL) == expected
+
+
+@pytest.mark.parametrize("clock", ["06:50", "07:20", "07:45", "11:45", "13:10", "16:00", "16:40", "18:00"])
+def test_way_of_agrees_with_the_verdict_of_check_of(clock):
+	"""A punch is labelled out exactly when the engine calls it an early leave or reads it as a leave on time."""
+	hour, minute = (int(part) for part in clock.split(":"))
+	moment = datetime(2027, 1, 18, hour, minute)
+	way = E.way_of(moment, LAWFUL)
+	assert way in (E.IN, E.OUT)
+	assert E._classify(E.Punch(moment, location_ok=True), LAWFUL)[3] == E.OUT or way == E.IN
+	if E.check_of(moment, True, LAWFUL)[1] == "early":
+		assert way == E.OUT
+	if E.check_of(moment, True, LAWFUL)[1] == "late":
+		assert way == E.IN

@@ -13,7 +13,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import get_datetime, now_datetime
 from hrms.hr.doctype.shift_type.shift_type import process_auto_attendance_for_all_shifts
 
-from vet_hrm import checkin, vet_contract
+from vet_hrm import checkin, lark_import, vet_contract
 from vet_hrm.patches import checkin_office_position, checkin_setup
 
 COMPANY = "VET HRM Checkin Test Company"
@@ -77,6 +77,15 @@ def make_user(email: str, *roles: str) -> str:
 		}
 	).insert(ignore_permissions=True)
 	return email
+
+
+def bind_user(employee: str, user: str) -> None:
+	"""The binding the portal and the check-in trust: the user and the confirmation of it, as `identity.employee_of` reads."""
+	frappe.db.set_value(
+		"Employee",
+		employee,
+		{"user_id": user, lark_import.CONFIRMED_USER: user, lark_import.CONFIRMED: now_datetime()},
+	)
 
 
 def make_employee(number: str, status: str = "Active", joined: str = "2026-06-01") -> str:
@@ -177,7 +186,7 @@ class TestCheckin(IntegrationTestCase):
 
 	def test_go_live_refuses_while_an_employee_with_an_account_has_not_agreed(self):
 		user = make_user("checkin.waiting@example.com", "Employee")
-		frappe.db.set_value("Employee", self.people[0], "user_id", user)
+		bind_user(self.people[0], user)
 
 		def waiting() -> list:
 			return [p for p in checkin.go_live()["problems"] if self.people[0] in p and "chưa đồng ý" in p]
@@ -379,7 +388,7 @@ class TestStaffPunch(IntegrationTestCase):
 		self.hr_manager = make_user("checkin.manager@example.com", "HR Manager", "Employee")
 		self.boss = make_employee("13")
 		frappe.db.set_value("Employee", self.boss, "user_id", self.hr_manager)
-		frappe.db.set_value("Employee", self.me, "user_id", self.staff)
+		bind_user(self.me, self.staff)
 		# ERPNext removes Employee on User creation until an Employee is linked.
 		frappe.get_doc("User", self.staff).add_roles("Employee")
 		self.assertTrue(
@@ -436,6 +445,31 @@ class TestStaffPunch(IntegrationTestCase):
 		mine = self.punch(self.boss, time="2026-01-05 07:25:00")
 		stored_time = get_datetime(frappe.db.get_value("Employee Checkin", mine.name, "time"))
 		self.assertLess(abs((stored_time - now_datetime()).total_seconds()), 120)
+
+	def test_a_user_id_nobody_confirmed_neither_agrees_nor_punches(self):
+		"""The consent and the own-punch rule read the confirmed binding: a hand-set `user_id` is not an identity."""
+		stranger = make_user("checkin.unconfirmed@example.com", "Employee")
+		person = make_employee("14")
+		frappe.db.set_value("Employee", person, "user_id", stranger)  # set by hand, never confirmed
+		# The agreement of this employee exists (given by someone else's hand), so only the binding is in question.
+		frappe.get_doc(
+			{
+				"doctype": checkin.CONSENT,
+				"employee": person,
+				"user": stranger,
+				"notice_version": checkin.NOTICE_VERSION,
+				"consented_on": now_datetime(),
+			}
+		).insert(ignore_permissions=True)
+		frappe.get_doc("User", stranger).add_roles("Employee")
+		frappe.set_user(stranger)
+		self.assertFalse(checkin.consent_notice()["given"])
+		with self.assertRaises(frappe.PermissionError):
+			checkin.give_consent(checkin.NOTICE_VERSION)
+		with self.assertRaises(frappe.PermissionError):
+			self.punch(person)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.count("Employee Checkin", {"employee": person}), 0)
 
 	def test_no_consent_means_no_punch_for_my_own_employee(self):
 		for opened in (False, True):

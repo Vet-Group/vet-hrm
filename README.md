@@ -696,12 +696,15 @@ filtered on the own Employee, every answer is `Cache-Control: private, no-store`
 
 The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an account without an active Employee, without
 the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR
-Settings), for a position that is not one, and twice within a minute. It builds the Employee Checkin with the server's
-time and the way (in after out, out after in) and nothing the client sends but the position; vet_erp then measures the
+Settings), for a position that is not one, and twice within a minute, and Frappe's rate limiter holds it to five calls a
+minute per user. It builds the Employee Checkin with the server's time and the way the engine reads that time as
+(`engine.way_of`: out for a leave, in otherwise, so the label never disagrees with `check_of`; the day's last punch decides
+only where no rule is in force) and nothing the client sends but the position; vet_erp then measures the
 distance to the office, refuses outside 200 m, takes the server's time again and clears the position (contract 1.21). The
 answer says the session, whether the punch was on time (`engine.check_of`) and the verdict on its place. The card reads the
 position once for its state and again on the press only when that read is older than 30 seconds; it computes the distance
-itself from the office's fence (`my_home` returns it only to a person who agreed) to say why the button is disabled, and the
+itself from the office's fence (`my_home` returns it only to a person who agreed, with the way of the next punch and the
+moment the card must ask again: when the way changes, or at midnight) to say why the button is disabled, and the
 server decides again. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
 
 ### "Lịch sử 2026" (`/hr/my/2026`)

@@ -2,13 +2,23 @@
 only, a made-up office (`open_ingress`). What is checked: the rules a person cannot get around (consent, the office's
 200 m, a left employee) and that the time of a punch is the server's. The other rules are in `tests/test_portal.py`."""
 
+import types
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import get_datetime, now_datetime
 
-from vet_hrm import checkin, lark_import, portal
+from vet_hrm import checkin, portal
 from vet_hrm.patches import checkin_setup
-from vet_hrm.tests.test_checkin import FAR, NEAR, ensure_company, make_employee, make_user, open_ingress
+from vet_hrm.tests.test_checkin import (
+	FAR,
+	NEAR,
+	bind_user,
+	ensure_company,
+	make_employee,
+	make_user,
+	open_ingress,
+)
 
 
 class TestPortalPunch(IntegrationTestCase):
@@ -32,15 +42,7 @@ class TestPortalPunch(IntegrationTestCase):
 		open_ingress(self)
 
 	def bind(self, employee: str, user: str) -> None:
-		frappe.db.set_value(
-			"Employee",
-			employee,
-			{
-				"user_id": user,
-				lark_import.CONFIRMED_USER: user,
-				lark_import.CONFIRMED: now_datetime(),
-			},
-		)
+		bind_user(employee, user)
 		frappe.get_doc("User", user).add_roles("Employee")  # ERPNext removes Employee on User creation
 
 	def agree(self, user: str) -> None:
@@ -103,3 +105,34 @@ class TestPortalPunch(IntegrationTestCase):
 		self.assertEqual(home["checkin"]["punches"], [])
 		self.assertEqual(portal.my_workday(str(now_datetime())[:7])["totals"], None)
 		self.assertEqual(self.count(self.me), 1)
+
+	def test_the_home_says_when_the_employee_is_not_active_and_a_suspended_one_cannot_punch(self):
+		self.agree(self.staff)
+		self.assertTrue(portal.my_home()["checkin"]["active"])
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee", self.me, "status", "Suspended")
+		frappe.set_user(self.staff)
+		self.assertFalse(portal.my_home()["checkin"]["active"])
+		with self.assertRaises(frappe.PermissionError):
+			portal.my_punch(*NEAR)
+		self.assertEqual(self.count(self.me), 0)
+
+	def test_the_punch_is_rate_limited_per_user(self):
+		self.agree(self.staff)
+		previous = getattr(frappe.local, "request", None)
+		frappe.local.request = types.SimpleNamespace(method="POST")
+		self.addCleanup(setattr, frappe.local, "request", previous)
+		headers = getattr(frappe.local, "response_headers", None)
+		frappe.local.response_headers = frappe._dict()  # the limiter writes Retry-After into it
+		self.addCleanup(setattr, frappe.local, "response_headers", headers)
+		for _ in range(portal.PUNCHES_PER_MINUTE):
+			try:
+				portal.my_punch(*NEAR)
+			except (frappe.ValidationError, frappe.PermissionError):
+				pass  # the second tap of the minute is the gap's refusal; each call counts against the limit
+		with self.assertRaises(frappe.RateLimitExceededError):
+			portal.my_punch(*NEAR)
+		# Another person is not held back by the first one's taps.
+		self.agree(self.stranger)
+		with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
+			portal.my_punch(*FAR)

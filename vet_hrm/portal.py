@@ -10,10 +10,11 @@ punch of the day, and where and by whom is certified in the save (vet_erp, child
 
 import math
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 
 from vet_hrm import checkin, leave_rules, self_2026, vet_contract
@@ -31,6 +32,8 @@ ALLOCATION, LEDGER = "Leave Allocation", "Leave Ledger Entry"
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 # A second punch within this time of the last one is a double tap, not a second punch.
 PUNCH_GAP_SECONDS = 60
+# One person taps a few times a minute at most (a retry, a second tab); the gap above refuses the rest by itself.
+PUNCHES_PER_MINUTE = 5
 MONTHS_LISTED = 36
 _own, _safe = self_2026._own, self_2026._safe
 
@@ -91,6 +94,24 @@ def _is_open() -> bool:
 	return not checkin.ingress_problems() and bool(frappe.db.get_single_value("HR Settings", checkin.MOBILE))
 
 
+def _way(now, punches: list) -> tuple[str, datetime]:
+	"""The way the next punch is recorded as, and the moment the card must ask again: the engine reads a punch by its time
+	of day, so the way holds until the first minute it reads differently, at the latest until midnight. Without a rule in
+	force the way follows the day's last punch."""
+	midnight = datetime.combine(getdate(now) + timedelta(days=1), datetime.min.time())
+	try:
+		settings = workday.settings()
+		way = engine.way_of(now, settings)
+		moment = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
+		while moment < midnight:
+			if engine.way_of(moment, settings) != way:
+				return way, moment
+			moment += timedelta(minutes=1)
+	except (ValueError, KeyError):
+		way = "OUT" if punches and punches[-1].log_type == "IN" else "IN"
+	return way, midnight
+
+
 def _refuse_account() -> None:
 	frappe.throw(_("Tài khoản chưa gắn với hồ sơ nhân viên đang làm."), frappe.PermissionError)
 
@@ -114,8 +135,12 @@ def _home(employee: str, now) -> dict:
 	punches = _punches_of(employee, today)
 	consent = _consented(employee)
 	opened = _is_open()
+	way, refresh_at = _way(now, punches)
 	card = {
+		"active": frappe.db.get_value("Employee", employee, "status") == "Active",
 		"open": opened,
+		"way": way,
+		"refresh_at": _stamp(refresh_at),
 		"consent": consent,
 		"punches": [
 			{
@@ -190,6 +215,7 @@ def _payslip_months(employee: str) -> set[str]:
 
 
 @frappe.whitelist(methods=["POST"])
+@rate_limit(limit=PUNCHES_PER_MINUTE, seconds=60, ip_based=False, user_based=True)
 def my_punch(latitude: float, longitude: float) -> dict:
 	"""Punch for the session user's own Employee, now. Refused without an active Employee, without the agreement to the
 	location notice, while punching is closed, outside the office (vet_erp, in the save) and twice within a minute.
@@ -219,7 +245,7 @@ def my_punch(latitude: float, longitude: float) -> dict:
 			{
 				"doctype": PUNCH,
 				"employee": employee,
-				"log_type": "OUT" if last and last.log_type == "IN" else "IN",
+				"log_type": _way_of_punch(now, last),
 				"time": now,
 				"latitude": lat,
 				"longitude": lng,
@@ -230,6 +256,14 @@ def my_punch(latitude: float, longitude: float) -> dict:
 	except Exception as error:
 		raise safe_error(error, PUNCH) from None
 	return _feedback(doc.name)
+
+
+def _way_of_punch(now, last) -> str:
+	"""As the engine reads the punch by its time; the way after the day's last punch only when no rule is in force."""
+	try:
+		return engine.way_of(now, workday.settings())
+	except (ValueError, KeyError):
+		return "OUT" if last and last.log_type == "IN" else "IN"
 
 
 def _feedback(name: str) -> dict:

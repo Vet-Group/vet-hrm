@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { PortalCheckin } from '../types/hr'
-import { clockText, dayText, distanceMeters, nextLogType, parseStamp, punchBlock, type Place } from './checkin'
+import { clockText, dayText, distanceMeters, parseStamp, punchBlock, type Place } from './checkin'
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
 const NOW = parseStamp('2027-01-04 09:30:00')
-const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ open: true, consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
+const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
 const inside: Place = { state: 'ready', lat: 1.0003, lng: 100, distance_m: 33, read_at: 0 }
 const block = (over: { employee?: boolean; checkin?: PortalCheckin; place?: Place; busy?: boolean } = {}) =>
   punchBlock({ employee: true, checkin: checkin(), place: inside, now: NOW, busy: false, ...over })
@@ -27,15 +27,6 @@ describe('the distance to the office', () => {
   })
 })
 
-describe('the way of the next punch', () => {
-  it('is in first, then out, then in again', () => {
-    const at = (log_type: 'IN' | 'OUT') => ({ time: '2027-01-04 07:30:00', log_type, location_ok: true })
-    expect(nextLogType([])).toBe('IN')
-    expect(nextLogType([at('IN')])).toBe('OUT')
-    expect(nextLogType([at('IN'), at('OUT')])).toBe('IN')
-  })
-})
-
 describe('why the punch button is disabled', () => {
   it('is never, for an employee at the office who agreed', () => {
     expect(block()).toBeNull()
@@ -44,6 +35,7 @@ describe('why the punch button is disabled', () => {
   it.each([
     ['an account without an employee', { employee: false }, 'chưa gắn với hồ sơ nhân viên'],
     ['no check-in data', { checkin: undefined }, 'chưa gắn với hồ sơ nhân viên'],
+    ['an employee who is not active', { checkin: checkin({ active: false }) }, 'không ở trạng thái đang làm'],
     ['punching not open', { checkin: checkin({ open: false }) }, 'Chấm công chưa mở'],
     ['no agreement to the notice', { checkin: checkin({ consent: false }) }, 'đồng ý thông báo về vị trí'],
     ['a punch in progress', { busy: true }, 'Đang chấm công'],

@@ -319,7 +319,13 @@ export interface PortalPunch {
 }
 
 export interface PortalCheckin {
+  /** false: the Employee is not Active (suspended, inactive), so the button stays disabled. */
+  active: boolean
   open: boolean
+  /** The way the next punch is recorded as, as the server's engine reads it at this moment. */
+  way: 'IN' | 'OUT'
+  /** When the way or the day changes (server time): the card asks again then. */
+  refresh_at: string
   consent: boolean
   punches: PortalPunch[]
   /** Seconds before the same person may punch again. */
