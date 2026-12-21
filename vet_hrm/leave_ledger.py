@@ -5,23 +5,27 @@ the balance. Three Base rules need more, so each is a derived row of the Leave L
 recomputed from the source (`sync`), never accumulated:
 
 - `LATE`: the quarter day of an approved late-arrival or early-leave request on annual leave (from 2027-01-01; the Lark
-  import owns the earlier ones, see `late_early_leave`). The owner's cap stays: the quarter days never take the balance
-  below zero (the earliest requests win) and `sync` answers the requests that were short, for HR's list.
+  import owns the earlier ones, see `late_early_leave`), a one-day row dated the request's day. The owner's cap stays:
+  the quarter days never take the balance below zero (the earliest requests win) and `sync` answers the requests that
+  were short, for HR's list.
 - `SAT`: the Base counts half a day for every work Saturday of a leave range from 2026-11-01, hrms a whole day for each
-  one but the half day a Leave Application names, so each other Saturday gives half a day back.
+  one but the half day a Leave Application names, so each other Saturday gives half a day back (`SATW` for the
+  Saturdays inside the carry window, see `_saturday_rows`).
 - `NEG`: a negative closing balance of the year before, carried as the Base does (`leave_opening`).
 
-A row has the type "Leave Adjustment" because hrms sums only the ledger rows of that type (and of allocations) into the
-balance of an allocation, the rows of any other type are not leave taken; its name carries `MARK`, the kind and the
-source, which is how it is found again. `sync` runs when a late or early request changes state, after HR posts a leave,
-and every night (the net for a leave cancelled by hand), so a run in the middle of a crash only leaves a stale row until
-the next one. Every row is read from the database again, so a second run changes nothing.
+The Base takes every deduction from the carried days until they expire (31 March) and then from the new ones, as hrms
+does for a leave: hrms counts as leave taken only the ledger rows of a Leave Application or a Leave Encashment inside a
+period, so `LATE` is a Leave Encashment row and falls in the carry window or after it by its day. `SAT` and `NEG` add
+days, which hrms counts only as Leave Adjustment rows (the new days of the allocation). A row's name carries `MARK`, the
+kind and the source, which is how it is found again. `sync` runs when a late or early request changes state, after HR
+posts a leave, and every night (the net for a leave cancelled by hand), so a run in the middle of a crash only leaves a
+stale row until the next one. Every row is read from the database again, so a second run changes nothing.
 """
 
 from datetime import date
 
 import frappe
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import add_days, flt, getdate, nowdate
 from hrms.hr.doctype.leave_application import leave_application as hrms_leave
 
 from vet_hrm import lark_map
@@ -37,8 +41,11 @@ LEDGER, ALLOCATION, REQUEST, LEAVE = (
 	"Leave Application",
 )
 ROW_TYPE = "Leave Adjustment"
+ENCASHMENT = "Leave Encashment"  # hrms counts only these (and leave applications) as leaves taken
 MARK = "VETHRM"
-LATE, SATURDAY, NEGATIVE = "LATE", "SAT", "NEG"
+LATE, SATURDAY, SATURDAY_WINDOW, NEGATIVE = "LATE", "SAT", "SATW", "NEG"
+SIMULATION = "leave_ledger_late"
+TYPE_OF = {LATE: ENCASHMENT}  # the others are Leave Adjustment
 FROM = lark_map.CUTOVER  # the quarter days of requests starting from here are this module's
 JOB = "vet_hrm:leave_ledger"
 
@@ -56,7 +63,7 @@ def _rows(employee: str, prefix: str, extras: list | None = None) -> dict[str, t
 		{
 			"employee": employee,
 			"leave_type": R.ANNUAL_LEAVE,
-			"transaction_type": ROW_TYPE,
+			"transaction_type": ["in", [ROW_TYPE, ENCASHMENT]],
 			"transaction_name": ["like", f"{prefix}%"],
 			"docstatus": 1,
 		},
@@ -90,28 +97,29 @@ def _apply(employee: str, prefix: str, wanted: dict[str, tuple]) -> None:
 	for key in drop:
 		frappe.db.delete(LEDGER, {"name": have[key][0]})
 	for key in write:
-		leaves, start, end = wanted[key]
-		doc = frappe.get_doc(
-			{
-				"doctype": LEDGER,
-				"employee": employee,
-				"company": frappe.db.get_value(
-					"Employee", employee, "company"
-				),  # ignore_links skips the fetch
-				"leave_type": R.ANNUAL_LEAVE,
-				"transaction_type": ROW_TYPE,
-				"transaction_name": key,
-				"leaves": leaves,
-				"from_date": start,
-				"to_date": end,
-				"is_carry_forward": 0,
-				"is_expired": 0,
-				"is_lwp": 0,
-			}
-		)
-		doc.flags.ignore_links = True  # the key names no document
-		doc.docstatus = 1  # submitted on insert, as the Lark import does
-		doc.insert(ignore_permissions=True)
+		_insert(employee, key, *wanted[key])
+
+
+def _insert(employee: str, key: str, leaves: float, start, end) -> str:
+	doc = frappe.get_doc(
+		{
+			"doctype": LEDGER,
+			"employee": employee,
+			"company": frappe.db.get_value("Employee", employee, "company"),  # ignore_links skips the fetch
+			"leave_type": R.ANNUAL_LEAVE,
+			"transaction_type": TYPE_OF.get(key.split(":")[1], ROW_TYPE),
+			"transaction_name": key,
+			"leaves": leaves,
+			"from_date": start,
+			"to_date": end,
+			"is_carry_forward": 0,
+			"is_expired": 0,
+			"is_lwp": 0,
+		}
+	)
+	doc.flags.ignore_links = True  # the key names no document
+	doc.docstatus = 1  # submitted on insert, as the Lark import does
+	return doc.insert(ignore_permissions=True).name
 
 
 def _balance(employee: str, on) -> float:
@@ -144,9 +152,27 @@ def leave_credit(leave, first=None, last=None) -> float:
 	return L.saturday_credit(work_saturdays(leave.employee, R.ANNUAL_LEAVE, start, end), half)
 
 
+def _carry(employee: str, allocation) -> tuple[float, date | None]:
+	"""The days an allocation carries in and the day they expire; (0, None) for one without."""
+	record = hrms_leave.get_leave_allocation_records(employee, allocation.to_date, R.ANNUAL_LEAVE).get(
+		R.ANNUAL_LEAVE
+	)
+	expiry = hrms_leave.get_allocation_expiry_for_cf_leaves(
+		employee, R.ANNUAL_LEAVE, allocation.to_date, allocation.from_date
+	)
+	if not (record and expiry and flt(record.unused_leaves) > 0):
+		return 0.0, None
+	return flt(record.unused_leaves), getdate(expiry)
+
+
 def _saturday_rows(employee: str, allocation) -> dict[str, tuple]:
+	"""The give-back rows of the allocation. hrms takes a leave's days from the carried days until they expire and the
+	rest from the new ones, so a Saturday inside that window only reaches the new days by what the carried days could
+	not cover (`SATW`, one row); a Saturday after it gives its half day back to the new days."""
 	first, last = max(getdate(allocation.from_date), L.HALF_SATURDAY_FROM), getdate(allocation.to_date)
-	rows = {}
+	carry, expiry = _carry(employee, allocation)
+	later = max(first, add_days(expiry, 1)) if expiry else first
+	rows, in_window = {}, 0.0
 	for leave in frappe.get_all(
 		LEAVE,
 		{
@@ -159,46 +185,67 @@ def _saturday_rows(employee: str, allocation) -> dict[str, tuple]:
 		},
 		["name", "employee", "from_date", "to_date", "half_day", "half_day_date"],
 	):
-		if credit := leave_credit(leave, first, last):
+		if expiry:
+			in_window += leave_credit(leave, first, expiry)
+		if credit := leave_credit(leave, later, last):
 			rows[_key(SATURDAY, leave.name, allocation.name)] = (
 				credit,
-				max(getdate(leave.from_date), first),
+				max(getdate(leave.from_date), later),
 				last,
 			)
+	if in_window:
+		taken = -hrms_leave.get_leaves_for_period(employee, R.ANNUAL_LEAVE, allocation.from_date, expiry)
+		if credit := L.window_credit(carry, taken, in_window):
+			rows[_key(SATURDAY_WINDOW, allocation.name)] = (credit, getdate(allocation.from_date), last)
 	return rows
 
 
-def _late_rows(employee: str, allocation, have: dict[str, tuple[str, tuple]]) -> tuple[dict, list[str]]:
-	"""The quarter-day rows of the allocation and the requests that were short of balance. shortcut: a row reduces the
-	days newly allocated, not the carried ones, so after 31 March it no longer eats into a balance that expired."""
-	last = getdate(allocation.to_date)
-	first = max(getdate(allocation.from_date), FROM)
-	if last < first:
-		return {}, []
-	requests = frappe.get_all(
-		REQUEST,
-		{
-			"employee": employee,
-			"status": R.APPROVED,
-			"uses_annual_leave": 1,
-			"request_type": ["in", sorted(LATE_EARLY_TYPES)],
-			"start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
-		},
-		["name", "start_at"],
-		order_by="start_at asc, name asc",
-	)
-	if not requests:
-		return {}, []
-	# The balance today (the carried days still count), or on the last request when it is later, without the rows this
-	# allocation already holds, so a second run decides on the same number.
-	on = min(last, max(getdate(nowdate()), getdate(requests[-1].start_at)))
-	taken = sum(leaves for _, (leaves, start, _end) in have.values() if first <= start <= on)
-	kept = L.quarter_days_kept(len(requests), _balance(employee, on) - taken)
-	rows = {
-		_key(LATE, request.name): (-L.QUARTER_DAY, getdate(request.start_at), last)
-		for request in requests[:kept]
-	}
-	return rows, [request.name for request in requests[kept:]]
+def _late_rows(employee: str, allocations: list) -> tuple[dict, list[str]]:
+	"""The quarter-day rows of the allocations and the requests that were short of balance, decided on hrms's own
+	balance: every row goes in (earliest request first) and stays only if the balance at `on` is not below zero, so the
+	carried days are used first, as the Base does, and the cap is the one hrms reports. It runs in a savepoint that is
+	rolled back: `sync` writes the difference."""
+	rows, short = {}, []
+	frappe.db.savepoint(SIMULATION)
+	try:
+		extras: list[str] = []
+		stale = _rows(employee, _key(LATE, ""), extras)
+		for name in [name for name, _ in stale.values()] + extras:
+			frappe.db.delete(LEDGER, {"name": name})
+		for allocation in allocations:
+			last = getdate(allocation.to_date)
+			first = max(getdate(allocation.from_date), FROM)
+			requests = (
+				frappe.get_all(
+					REQUEST,
+					{
+						"employee": employee,
+						"status": R.APPROVED,
+						"uses_annual_leave": 1,
+						"request_type": ["in", sorted(LATE_EARLY_TYPES)],
+						"start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
+					},
+					["name", "start_at"],
+					order_by="start_at asc, name asc",
+				)
+				if first <= last
+				else []
+			)
+			if not requests:
+				continue
+			# The balance today, or on the last request when it is later: nothing already taken may be left below zero.
+			on = min(last, max(getdate(nowdate()), getdate(requests[-1].start_at)))
+			for request in requests:
+				day, key = getdate(request.start_at), _key(LATE, request.name)
+				name = _insert(employee, key, -L.QUARTER_DAY, day, day)
+				if round(_balance(employee, on), L.P) < 0:
+					frappe.db.delete(LEDGER, {"name": name})
+					short.append(request.name)
+				else:
+					rows[key] = (-L.QUARTER_DAY, day, day)
+	finally:
+		frappe.db.rollback(save_point=SIMULATION)
+	return rows, short
 
 
 def sync(employee: str, apply: bool = True, year: int | None = None) -> list[str]:
@@ -220,20 +267,15 @@ def sync(employee: str, apply: bool = True, year: int | None = None) -> list[str
 	)
 	if year and not apply:
 		allocations = [a for a in allocations if getdate(a.from_date).year <= year <= getdate(a.to_date).year]
+	wanted, short = _late_rows(employee, allocations)
 	if apply:
+		# The quarter days first: the Saturdays' give-back reads the days taken inside the carry window.
+		_apply(employee, _key(LATE, ""), wanted)
 		_apply(
 			employee,
 			_key(SATURDAY, ""),
 			{k: v for a in allocations for k, v in _saturday_rows(employee, a).items()},
 		)
-	have = _rows(employee, _key(LATE, ""))
-	wanted, short = {}, []
-	for allocation in allocations:
-		rows, lost = _late_rows(employee, allocation, have)
-		wanted |= rows
-		short += lost
-	if apply:
-		_apply(employee, _key(LATE, ""), wanted)
 	return short
 
 
@@ -296,7 +338,11 @@ def sync_all() -> dict:
 	) | set(
 		frappe.get_all(
 			LEDGER,
-			{"transaction_type": ROW_TYPE, "transaction_name": ["like", f"{MARK}:%"], "docstatus": 1},
+			{
+				"transaction_type": ["in", [ROW_TYPE, ENCASHMENT]],
+				"transaction_name": ["like", f"{MARK}:%"],
+				"docstatus": 1,
+			},
 			pluck="employee",
 		)
 	)

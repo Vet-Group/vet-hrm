@@ -164,11 +164,24 @@ def test_a_saturday_of_a_leave_range_counts_half_a_day_in_the_base_from_november
 
 
 @pytest.mark.parametrize(
-	("count", "balance", "kept"),
-	[(3, 0.6, 2), (3, 0.75, 3), (3, 5, 3), (2, 0, 0), (2, -1.5, 0), (4, 0.24, 0), (0, 3, 0)],
+	("carry", "taken", "credit", "reaches_new_days"),
+	[
+		(5, 3, 0.5, 0.0),  # carried days cover the leave with and without the extra half day
+		(
+			5,
+			5.4,
+			0.5,
+			0.4,
+		),  # the Base would have stayed 0.1 inside the carried days: only 0.4 falls on the new days
+		(5, 6, 0.5, 0.5),  # beyond the carried days either way: the whole half day gives back
+		(0, 3, 1.0, 1.0),  # nothing carried
+		(5, 0, 0.0, 0.0),
+	],
 )
-def test_the_quarter_days_never_take_the_balance_below_zero(count, balance, kept):
-	assert L.quarter_days_kept(count, balance) == kept
+def test_a_saturday_in_the_carry_window_gives_back_only_what_the_carried_days_could_not_cover(
+	carry, taken, credit, reaches_new_days
+):
+	assert L.window_credit(carry, taken, credit) == reaches_new_days
 
 
 def test_changed_rows_are_removed_and_written_again_and_a_second_run_changes_nothing():
@@ -201,6 +214,8 @@ def test_changed_rows_are_removed_and_written_again_and_a_second_run_changes_not
 		# A leaver earns to the month of the relieving day, by that month's workdays, and nothing after it.
 		(date(2025, 3, 1), date(2027, 8, 10), 14, date(2027, 5, 31), 5),
 		(date(2025, 3, 1), date(2027, 8, 10), 13, date(2027, 5, 31), 4),
+		# A leaver has no short-first-month rule: official on 2027-03-25 (7 days left), relieved in May.
+		(date(2027, 3, 25), date(2027, 8, 10), 14, date(2027, 5, 31), 3),
 		# A leaver of the year before earns nothing in the new one.
 		(date(2025, 3, 1), date(2027, 3, 10), 20, date(2026, 12, 31), 0),
 	],
