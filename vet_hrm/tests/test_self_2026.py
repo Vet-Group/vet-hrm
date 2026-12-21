@@ -139,7 +139,7 @@ class TestSelf2026(RequestsCase):
 		self.assertEqual(workday.query_conditions(HR), "")
 		for employee in (self.requester, self.other):
 			doc = frappe.get_doc(mine.WORKDAY, f"{employee}-{MONTH}")
-			self.assertTrue(frappe.has_permission(doc=doc, ptype="read", user=HR))
+			self.assertTrue(workday.has_permission(doc, "read", HR))
 		self.assertFalse(frappe.has_permission(mine.LARK_PAYSLIP, "read", user=REQUESTER))
 		self.assertFalse(frappe.has_permission(mine.SALARY_SLIP, "read", user=REQUESTER))
 		# The new methods answer HR as a person too: HR's own data, never everyone's.
