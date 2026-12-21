@@ -809,7 +809,7 @@ has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to th
 
 Three more screens, all under `hr.page`, read through `vet_hrm/payroll/payrun.py`:
 
-- "Kỳ lương" (`month_steps`, GET, the HR roles and the board): the eight steps of a month (the existing statuses of
+- "Kỳ lương" (`month_steps`, GET, the HR roles that may read the month): the eight steps of a month (the existing statuses of
   `VET Payroll Month`, `payroll/stepper.py`), what blocks the open step and what the last step only reported, each as a
   count with the employees it opens (no amount), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
   `cutoff_on`, `pay_on`, saved by HR Manager with `set_milestones`; an overdue one is marked) and the steps HR Manager may

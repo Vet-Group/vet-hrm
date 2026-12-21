@@ -54,7 +54,7 @@ export const month = (over: Partial<PayrunMonth> = {}): PayrunMonth => ({
       index === 5
         ? [
             {
-              code: 'no_bank_account',
+              code: 'slips_not_submitted',
               count: 2,
               rows: [
                 { id: 'HR-EMP-1', name: 'Nguyen Van Mau' },
@@ -65,12 +65,14 @@ export const month = (over: Partial<PayrunMonth> = {}): PayrunMonth => ({
         : [],
   })),
   warnings: [],
+  failed: null,
   milestones: [
     { key: 'workday_notice_on', date: '2027-01-03', step: 'Công locked', overdue: false },
     { key: 'payslip_notice_on', date: '2027-01-25', step: 'Published', overdue: false },
     { key: 'cutoff_on', date: '2027-01-28', step: 'Confirmed', overdue: true },
     { key: 'pay_on', date: null, step: 'Paid', overdue: false },
   ],
+  can_run: true,
   actions: ['submit_slips', 'mark_paid', 'back_to_inputs'],
   ...over,
 })

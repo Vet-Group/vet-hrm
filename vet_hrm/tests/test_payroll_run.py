@@ -780,11 +780,13 @@ class TestPayrollRun(IntegrationTestCase):
 		self._month()
 		got = payrun.month_steps(MONTH)
 		self.assertEqual((got["status"], got["actions"], got["slips"]), (rules.DRAFT, ["lock_workdays"], 0))
+		self.assertTrue(got["can_run"])
 		self.assertEqual([step["state"] for step in got["steps"]][:3], ["current", "todo", "todo"])
 		self._go(rules.CONFIRMED)
 		got = payrun.month_steps(MONTH)
 		blockers = {b["code"]: b for step in got["steps"] for b in step["blockers"]}
-		self.assertEqual(set(blockers), {"slips_not_submitted", "no_bank_account"})
+		self.assertEqual(set(blockers), {"slips_not_submitted"})
+		self.assertEqual({w["code"] for w in got["warnings"]}, {"no_bank_account"})
 		everyone = {self.official.employee, self.part_time.employee}
 		self.assertEqual({row["id"] for row in blockers["slips_not_submitted"]["rows"]}, everyone)
 		for problem in [*blockers.values(), *got["warnings"]]:
@@ -792,14 +794,14 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(got["slips"], 2)
 		run.submit_slips(MONTH)
 		after = payrun.month_steps(MONTH)
-		self.assertEqual(
-			{b["code"] for step in after["steps"] for b in step["blockers"]}, {"no_bank_account"}
-		)
+		self.assertEqual([b for step in after["steps"] for b in step["blockers"]], [])
+		self.assertEqual({w["code"] for w in after["warnings"]}, {"no_bank_account"})
 
 	def test_the_stepper_is_read_by_the_hr_roles_and_started_by_the_hr_manager_only(self):
 		self._month()
 		self._as("payroll-run-steps-hr@example.test", "HR User")
-		self.assertEqual(payrun.month_steps(MONTH)["actions"], [])
+		hr_user = payrun.month_steps(MONTH)
+		self.assertEqual((hr_user["actions"], hr_user["can_run"]), ([], False))
 		self._as("payroll-run-steps-staff@example.test", "Employee")
 		with self.assertRaises(frappe.PermissionError):
 			payrun.month_steps(MONTH)
@@ -864,3 +866,13 @@ class TestPayrollRun(IntegrationTestCase):
 			group = sheet.group_of("earnings" if kind == "Earning" else "deductions", abbr)
 			self.assertIn(group, (*sheet.GROUPS, *sheet.MEMO_GROUPS), abbr)
 			self.assertEqual(group in sheet.MEMO_GROUPS, bool(extra.get("do_not_include_in_total")), abbr)
+
+	def test_a_month_without_a_payroll_entry_has_an_empty_sheet_not_the_slips_of_others(self):
+		self._plan()
+		self._month()
+		self._go(rules.DRAFTED)
+		payrun.create_month("2027-02")
+		got = payrun.sheet_of("2027-02")
+		self.assertEqual((got["rows"], got["totals"]["slips"]), ([], 0))
+		self.assertEqual(payrun.month_steps("2027-02")["slips"], 0)
+		self.assertEqual(len(payrun.sheet_of(MONTH)["rows"]), 2)

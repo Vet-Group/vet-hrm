@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Badge,
@@ -24,6 +24,7 @@ import { Empty, Panel, StatusBadge } from './table'
 /** "Kỳ lương": a month at a time, the eight steps it goes through, what blocks the open one and the steps HR Manager starts. */
 export function HrPayroll() {
   const months = usePayrollMonths()
+  const ops = useHrOps()
   const [params] = useSearchParams()
   const chosen = params.get('month')
   const latest = months.data?.rows[0]?.month ?? null
@@ -31,7 +32,6 @@ export function HrPayroll() {
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader title="Kỳ lương" />
-      <CreateMonth onDone={months.reload} />
       <QueryState query={months}>
         {({ rows }) =>
           rows.length ? (
@@ -49,24 +49,25 @@ export function HrPayroll() {
               ))}
             </nav>
           ) : (
-            <Panel label="Kỳ lương">
-              <Empty>Chưa có tháng lương nào.</Empty>
-            </Panel>
+            <>
+              <Panel label="Kỳ lương">
+                <Empty>Chưa có tháng lương nào.</Empty>
+              </Panel>
+              {ops ? <CreateMonth onDone={months.reload} /> : null}
+            </>
           )
         }
       </QueryState>
-      {month ? <MonthDetail month={month} /> : null}
+      {month ? <MonthDetail key={month} month={month} onCreated={months.reload} /> : null}
     </div>
   )
 }
 
 /** Makes the month HR types; the server refuses a month no reviewed policy covers, in its own words. */
 function CreateMonth({ onDone }: { onDone: () => void }) {
-  const ops = useHrOps()
   const create = useMutation<{ month: string }, { month: string }>(PAYRUN_METHOD.createMonth)
   const [month, setMonth] = useState('')
   const [error, setError] = useState<UiError | null>(null)
-  if (!ops) return null
   const submit = async () => {
     setError(null)
     try {
@@ -89,7 +90,7 @@ function CreateMonth({ onDone }: { onDone: () => void }) {
       <Field label="Tháng mới (YYYY-MM)" className="w-44">
         <Input value={month} onChange={(event) => setMonth(event.target.value)} placeholder="2027-01" inputMode="numeric" />
       </Field>
-      <Button type="submit" disabled={create.busy || !month.trim()}>
+      <Button type="submit" disabled={create.busy}>
         Tạo tháng
       </Button>
       {error ? <ErrorNotice error={error} /> : null}
@@ -97,13 +98,15 @@ function CreateMonth({ onDone }: { onDone: () => void }) {
   )
 }
 
-function MonthDetail({ month }: { month: string }) {
+function MonthDetail({ month, onCreated }: { month: string; onCreated: () => void }) {
   const query = usePayrunMonth(month)
   return (
     <QueryState query={query}>
       {(data) => (
         <div className="flex min-w-0 flex-col gap-5">
+          {data.can_run ? <CreateMonth onDone={onCreated} /> : null}
           <Stepper steps={data.steps} lark={data.parallel === 1 && data.status === 'Closed by Lark'} />
+          {data.failed ? <Notice tone="danger" title="Bước chạy nền thất bại">{data.failed}</Notice> : null}
           <Problems steps={data.steps} warnings={data.warnings} />
           <Actions data={data} query={query} />
           <Milestones data={data} onSaved={query.reload} />
@@ -181,10 +184,36 @@ function Problems({ steps, warnings }: { steps: PayrunStep[]; warnings: PayrunPr
 
 function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth> }) {
   const [done, setDone] = useState<string | null>(null)
+  // The status a queued step started from: the wait ends when the month leaves it.
+  const [waitingFor, setWaitingFor] = useState<string | null>(null)
+  const waiting = waitingFor === data.status
+  // A step the server queues ends later: read the month again until its status moves (or a minute has passed).
+  useEffect(() => {
+    if (!waiting) return
+    let reads = 0
+    const timer = setInterval(() => {
+      reads += 1
+      query.reload()
+      if (reads >= 15) setWaitingFor(null)
+    }, 4000)
+    return () => clearInterval(timer)
+    // `query` is a new object each render; `reload` only asks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting])
   return (
     <section aria-label="Thao tác" className="flex flex-wrap items-center gap-3">
       {data.actions.map((key, index) => (
-        <ActionButton key={key} action={key} primary={index === 0} month={data.month} onDone={(message) => (setDone(message), query.reload())} />
+        <ActionButton
+          key={key}
+          action={key}
+          primary={index === 0}
+          month={data.month}
+          onDone={(message, queued) => {
+            setDone(queued ? `${message}, đang chạy nền` : message)
+            setWaitingFor(queued ? data.status : null)
+            query.reload()
+          }}
+        />
       ))}
       {data.slips ? (
         <Link to={`${PAYRUN_PATH.sheet}?month=${data.month}`} className="text-[13.5px] text-fg underline-offset-2 hover:underline">
@@ -196,17 +225,17 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
   )
 }
 
-function ActionButton({ action, month, primary, onDone }: { action: string; month: string; primary: boolean; onDone: (message: string) => void }) {
+function ActionButton({ action, month, primary, onDone }: { action: string; month: string; primary: boolean; onDone: (message: string, queued: boolean) => void }) {
   const step = RUN_ACTION[action]
-  const call = useMutation<{ month: string; reason?: string }, unknown>(step?.method ?? '')
+  const call = useMutation<{ month: string; reason?: string }, { queued?: number } | null>(step?.method ?? '')
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
   if (!step) return null
   const run = async () => {
     setError(null)
     try {
-      await call.run({ month })
-      onDone(`Đã chạy: ${step.label}`)
+      const result = await call.run({ month })
+      onDone(`Đã chạy: ${step.label}`, Boolean(result?.queued))
     } catch (failure) {
       setError(failure as UiError)
     }
@@ -229,7 +258,7 @@ function ActionButton({ action, month, primary, onDone }: { action: string; mont
             return `Đã chạy: ${step.label}`
           }}
           onClose={() => setAsking(false)}
-          onDone={(message) => (setAsking(false), onDone(message))}
+          onDone={(message) => (setAsking(false), onDone(message, false))}
         />
       ) : null}
     </span>
@@ -237,7 +266,7 @@ function ActionButton({ action, month, primary, onDone }: { action: string; mont
 }
 
 function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void }) {
-  const ops = useHrOps()
+  const ops = data.can_run
   const save = useMutation<Record<string, unknown>, unknown>(PAYRUN_METHOD.setMilestones)
   const [edits, setEdits] = useState<Record<string, string>>({})
   const [error, setError] = useState<UiError | null>(null)
@@ -275,7 +304,7 @@ function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void 
         </ul>
         {ops ? (
           <div className="flex flex-wrap items-center gap-3">
-            <Button disabled={save.busy || !Object.keys(edits).length} onClick={() => void submit()}>
+            <Button disabled={save.busy} onClick={() => void submit()}>
               Lưu ngày mốc
             </Button>
             {error ? <ErrorNotice error={error} /> : null}

@@ -37,7 +37,11 @@ export interface PayrunMonth {
   slips: number
   steps: PayrunStep[]
   warnings: PayrunProblem[]
+  /** What a background step that failed wrote to the month's report, in the server's words. */
+  failed: string | null
   milestones: PayrunMilestone[]
+  /** Whether the person may start the steps and edit the dates (HR Manager). */
+  can_run: boolean
   /** The steps of `vet_hrm.payroll.run` HR Manager may start in this status. */
   actions: string[]
 }

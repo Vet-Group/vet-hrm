@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, PageHeader, QueryState, formatNumber, formatVnd } from '@vet/ui'
+import { Badge, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
 import { usePayrollMonths } from '../../lib/hr-api'
 import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, usePayrollSheet } from '../../lib/payrun'
 import type { PayrollSheet, SheetGroup, SheetRow } from '../../types/payrun'
@@ -39,7 +39,7 @@ export function HrPayrollSheet() {
         {(sheet) => (
           <>
             <Flags sheet={sheet} flag={flag} onFlag={setFlag} />
-            <SheetTable sheet={sheet} rows={flag ? sheet.rows.filter((row) => row.flags.includes(flag)) : sheet.rows} />
+            <SheetTable rows={flag ? sheet.rows.filter((row) => row.flags.includes(flag)) : sheet.rows} />
           </>
         )}
       </QueryState>
@@ -73,8 +73,21 @@ function FlagChip({ label, n, active, onClick }: { label: string; n: number; act
   )
 }
 
-function SheetTable({ sheet, rows }: { sheet: PayrollSheet; rows: SheetRow[] }) {
+/** The totals of the rows on show: a filtered table adds up only the slips it lists. */
+function totalOf(rows: SheetRow[]) {
+  const sum = (pick: (row: SheetRow) => number) => rows.reduce((n, row) => n + pick(row), 0)
+  return {
+    slips: rows.length,
+    net: sum((row) => row.net),
+    sums: Object.fromEntries((['income', ...DEDUCTIONS] as SheetGroup[]).map((group) => [group, sum((row) => row.sums[group])])) as Record<SheetGroup, number>,
+  }
+}
+
+function SheetTable({ rows }: { rows: SheetRow[] }) {
   const [open, setOpen] = useState<string | null>(null)
+  const phone = useMediaQuery(MOBILE_QUERY)
+  const total = totalOf(rows)
+  if (phone && rows.length) return <SheetCards rows={rows} total={total} />
   if (!rows.length) {
     return (
       <Panel label="Bảng lương">
@@ -82,7 +95,6 @@ function SheetTable({ sheet, rows }: { sheet: PayrollSheet; rows: SheetRow[] }) 
       </Panel>
     )
   }
-  const columns = 10
   return (
     <Panel label="Bảng lương">
       <table aria-label="Bảng lương" className={`${TABLE} min-w-[1100px]`}>
@@ -143,7 +155,7 @@ function SheetTable({ sheet, rows }: { sheet: PayrollSheet; rows: SheetRow[] }) 
               </tr>
               {open === row.slip ? (
                 <tr className="bg-selected">
-                  <td colSpan={columns - 1} className={TD}>
+                  <td colSpan={9} className={TD}>
                     <Lines row={row} />
                   </td>
                 </tr>
@@ -153,16 +165,16 @@ function SheetTable({ sheet, rows }: { sheet: PayrollSheet; rows: SheetRow[] }) 
         </tbody>
         <tfoot>
           <tr className="border-t border-line font-medium">
-            <td className={`${TD} ${STICKY}`}>{`Cộng: ${formatNumber(sheet.totals.slips)} phiếu`}</td>
+            <td className={`${TD} ${STICKY}`}>{`Cộng: ${formatNumber(total.slips)} phiếu`}</td>
             <td className={TD} />
             <td className={TD} />
-            <td className={`${TD} ${NUM}`}>{formatVnd(sheet.totals.sums.income)}</td>
+            <td className={`${TD} ${NUM}`}>{formatVnd(total.sums.income)}</td>
             {DEDUCTIONS.map((group, index) => (
               <td key={group} className={`${TD} ${NUM} ${index === 0 ? 'border-l border-divider' : ''}`}>
-                {formatVnd(sheet.totals.sums[group])}
+                {formatVnd(total.sums[group])}
               </td>
             ))}
-            <td className={`${TD} ${NUM} border-l border-divider`}>{formatVnd(sheet.totals.net)}</td>
+            <td className={`${TD} ${NUM} border-l border-divider`}>{formatVnd(total.net)}</td>
             <td className={TD} />
           </tr>
         </tfoot>
@@ -194,5 +206,51 @@ function Lines({ row }: { row: SheetRow }) {
         ) : null
       })}
     </div>
+  )
+}
+
+/** On a phone each slip is a card: income, deductions and net pay stay in view; the lines open under it. */
+function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeof totalOf> }) {
+  return (
+    <section aria-label="Bảng lương" className="flex flex-col gap-3">
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {rows.map((row) => (
+          <li key={row.slip} className="rounded-card border border-line bg-surface p-3">
+            <div className="font-medium">{row.employee_name}</div>
+            <div className="text-[12px] text-muted">
+              {row.employee}
+              {row.docstatus === 0 ? ' · Nháp' : ''}
+              {` · Công ${formatNumber(row.paid_days)} · Phụ thuộc ${formatNumber(row.dependants)}`}
+            </div>
+            {row.flags.length ? (
+              <span className="mt-2 flex flex-wrap gap-1">
+                {row.flags.map((flag) => (
+                  <Badge key={flag} tone="attention">
+                    {FLAG_LABEL[flag] ?? flag}
+                  </Badge>
+                ))}
+              </span>
+            ) : null}
+            <dl className="m-0 mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[13.5px]">
+              <dt>{GROUP_LABEL.income}</dt>
+              <dd className={`m-0 ${NUM}`}>{formatVnd(row.sums.income)}</dd>
+              {DEDUCTIONS.map((group) => (
+                <Fragment key={group}>
+                  <dt>{GROUP_LABEL[group]}</dt>
+                  <dd className={`m-0 ${NUM}`}>{formatVnd(row.sums[group])}</dd>
+                </Fragment>
+              ))}
+              <dt className="font-medium">Thực lĩnh</dt>
+              <dd className={`m-0 ${NUM} font-medium`}>{formatVnd(row.net)}</dd>
+            </dl>
+            <details className="mt-2">
+              <summary className="cursor-pointer text-[13px] text-fg-2">{`Các khoản của ${row.employee_name}`}</summary>
+              <Lines row={row} />
+            </details>
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 text-[13.5px] font-medium">{`Cộng: ${formatNumber(total.slips)} phiếu, thực lĩnh ${formatVnd(total.net)}`}</p>
+    </section>
   )
 }

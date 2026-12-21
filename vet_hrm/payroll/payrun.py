@@ -1,11 +1,11 @@
 """The reads and the one write of the pay-run screens of the HR space (the stepper "Kỳ lương", the sheet "Bảng lương" and
 the statutory rules), beside the steps of `payroll.run`, which the screen calls itself: this module adds no pay logic.
 
-- `month_steps` (HR roles and the board): the eight steps of a month, what blocks the open one and what only warns, the
+- `month_steps` (the HR roles that may read the month): the eight steps of a month, what blocks the open one and what only warns, the
   milestone dates and the steps HR Manager may start. Counts and employee ids and names only, never an amount.
 - `sheet` (the roles that read pay, `SALARY_ROLES`): the month's slips with their lines, in the fields of `payroll.sheet`.
   One Access Log row a read; the answer is not cached.
-- `statutory_rules` (HR roles and the board): the rows of `payroll.statutory`.
+- `statutory_rules` (the roles of the HR space): the rows of `payroll.statutory`.
 - `set_milestones`, `create_month` (HR Manager).
 """
 
@@ -54,11 +54,12 @@ def _month(month: str, permission: str = "read"):
 	return doc
 
 
-def slip_filters(doc) -> dict:
-	"""The slips of a month, not cancelled: those of its Payroll Entry, or in a month of 2026 the flagged ones."""
+def slip_filters(doc) -> dict | None:
+	"""The slips of a month, not cancelled: those of its Payroll Entry, or in a month of 2026 the flagged ones. None while
+	a month has no Payroll Entry (an empty filter would match every slip without one)."""
 	if doc.parallel:
 		return {**run._past_slips(doc), "docstatus": ["<", 2]}
-	return {"payroll_entry": doc.payroll_entry or "", "docstatus": ["<", 2]}
+	return {"payroll_entry": doc.payroll_entry, "docstatus": ["<", 2]} if doc.payroll_entry else None
 
 
 def _people(ids) -> list[dict]:
@@ -75,12 +76,17 @@ def _problems(by_reason: dict[str, list[str]]) -> list[dict]:
 	return [stepper.item(reason, _people(ids)) for reason, ids in sorted(by_reason.items()) if ids]
 
 
-def _reported(doc) -> dict[str, list[str]]:
-	"""The problems the last step wrote to the month's report (reason -> employee ids)."""
+def _report(doc) -> dict:
 	try:
-		problems = json.loads(doc.report or "{}").get("problems") or {}
+		report = json.loads(doc.report or "{}")
 	except ValueError:
 		return {}
+	return report if isinstance(report, dict) else {}
+
+
+def _reported(doc) -> dict[str, list[str]]:
+	"""The problems the last step wrote to the month's report (reason -> employee ids)."""
+	problems = _report(doc).get("problems") or {}
 	return {reason: ids for reason, ids in problems.items() if isinstance(ids, list)}
 
 
@@ -122,9 +128,9 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 			SLIP, {"payroll_entry": doc.payroll_entry, "docstatus": ["<", 2]}, pluck="employee"
 		)
 		banked = set(frappe.get_all(BANK, {"employee": ["in", slipped or [""]]}, pluck="employee"))
-		blockers += _problems(
-			{"slips_not_submitted": drafts, "no_bank_account": [e for e in slipped if e not in banked]}
-		)
+		blockers += _problems({"slips_not_submitted": drafts})
+		# No bank record stops no step (the bank file lists them and may skip them): it is only reported.
+		warnings["no_bank_account"] = [e for e in slipped if e not in banked]
 	return blockers, _problems(warnings)
 
 
@@ -134,8 +140,15 @@ def month_steps(month: str) -> dict:
 	milestone dates, the number of slips and the run steps HR Manager may start now."""
 	frappe.only_for(SPACE_ROLES)
 	doc = _month(month)
-	blockers, warnings = _blockers(doc)
-	slips = frappe.db.count(SLIP, slip_filters(doc)) if doc.parallel or doc.payroll_entry else 0
+	try:
+		blockers, warnings = _blockers(doc)
+	except VetHrmError:
+		raise
+	except Exception as error:
+		# `_blockers` reads the staff with their pay: no traceback of it, logged with its locals, may carry an amount.
+		raise safe_error(error, DOCTYPE, month) from None
+	filters = slip_filters(doc)
+	slips = frappe.db.count(SLIP, filters) if filters else 0
 	can_run = run.HR_MANAGER in frappe.get_roles()
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
@@ -146,10 +159,12 @@ def month_steps(month: str) -> dict:
 		"slips": slips,
 		"steps": stepper.steps(doc.status, blockers),
 		"warnings": warnings,
+		"failed": _report(doc).get("failed"),
 		"milestones": [
 			{**m, "date": m["date"].isoformat() if m["date"] else None}
 			for m in stepper.milestones(dates, doc.status, getdate(nowdate()))
 		],
+		"can_run": can_run,
 		"actions": list(stepper.ACTIONS.get(doc.status, ())) if can_run else [],
 	}
 
@@ -202,7 +217,10 @@ def _sheet(month: str) -> dict:
 	pay DocTypes: the caller passed `only_for(SALARY_ROLES)` and gets the fields of `payroll.sheet` only."""
 	doc = frappe.get_doc(DOCTYPE, month)
 	start, end = calendar.month_bounds(month)
-	slips = frappe.get_all(SLIP, slip_filters(doc), list(SLIP_FIELDS), order_by="employee_name, name")
+	filters = slip_filters(doc)
+	slips = (
+		frappe.get_all(SLIP, filters, list(SLIP_FIELDS), order_by="employee_name, name") if filters else []
+	)
 	names, ids = [s.name for s in slips], [s.employee for s in slips]
 	lines: dict[str, list[dict]] = {name: [] for name in names}
 	for detail in frappe.get_all(
@@ -262,14 +280,17 @@ def sheet_of(month: str) -> dict:
 		raise VetHrmError("a month is written YYYY-MM") from None
 	if not frappe.db.exists(DOCTYPE, month):
 		frappe.throw(_("{0} {1} does not exist.").format(DOCTYPE, month), frappe.DoesNotExistError)
-	try:
-		result = _sheet(month)
-	except Exception as error:
-		# The amounts are only in the frames of `_sheet`: the traceback of this error, logged with its locals, never holds them.
-		raise safe_error(error, DOCTYPE, month) from None
+	# Logged first: a read that cannot be audited does not happen, and no frame holds the amounts while another call fails.
 	make_access_log(doctype=DOCTYPE, document=month, file_type="json", method="Payroll sheet read")
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
-	return result
+	try:
+		return _sheet(month)
+	except Exception as error:
+		# The amounts are only in the frames of `_sheet`: the traceback of this error, logged with its locals, never holds them.
+		frappe.log_error(
+			title=f"{type(error).__name__} in the payroll sheet of {month}", message=type(error).__name__
+		)
+		raise safe_error(error, DOCTYPE, month) from None
 
 
 @frappe.whitelist(methods=["GET"])

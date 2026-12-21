@@ -27,8 +27,11 @@ vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet
 const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, offline: false, reload: () => {} })
 const page = (element: React.ReactNode, path = '/') => render(<MemoryRouter initialEntries={[path]}>{element}</MemoryRouter>)
 const run = vi.fn()
+const phone = (matches: boolean) =>
+  vi.stubGlobal('matchMedia', () => ({ matches, addEventListener: () => {}, removeEventListener: () => {} }))
 
 beforeEach(() => {
+  phone(false)
   run.mockReset()
   run.mockResolvedValue({})
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
@@ -46,7 +49,7 @@ describe('Kỳ lương', () => {
     const steps = within(screen.getByRole('list', { name: 'Các bước kỳ lương' })).getAllByRole('listitem')
     expect(steps).toHaveLength(8)
     expect(steps.filter((step) => step.getAttribute('aria-current') === 'step')).toHaveLength(1)
-    const blocker = screen.getByText(/Thiếu tài khoản ngân hàng/).closest('details') as HTMLElement
+    const blocker = screen.getByText(/Phiếu lương chưa ghi sổ/).closest('details') as HTMLElement
     expect(within(blocker).getByText('2')).toBeTruthy()
     expect(within(blocker).getAllByRole('listitem')).toHaveLength(2)
   })
@@ -58,6 +61,15 @@ describe('Kỳ lương', () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01' }))
     expect(screen.queryByRole('button', { name: 'Khoá công' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Bảng lương: 3 phiếu' }).getAttribute('href')).toBe('/hr/pay-sheet?month=2027-01')
+  })
+
+  it('says a queued step runs in the background, and shows the failure a background step left', async () => {
+    run.mockResolvedValue({ queued: 1 })
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ status: 'Inputs ready', actions: ['draft_slips'], failed: 'A slip could not be made.' })))
+    page(<HrPayroll />)
+    expect(screen.getByText('A slip could not be made.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Lập phiếu lương' }))
+    await waitFor(() => expect(screen.getByText('Đã chạy: Lập phiếu lương, đang chạy nền')).toBeTruthy())
   })
 
   it('offers no step to a person who may not run them', () => {
@@ -84,13 +96,11 @@ describe('Kỳ lương', () => {
   })
 
   it('shows the dates as text to a person who may not edit them', () => {
-    vi.mocked(api.useHrOps).mockReturnValue(false)
-    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: [] })))
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: [], can_run: false })))
     page(<HrPayroll />)
     expect(screen.queryByLabelText('Trả lương')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Lưu ngày mốc' })).toBeNull()
     expect(screen.queryByRole('form', { name: 'Tạo tháng lương' })).toBeNull()
-    vi.mocked(api.useHrOps).mockReturnValue(true)
   })
 })
 
@@ -102,6 +112,13 @@ describe('Bảng lương', () => {
     expect(within(table).getByText('Nguyen Van Mau')).toBeTruthy()
     expect(within(table).getByText('Thiếu ngân hàng')).toBeTruthy()
     expect(within(table).getByText('Cộng: 2 phiếu')).toBeTruthy()
+  })
+
+  it('adds up only the slips it lists when a flag filters the table', () => {
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row({ flags: ['no_bank'] }), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau' })])))
+    page(<HrPayrollSheet />)
+    fireEvent.click(screen.getByRole('button', { name: /Thiếu ngân hàng/ }))
+    expect(within(screen.getByRole('table', { name: 'Bảng lương' })).getByText('Cộng: 1 phiếu')).toBeTruthy()
   })
 
   it('shows the lines of a slip under their groups when its name is opened', () => {
@@ -125,6 +142,17 @@ describe('Bảng lương', () => {
   })
 })
 
+describe('Bảng lương on a phone', () => {
+  it('shows a card per slip with its net pay, and the total line', () => {
+    phone(true)
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row(), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau' })])))
+    page(<HrPayrollSheet />)
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Bảng lương' })).getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByText(/Cộng: 2 phiếu/)).toBeTruthy()
+  })
+})
+
 describe('Thuế và bảo hiểm luật định', () => {
   it('shows each area with its dates and legal source', () => {
     vi.mocked(payrun.useStatutoryRules).mockReturnValue(answer(rules))
@@ -133,5 +161,11 @@ describe('Thuế và bảo hiểm luật định', () => {
     expect(within(screen.getByRole('table', { name: 'Bảo hiểm' })).getByText('Law B')).toBeTruthy()
     expect(within(screen.getByRole('table', { name: 'Làm thêm giờ' })).getByText('Law C')).toBeTruthy()
     expect(screen.queryByRole('table', { name: 'Giai đoạn chạy lương' })).toBeNull()
+  })
+
+  it('shows an unknown amount as unverified, not as zero', () => {
+    vi.mocked(payrun.useStatutoryRules).mockReturnValue(answer([{ area: 'pit' as const, code: 'lunch_exempt', value: null, unit: 'vnd' as const, region: null, from: '2026-01-01', through: '2026-06-30', source: 'Law A' }]))
+    page(<HrPayrollRules />)
+    expect(screen.getByText('Chưa xác minh')).toBeTruthy()
   })
 })

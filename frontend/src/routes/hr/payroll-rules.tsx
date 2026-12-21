@@ -6,6 +6,7 @@ import { Panel, TABLE, TD, TH } from './table'
 const UNIT_SUFFIX: Record<string, string> = { rate: '%', multiple: ' lần', hours: ' giờ' }
 
 function valueOf(row: StatutoryRow): string {
+  if (row.value === null) return 'Chưa xác minh'
   if (row.unit === 'vnd') return formatVnd(Number(row.value))
   if (row.unit === 'rate') return `${formatNumber(Number(row.value) * 100)}%`
   if (row.unit === 'text') return String(row.value ?? '')
@@ -44,7 +45,7 @@ export function HrPayrollRules() {
                       {own.map((row, index) => (
                         <tr key={`${row.code}-${row.side ?? ''}-${row.region ?? ''}-${row.from ?? ''}-${index}`} className="border-t border-divider">
                           <td className={TD}>{ruleLabel(row.code, row.region, row.side)}</td>
-                          <td className={`${TD} text-right tabular-nums`}>
+                          <td className={`${TD} whitespace-nowrap text-right tabular-nums`}>
                             {area === 'policy' ? '' : valueOf(row)}
                             {row.upto != null ? <div className="text-[12px] text-muted">{`đến ${formatVnd(row.upto)}`}</div> : null}
                           </td>
