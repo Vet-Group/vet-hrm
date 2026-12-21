@@ -6,8 +6,8 @@ from datetime import date
 
 from vet_hrm.attendance import calendar
 
-# The month the counts of the Lark Base become dated rows (the first month ERP withholds PIT).
-START = date(2027, 1, 1)
+# The month the counts of the Lark Base become dated rows by default: accounting registered the dependants from 2026.
+START = date(2026, 1, 1)
 
 
 def counts_in(month: str, row: tuple[date | None, date | None]) -> bool:
@@ -27,6 +27,6 @@ def count(rows, month: str) -> int:
 
 
 def placeholder_rows(counted: int, existing: int) -> int:
-	"""How many rows to add so that an employee whose Base count is `counted` has that many counted rows from `START`:
-	`existing` is the number already counted in the month of `START`, so a second run adds nothing."""
+	"""How many rows to add so that an employee whose Base count is `counted` has that many counted rows from the start month:
+	`existing` is the number already counted in the start month, so a second run adds nothing."""
 	return max(0, counted - existing)

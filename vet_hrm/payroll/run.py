@@ -643,7 +643,7 @@ def _draft(doc) -> dict:
 	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
 	have = set(frappe.get_all(SLIP, {**where, "docstatus": ["<", 2]}, pluck="employee"))
 	insurance = rules.insurance_flags((row.employee, row.mode) for row in doc.insurance_overrides)
-	dependants = dependants_run.slip_counts([person.employee for person in staff], doc.month, past)
+	dependants = dependants_run.slip_counts([person.employee for person in staff], doc.month)
 	if not past:
 		_check_old_parts(doc, staff, month_days)
 	for person in staff:

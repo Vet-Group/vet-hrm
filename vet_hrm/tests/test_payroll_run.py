@@ -343,8 +343,29 @@ class TestPayrollRun(IntegrationTestCase):
 		self._go(rules.DRAFTED)
 		self.assertEqual(self._slip(self.official).custom_vn_dependants, 1)
 		self.assertEqual(self._slip(self.part_time).custom_vn_dependants, 0)
+		counts = lambda month: dependants_run.slip_counts([self.official.employee], month)  # noqa: E731
 		self.assertEqual(
-			dependants_run.slip_counts([self.official.employee], "2026-12", True), {self.official.employee: 5}
+			(counts("2026-12"), counts("2027-02")), ({self.official.employee: 0}, {self.official.employee: 2})
+		)
+
+	def test_a_slip_made_by_hand_must_carry_the_dated_count_of_an_employee_with_rows(self):
+		employee = frappe.get_doc("Employee", self.official.employee)
+		employee.append("custom_vn_dependant_details", {"full_name": "Run Test C", "registered_from": START})
+		employee.save(ignore_permissions=True)
+		slip = frappe._dict(
+			docstatus=0, employee=employee.name, start_date=START, company=COMPANY, custom_vn_dependants=0
+		)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			dependants_run.refuse_wrong_dependants(slip)
+		self.assertIn("must be 1", str(caught.exception))
+		slip.custom_vn_dependants = 1
+		dependants_run.refuse_wrong_dependants(slip)
+		# An employee without rows is not checked, and neither is a slip already submitted.
+		dependants_run.refuse_wrong_dependants(
+			frappe._dict({**slip, "employee": self.part_time.employee, "custom_vn_dependants": 9})
+		)
+		dependants_run.refuse_wrong_dependants(
+			frappe._dict({**slip, "docstatus": 1, "custom_vn_dependants": 9})
 		)
 
 	def test_the_conversion_turns_the_base_count_into_rows_once(self):
@@ -354,10 +375,11 @@ class TestPayrollRun(IntegrationTestCase):
 		rows = {"parent": employee.name, "parenttype": "Employee"}
 		dry = dependants_run.convert()
 		self.assertEqual(frappe.db.count("VET Employee Dependant", rows), 0)
+		self.assertEqual(dry["month"], "2026-01")
 		done = dependants_run.convert(apply=1)
 		self.assertEqual(frappe.db.count("VET Employee Dependant", rows), 2)
 		self.assertEqual((done["rows_added"], done["rows_to_add"]), (dry["rows_to_add"], 0))
-		self.assertEqual(dependants_run.slip_counts([employee.name], MONTH, False), {employee.name: 2})
+		self.assertEqual(dependants_run.slip_counts([employee.name], MONTH), {employee.name: 2})
 		again = dependants_run.convert(apply=1)
 		self.assertEqual((again["rows_added"], again["read_back_total"]), (0, done["read_back_total"]))
 		self.assertEqual(frappe.db.count("VET Employee Dependant", rows), 2)

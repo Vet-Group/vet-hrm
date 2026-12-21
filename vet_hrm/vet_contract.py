@@ -22,7 +22,12 @@ SAVE_GUARDS = {
 		"validate": ("vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"),
 		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
 	},
-	"Salary Slip": {"validate": ("vet_hrm.patches.payroll_structure.refuse_unverified_payroll",)},
+	"Salary Slip": {
+		"validate": (
+			"vet_hrm.patches.payroll_structure.refuse_unverified_payroll",
+			"vet_hrm.payroll.dependants_run.refuse_wrong_dependants",
+		)
+	},
 	# The rows of a promotion or transfer keep the old and new value of an Employee field at level 0.
 	"Employee Promotion": {"validate": ("vet_hrm.guards.refuse_restricted_property",)},
 	"Employee Transfer": {"validate": ("vet_hrm.guards.refuse_restricted_property",)},

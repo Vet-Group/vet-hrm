@@ -528,7 +528,7 @@ def employees(ctx: frappe._dict) -> None:
 				return "created"
 			doc = frappe.get_doc("Employee", name)
 			values.pop("employee_number")  # the Employee id: never renamed by an import
-			# ERP owns the dependants count once the Employee exists (the Base's count for 2026; from 2027 the dated rows count).
+			# ERP owns the dependants count once the Employee exists (the slips count the dated rows).
 			values.pop("custom_vn_dependants", None)
 			# An empty or invalid Base cell never clears the company e-mail ERP already has (filled from the Lark directory).
 			if not values.get("company_email"):

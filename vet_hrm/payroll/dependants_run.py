@@ -1,11 +1,12 @@
 """The dependants of a payroll month read from `VET Employee Dependant` rows, and the one-off command that turns the counts of
-the Base (`Employee.custom_vn_dependants`) into rows from `dependants.START`.
+the Base (`Employee.custom_vn_dependants`) into rows from a start month (`dependants.START`, 2026-01, unless told).
 
-The slip of a month from 2027 takes its number from the dated rows; a month of 2026 (the parallel run) keeps the Base's
-count on the employee. The command is not a migration patch: HR runs it once, after a backup,
+The slip of every payroll month, the 2026 parallel run and the rehearsal included, takes its number from the dated rows.
+The command is not a migration patch: HR runs it once, after a backup,
 
     bench --site <site> execute vet_hrm.payroll.dependants_run.convert              # dry run
     bench --site <site> execute vet_hrm.payroll.dependants_run.convert --kwargs "{'apply': 1}"
+    bench --site <site> execute vet_hrm.payroll.dependants_run.convert --kwargs "{'apply': 1, 'month': '2027-01'}"
 
 and again changes nothing. Run it after the last Lark import (that import adds its own dated rows by their Lark key, which
 a placeholder would double) and read `employees_over_base` and `rows_without_start` first: rows the Base never ended
@@ -13,9 +14,12 @@ count from their start for good, and a row without a start counts in no month. I
 """
 
 import frappe
+from frappe import _
 from frappe.utils import cint, getdate
+from vet_erp.contract.guards import save_guard
 
 from vet_hrm.attendance import calendar
+from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import dependants
 from vet_hrm.setup import DEPENDANT_TABLE
 
@@ -45,28 +49,46 @@ def _rows(employees: list[str]) -> dict[str, list[tuple]]:
 	return rows
 
 
-def slip_counts(employees: list[str], month: str, parallel: bool) -> dict[str, int]:
-	"""employee -> the dependants the slip of `month` is taxed on. The parallel run (2026) keeps the Base's count."""
-	if parallel:
-		return {
-			employee: cint(number)
-			for employee, number in frappe.get_all(
-				EMPLOYEE, {"name": ["in", employees]}, ["name", "custom_vn_dependants"], as_list=True
-			)
-		}
+def slip_counts(employees: list[str], month: str) -> dict[str, int]:
+	"""employee -> the dependants the slip of `month` is taxed on."""
 	return {employee: dependants.count(rows, month) for employee, rows in _rows(employees).items()}
 
 
-def convert(apply: int = 0) -> dict:
-	"""Give each employee still working who has a Base count a row for each of those dependants, registered from
-	`dependants.START`, unless the employee already has that many rows counted in that month. Dry run unless `apply` is 1;
+@save_guard
+def refuse_wrong_dependants(doc, method=None):
+	"""A draft slip of a payroll company whose employee has dated dependant rows carries the number those rows give for the
+	month it starts in. The run sets it; a slip made by hand is refused with the number it needs. An employee without
+	rows (the command not run yet) is not checked: the guard only reads, it cannot set the field."""
+	if cint(doc.get("docstatus")) or not (doc.get("employee") and doc.get("start_date")):
+		return
+	if doc.get("company") not in covered_companies():
+		return
+	rows = _rows([doc.employee])[doc.employee]
+	if not rows:
+		return
+	month = calendar.month_of(getdate(doc.start_date))
+	needed = dependants.count(rows, month)
+	if cint(doc.get("custom_vn_dependants")) != needed:
+		frappe.throw(
+			_("The dependants of this slip must be {0}, the number of the dated rows for {1}.").format(
+				needed, month
+			)
+		)
+
+
+def convert(apply: int = 0, month: str = "") -> dict:
+	"""Give each employee employed since `month` (default `dependants.START`, written YYYY-MM) who has a Base count a row for
+	each of those dependants, registered from the first day of `month`, unless the employee already has that many rows
+	counted in that month. Dry run unless `apply` is 1;
 	the answer is counts: employees with a Base count, the rows they have, the rows to add (or added) and, after an apply,
 	the total read back from the table."""
-	month = calendar.month_of(dependants.START)
+	month = month or calendar.month_of(dependants.START)
+	first = calendar.month_bounds(month)[0]
 	people = frappe.get_all(
 		EMPLOYEE,
-		{"custom_vn_dependants": [">", 0], "status": ["!=", "Left"]},
+		{"custom_vn_dependants": [">", 0]},
 		["name", "custom_vn_dependants"],
+		or_filters=[["status", "!=", "Left"], ["relieving_date", ">=", first]],
 		order_by="name",
 	)
 	rows = _rows([person.name for person in people])
@@ -77,7 +99,7 @@ def convert(apply: int = 0) -> dict:
 	}
 	if cint(apply):
 		for employee, number in add.items():
-			first = len(rows[employee])
+			existing = len(rows[employee])
 			for position in range(number):
 				frappe.get_doc(
 					{
@@ -85,9 +107,9 @@ def convert(apply: int = 0) -> dict:
 						"parent": employee,
 						"parenttype": EMPLOYEE,
 						"parentfield": DEPENDANT_TABLE,
-						"idx": first + position + 1,
+						"idx": existing + position + 1,
 						"full_name": PLACEHOLDER,
-						"registered_from": dependants.START,
+						"registered_from": first,
 					}
 				).insert(ignore_permissions=True)
 		rows = _rows(list(add))

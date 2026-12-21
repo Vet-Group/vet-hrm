@@ -23,7 +23,7 @@ EMPLOYEE_FIELDS = {
 			"insert_after": "marital_status",
 			"non_negative": 1,
 			"read_only": 1,
-			"description": "Số của Lark, dùng cho tháng 2026; từ 2027 tính từ danh sách người phụ thuộc",
+			"description": "Số của Lark, chỉ để chuyển thành danh sách người phụ thuộc có ngày; phiếu lương tính từ danh sách đó",
 		},
 		{
 			"fieldname": "custom_vn_pit_commitment",

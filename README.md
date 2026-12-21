@@ -179,15 +179,18 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 A slip is taxed on the dependants of its own month: `payroll.dependants.count` counts the `VET Employee Dependant` rows
 (table `custom_vn_dependant_details` of the Employee) from the month of `registered_from` to the month of `registered_to`
 (no end: still counted; no start: counted in no month), and the run writes it to the slip's `custom_vn_dependants`
-(read before the Employee's value by the formulas). `Employee.custom_vn_dependants` is now read only: the Base's count,
-used by the 2026 parallel run only. `payroll.dependants_run.convert` gives each employee still working a row per counted
-dependant from 2027-01 (HR types the name and the tax number later); it is run by hand after a backup and again changes
-nothing. Run it after the last Lark import (that import adds rows by their Lark key, which a placeholder would double),
-and read `employees_over_base` and `rows_without_start` in its answer first: a dependant the Base never ended counts from
+(read before the Employee's value by the formulas). A draft slip of an employee who has dated rows must carry that
+number (a save guard of `dependants_run` refuses a slip made by hand with another, naming the number it needs); the 2026
+parallel run and the rehearsal read the rows too. `Employee.custom_vn_dependants` is read only: the Base's count, kept
+for `payroll.dependants_run.convert`, which gives each employee employed since the start month (2026-01 unless
+`month` is passed, written YYYY-MM) a row per counted dependant registered from that month (HR types the name and the
+tax number later); it is run by hand after a backup and again changes nothing. Run it after the last Lark import (that
+import adds rows by their Lark key, which a placeholder would double), and read `employees_over_base` and `rows_without_start` in its answer first: a dependant the Base never ended counts from
 its start for good, and a row without a start counts in no month. Its answer holds counts only:
 
     bench --site <site> execute vet_hrm.payroll.dependants_run.convert                      # dry run
     bench --site <site> execute vet_hrm.payroll.dependants_run.convert --kwargs "{'apply': 1}"
+    bench --site <site> execute vet_hrm.payroll.dependants_run.convert --kwargs "{'apply': 1, 'month': '2027-01'}"
 
 ### Outstanding payroll requirements (release blockers, not dropped scope)
 
