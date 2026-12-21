@@ -59,6 +59,8 @@ LEAVE_FIELDS = ("name", "leave_type", "from_date", "to_date", "total_leave_days"
 
 
 def _own() -> str | None:
+	"""The session user's Employee. Every answer of this module is one person's, so none is cached (as `run.py` does)."""
+	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 	return employee_of(frappe.session.user)
 
 

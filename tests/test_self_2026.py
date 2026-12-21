@@ -30,6 +30,7 @@ class _Frappe(types.ModuleType):
 		self.rows = {}
 		self.has_flag = True
 		self.session = types.SimpleNamespace(user="own@example.test")
+		self.local = types.SimpleNamespace(response_headers={})
 		self.db = types.SimpleNamespace(
 			get_value=lambda doctype, filters: f"{filters['employee']}-{filters['month']}"
 		)
@@ -115,6 +116,19 @@ def test_every_method_reads_and_takes_no_employee(own):
 		method = getattr(module, name)
 		assert method.whitelisted_methods == ["GET"]
 		assert set(inspect.signature(method).parameters) <= {"month"}
+
+
+def test_no_answer_is_cached(own):
+	module, fake = own
+	for name in METHODS:
+		fake.local.response_headers.clear()
+		_call(module, name)
+		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
+	fake.employee = None
+	for name in METHODS:  # an answer without an Employee is not cached either
+		fake.local.response_headers.clear()
+		_call(module, name)
+		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
 
 
 def test_an_account_without_an_employee_reads_nothing(own):
