@@ -40,6 +40,7 @@ class TestSelf2026(RequestsCase):
 				"month": MONTH,
 				"day_total": total,
 				"punch_total": total,
+				"holiday_credit": 0,
 				"days": [{"date": "2026-03-02", "morning": 0.5, "afternoon": 0.5, "day_final": 1}],
 			}
 		)
