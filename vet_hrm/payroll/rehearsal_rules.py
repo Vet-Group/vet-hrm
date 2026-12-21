@@ -31,6 +31,7 @@ OVERTIME = ("40", "4F_LTT7-Lương OT 3 (Final)")
 EMPLOYEE_INSURANCE = ("41", "4F_NLĐ4-TỔNG (10.5%)")
 UNION_FEE = ("41", "4F_CĐ2-Đoàn phí (1%)")
 ADVANCE = ("41", "4M_TRỪ-Ứng lương/thưởng")
+ADVANCE_LINE = "TU"  # ERP's advance components `TU` and `TUT` against the Base's one column
 CLAWBACK = ("41", "4M_Truy thu (nếu có)")
 SPLIT = "39.5"  # the source of the parts of a month split between two salary rows
 SPLIT_DAYS = "4F_CTL-Công tính lương cho NS"  # the workdays of one part
@@ -192,4 +193,31 @@ def rehearse(
 		line(UNION_LINE, UNION_FEE[1], base(UNION_FEE), 0, NOTE_UNION),
 		line(NET_LINE, "", base(GROSS) - base(EMPLOYEE_INSURANCE) - deducted, gross - insurance - deducted),
 		line(tax, "", None, erp[tax], NOTE_TAX),
+	]
+
+
+def compare_slip(lark: dict, erp: dict, gross_pay: float) -> list[dict]:
+	"""The comparison rows of a slip of the 2026 parallel run (`payroll.parallel`) with the Base's month. `erp` maps abbr to
+	the slip's amount (earnings and deductions added up); `gross_pay` is the slip's. Unlike `rehearse`, nothing is carried
+	from the Base: overtime, advances and the other earnings are ERP's own records, so a bonus or a clawback the Base paid
+	and ERP does not hold shows as a difference. The tax and the employer lines are references and never compared."""
+
+	def base(column: tuple[str, str]) -> float:
+		return lark.get(column) or 0.0
+
+	overtime = erp.get("TC", 0) + erp.get("TCVG", 0)
+	advance = erp.get("TU", 0) + erp.get("TUT", 0)
+	insurance = sum(erp.get(abbr, 0) for abbr in vn_payroll.EMPLOYEE_INSURANCE)
+	return [
+		*(line(abbr, column[1], base(column), erp.get(abbr, 0)) for abbr, column in EARNINGS.items()),
+		line("TC", OVERTIME[1], base(OVERTIME), overtime),
+		line(GROSS_LINE, GROSS[1], base(GROSS), gross_pay),
+		line(INSURANCE_LINE, EMPLOYEE_INSURANCE[1], base(EMPLOYEE_INSURANCE), insurance),
+		line(ADVANCE_LINE, ADVANCE[1], base(ADVANCE), advance),
+		line(
+			NET_LINE,
+			"",
+			base(GROSS) - base(EMPLOYEE_INSURANCE) - base(ADVANCE) - base(CLAWBACK),
+			gross_pay - insurance - advance - base(CLAWBACK),
+		),
 	]

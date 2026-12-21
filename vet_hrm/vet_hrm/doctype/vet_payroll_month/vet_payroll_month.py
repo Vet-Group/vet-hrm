@@ -17,6 +17,7 @@ class VETPayrollMonth(Document):
 			calendar.month_bounds(self.month)
 		except ValueError:
 			frappe.throw(_("The month is written YYYY-MM."))
+		self.parallel = int(month.is_past(self.month))  # derived from the month: no form sets it
 		before = self.get_doc_before_save()
 		if before is None:
 			if self.status != month.DRAFT or any(self.get(f) for f in RUN_FIELDS[1:]):

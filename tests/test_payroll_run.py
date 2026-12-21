@@ -2,6 +2,7 @@ import io
 import random
 from datetime import date
 from fractions import Fraction
+from itertools import pairwise
 
 import pytest
 
@@ -136,8 +137,9 @@ def test_a_policy_ending_inside_the_month_refuses_the_month(monkeypatch):
 
 def test_the_statuses_follow_one_line_with_a_way_back_to_the_inputs():
 	line = [month.DRAFT, month.LOCKED, month.INPUTS, month.DRAFTED, month.PUBLISHED, month.CONFIRMED]
-	assert month.STATUSES == (*line, month.PAID, month.CLOSED)
-	for here, there in zip(month.STATUSES, month.STATUSES[1:], strict=False):
+	assert month.STATUSES == (*line, month.PAID, month.CLOSED, month.LARK_CLOSED)
+	main = month.STATUSES[:-1]  # `Closed by Lark` is the other end, of the months of 2026
+	for here, there in pairwise(main):
 		assert month.can_move(here, there), (here, there)
 	assert month.MOVES[month.CLOSED] == ()
 	for back in (month.DRAFTED, month.PUBLISHED, month.CONFIRMED):

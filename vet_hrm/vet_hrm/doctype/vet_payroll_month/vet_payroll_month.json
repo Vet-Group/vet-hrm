@@ -11,6 +11,7 @@
   "column_break_status",
   "status",
   "payroll_entry",
+  "parallel",
   "section_run",
   "month_days",
   "column_break_run",
@@ -45,7 +46,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Trạng thái",
-   "options": "Draft\nCông locked\nInputs ready\nSlips drafted\nPublished\nConfirmed\nPaid\nClosed",
+   "options": "Draft\nCông locked\nInputs ready\nSlips drafted\nPublished\nConfirmed\nPaid\nClosed\nClosed by Lark",
    "read_only": 1,
    "search_index": 1
   },
@@ -56,6 +57,15 @@
    "options": "Payroll Entry",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "default": "0",
+   "description": "Tháng của năm 2026: chạy song song với Lark, phiếu lương đã nộp, không có bút toán.",
+   "fieldname": "parallel",
+   "fieldtype": "Check",
+   "label": "Chạy song song với Lark",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "section_run",

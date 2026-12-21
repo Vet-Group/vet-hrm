@@ -4,7 +4,7 @@ no reviewed policy covers, and the slip fields the run sets before a Salary Slip
 from vet_hrm import vn_payroll
 from vet_hrm.attendance import calendar
 
-DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED = (
+DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED, LARK_CLOSED = (
 	"Draft",
 	"Công locked",
 	"Inputs ready",
@@ -13,18 +13,22 @@ DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED = (
 	"Confirmed",
 	"Paid",
 	"Closed",
+	"Closed by Lark",
 )
-STATUSES = (DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED)
+STATUSES = (DRAFT, LOCKED, INPUTS, DRAFTED, PUBLISHED, CONFIRMED, PAID, CLOSED, LARK_CLOSED)
 # status -> the statuses it may move to. Back to INPUTS discards the draft slips (never after a slip is submitted).
+# A month of 2026 (`is_past`) goes from INPUTS straight to LARK_CLOSED: its slips are submitted at once, paid through
+# Lark, and it moves back to LOCKED only when the run cancels its slips to make them again.
 MOVES = {
 	DRAFT: (LOCKED,),
 	LOCKED: (INPUTS,),
-	INPUTS: (DRAFTED,),
+	INPUTS: (DRAFTED, LARK_CLOSED),
 	DRAFTED: (PUBLISHED, INPUTS),
 	PUBLISHED: (CONFIRMED, INPUTS),
 	CONFIRMED: (PAID, INPUTS),
 	PAID: (CLOSED,),
 	CLOSED: (),
+	LARK_CLOSED: (LOCKED,),
 }
 
 # Components whose Additional Salary rows the run owns: it replaces them every time it prepares the inputs. Every other
@@ -40,6 +44,12 @@ ADVANCE_KINDS = {"Ứng lương": ADVANCE_SALARY, "Ứng thưởng": ADVANCE_BON
 
 def can_move(current: str, wanted: str) -> bool:
 	return wanted in MOVES.get(current, ())
+
+
+def is_past(month: str) -> bool:
+	"""Whether the whole month lies in a 2026 policy (`vn_payroll.PAST_POLICIES`): it runs only as the parallel run."""
+	start, end = calendar.month_bounds(month)
+	return vn_payroll.is_past(start) and vn_payroll.is_past(end)
 
 
 def require_verified(month: str, region: int = vn_payroll.PAYROLL_REGION) -> None:
