@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { HR_PATH } from '../../lib/hr-api'
 
 const TABS = [
@@ -12,14 +13,50 @@ const TABS = [
 const TAB =
   'inline-flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-3 text-[13.5px] text-fg-2 no-underline hover:text-fg aria-[current=page]:border-fg aria-[current=page]:font-medium aria-[current=page]:text-fg'
 
+const FADE = 28 // px of the strip that fades out where more tabs wait beyond the edge
+
+/** A mask that fades the edge(s) of the strip that has more tabs beyond it. */
+function fadeStyle(start: boolean, end: boolean): CSSProperties | undefined {
+  if (!start && !end) return undefined
+  const mask = `linear-gradient(to right, ${start ? `transparent 0, currentColor ${FADE}px` : 'currentColor 0'}, ${end ? `currentColor calc(100% - ${FADE}px), transparent 100%` : 'currentColor 100%'})`
+  return { maskImage: mask, WebkitMaskImage: mask }
+}
+
 /**
  * The frame of the employee portal: the tabs of `/hr/my/*` over the screen of the route. Every screen inside is the
- * session user's own (the server reads the Employee of the account), so there is no one to pick.
+ * session user's own (the server reads the Employee of the account), so there is no one to pick. On a phone the strip
+ * scrolls: the active tab is brought into view and an edge fades where more tabs wait.
  */
 export function PortalFrame() {
+  const strip = useRef<HTMLElement>(null)
+  const [fade, setFade] = useState({ start: false, end: false })
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    const element = strip.current
+    if (!element) return
+    const measure = () =>
+      setFade({ start: element.scrollLeft > 1, end: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 })
+    element.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+    measure()
+    element.addEventListener('scroll', measure, { passive: true })
+    window.addEventListener('resize', measure)
+    return () => {
+      element.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
+    }
+  }, [pathname])
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <nav aria-label="Cổng nhân viên" className="flex gap-1 overflow-x-auto border-b border-divider">
+      <nav
+        ref={strip}
+        aria-label="Cổng nhân viên"
+        data-fade-start={fade.start}
+        data-fade-end={fade.end}
+        style={fadeStyle(fade.start, fade.end)}
+        className="flex gap-1 overflow-x-auto border-b border-divider"
+      >
         {TABS.map((tab) => (
           <NavLink key={tab.to} to={tab.to} className={TAB}>
             {tab.label}

@@ -25,12 +25,16 @@ vi.mock('../../lib/hr-api', async (original) => ({
 vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
 
 const run = vi.fn()
+const scrollIntoView = vi.fn() // jsdom has no layout, so no scrollIntoView
 beforeEach(() => {
   run.mockReset()
+  scrollIntoView.mockReset()
+  Element.prototype.scrollIntoView = scrollIntoView
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
 })
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   Reflect.deleteProperty(navigator, 'geolocation')
 })
 
@@ -45,7 +49,7 @@ function at(latitude: number, longitude: number) {
 }
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
-const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
+const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', no_credit: null, refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
 const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   employee: true,
   now: '2027-01-04 09:30:00',
@@ -88,6 +92,25 @@ describe('the frame of the portal', () => {
     expect(tabs.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([tab])
   })
 
+  it('brings the active tab into view and fades the edge that has more tabs beyond it', () => {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(600)
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
+    open('/hr/my/2026')
+    expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'center', block: 'nearest' })
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('link', { name: 'Lịch sử 2026' }))
+    const strip = screen.getByRole('navigation', { name: 'Cổng nhân viên' })
+    expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['false', 'true'])
+    Object.defineProperty(strip, 'scrollLeft', { configurable: true, value: 210 })
+    fireEvent.scroll(strip)
+    expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['true', 'false'])
+  })
+
+  it('fades nothing when every tab fits', () => {
+    open('/hr/my/home')
+    const strip = screen.getByRole('navigation', { name: 'Cổng nhân viên' })
+    expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['false', 'false'])
+  })
+
   it('has no one to pick: no employee list on any screen', () => {
     open('/hr/my/home')
     expect(screen.queryByRole('combobox')).toBeNull()
@@ -120,6 +143,27 @@ describe('the check-in card', () => {
     // After an in, the engine may still read the next punch as an in: the label follows the server, not the last punch.
     card(home({ checkin: checkin({ way: 'IN', punches: [{ time: '2027-01-04 07:20:00', log_type: 'IN', location_ok: true }] }) }))
     expect(button().textContent).toBe('Chấm công vào')
+  })
+
+  it('says plainly that the session earns nothing once the last arrival is past, and keeps the button label', async () => {
+    at(1.0003, 100)
+    card(home({ now: '2027-01-04 08:30:00', checkin: checkin({ no_credit: { session: 'Sáng', last_in: '08:00', out_from: '09:30' } }) }))
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.getByText('Buổi sáng này không còn được tính công')).toBeTruthy()
+    expect(screen.getByText(/Đã quá 08:00, hạn chấm công vào của buổi.*Từ 09:30 lần chấm được tính là chấm công ra/)).toBeTruthy()
+    expect(button().textContent).toBe('Chấm công vào')
+    cleanup()
+    card(home())
+    expect(screen.queryByText(/không còn được tính công/)).toBeNull()
+  })
+
+  it('tells a punch that fell in the no-credit window that it earns nothing', async () => {
+    at(1.0003, 100)
+    run.mockResolvedValue({ time: '2027-01-04 08:30:05', log_type: 'IN', session: 'Sáng', verdict: 'no_credit', location_ok: true, distance_m: 33 })
+    card(home({ now: '2027-01-04 08:30:00', checkin: checkin({ no_credit: { session: 'Sáng', last_in: '08:00', out_from: '09:30' } }) }))
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(button())
+    expect(await screen.findByText(/Buổi sáng · Lần chấm này không tính công · Vị trí hợp lệ/)).toBeTruthy()
   })
 
   it('asks the server again once its clock passes the moment the way or the day changes', () => {

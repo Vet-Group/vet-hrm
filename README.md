@@ -525,14 +525,18 @@ and dates.
 Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
 
 - `month_requests(employee, month)`: dictionaries with `date`, `session`, `type`, `counts_as_workday`, `voids_punch`,
-  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime.
+  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime. As
+  in the Base (35.W1.1) a row voids the punches it covers only when it pays công: the go-out and assigned-work requests
+  pay their half day in place of the punches, while sick, social-insurance, unpaid and suspension leave void nothing.
+  The Sunday công HR types on a business trip (`sunday_cong`) is not a workday credit: the Base pays it in money, and
+  the payroll line for it is not built yet.
 - `month_overtime(employee, month)`: tuples `(date, day_minutes, night_minutes, day_type)`; night is 22:00–06:00,
   day types are `NL` (public holiday), `CN` (Sunday), `NT` (other). The start date owns an overnight span.
 - `month_advances(employee, month)`: approved advance names, never amounts.
 
 Until the cutover ERP can also run the year in progress from the Base (the Base stays the source and staff keep filing
 there until 31/12): `requests.lark_carry_over.run` with `since="2026-01", all_states=1` carries every table-37 row that
-reaches 2026, rejected and withdrawn ones with that status, a row still open in the Base listed as `undecided`, and each
+reaches 2026, rejected ones and recalled, deleted, canceled or terminated ones (cancelled in ERP) with that status, a row still open in the Base listed as `undecided`, and each
 approved leave becomes a submitted Leave Application against the 2026 allocation. The nightly order is the Lark import
 with `leave_used` = `leave_applications` (the allocation, no Leave Adjustment of the used days), then this carry;
 the report counts the rows by Base status (`lark_states`), so a status the mapping misses shows up. Keep the same
@@ -548,7 +552,7 @@ import run is counted by the next night's run. `leave_opening.compare` then show
 At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
 It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
 February included; a request that ended before 2027-01-01 stays in the Base. It does not call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
-unchanged records; a carried record withdrawn or rejected in Lark (the same record, still in the dump) becomes
+unchanged records; a carried record recalled, deleted, canceled, terminated or rejected in Lark (the same record, still in the dump) becomes
 Cancelled, while one missing from the dump is left as it is and listed as `missing_from_dump`. A dump is refused when a
 table holds another number of records than `_meta.json` says (a short copy) or no employee at all. A row ERP refuses
 is listed with its Lark record id under `skipped` (`request_refused`, `missing_dates`) and the rest is carried, in a
@@ -558,7 +562,7 @@ unmapped employee codes before payroll. The dump must use the current allow-list
 ERP opens with the closing 2026 leave balance, so ERP deducts the carried January leave: a carried request of a leave
 type gets a Leave Application from January 1 (same Leave Type, end and half day), linked to it as its approval and
 submitted to the leave ledger. A rerun leaves it as it is; a date or type change in Lark cancels it (the ledger entry
-reverses) and submits a new one; a withdrawn, rejected or deleted Lark row cancels it and the carried request. A
+reverses) and submits a new one; a recalled, deleted, rejected or otherwise cancelled Lark row cancels it and the carried request. A
 record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
 not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
 overlap; HR files it in ERP). A Lark half-day, short or long leave whose "use annual leave" cell is No is leave without pay: it is carried as the
@@ -649,18 +653,28 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
 
 Where the app differs from the Base on purpose:
 
-- `missed_time_rule` = Proportional (default): a matrix row flagged `deducts_beyond_missed_time` (late or early without
-  excuse, a forgotten punch on a worked day, an arrival in the 08:01-09:30 or 13:31-15:00 window) takes more công than
-  the time missed, which the Labour Code (Article 127) does not allow in place of discipline. Such a session is paid
-  for the time between its earliest and its latest valid punch inside it, and a schedule boundary never stands in for a
-  missing punch; a session with one punch gets the Base forgotten-punch score for the first `forgot_out_tolerance`
-  such sessions of the month and nothing beyond them, unless an approved explanation request (it voids the punches of
-  the session and pays its own công) covers it; with an annual-leave excuse the missed time is paid as leave. "Base matrix" restores the Base scores and is set only once HR and the owner sign the
-  matrix.
+- `missed_time_rule` = Base matrix (default; the owner signed it on 2026-12-22, decision D1, which closes question H2
+  of the design note): the Base scores as the Lark Base paid them. A first arrival after the grace (08:00 in the
+  morning, 13:30 in the afternoon) and before the check-out window (09:30, 15:00) earns the session nothing, even
+  with an approved late request; a late or early session with an approved request earns 0.25, with annual leave 0.5;
+  a first arrival without a check-out earns 0.4 (0.15 when late with a request) for the first `forgot_out_tolerance`
+  such sessions of the month and 0.25 after. The patch `base_matrix_default` switches the sites seeded under the old
+  default, whose morning check-out window opened at 10:00 (the Base's is 09:30 from 2026-11-01; the second schedule
+  version of 2026-11-25 goes). "Proportional" stays a choice for HR and the owner: a matrix row flagged
+  `deducts_beyond_missed_time` (late or early without excuse, a forgotten punch on a worked day, an arrival in the
+  no-credit window) then pays the time between the session's earliest and latest valid punch, since the Labour Code
+  (Article 127) does not allow taking more công than the time missed in place of discipline; the money-affecting
+  values the owner may still change (D8: early leave without a request 0.25, a forgotten check-out with a request
+  0.15) are one constant each in `attendance/base_rules.py`.
+- The portal card says so plainly when a punch would fall in the no-credit window (after the last arrival of the
+  session): the session no longer earns công, whatever late request is filed; an approved explanation request is
+  what pays it. The button keeps the label of the engine's reading of the time.
+- Decision D4 (owner, 2026-12-22): three approved deviations from the Base stay. Request công comes per day, so a
+  request over several days no longer adds its whole công to each day; holiday công is counted per date in its own
+  month; a holiday inside a leave takes no leave day (the Base takes it).
 - A punch on a public holiday earns nothing (the Base needed HR to tick it). Holiday credit counts each holiday date in
   its own month, never a Sunday (a Sunday holiday gets a compensatory day in the Holiday List), and only dates the
   person was employed; a Saturday holiday counts 0.5 from 2026-11-01.
-- Request công comes per day, so a request over several days no longer adds its whole công to each day.
 - Only a check-in the employee made themselves (`custom_vet_source` = self) at a certified location earns công; a
   punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
   Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch
