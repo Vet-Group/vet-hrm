@@ -490,14 +490,18 @@ and dates.
 Internal interfaces (not whitelisted) in `requests.api`, for `month="YYYY-MM"`:
 
 - `month_requests(employee, month)`: dictionaries with `date`, `session`, `type`, `counts_as_workday`, `voids_punch`,
-  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime.
+  `uses_annual_leave`, `cong`; approved HR requests and submitted approved Leave Applications, excluding overtime. As
+  in the Base (35.W1.1) a row voids the punches it covers only when it pays công: the go-out and assigned-work requests
+  pay their half day in place of the punches, while sick, social-insurance, unpaid and suspension leave void nothing.
+  The Sunday công HR types on a business trip (`sunday_cong`) is not a workday credit: the Base pays it in money, and
+  the payroll line for it is not built yet.
 - `month_overtime(employee, month)`: tuples `(date, day_minutes, night_minutes, day_type)`; night is 22:00–06:00,
   day types are `NL` (public holiday), `CN` (Sunday), `NT` (other). The start date owns an overnight span.
 - `month_advances(employee, month)`: approved advance names, never amounts.
 
 Until the cutover ERP can also run the year in progress from the Base (the Base stays the source and staff keep filing
 there until 31/12): `requests.lark_carry_over.run` with `since="2026-01", all_states=1` carries every table-37 row that
-reaches 2026, rejected and withdrawn ones with that status, a row still open in the Base listed as `undecided`, and each
+reaches 2026, rejected ones and recalled, deleted, canceled or terminated ones (cancelled in ERP) with that status, a row still open in the Base listed as `undecided`, and each
 approved leave becomes a submitted Leave Application against the 2026 allocation. The nightly order is the Lark import
 with `leave_used` = `leave_applications` (the allocation, no Leave Adjustment of the used days), then this carry;
 the report counts the rows by Base status (`lark_states`), so a status the mapping misses shows up. Keep the same
@@ -513,7 +517,7 @@ import run is counted by the next night's run. `leave_opening.compare` then show
 At cutover, run `requests.lark_carry_over.run(dump_dir, report_path, apply=0)` against the allow-listed local dump.
 It previews approved table-37 requests that reach January 2027 or later, December-to-January spans and Tet leave in
 February included; a request that ended before 2027-01-01 stays in the Base. It does not call Lark. `apply=1, confirm="<site>"` saves, using the table/record legacy key for idempotency. A second run counts
-unchanged records; a carried record withdrawn or rejected in Lark (the same record, still in the dump) becomes
+unchanged records; a carried record recalled, deleted, canceled, terminated or rejected in Lark (the same record, still in the dump) becomes
 Cancelled, while one missing from the dump is left as it is and listed as `missing_from_dump`. A dump is refused when a
 table holds another number of records than `_meta.json` says (a short copy) or no employee at all. A row ERP refuses
 is listed with its Lark record id under `skipped` (`request_refused`, `missing_dates`) and the rest is carried, in a
@@ -523,7 +527,7 @@ unmapped employee codes before payroll. The dump must use the current allow-list
 ERP opens with the closing 2026 leave balance, so ERP deducts the carried January leave: a carried request of a leave
 type gets a Leave Application from January 1 (same Leave Type, end and half day), linked to it as its approval and
 submitted to the leave ledger. A rerun leaves it as it is; a date or type change in Lark cancels it (the ledger entry
-reverses) and submits a new one; a withdrawn, rejected or deleted Lark row cancels it and the carried request. A
+reverses) and submits a new one; a recalled, deleted, rejected or otherwise cancelled Lark row cancels it and the carried request. A
 record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
 not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
 overlap; HR files it in ERP). A Lark half-day, short or long leave whose "use annual leave" cell is No is leave without pay: it is carried as the

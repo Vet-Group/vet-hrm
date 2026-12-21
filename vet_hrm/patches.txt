@@ -20,6 +20,7 @@ vet_hrm.patches.payroll_structure
 # --- requests (begin) ---
 vet_hrm.patches.requests_setup
 vet_hrm.patches.overtime_leader_then_hr
+vet_hrm.patches.go_out_and_assigned_work_void_punches
 # --- requests (end) ---
 # --- check-in (begin) ---
 vet_hrm.patches.checkin_setup

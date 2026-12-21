@@ -88,14 +88,9 @@ def test_request_days_half_session_type_credit_and_not_counted():
 
 
 def test_request_days_overrides_and_month_clip():
-	# Thu 2027-01-28 to Tue 02-02: workdays 28, 29, 30, Feb 1, 2 (Sunday 31 aside); HR typed 4 for all and 1 Sunday.
-	rows = R.request_days(D(2027, 1, 28), D(2027, 2, 2), "2027-01", None, True, None, set(), 4, 1)
-	assert rows == [
-		(D(2027, 1, 28), 0.8),
-		(D(2027, 1, 29), 0.8),
-		(D(2027, 1, 30), 0.8),
-		(D(2027, 1, 31), 1.0),
-	]
+	# Thu 2027-01-28 to Tue 02-02: workdays 28, 29, 30, Feb 1, 2 (Sunday 31 aside, never a workday credit); HR typed 4.
+	rows = R.request_days(D(2027, 1, 28), D(2027, 2, 2), "2027-01", None, True, None, set(), 4)
+	assert rows == [(D(2027, 1, 28), 0.8), (D(2027, 1, 29), 0.8), (D(2027, 1, 30), 0.8)]
 	assert [
 		d for d, _ in R.request_days(D(2027, 1, 28), D(2027, 2, 2), "2027-02", None, True, None, set())
 	] == [
@@ -249,4 +244,47 @@ def test_a_filed_request_spans_a_year_at_most():
 
 
 def test_the_decided_states_of_the_base_take_their_erp_status():
-	assert R.LARK_STATES == {"Approved": R.APPROVED, "Rejected": R.REJECTED, "Withdrawn": R.CANCELLED}
+	assert R.LARK_STATES == {
+		"Approved": R.APPROVED,
+		"Rejected": R.REJECTED,
+		"Recalled": R.CANCELLED,
+		"Deleted": R.CANCELLED,
+		"Canceled": R.CANCELLED,
+		"Terminated": R.CANCELLED,
+	}
+
+
+GO_OUT, ASSIGNED = "Ra ngoài trong giờ làm việc", "Làm việc theo phân công của cấp trên"
+
+
+@pytest.mark.parametrize("label", [GO_OUT, ASSIGNED])
+def test_a_go_out_or_assigned_work_request_pays_its_half_day_in_place_of_the_punches(label):
+	kind = next(k for k in R.REQUEST_TYPES if k["request_type"] == label)
+	assert (kind["voids_punch"], kind["counts_as_workday"], kind["cong_per_shift"]) == (1, 1, 0.5)
+	monday = D(2027, 1, 18)
+	earns = R.earns_cong(label, kind["counts_as_workday"], False)
+	requests = [
+		E.RequestDay(day, R.AFTERNOON, label, cong > 0, bool(kind["voids_punch"]) and cong > 0, False, cong)
+		for day, cong in R.request_days(
+			monday, monday, "2027-01", R.AFTERNOON, earns, kind["cong_per_shift"], set()
+		)
+	]
+	punches = [E.Punch(datetime(2027, 1, 18, hour, minute)) for hour, minute in ((13, 0), (16, 35))]
+	settings = E.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+	day = E.compute(punches, requests, [], settings).days[0]
+	assert (day.afternoon, day.request_cong, day.final) == (0, 0.5, 0.5)
+
+
+def test_the_types_that_pay_nothing_or_are_paid_by_insurance_void_no_punch():
+	by_label = {k["request_type"]: k for k in R.REQUEST_TYPES}
+	for label in (R.UNPAID_LEAVE, "Nghỉ Ốm đau (Bản thân)", "Tăng ca", "Đi trễ", "Về sớm"):
+		assert not by_label[label]["counts_as_workday"], label
+	for label in ("Đi trễ", "Về sớm", "Tăng ca"):
+		assert not by_label[label]["voids_punch"], label
+
+
+def test_a_recalled_or_deleted_lark_request_is_cancelled_not_left_undecided():
+	for state in ("Recalled", "Deleted", "Canceled", "Terminated"):
+		assert R.LARK_STATES[state] == R.CANCELLED
+	assert "Withdrawn" not in R.LARK_STATES
+	assert "Under Review" not in R.LARK_STATES  # still waiting in the Base

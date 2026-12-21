@@ -94,10 +94,19 @@ REQUEST_TYPES = (
 	_type("Về sớm", GROUP_5, QLTT, may_use_annual_leave=1),
 	_type("Làm việc từ xa / tại nhà", GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
 	_type("Nghỉ đi công tác", GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
-	_type("Ra ngoài trong giờ làm việc", GROUP_1, QLTT, counts_as_workday=1, cong_per_shift=0.5),
+	_type(
+		"Ra ngoài trong giờ làm việc", GROUP_1, QLTT, counts_as_workday=1, voids_punch=1, cong_per_shift=0.5
+	),
 	_type("Nghỉ do cử đi học/đào tạo", GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
 	_type("Nghỉ khám sức khoẻ định kỳ", GROUP_1, _QH, counts_as_workday=1, voids_punch=1, is_health=1),
-	_type("Làm việc theo phân công của cấp trên", GROUP_1, QLTT, counts_as_workday=1, cong_per_shift=0.5),
+	_type(
+		"Làm việc theo phân công của cấp trên",
+		GROUP_1,
+		QLTT,
+		counts_as_workday=1,
+		voids_punch=1,
+		cong_per_shift=0.5,
+	),
 	_type("Nghỉ việc", GROUP_4, _QHC),
 	_type(
 		HALF_DAY_LEAVE,
@@ -203,14 +212,12 @@ def request_days(
 	cong_per_shift: float | None,
 	holidays: set[date],
 	override_cong: float | None = None,
-	sunday_cong: float | None = None,
 ) -> list[tuple[date, float]]:
-	"""(day, workday credit) of each day of a request inside `month`. Sundays and `holidays` carry none, except the
-	Sunday credit HR typed for a business trip (spread over the request's Sundays). HR's credit for the whole request
-	(`override_cong`) is spread over its other days; a request that does not count gets 0 on each."""
-	span = days(start, end)
-	sundays = [d for d in span if d.weekday() == SUNDAY]
-	workdays = [d for d in span if d.weekday() != SUNDAY and d not in holidays]
+	"""(day, workday credit) of each day of a request inside `month`. Sundays and `holidays` carry none: the Sunday
+	credit HR types for a business trip is paid in money (`sunday_cong` of the request, read by payroll), as in the
+	Base, never counted as a workday. HR's credit for the whole request (`override_cong`) is spread over its other days;
+	a request that does not count gets 0 on each."""
+	workdays = [d for d in days(start, end) if d.weekday() != SUNDAY and d not in holidays]
 	first, last = month_bounds(month)
 	rows = []
 	for day in workdays:
@@ -220,8 +227,6 @@ def request_days(
 			else:
 				credit = session_cong(session, cong_per_shift, day) if counts else 0.0
 			rows.append((day, round(credit, 3)))
-	if sunday_cong and sundays:
-		rows += [(d, round(sunday_cong / len(sundays), 3)) for d in sundays if first <= d <= last]
 	return sorted(rows)
 
 
@@ -253,8 +258,16 @@ def saturdays(start: date, end: date, holidays=()) -> list[date]:
 # ---------------------------------------------------------------- Lark requests of table 37
 
 LARK_APPROVED = "Approved"
-# The decided states of the Base (37 `2M_Status`) and the status each takes in ERP; any other text is not decided yet.
-LARK_STATES = {LARK_APPROVED: APPROVED, "Rejected": REJECTED, "Withdrawn": CANCELLED}
+# The decided states of the Base (37 `2M_Status`) and the status each takes in ERP; any other text (Under Review,
+# Processing) is not decided yet. A recalled, deleted, cancelled or terminated request grants nothing.
+LARK_STATES = {
+	LARK_APPROVED: APPROVED,
+	"Rejected": REJECTED,
+	"Recalled": CANCELLED,
+	"Deleted": CANCELLED,
+	"Canceled": CANCELLED,
+	"Terminated": CANCELLED,
+}
 LARK_YES = "Có"
 
 

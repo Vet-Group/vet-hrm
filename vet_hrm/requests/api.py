@@ -52,7 +52,6 @@ def month_requests(employee: str, month) -> list[dict]:
 			"end_at",
 			"uses_annual_leave",
 			"override_cong",
-			"sunday_cong",
 		],
 	)
 	leaves = frappe.get_all(
@@ -93,6 +92,7 @@ def month_requests(employee: str, month) -> list[dict]:
 		kind = kinds.get(doc.request_type) or frappe._dict()
 		if kind.is_overtime:
 			continue
+		# As in the Base (35.W1.1) a request voids the punches it covers only when it pays công of its own.
 		for day, cong in R.request_days(
 			start,
 			end,
@@ -102,7 +102,6 @@ def month_requests(employee: str, month) -> list[dict]:
 			kind.cong_per_shift,
 			holidays,
 			doc.override_cong,
-			doc.sunday_cong,
 		):
 			rows.append(
 				_row(
@@ -110,7 +109,7 @@ def month_requests(employee: str, month) -> list[dict]:
 					doc.session,
 					doc.request_type,
 					cong > 0,
-					kind.voids_punch,
+					kind.voids_punch and cong > 0,
 					doc.uses_annual_leave,
 					cong,
 				)
@@ -125,7 +124,7 @@ def month_requests(employee: str, month) -> list[dict]:
 			session = (leave.custom_session or R.MORNING) if day == half else R.FULL_DAY
 			cong = R.session_cong(session, None, day) if paid else 0.0
 			label = leave.custom_request_type or leave.leave_type
-			rows.append(_row(day, session, label, paid, True, leave.leave_type == "Phép năm", cong))
+			rows.append(_row(day, session, label, paid, paid, leave.leave_type == "Phép năm", cong))
 	return sorted(rows, key=lambda row: row["date"])
 
 
