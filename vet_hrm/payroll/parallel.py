@@ -123,10 +123,12 @@ def _compare(month: str, company: str) -> dict:
 		# The salary row in force at the start of the month, or for a joiner the first one, which starts inside it.
 		current = next((r for r in rows if r.from_date <= start), rows[-1] if rows else None)
 		reason = None
-		if slip is None:
+		if R.split_month(lines):
+			reason = (
+				"split_month"  # two salary rows in the Base's month: ERP makes no slip, HR settles it by hand
+			)
+		elif slip is None:
 			reason = NO_ERP_SLIP
-		elif R.split_month(lines):
-			reason = "split_month"  # two salary rows in the Base's month: HR settles it by hand
 		elif payslip.ls_key and current and current.custom_lark_legacy_key not in (None, "", payslip.ls_key):
 			reason = (
 				"other_salary_row"  # the Base paid the month on another salary row than the one ERP found

@@ -30,7 +30,7 @@ from vet_hrm.tests.test_access import raw_insert
 from vet_hrm.tests.test_payroll_run import employment_type
 from vet_hrm.tests.test_workday import ensure_checkin_fields
 
-COMPANY, ABBR = "VET HRM Parallel Test Company", "VHPT"
+COMPANY, ABBR = "VET HRM Parallel Test Company", "VHPL"
 HOLIDAYS = "VET HRM Parallel Test 2026"
 FIRST, SECOND = "2026-03", "2026-08"  # one month of each rule period
 OFFICIAL, PART_TIME = "VET HRM Parallel Test Official", "VET HRM Parallel Test Part-time"
@@ -174,7 +174,7 @@ class TestPayrollParallel(IntegrationTestCase):
 			{
 				"doctype": "Employee",
 				"first_name": f"Parallel Test {number:02d}",
-				"employee_number": f"VHPT-{number:03d}",
+				"employee_number": f"VHPL-{number:03d}",
 				"gender": "Female",
 				"date_of_birth": date(1990, 1, 1),
 				"date_of_joining": date(2026, 1, 5),
@@ -282,6 +282,39 @@ class TestPayrollParallel(IntegrationTestCase):
 			rate * second,
 		)
 
+	def test_a_copied_month_gives_no_part_a_count_of_zero_days(self):
+		"""A month copied from the Base holds the total and no day rows: an employee paid in two parts (a second salary
+		row inside the month) gets no slip and is listed; the others are made from the total."""
+		for person in (self.official, self.part_time):
+			raw_insert(
+				{
+					"doctype": "VET Monthly Workday",
+					"employee": person.employee,
+					"month": FIRST,
+					"locked": 1,
+					"month_total": calendar.standard_days(FIRST),
+				}
+			)
+		frappe.get_doc(
+			{
+				"doctype": "Salary Structure Assignment",
+				"employee": self.official.employee,
+				"salary_structure": self.structures[self.official.regime],
+				"company": COMPANY,
+				"currency": "VND",
+				"from_date": date(2026, 3, 16),
+				"custom_vn_full_cong": 1,
+				**fake.assignment(self.rng),
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		report, _printed = self._run(FIRST, apply=1)
+		self.assertEqual(
+			report["months"][FIRST]["problems"], {"mid_month_salary_row": [self.official.employee]}
+		)
+		self.assertEqual([s.employee for s in self._slips(FIRST)], [self.part_time.employee])
+		self.assertEqual(report["months"][FIRST]["slips"], {"draft": 0, "submitted": 1})
+
 	def test_a_month_run_again_replaces_only_its_own_slips(self):
 		self._run(FIRST, apply=1)
 		first = {s.name for s in self._slips(FIRST)}
@@ -336,7 +369,7 @@ class TestPayrollParallel(IntegrationTestCase):
 		)
 		self.assertEqual(json.loads(frappe.db.get_value(run.DOCTYPE, FIRST, "report"))["lark"], lark)
 		said = printed + json.dumps(report)
-		amounts = {str(round(v)) for v in (*cells.values(), *self.official.values.values()) if v >= 1000}
+		amounts = {str(round(v)) for v in (*cells.values(), *self.official["values"].values()) if v >= 1000}
 		self.assertEqual([amount for amount in amounts if amount in said], [])
 
 	def test_a_lark_payslip_without_a_slip_is_listed(self):

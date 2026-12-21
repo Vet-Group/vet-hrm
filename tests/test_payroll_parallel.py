@@ -119,3 +119,17 @@ def test_a_clawback_only_one_side_holds_shows_in_the_net():
 	}
 	erp[R.CLAWBACK_LINE] = lark[R.CLAWBACK]
 	assert [row["line"] for row in R.compare_slip(lark, erp, gross) if row["differs"]] == []
+
+
+def test_a_copied_month_gives_no_slip_to_a_split_or_a_joiner_it_cannot_count():
+	start = date(2026, 3, 1)
+	people = [
+		("A", date(2026, 1, 5), False),  # a row from before the month: the total is enough
+		("B", date(2026, 3, 10), False),  # a joiner and no day rows: its days would count 0
+		("C", date(2026, 3, 10), True),  # a joiner with day rows (an engine month)
+		("D", date(2026, 1, 5), False),  # a second salary row inside the month
+	]
+	skipped, problems = month.past_skips(people, start, ["D"])
+	assert skipped == {"B", "D"}
+	assert problems == {"joiner_without_day_rows": ["B"]}
+	assert month.past_skips(people[:1], start, []) == (set(), {})

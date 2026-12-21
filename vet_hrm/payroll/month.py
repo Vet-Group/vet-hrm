@@ -52,6 +52,16 @@ def is_past(month: str) -> bool:
 	return vn_payroll.is_past(start) and vn_payroll.is_past(end)
 
 
+def past_skips(people: list, start, split: list) -> tuple[set, dict]:
+	"""The employees of a month of 2026 that get no slip: those with a second salary row inside the month (the Base
+	pays them in two parts) and the joiners whose workday record holds no day rows (a month copied from the Base has
+	only its total), whose days from the start of the row would count 0. `people` are (employee, row start, has day
+	rows). Returns the ids and the problems to list."""
+	skipped = set(split)
+	bare = sorted(e for e, row_from, rows in people if row_from > start and not rows and e not in skipped)
+	return skipped | set(bare), ({"joiner_without_day_rows": bare} if bare else {})
+
+
 def require_verified(month: str, region: int = vn_payroll.PAYROLL_REGION) -> None:
 	"""Raises `UnverifiedPayrollPolicy` (a message without any pay value) unless a reviewed policy covers the whole month for
 	the region. The month is checked on its first and its last day, and both must lie in one policy."""

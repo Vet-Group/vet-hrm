@@ -449,6 +449,23 @@ def _draft(doc) -> dict:
 			f"{DOCTYPE} {doc.name}: no locked workday record for employees {', '.join(unlocked)}"
 		)
 	past = bool(doc.parallel)
+	skipped = set()
+	if past:
+		skipped, listed = rules.past_skips(
+			[
+				(
+					person.employee,
+					person.assignment.from_date,
+					bool(
+						frappe.db.exists(WORKDAY_DAY, {"parent": person.workday.name, "parenttype": WORKDAY})
+					),
+				)
+				for person in staff
+			],
+			start,
+			problems.get("mid_month_salary_row", []),
+		)
+		problems |= listed
 	entry = None if past else _ensure_entry(doc, start, end)
 	where = _past_slips(doc) if past else {"payroll_entry": entry.name}
 	structures = (
@@ -457,7 +474,7 @@ def _draft(doc) -> dict:
 	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
 	have = set(frappe.get_all(SLIP, {**where, "docstatus": ["<", 2]}, pluck="employee"))
 	for person in staff:
-		if person.employee in have:
+		if person.employee in have or person.employee in skipped:
 			continue
 		stage, regime = person.stage, None
 		if past:

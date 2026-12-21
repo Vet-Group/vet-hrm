@@ -303,8 +303,9 @@ the staff; the slips are a trial computation to reconcile in 2027. `vet_hrm/payr
   `YYYY-MM`). Access is unchanged: the stock Salary Slip read stays with HR and the pay viewer.
 - Each slip is computed on the structure of its own rule period (`VET Chinh thuc 2026-01 R2`, `... 2026-07 R2`, made by
   the run), not the one the salary rows point at; the run replaces two hrms slip methods for that (pinned to hrms
-  16.61.0, a bench test checks they exist). A month with two salary rows works as in the real run (the first row; HR adds
-  the rest as Additional Salary) and is listed as `split_month` in the comparison.
+  16.61.0, a bench test checks they exist). An employee with a second salary row inside the month (the Base pays two parts) gets no slip and is
+  listed (`mid_month_salary_row`; `split_month` in the comparison), as is a joiner of a month copied from the Base
+  without day rows (`joiner_without_day_rows`): no part is ever counted as 0 days.
 - The report (printed, and kept in the month's `report`) holds counts, line names and employee ids: per month the slips,
   the problems and `lark`: the slips against the `VET Lark Payslip` of the month (compared, skipped by reason, employees
   per differing line, `erp_only`). Compared: the six earnings, overtime, gross, employee insurance, advance, net before
