@@ -6,11 +6,15 @@ import type {
   HrRequestRow,
   HrRequestSummary,
   LeaveToSubmit,
+  MyPayslips,
   MyRequests,
+  MyRequestsAndLeave,
+  MyWorkdays,
   PayrollMonths,
   RequestDetail,
   RequestTypes,
   Upcoming,
+  WorkdayMonthDetail,
 } from '../types/hr'
 
 /** The feature key of the HR screens (HR roles and the board). */
@@ -49,12 +53,23 @@ export const REQUEST_METHOD = {
   cancel: `${APPROVAL}.cancel`,
 } as const
 
+const SELF_2026 = 'vet_hrm.self_2026'
+
+/** Server methods of "Dữ liệu 2026 của tôi" (`vet_hrm/self_2026.py`): each reads the session user's own Employee only. */
+export const SELF_2026_METHOD = {
+  workdays: `${SELF_2026}.workdays`,
+  workdayMonth: `${SELF_2026}.workday_month`,
+  requests: `${SELF_2026}.requests_and_leave`,
+  payslips: `${SELF_2026}.payslips`,
+} as const
+
 export const HR_PATH = {
   overview: '/hr/overview',
   requests: '/hr/requests',
   payroll: '/hr/payroll',
   employees: '/hr/employees',
   myRequests: '/hr/my/requests',
+  my2026: '/hr/my/2026',
   newRequest: '/hr/my/requests/new',
   fileOnBehalf: '/hr/requests/new',
   leaveToSubmit: '/hr/requests/to-submit',
@@ -122,6 +137,18 @@ export const useHrEmployees = (status: string, search: string): Query<EmployeeRo
 export const useHrOps = (): boolean => hasFeature(useBoot().data, HR_OPS_FEATURE)
 
 export const useMyRequests = (): Query<MyRequests> => useQuery(REQUEST_METHOD.mine, undefined)
+
+export const useMyWorkdays = (): Query<MyWorkdays> => useQuery(SELF_2026_METHOD.workdays, undefined)
+
+export const useMyWorkdayMonth = (month: string, enabled: boolean): Query<WorkdayMonthDetail> =>
+  useQuery(SELF_2026_METHOD.workdayMonth, { month }, enabled)
+
+export const useMyRequestsAndLeave = (): Query<MyRequestsAndLeave> => useQuery(SELF_2026_METHOD.requests, undefined)
+
+export const useMyPayslips = (): Query<MyPayslips> => useQuery(SELF_2026_METHOD.payslips, undefined)
+
+/** "Tháng 3/2026" from "2026-03". */
+export const monthLabel = (month: string): string => `Tháng ${Number(month.slice(5, 7))}/${month.slice(0, 4)}`
 
 export const useRequestTypes = (employee: string | null, enabled = true): Query<RequestTypes> =>
   useQuery(REQUEST_METHOD.types, employee ? { employee } : undefined, enabled)

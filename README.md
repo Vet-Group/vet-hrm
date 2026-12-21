@@ -676,6 +676,17 @@ a fixed list of fields, no pay, bank or personal field, no amount, a month of pa
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
 
+### "Dữ liệu 2026 của tôi" (`/hr/my/2026`, feature key `hr.self`)
+
+For 2026 every employee reads their own data of the year on one screen: the Lark payslip that was paid
+(`VET Lark Payslip`) beside ERP's trial computation (the submitted slips of the 2026 parallel run, flag
+`custom_vn_paid_via_lark`), the monthly workdays with their day rows, and the requests, leave applications and leave
+balance. It reads through `vet_hrm/self_2026.py`: GET only, no method takes an Employee, each reads the Employee whose
+confirmed identity is the session user and filters every query on it (the Employee role still has no read right on the
+pay DocTypes), and each read of pay writes an Access Log row. The Lark column ids are shown with the readable Vietnamese
+labels of `vet_hrm/payslip_labels.py`; a test fails when a column of the Base has none. Where the site has no flagged
+slip field yet, ERP's side says it is not ready and the Lark side still shows.
+
 ## Not covered yet
 
 - HR workspaces are not hidden from other users (Module Profile), there is no report of who viewed a payslip, and

@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
 import { HrEmployees } from './routes/hr/employees'
 import { HrLeaveToSubmit } from './routes/hr/leave-to-submit'
+import { HrMy2026 } from './routes/hr/my-2026'
 import { HrMyRequests } from './routes/hr/my-requests'
 import { HrOverview } from './routes/hr/overview'
 import { HrPayroll } from './routes/hr/payroll'
@@ -22,6 +23,7 @@ export default function HrSpace() {
       <Route path="my/requests" element={<HrMyRequests />} />
       <Route path="my/requests/new" element={<HrRequestForm />} />
       <Route path="my/requests/:name" element={<HrRequestDetail />} />
+      <Route path="my/2026" element={<HrMy2026 />} />
       <Route path="overview" element={<HrOverview />} />
       <Route path="requests" element={<HrRequests />} />
       <Route path="requests/new" element={<HrRequestForm onBehalf />} />
