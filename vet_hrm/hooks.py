@@ -48,6 +48,16 @@ scheduler_events = {
 		"vet_hrm.leave_ledger.nightly",  # leave: derived ledger rows, the net of the approval hooks
 		"vet_hrm.leave_month.nightly",  # leave: monthly accrual and the missing allocations
 	],
+	# Staff notices that replace Base workflows: the check-in reminders (30.A1-A4, cron lines of `notice_rules.cron`)
+	# and the leave payout reminder of 25 March (26.A1). Each checks its own switch of VET HR Settings (off by default)
+	# and queues its work on the notify queue.
+	"cron": {
+		"15 7 * * 1-6": ["vet_hrm.notices.remind_morning_in"],
+		"30 11 * * 1-6": ["vet_hrm.notices.remind_morning_out"],
+		"45 12 * * 1-5": ["vet_hrm.notices.remind_afternoon_in"],
+		"30 16 * * 1-5": ["vet_hrm.notices.remind_afternoon_out"],
+		"35 9 25 3 *": ["vet_hrm.notices.remind_leave_payout"],
+	},
 }
 # --- workday engine (end) ---
 # --- save guards: access, requests, payroll and check-in share the one doc_events (begin) ---

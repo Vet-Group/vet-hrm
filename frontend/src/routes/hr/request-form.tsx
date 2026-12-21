@@ -33,12 +33,13 @@ interface Values {
   start: string
   end: string
   session: string
-  annual: boolean
+  /** The switch "Dùng phép năm"; null until touched: on for a leave, but not for a half day, and off for the others. */
+  annual: boolean | null
   reason: string
   amount: string
 }
 
-const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', session: '', annual: false, reason: '', amount: '' }
+const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', session: '', annual: null, reason: '', amount: '' }
 
 /**
  * "Tạo đơn": the type first, then only that type's fields (from `VET Request Type`), and who will approve it. HR files
@@ -103,6 +104,13 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   // A half-day type is one day and one session: morning or afternoon.
   const halfDay = leave && kind?.max_days === 0.5
   const oneDay = leave && values.from !== '' && (halfDay || values.to === '' || values.to === values.from)
+  // A late arrival or an early leave names a day and a morning or an afternoon, like a half day of leave.
+  const atOneTime = kind?.at_one_time === true
+  // Only a late arrival or an early leave (annual leave) is a morning or an afternoon; an explanation may take the day.
+  const oneTimeSessions = kind?.may_use_annual_leave ? HALF_DAY_SESSIONS : SESSIONS
+  const oneTimeSession = values.session || oneTimeSessions[0]
+  const annual = values.annual ?? leave
+  const usesAnnualLeave = annual && (kind?.may_use_annual_leave === 1)
   const busy = fileRequest.busy || fileAdvance.busy
   // What the request would count, asked of the server once its dates are chosen: only for the person's own requests.
   const preview = (() => {
@@ -110,17 +118,21 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     if (leave) {
       if (!values.from) return null
       const to = halfDay ? values.from : values.to || values.from
-      return { request_type: kind.name, start_at: `${values.from} 00:00:00`, end_at: `${to} 23:59:59`, session: halfDay ? values.session || 'Sáng' : oneDay ? values.session || 'Cả ngày' : 'Cả ngày' }
+      return { request_type: kind.name, start_at: `${values.from} 00:00:00`, end_at: `${to} 23:59:59`, session: halfDay ? values.session || 'Sáng' : oneDay ? values.session || 'Cả ngày' : 'Cả ngày', uses_annual_leave: usesAnnualLeave ? 1 : 0 }
+    }
+    if (atOneTime) {
+      return values.start ? { request_type: kind.name, start_at: `${values.start} 00:00:00`, end_at: `${values.start} 00:00:00`, session: oneTimeSession, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
     }
     const start = fromDatetimeLocal(values.start)
     const end = fromDatetimeLocal(values.end)
-    return start && end ? { request_type: kind.name, start_at: start, end_at: end, session: values.session, uses_annual_leave: values.annual ? 1 : 0 } : null
+    return start && end ? { request_type: kind.name, start_at: start, end_at: end, session: values.session, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
   })()
 
   function problem(): string | null {
     if (!kind && !advance) return 'Chọn loại đơn.'
     if (advance) return !values.from ? 'Chọn ngày ứng.' : Number(values.amount) > 0 ? null : 'Nhập số tiền đề nghị.'
     if (leave) return values.from ? null : 'Chọn ngày nghỉ.'
+    if (atOneTime) return values.start ? null : 'Chọn ngày.'
     return values.start && values.end ? null : 'Chọn giờ bắt đầu và kết thúc.'
   }
 
@@ -142,6 +154,17 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           start_at: `${values.from} 00:00:00`,
           end_at: `${to} 23:59:59`,
           session: halfDay ? values.session || 'Sáng' : oneDay ? values.session || 'Cả ngày' : 'Cả ngày',
+          uses_annual_leave: usesAnnualLeave ? 1 : 0,
+          reason: kind.is_health ? '' : values.reason,
+          ...who,
+        })
+      } else if (kind && atOneTime) {
+        answer = await fileRequest.run({
+          request_type: kind.name,
+          start_at: `${values.start} 00:00:00`,
+          end_at: `${values.start} 00:00:00`,
+          session: oneTimeSession,
+          uses_annual_leave: usesAnnualLeave ? 1 : 0,
           reason: kind.is_health ? '' : values.reason,
           ...who,
         })
@@ -151,7 +174,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           start_at: fromDatetimeLocal(values.start),
           end_at: fromDatetimeLocal(values.end),
           session: kind.is_overtime ? '' : values.session,
-          uses_annual_leave: values.annual ? 1 : 0,
+          uses_annual_leave: usesAnnualLeave ? 1 : 0,
           reason: kind.is_health ? '' : values.reason,
           ...who,
         })
@@ -162,7 +185,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     }
   }
 
-  const chain = advance ? ['HR hoặc Ban giám đốc'] : kind ? kind.steps.map(stepLabel) : []
+  const chain = advance ? ['HR hoặc Ban giám đốc'] : kind ? (usesAnnualLeave && kind.steps_with_annual_leave ? kind.steps_with_annual_leave : kind.steps).map(stepLabel) : []
   const manager = kind?.steps[0] === 'Quản lý trực tiếp' ? (data.manager_name ?? 'HR (chưa có quản lý trực tiếp)') : null
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
@@ -217,10 +240,21 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           ) : oneDay ? (
             <SessionField value={values.session || 'Cả ngày'} onChange={(session) => set({ session })} options={SESSIONS} />
           ) : null}
+          {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} note="Tắt: nghỉ không lương, vẫn đi theo luồng duyệt của loại đơn này." /> : null}
         </>
       ) : null}
 
-      {kind && !leave ? (
+      {kind && !leave && atOneTime ? (
+        <>
+          <Field label="Ngày">
+            <Input type="date" value={values.start} onChange={(event) => set({ start: event.target.value })} />
+          </Field>
+          <SessionField value={oneTimeSession} onChange={(session) => set({ session })} options={oneTimeSessions} />
+          {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} note="Trừ 0,25 ngày phép năm, đơn đi thêm bước HR." /> : null}
+        </>
+      ) : null}
+
+      {kind && !leave && !atOneTime ? (
         <>
           <div className="grid grid-cols-2 gap-3 mobile:grid-cols-1">
             <Field label="Bắt đầu">
@@ -231,12 +265,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
             </Field>
           </div>
           {kind.is_overtime ? null : <SessionField value={values.session} onChange={(session) => set({ session })} options={['', ...SESSIONS]} />}
-          {kind.may_use_annual_leave ? (
-            <label className="flex items-center gap-2 text-[13.5px]">
-              <input type="checkbox" className="size-4" checked={values.annual} onChange={(event) => set({ annual: event.target.checked })} />
-              Dùng phép năm
-            </label>
-          ) : null}
+          {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} /> : null}
         </>
       ) : null}
 
@@ -287,6 +316,19 @@ function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
     <Box tone="info" role="status" aria-label="Xem trước">
       {text}
     </Box>
+  )
+}
+
+/** "Dùng phép năm": on, the request takes annual leave; `note` says what the switch does for this kind of request. */
+function AnnualLeaveSwitch({ checked, onChange, note }: { checked: boolean; onChange: (checked: boolean) => void; note?: string }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <label className="flex items-center gap-2 text-[13.5px]">
+        <input type="checkbox" className="size-4" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+        Dùng phép năm
+      </label>
+      {note ? <span className="text-[12.5px] text-muted">{note}</span> : null}
+    </div>
   )
 }
 

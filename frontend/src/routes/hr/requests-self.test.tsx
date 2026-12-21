@@ -112,9 +112,12 @@ describe('the request form', () => {
     manager_name: 'Le Van Quan',
     advance_kinds: ['Ứng lương', 'Ứng thưởng'],
     types: [
-      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'], max_days: null },
-      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], max_days: null },
-      { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], max_days: 0.5 },
+      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null },
+      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null },
+      { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 0.5 },
+      { name: 'Nghỉ phép (≤ 3 ngày)', request_group: 'IV. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 3 },
+      { name: 'Giải trình công', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: true, max_days: null },
+      { name: 'Đi trễ', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: ['Quản lý trực tiếp', 'HCNS'], at_one_time: true, max_days: null },
     ],
   }
 
@@ -178,6 +181,58 @@ describe('the request form', () => {
         start_at: '2027-01-05 00:00:00',
         end_at: '2027-01-05 23:59:59',
         session: 'Chiều',
+        uses_annual_leave: 1,
+        reason: '',
+      }),
+    )
+  })
+
+  it('takes annual leave unless the switch is turned off, and keeps the steps of the type either way', async () => {
+    run.mockResolvedValue({ name: 'VHR-00011' })
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Nghỉ phép (≤ 3 ngày)')
+    const switchBox = screen.getByRole('checkbox', { name: 'Dùng phép năm' }) as HTMLInputElement
+    expect(switchBox.checked).toBe(true)
+    fireEvent.click(switchBox)
+    expect(screen.getByText('Quản lý trực tiếp')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-05' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ request_type: 'Nghỉ phép (≤ 3 ngày)', uses_annual_leave: 0 })))
+  })
+
+  it('asks an explanation of the punches for one day, whole day first', async () => {
+    run.mockResolvedValue({ name: 'VHR-00013' })
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Giải trình công')
+    expect(screen.queryByLabelText('Kết thúc')).toBeNull()
+    expect(screen.getByRole('option', { name: 'Cả ngày' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2027-01-05' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ request_type: 'Giải trình công', start_at: '2027-01-05 00:00:00', end_at: '2027-01-05 00:00:00', session: 'Cả ngày' })),
+    )
+  })
+
+  it('asks a late arrival for a day and a morning or an afternoon, and adds HR when it takes annual leave', async () => {
+    run.mockResolvedValue({ name: 'VHR-00012' })
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Đi trễ')
+    expect(screen.queryByLabelText('Bắt đầu')).toBeNull()
+    expect(screen.queryByLabelText('Kết thúc')).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Cả ngày' })).toBeNull()
+    expect(screen.getByText('Quản lý trực tiếp')).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Dùng phép năm' }))
+    expect(screen.getByText('Quản lý trực tiếp → HR')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2027-01-05' } })
+    fireEvent.change(screen.getByLabelText('Buổi'), { target: { value: 'Chiều' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith({
+        request_type: 'Đi trễ',
+        start_at: '2027-01-05 00:00:00',
+        end_at: '2027-01-05 00:00:00',
+        session: 'Chiều',
+        uses_annual_leave: 1,
         reason: '',
       }),
     )
@@ -194,6 +249,7 @@ describe('the request form', () => {
       start_at: '2027-01-05 00:00:00',
       end_at: '2027-01-05 23:59:59',
       session: 'Sáng',
+      uses_annual_leave: 1,
     })
     expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này cộng 0,5 công, trừ 0,5 ngày phép năm.')
   })
@@ -258,6 +314,17 @@ describe('one request', () => {
     expect(text).toContain('120 phút ngày · 0 phút đêm')
     expect(within(box).getByRole('button', { name: 'Duyệt' })).toBeTruthy()
     expect(within(box).getByRole('button', { name: 'Từ chối' })).toBeTruthy()
+  })
+
+  it('warns the decider when the request asks more annual leave than is left, and still lets them decide', () => {
+    open({ ...pending, uses_annual_leave: true, over_balance: { balance: 0.5, asked: 2 } })
+    expect(screen.getByRole('alert').textContent).toContain('Vượt phép: còn 0,5, xin 2')
+    expect(screen.getByRole('button', { name: 'Duyệt' })).toBeTruthy()
+  })
+
+  it('shows no warning when the balance is enough', () => {
+    open(pending)
+    expect(screen.queryByText(/Vượt phép/)).toBeNull()
   })
 
   it('asks a reason before it rejects, and shows the answer of the server', async () => {

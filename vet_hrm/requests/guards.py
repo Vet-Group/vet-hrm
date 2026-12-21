@@ -50,7 +50,11 @@ def leave_kind(doc):
 	if not label:
 		frappe.throw(_("Choose a request type before saving leave."))
 	kind = frappe.get_doc("VET Request Type", label)
-	if kind.target_doctype != "Leave Application" or kind.leave_type != doc.leave_type or kind.disabled:
+	if (
+		kind.target_doctype != "Leave Application"
+		or doc.leave_type not in R.leave_types_of(kind.leave_type)
+		or kind.disabled
+	):
 		frappe.throw(_("The request type does not match this Leave Type."))
 	# The type decides the approval chain, so a leave longer than its type covers would skip steps, and so would one
 	# long leave filed as several short ones back to back.
@@ -75,7 +79,8 @@ def _run_days(doc) -> float:
 		"Leave Application",
 		filters={
 			"employee": doc.employee,
-			"leave_type": doc.leave_type,
+			# Annual-leave types only (this limit is theirs), whether the leave takes annual leave or goes unpaid.
+			"custom_request_type": ["in", list(R.ANNUAL_LEAVE_TYPES)],
 			"docstatus": ["!=", 2],
 			"status": ["not in", ["Cancelled", "Rejected"]],
 			"name": ["!=", doc.name or ""],

@@ -190,12 +190,18 @@ def _hr_users() -> list[str]:
 
 
 def first_approver(employee: str) -> str | None:
-	"""The direct manager of the first step: the Employee's own leave approver, else the first leave approver of the
-	nearest department up the tree that has one (hrms's order), never the requester; None leaves the step to HR."""
-	own_user, leave_approver, department = frappe.db.get_value(
-		"Employee", employee, ["user_id", "leave_approver", "department"]
+	"""The direct manager of the first step: the Employee's own leave approver, else the login of the Employee they
+	report to, else the first leave approver of the nearest department up the tree that has one (hrms's order), never
+	the requester; None leaves the step to HR."""
+	own_user, leave_approver, reports_to, department = frappe.db.get_value(
+		"Employee", employee, ["user_id", "leave_approver", "reports_to", "department"]
 	)
-	candidates = [leave_approver] if leave_approver else []
+	manager_user = (
+		frappe.db.get_value("Employee", {"name": reports_to, "status": "Active"}, "user_id")
+		if reports_to
+		else None
+	)
+	department_approvers = []
 	if department and (bounds := frappe.db.get_value("Department", department, ["lft", "rgt"])):
 		for parent in frappe.get_all(
 			"Department",
@@ -203,12 +209,13 @@ def first_approver(employee: str) -> str | None:
 			order_by="lft desc",
 			pluck="name",
 		):
-			candidates += frappe.get_all(
+			department_approvers += frappe.get_all(
 				"Department Approver",
 				filters={"parent": parent, "parenttype": "Department", "parentfield": "leave_approvers"},
 				order_by="idx asc",
 				pluck="approver",
 			)
+	candidates = R.approver_candidates(leave_approver, manager_user, department_approvers)
 	enabled = set(
 		frappe.get_all("User", filters={"name": ["in", candidates or [""]], "enabled": 1}, pluck="name")
 	)
@@ -280,14 +287,24 @@ def requester_user(doc) -> str | None:
 	return frappe.db.get_value("Employee", doc.employee, "user_id")
 
 
+def _what(doc) -> str:
+	if doc.doctype == ADVANCE:
+		return _("Đề nghị tạm ứng")
+	return _("Đơn từ") if doc.get("is_health") else doc.request_type
+
+
 def subject(doc, event: str) -> str:
 	"""The bell's sentence: the kind of record, its state and the requester's name; never an amount or a reason, and
 	never a health type (HR's to know: the bell of a manager or the board says "Đơn từ")."""
-	if doc.doctype == ADVANCE:
-		what = _("Đề nghị tạm ứng")
-	else:
-		what = _("Đơn từ") if doc.get("is_health") else doc.request_type
-	return f"{what} — {doc.employee_name or doc.employee}: {event}"
+	return f"{_what(doc)} — {doc.employee_name or doc.employee}: {event}"
+
+
+def phone(doc, approved: bool) -> None:
+	"""The decision on the requester's phone (Web Push), once HR turned decision notices on in VET HR Settings: the
+	kind of record only, never a name, a reason or an amount. The bell above is the one that always goes."""
+	from vet_hrm import notices
+
+	notices.decided(requester_user(doc), doc.name, _what(doc), approved)
 
 
 def bell(doc, users, text: str) -> None:
@@ -356,7 +373,14 @@ def send(doctype: str, name: str) -> str:
 		frappe.throw(_("Only an active employee can send a request."))
 	values = {"status": R.PENDING}
 	if doctype == REQUEST:
-		chain = frappe.db.get_value("VET Request Type", doc.request_type, "approval_chain")
+		kind = frappe.db.get_value(
+			"VET Request Type", doc.request_type, ["approval_chain", "chain_with_annual_leave"], as_dict=True
+		)
+		chain = (
+			R.chain_of(kind.approval_chain, kind.chain_with_annual_leave, doc.uses_annual_leave)
+			if kind
+			else None
+		)
 		try:
 			step = R.steps(chain)[0]
 		except ValueError:
@@ -407,6 +431,7 @@ def approve(doctype: str, name: str) -> str:
 		bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
 	else:
 		bell(doc, [requester_user(doc)], subject(doc, _("đã được duyệt")))
+		phone(doc, True)
 	return doc.status
 
 
@@ -433,6 +458,7 @@ def reject(doctype: str, name: str, note: str | None = None) -> str:
 	_save(doc, **values)
 	_close_leave(doc, "Rejected")
 	bell(doc, [requester_user(doc)], subject(doc, _("bị từ chối")))
+	phone(doc, False)
 	return doc.status
 
 

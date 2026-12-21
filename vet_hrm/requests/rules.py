@@ -56,6 +56,7 @@ def _type(label, group, chain, target=HR_REQUEST, **flags):
 		"request_type": label,
 		"request_group": group,
 		"approval_chain": chain,
+		"chain_with_annual_leave": None,
 		"target_doctype": target,
 		"counts_as_workday": 0,
 		"may_use_annual_leave": 0,
@@ -96,8 +97,9 @@ REQUEST_TYPES = (
 	_type("Tăng ca", GROUP_5, _QH, is_overtime=1),
 	_type(DESIGN_OVERTIME, GROUP_5, _QH),
 	_type("Giải trình công", GROUP_5, _QH, counts_as_workday=1, voids_punch=1),
-	_type("Đi trễ", GROUP_5, QLTT, may_use_annual_leave=1),
-	_type("Về sớm", GROUP_5, QLTT, may_use_annual_leave=1),
+	# A late arrival or an early leave that takes annual leave goes on to HR as well (Base 37.2, from 2026-10).
+	_type("Đi trễ", GROUP_5, QLTT, may_use_annual_leave=1, chain_with_annual_leave=_QH),
+	_type("Về sớm", GROUP_5, QLTT, may_use_annual_leave=1, chain_with_annual_leave=_QH),
 	_type("Làm việc từ xa / tại nhà", GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
 	_type(BUSINESS_TRIP, GROUP_1, _QH, counts_as_workday=1, voids_punch=1),
 	_type(
@@ -143,6 +145,10 @@ REQUEST_TYPES = (
 # The most leave days (hrms `total_leave_days`: deducted days, holidays aside) a type's approval chain covers. A
 # longer leave needs the longer type and its longer chain; a short leave may still take the stricter type.
 MAX_LEAVE_DAYS = {HALF_DAY_LEAVE: 0.5, SHORT_LEAVE: 3}
+# A late arrival or an early leave names one day and one of these sessions (37 form of the Base).
+POINT_SESSIONS = (MORNING, AFTERNOON)
+# Requests that name one day: the late and early ones (one session) and the explanation of a day's punches.
+ONE_DAY_TYPES = frozenset({*LATE_EARLY_TYPES, "Giải trình công"})
 # The longest span of a request filed now (carried Lark requests keep theirs).
 MAX_SPAN_DAYS = 366
 
@@ -156,6 +162,32 @@ def span_too_wide(start, end) -> bool:
 def too_long(request_type: str, leave_days: float) -> bool:
 	limit = MAX_LEAVE_DAYS.get(request_type)
 	return limit is not None and leave_days > limit
+
+
+def chain_of(chain: str, chain_with_annual_leave: str | None, uses_annual_leave) -> str:
+	"""The chain a request is sent on: the type's longer chain when it takes annual leave and the type has one."""
+	return chain_with_annual_leave if uses_annual_leave and chain_with_annual_leave else chain
+
+
+def leave_types_of(leave_type: str) -> tuple[str, ...]:
+	"""The Leave Types a leave request of a type may be filed under: annual leave, or leave without pay when the person
+	does not use annual leave (the type, its approval chain and its day limit stay the same)."""
+	return (leave_type, UNPAID) if leave_type == ANNUAL_LEAVE else (leave_type,)
+
+
+def filing_leave_type(leave_type: str, uses_annual_leave) -> str:
+	return UNPAID if leave_type == ANNUAL_LEAVE and not uses_annual_leave else leave_type
+
+
+def over_balance(balance: float | None, asked: float) -> bool:
+	"""Whether `asked` days of annual leave exceed the balance (the Base warns the approver and does not block)."""
+	return balance is not None and round(asked - balance, 3) > 0
+
+
+def approver_candidates(leave_approver, manager_user, department_approvers) -> list[str]:
+	"""Who may be the direct manager of a request, best first: the Employee's own leave approver, the login of the
+	Employee they report to, then the leave approvers of their department and the ones above it."""
+	return [user for user in (leave_approver, manager_user, *department_approvers) if user]
 
 
 def steps(chain: str) -> tuple[str, ...]:
