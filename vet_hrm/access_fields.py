@@ -228,6 +228,8 @@ FIELDS = {
 	"Project": {PAY: ("total_costing_amount", "gross_margin", "per_gross_margin")},
 	# The amount of an advance on pay (vet_hrm's own DocType: the field is at level 8 in its definition).
 	"VET Salary Advance": {PAY: ("amount",)},
+	# The unit prices of designer overtime: HR roles only (the DocType lists no viewer); every employee picks an item.
+	"VET Designer OT Rate": {PAY: ("unit_price",)},
 	# Imported pay (`vet_hrm.lark_pay_import`): every line of a month, and the account of an employee.
 	PAYSLIP_LINE: {PAY: ("value",)},
 	REHEARSAL_LINE: {PAY: ("lark_value", "erp_value", "difference")},

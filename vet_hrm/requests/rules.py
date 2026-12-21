@@ -86,9 +86,14 @@ LARK_LABELS = {"Nghỉ phép (> 3 ngày)": OVER_3_DAYS}
 ANNUAL_LEAVE_TYPES = (HALF_DAY_LEAVE, SHORT_LEAVE, OVER_3_DAYS)
 UNPAID_LEAVE = "Nghỉ việc riêng không hưởng lương"
 
+# Designer overtime: a product bonus (items and quantities on the request, unit prices only in `VET Designer OT Rate`),
+# paid on the payroll as the component `TCTK`. Not overtime by the hour: `is_overtime` stays 0.
+DESIGN_OVERTIME = "Tăng ca thiết kế"
+
 REQUEST_TYPES = (
 	# Every overtime request: the leader first, then HR (owner, 2026-12-19).
 	_type("Tăng ca", GROUP_5, _QH, is_overtime=1),
+	_type(DESIGN_OVERTIME, GROUP_5, _QH),
 	_type("Giải trình công", GROUP_5, _QH, counts_as_workday=1, voids_punch=1),
 	_type("Đi trễ", GROUP_5, QLTT, may_use_annual_leave=1),
 	_type("Về sớm", GROUP_5, QLTT, may_use_annual_leave=1),

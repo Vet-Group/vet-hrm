@@ -200,8 +200,31 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 Closed by owner decision (2026-12-18, accounting to reconfirm): no employee union fee is collected, so the app has no
 union-fee deduction. The employer union levy memo line (`KPCD_DN`) is separate and its rate stays TODO-verify.
 
-Historical parallel-run overrides, automatic mid-month splitting, filing and payment orchestration are outside this
-structure patch under the cutover plan; the requirements above are not.
+Historical parallel-run overrides, filing and payment orchestration are outside this structure patch under the cutover
+plan; the requirements above are not. Automatic mid-month splitting is below.
+
+## Months with a salary change, forced insurance, designer overtime (2027 run)
+
+- A month with a second salary row (a raise, probation to official) is paid in parts, with nothing typed by HR
+  (`payroll/split.py`). The slip is the newest row's, dated from that row's start; the days paid on each older row
+  become two earnings made by the run, `LTC_LSC` (base over the position's standard days) and `PCAN_LSC` (lunch over the
+  month's standard days), rounded per row. The paid days of the month (HR's extra credit included, at most the standard
+  days, the whole standard for a full-cong row) are shared between the parts by the days of the workday record from the
+  newest row's start. A salary change with no day rows to split by gives no slip and is listed
+  (`mid_month_without_day_rows`). Overtime is paid on the row in force on each overtime day. A raise does not drop the
+  insurance of the month (the 14-day rule counts the whole month). The 2026 parallel run is unchanged: one row per slip,
+  `mid_month_salary_row` and `mid_month_structure_change`.
+- HR forces the insurance on or off per employee per month on the payroll month (`insurance_overrides`: mode, reason
+  required, stamped with the user and time, one row per employee, changed only before the slips are drafted). It wins
+  over the 14-day rule in both directions; Version history keeps the changes.
+- Designer overtime is a request type of its own (leader, then HR, the common approval engine;
+  not overtime by the hour). The requester lists items and quantities (`VET Designer OT Item`). The unit prices live in
+  `VET Designer OT Rate` and are readable by HR only (field level 8, kept out of history); every employee can pick an
+  item. At `prepare_inputs` the run pays each approved request as items times the current unit price times 1, 2 or 3
+  (a weekday, a weekly rest day, a public holiday by the day the request starts), summed over the month and rounded
+  once, into the taxable `TCTK` earning, which never enters the insurance salary. An item with no unit price is
+  listed (`design_overtime_without_price`) and paid nothing until HR fills the price and runs the step again. HR
+  enters the unit prices; no price is seeded.
 
 ## Lark profile import
 

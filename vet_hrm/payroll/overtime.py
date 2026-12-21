@@ -8,6 +8,8 @@ Exact fractions all the way, rounded once to the dong at the end, so the two par
 """
 
 import math
+from collections.abc import Callable
+from datetime import date
 from fractions import Fraction
 
 # Day types of `requests.rules.day_type`: a working day (Saturday included), Sunday, a public holiday.
@@ -52,16 +54,20 @@ def half_up(value: Fraction) -> int:
 
 
 def overtime_pay(
-	entries: list[tuple], base: float, month_days: float, minutes_before_in_year: int = 0
+	entries: list[tuple],
+	base: float | Callable[[date], float],
+	month_days: float,
+	minutes_before_in_year: int = 0,
 ) -> tuple[int, int]:
 	"""(pay within the limits, pay above them) of the month's approved overtime, in dong.
 
 	`entries`: (date, day minutes, night minutes, day type) in the order they started, as `requests.api.month_overtime`
 	gives them; `minutes_before_in_year`: the overtime minutes of the earlier months of the same year. The room left in
 	the month is the smaller of the month's limit and what is left of the year's; an entry that crosses it is split by
-	its minutes.
+	its minutes. `base` is the salary row's base, or a function of the day of an entry that gives the base of the row in
+	force that day (a month with a salary change pays each entry on its own row).
 	"""
-	hourly = hourly_wage(base, month_days)
+	base_on = base if callable(base) else (lambda _day: base)
 	room = max(0, min(MONTH_LIMIT_MINUTES, YEAR_LIMIT_MINUTES - minutes_before_in_year))
 	total = within = Fraction(0)
 	used = 0
@@ -69,7 +75,7 @@ def overtime_pay(
 		minutes = day_minutes + night_minutes
 		if not minutes:
 			continue
-		pay = entry_pay(day_minutes, night_minutes, day_type, hourly)
+		pay = entry_pay(day_minutes, night_minutes, day_type, hourly_wage(base_on(_day), month_days))
 		fits = max(0, min(minutes, room - used))
 		used += minutes
 		total += pay

@@ -26,7 +26,7 @@ from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
-from vet_hrm.payroll import bank_file, overtime, rehearsal_rules
+from vet_hrm.payroll import bank_file, design_overtime, overtime, rehearsal_rules, split
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.misa_export import XLSX
 from vet_hrm.requests import api as requests_api
@@ -44,6 +44,8 @@ STRUCTURE_PREFIXES = tuple(f"{label} " for label, _deductions in vn_payroll.STRU
 # hold the bank, the account number and the holder; the DocType is level 9 (`access_fields.BANK`).
 BANK_DOCTYPE = "VET Employee Bank"
 BANK_FIELDS = {"bank": "bank", "account": "bank_account_no", "holder": "account_holder"}
+# The unit prices of designer overtime: read here only (level 8), never by the request or its approvers.
+RATE = "VET Designer OT Rate"
 
 
 # ---------------------------------------------------------------- shared
@@ -94,13 +96,33 @@ def _slip_counts(entry: str | None) -> dict:
 	}
 
 
+def _day_finals(workdays) -> dict[str, dict]:
+	"""workday record -> {date: the day's credit}, for the records whose days a part of the month is counted from."""
+	finals = {name: {} for name in workdays}
+	for row in (
+		frappe.get_all(
+			WORKDAY_DAY,
+			{"parent": ["in", list(workdays)], "parenttype": WORKDAY},
+			["parent", "date", "day_final"],
+		)
+		if workdays
+		else []
+	):
+		finals[row.parent][getdate(row.date)] = row.day_final or 0
+	return finals
+
+
 def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 	"""Who gets a slip: everyone employed on a day of the month in the company with a salary row of a VET structure in
-	force when their pay starts. Each has `employee`, `joined`, `relieving`, `stage`, `assignment` (the row in force), `joiner` and the
-	`workday` record of the month (or None). Problems map a reason to employee ids: `no_salary_assignment` (no slip),
-	`mid_month_structure_change` (a row of another structure starts inside the month: no slip, HR pays that month by hand), `mid_month_salary_row` (a second row of the same structure starts inside the month: the slip uses the first, HR adds the part of the new one
-	as Additional Salary)."""
+	force when their pay starts. Each has `employee`, `joined`, `relieving`, `stage`, `assignment` (the newest salary row of
+	the month), `parts` (the rows in force in the month with their days, `payroll.split`), `paid` (the days paid on each
+	part), `joiner` and the `workday` record of the month (or None). A month with a salary change is paid in parts: the
+	slip is the newest row's, the older rows' days are earnings of the run. Problems map a reason to employee ids:
+	`no_salary_assignment` (no slip), `mid_month_without_day_rows` (a salary change but no day rows to split by: no slip),
+	and in a month of 2026, which keeps one row per slip: `mid_month_structure_change` (no slip) and `mid_month_salary_row`
+	(the slip uses the first row)."""
 	start, end = calendar.month_bounds(doc.month)
+	month_days = calendar.standard_days(doc.month)
 	employed = {row.name: row for row in workday._employees(start, end)}
 	people = (
 		frappe.get_all(
@@ -119,7 +141,7 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		frappe.get_all(
 			"Salary Structure Assignment",
 			{"employee": ["in", ids], "company": doc.company, "docstatus": 1, "from_date": ["<=", end]},
-			["employee", "salary_structure", "from_date", "base", "custom_vn_full_cong"],
+			["employee", "salary_structure", "from_date", "base", "custom_vn_lunch", "custom_vn_full_cong"],
 			order_by="from_date desc",
 		)
 		if ids
@@ -133,7 +155,12 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		)
 	}
 	staff = []
-	problems = {"no_salary_assignment": [], "mid_month_structure_change": [], "mid_month_salary_row": []}
+	problems = {
+		"no_salary_assignment": [],
+		"mid_month_structure_change": [],
+		"mid_month_salary_row": [],
+		"mid_month_without_day_rows": [],
+	}
 	for person in people:
 		joined = getdate(employed[person.name].date_of_joining)
 		relieving = employed[person.name].relieving_date
@@ -144,24 +171,43 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 			problems["no_salary_assignment"].append(person.name)
 			continue
 		later = [r for r in history if r.from_date > anchor]
-		if any(r.salary_structure != current.salary_structure for r in later):
-			# hrms would pick the later structure for the slip and find no row of it at the pay start.
-			problems["mid_month_structure_change"].append(person.name)
+		chain = [current]
+		if doc.parallel:
+			if any(r.salary_structure != current.salary_structure for r in later):
+				# hrms would pick the later structure for the slip and find no row of it at the pay start.
+				problems["mid_month_structure_change"].append(person.name)
+				continue
+			if later:
+				problems["mid_month_salary_row"].append(person.name)
+		elif all(r.salary_structure.startswith(STRUCTURE_PREFIXES) for r in later):
+			chain += reversed(later)
+		else:
+			problems["no_salary_assignment"].append(person.name)
 			continue
-		if later:
-			problems["mid_month_salary_row"].append(person.name)
 		staff.append(
 			frappe._dict(
 				employee=person.name,
 				joined=joined,
 				relieving=getdate(relieving) if relieving else None,
 				stage=stages.get(person.employment_type),
-				assignment=current,
-				joiner=current.from_date > start and current.from_date == history[-1].from_date,
+				assignment=chain[-1],
+				parts=split.parts(chain, anchor, end),
+				joiner=chain[0].from_date > start and chain[0].from_date == history[-1].from_date,
 				workday=workdays.get(person.name),
 			)
 		)
-	return staff, {reason: ids for reason, ids in problems.items() if ids}
+	finals = _day_finals({p.workday.name for p in staff if p.workday and (len(p.parts) > 1 or p.joiner)})
+	kept = []
+	for person in staff:
+		days = finals.get(person.workday.name, {}) if person.workday else {}
+		if len(person.parts) > 1 and not days:
+			problems["mid_month_without_day_rows"].append(person.employee)
+			continue
+		standard = vn_payroll.standard_days(month_days, person.stage)
+		total = person.workday.month_total if person.workday else 0
+		person.paid = split.paid(person.parts, days, total, standard, person.joiner)
+		kept.append(person)
+	return kept, {reason: ids for reason, ids in problems.items() if ids}
 
 
 # ---------------------------------------------------------------- 1. workdays
@@ -268,6 +314,28 @@ def _pay_date(person, end):
 	return min(end, person.relieving) if person.relieving else end
 
 
+def _design_overtime(month: str, by_employee: dict, add) -> dict[str, list[str]]:
+	"""Pay the month's approved designer overtime as `TCTK`: items times unit price times the coefficient of the day the
+	request starts. Returns the problems: employees with no slip, and employees with an item that has no unit price (no
+	row is made for them; the unit prices are filled in and the step runs again)."""
+	requests = {}
+	for request in requests_api.month_design_overtime(month):
+		requests.setdefault(request["employee"], []).append((request["day_type"], request["items"]))
+	if not requests:
+		return {}
+	prices = {row.name: row.unit_price for row in frappe.get_all(RATE, fields=["name", "unit_price"])}
+	without_slip, without_price = [], []
+	for employee, asked in sorted(requests.items()):
+		if employee not in by_employee:
+			without_slip.append(employee)
+		elif design_overtime.unpriced(asked, prices):
+			without_price.append(employee)
+		else:
+			add(by_employee[employee], rules.DESIGN_OVERTIME, design_overtime.month_pay(asked, prices))
+	found = {"design_overtime_without_slip": without_slip, "design_overtime_without_price": without_price}
+	return {reason: ids for reason, ids in found.items() if ids}
+
+
 @frappe.whitelist(methods=["POST"])
 def prepare_inputs(month: str) -> dict:
 	"""Replace the month's Additional Salary rows that come from VET records: approved overtime (`TC` within the legal
@@ -297,14 +365,23 @@ def prepare_inputs(month: str) -> dict:
 	for person in staff:
 		entries = requests_api.month_overtime(person.employee, doc.month)
 		if entries:
+			# Each entry is paid on the salary row in force on its day.
 			within, over = overtime.overtime_pay(
 				entries,
-				person.assignment.base,
+				lambda day, parts=person.parts: split.row_on(parts, day).base,
 				month_days,
 				_overtime_minutes_before(person.employee, doc.month),
 			)
 			add(person, rules.OVERTIME_WITHIN, within)
 			add(person, rules.OVERTIME_OVER, over)
+		# The days paid on the rows older than the slip's own (a month with a salary change).
+		salary, lunch = split.old_amounts(
+			person.paid.old, vn_payroll.standard_days(month_days, person.stage), month_days
+		)
+		add(person, rules.OLD_SALARY, salary)
+		add(person, rules.OLD_LUNCH, lunch)
+	for reason, ids in _design_overtime(doc.month, by_employee, add).items():
+		problems[reason] = ids
 	advances, unslipped = {}, set()
 	for advance in requests_api.month_advance_amounts(doc.month):
 		component = rules.ADVANCE_KINDS[advance.kind]
@@ -359,18 +436,6 @@ def _ensure_entry(doc, start, end):
 	except Exception as error:
 		raise safe_error(error, ENTRY, doc.name) from None
 	return entry
-
-
-def _new_ls_days(person, start) -> float:
-	"""The workday count of the days from the start of the salary row in force, when that row starts inside the month."""
-	if person.assignment.from_date <= start:
-		return 0
-	days = frappe.get_all(
-		WORKDAY_DAY,
-		{"parent": person.workday.name, "parenttype": WORKDAY, "date": [">=", person.assignment.from_date]},
-		pluck="day_final",
-	)
-	return sum(days)
 
 
 def _past_structure(slip, structure: str) -> None:
@@ -473,6 +538,7 @@ def _draft(doc) -> dict:
 	)
 	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
 	have = set(frappe.get_all(SLIP, {**where, "docstatus": ["<", 2]}, pluck="employee"))
+	insurance = rules.insurance_flags((row.employee, row.mode) for row in doc.insurance_overrides)
 	for person in staff:
 		if person.employee in have or person.employee in skipped:
 			continue
@@ -486,15 +552,20 @@ def _draft(doc) -> dict:
 			stage,
 			person.workday.month_total,
 			bool(person.assignment.custom_vn_full_cong),
-			_new_ls_days(person, start),
+			person.paid.ls_days,
 			person.joiner,
+			hr_flag=insurance.get(person.employee),
+			split=None
+			if person.paid.new is None
+			else (sum(days for _row, days in person.paid.old), person.paid.new),
 		)
 		values = {
 			"doctype": SLIP,
 			"employee": person.employee,
 			"salary_slip_based_on_timesheet": 0,
 			"payroll_frequency": "Monthly",
-			"start_date": start,
+			# A month with a salary change: the slip is the newest row's, so it starts the day that row does.
+			"start_date": person.parts[-1].first if len(person.parts) > 1 else start,
 			"end_date": end,
 			"company": doc.company,
 			"posting_date": end,
