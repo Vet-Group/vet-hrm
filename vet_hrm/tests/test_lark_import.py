@@ -356,6 +356,7 @@ class TestApply(LarkImportCase):
 		fake.write_dump(self.dump, tables)
 		again = self.apply()
 		self.assertEqual(again["errors"], 0)
+		self.assertEqual(again["steps"]["employees"], {"unchanged": 2})
 		self.assertEqual(
 			frappe.db.get_value("Employee", "NV-T001", "company_email"), "test.a.directory@example.test"
 		)

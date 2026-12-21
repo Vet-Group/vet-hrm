@@ -221,7 +221,7 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    dump changes nothing; a later dump updates what changed in Lark and never deletes. An apply also refuses a dump
    older than 48 hours, and any dump from 2027-01-01 (the cutover: ERP becomes the master) unless site config
    `vet_hrm_import_after_cutover` is set. An Employee update writes a Version row; an empty education cell in Lark
-   never clears the education rows of ERP.
+   never clears the education rows of ERP, and an empty or invalid company e-mail cell never clears the ERP one.
 
 ### Pay import (salary history, bank accounts, closed payslip months)
 
