@@ -88,6 +88,7 @@ doc_events = {
 		"validate": [
 			"vet_hrm.patches.payroll_structure.refuse_unverified_payroll",
 			"vet_hrm.payroll.dependants_run.refuse_wrong_dependants",
+			"vet_hrm.guards.refuse_confirmed_slip_change",
 		]
 	},  # payroll structure
 	"Employee Checkin": {

@@ -69,7 +69,7 @@ function Month({ data, reload }: { data: MyWorkdayMonth; reload: () => void }) {
         <span className="self-start">
           <Badge tone={totals.locked ? 'neutral' : 'info'}>{totals.locked ? 'Đã chốt' : 'Chưa chốt, công còn có thể đổi'}</Badge>
         </span>
-        {data.confirm ? <ConfirmBar kind="workday" month={data.month} state={data.confirm} reload={reload} /> : null}
+        {data.confirm ? <ConfirmBar key={data.month} kind="workday" month={data.month} state={data.confirm} reload={reload} /> : null}
         {totals.blocked ? (
           <p className="m-0 text-[13px] text-warn">{`Tháng này đang chờ vì còn ${totals.unverified_checkins} lần chấm công chưa xác thực. Báo HR để xác thực.`}</p>
         ) : null}

@@ -339,8 +339,8 @@ def send_payslip_notice(month: str, kind: str) -> int:
 			_("Phiếu lương đã công bố. Vào xem, rồi xác nhận hoặc khiếu nại."),
 		)
 	sent = sum(tell(user, title, body, INCOME_PAGE) for user in _users_of(waiting))
-	if kind == "day6":
-		count = _("{0} nhân viên chưa xác nhận phiếu lương.").format(len(_unconfirmed(month, False)))
+	if kind == "day6" and (left := len(_unconfirmed(month, False))):
+		count = _("{0} nhân viên chưa xác nhận phiếu lương.").format(left)
 		for user in _holders(PAYER, "HR Manager"):
 			tell(user, _("Xác nhận lương tháng {0}").format(label), count, OVERVIEW)
 	return sent

@@ -31,6 +31,7 @@ export function ConfirmBar({ kind, month, state, reload }: { kind: keyof typeof 
       reload()
     } catch (failure) {
       setError(failure as UiError)
+      reload() // the record may have changed under the person (confirmed elsewhere, locked): show what it is now
     }
   }
 

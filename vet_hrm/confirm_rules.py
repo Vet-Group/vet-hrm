@@ -26,10 +26,15 @@ def workday_problem(month: str, current: str, locked: bool, blocked: bool, confi
 	return "blocked" if blocked else None
 
 
+def visible(month: str, status: str | None) -> bool:
+	"""Whether the slips of payroll `month` (status `status`) are shown to their owners."""
+	return month >= FIRST_MONTH and status in VISIBLE
+
+
 def payslip_problem(month: str, status: str | None, submitted: bool, confirmed: bool) -> str | None:
 	"""Why the employee cannot confirm a slip of payroll `month` (its status is `status`), else None. A month that is
 	not published shows nothing, so it answers the same whether or not it exists."""
-	if month < FIRST_MONTH or status not in VISIBLE:
+	if not visible(month, status):
 		return "not_published"
 	if confirmed:
 		return "confirmed"

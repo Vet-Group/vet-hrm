@@ -92,3 +92,11 @@ def test_every_writing_method_is_rate_limited_per_user():
 			assert limits and all(
 				"user_based=True" in line and "ip_based=False" in line for line in limits
 			), name
+
+
+def test_a_slip_of_a_paid_month_is_visible_so_it_can_be_complained_of_but_not_confirmed():
+	assert C.visible("2027-01", "Paid")
+	assert not C.visible("2027-01", "Slips drafted")
+	assert not C.visible("2026-12", "Closed")
+	assert C.payslip_problem("2027-01", "Paid", False, False) == "closed"
+	assert C.complaint_problem("2027-01", False) is None

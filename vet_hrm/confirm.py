@@ -9,6 +9,7 @@ the slips stay HR's steps, and HR's own edits of a confirmed month need a new re
 are in `confirm_rules`.
 """
 
+import contextlib
 import re
 
 import frappe
@@ -184,6 +185,10 @@ def _confirm_payslip(month: str) -> dict:
 	# Locking reads, taken in the order of HR's steps (the month, then its slips): a publish, a return to the inputs or a
 	# submit that committed while this request waited is seen, never the snapshot from before.
 	status = frappe.db.get_value(PAYROLL_MONTH, month, "status", for_update=True)
+	entry = frappe.db.get_value(PAYROLL_MONTH, month, "payroll_entry")
+	# hrms submits more than 30 slips in the background from "Queued" on, without the month lock: no confirmation meanwhile.
+	if entry and frappe.db.get_value("Payroll Entry", entry, "status", for_update=True) == "Queued":
+		_refuse("closed")
 	slips = frappe.db.get_values(
 		SLIP,
 		{"employee": employee, "custom_vn_payroll_month": month, "docstatus": ["<", 2]},
@@ -199,17 +204,15 @@ def _confirm_payslip(month: str) -> dict:
 	now = now_datetime()
 	for slip in waiting:
 		frappe.db.set_value(SLIP, slip.name, "custom_vn_confirmed_on", now)
-	if not frappe.db.exists(
-		SLIP,
-		{
-			"custom_vn_payroll_month": month,
-			"docstatus": ["<", 2],
-			"custom_vn_confirmed_on": ["is", "not set"],
-		},
-	):
-		frappe.enqueue(
-			"vet_hrm.notices.send_all_confirmed", queue="notify", month=month, enqueue_after_commit=True
-		)
+	# Queued whatever the others did: the job reads the month again with a fresh snapshot, which this request cannot.
+	frappe.enqueue(
+		"vet_hrm.notices.send_all_confirmed",
+		queue="notify",
+		job_id=f"vet_hrm:payslip:{month}:all",
+		deduplicate=True,
+		month=month,
+		enqueue_after_commit=True,
+	)
 	return {"month": month, "confirmed_on": str(now)}
 
 
@@ -231,9 +234,7 @@ def _target(employee: str, kind: str, month: str) -> tuple[str, str, bool]:
 		fields=["name", "custom_vn_confirmed_on"],
 		order_by="name asc",
 	)
-	if not slips or C.payslip_problem(
-		month, frappe.db.get_value(PAYROLL_MONTH, month, "status"), False, False
-	):
+	if not slips or not C.visible(month, frappe.db.get_value(PAYROLL_MONTH, month, "status")):
 		_refuse("not_published")
 	return SLIP, slips[0].name, all(slip.custom_vn_confirmed_on for slip in slips)
 
@@ -265,12 +266,13 @@ def _file_complaint(kind: str, month: str, text: str) -> dict:
 			"raised_by": employee,
 			"associated_document_type": doctype,
 			"associated_document": name,
-			"status": "Open",
+			"status": ["in", ["Open", "Investigated"]],
 		},
 	):
 		frappe.throw(_("Bạn đã gửi khiếu nại cho tháng này, HR đang xử lý."), frappe.ValidationError)
 	if not frappe.db.exists(GRIEVANCE_TYPE, label):
-		frappe.get_doc({"doctype": GRIEVANCE_TYPE, "__newname": label}).insert(ignore_permissions=True)
+		with contextlib.suppress(frappe.DuplicateEntryError):  # a second first complaint made it
+			frappe.get_doc({"doctype": GRIEVANCE_TYPE, "__newname": label}).insert(ignore_permissions=True)
 	grievance = frappe.get_doc(
 		{
 			"doctype": GRIEVANCE,

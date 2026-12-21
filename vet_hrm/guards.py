@@ -2,6 +2,8 @@
 and raises."""
 
 import frappe
+from frappe import _
+from frappe.utils import flt
 from vet_erp.contract.guards import save_guard
 
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
@@ -132,3 +134,28 @@ def refuse_restricted_property(doc, method=None):
 	}
 	if found := sorted(named & property_refused_fields()):
 		raise VetHrmError(f"{doc.doctype} {doc.name}: {', '.join(found)} cannot be a property of this record")
+
+
+def _amounts(slip) -> tuple:
+	"""The figures a person confirms on a slip: its totals and the amount of each component."""
+	return (
+		*(flt(slip.get(field), 2) for field in ("gross_pay", "total_deduction", "net_pay")),
+		sorted(
+			(row.salary_component, flt(row.amount, 2))
+			for row in [*slip.get("earnings"), *slip.get("deductions")]
+		),
+	)
+
+
+@save_guard
+def refuse_confirmed_slip_change(doc, method=None):
+	"""Save guard of a Salary Slip: HR does not edit the figures of a draft slip the employee has confirmed (they would
+	stay "accepted"); going back to the inputs discards the drafts, which makes new, unconfirmed ones."""
+	before = doc.get_doc_before_save()
+	if (
+		before
+		and before.get("custom_vn_confirmed_on")
+		and not doc.docstatus
+		and _amounts(before) != _amounts(doc)
+	):
+		frappe.throw(_("The employee confirmed this slip: go back to the inputs to change it."))

@@ -9,7 +9,7 @@ from unittest import mock
 import frappe
 
 from vet_hrm import access_fields as A
-from vet_hrm import confirm, notices, portal
+from vet_hrm import confirm, guards, notices, portal
 from vet_hrm.attendance import workday
 from vet_hrm.payroll import run
 from vet_hrm.tests import fake_requests as fake
@@ -195,6 +195,18 @@ class TestStaleHrSave(ConfirmCase):
 		self.assertTrue(self.confirmed("Salary Slip", name))
 
 
+class TestConfirmedSlipIsNotEdited(ConfirmCase):
+	def test_hr_cannot_change_the_figures_of_a_slip_the_employee_confirmed(self):
+		name = self.slips[self.requester]
+		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
+		slip = frappe.get_doc("Salary Slip", name)
+		slip.set("earnings", [])
+		with self.assertRaises(frappe.ValidationError):
+			guards.refuse_confirmed_slip_change(slip)
+		slip.reload()
+		guards.refuse_confirmed_slip_change(slip)  # unchanged: no refusal
+
+
 class TestPayslips(ConfirmCase):
 	def test_a_person_reads_only_their_own_published_slip_and_every_read_is_logged(self):
 		logged = frappe.db.count("Access Log", {"reference_document": self.requester})
@@ -220,6 +232,13 @@ class TestPayslips(ConfirmCase):
 			self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
 		with self.assertRaises(frappe.ValidationError):
 			self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "Wrong")
+
+	def test_nothing_is_confirmed_while_the_slips_are_being_submitted_in_the_background(self):
+		frappe.db.set_value(confirm.PAYROLL_MONTH, MONTH, "payroll_entry", self.entry)
+		frappe.db.set_value("Payroll Entry", self.entry, "status", "Queued")
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
+		self.assertFalse(self.confirmed("Salary Slip", self.slips[self.requester]))
 
 	def test_an_account_without_an_employee_reads_nothing(self):
 		self.assertEqual(self.as_user(LEVEL_0, confirm.my_payslips), {"employee": False, "slips": []})
@@ -320,6 +339,12 @@ class TestCards(ConfirmCase):
 		self.assertTrue({REQUESTER, OTHER, PAYER_USER} <= self.pushed_to())
 		[to_payer] = [call for call in self.push.call_args_list if call.args[0] == PAYER_USER]
 		self.assertIn("2", to_payer.args[2])  # a count of people, nothing else
+		self.push.reset_mock()
+		for employee_user in (REQUESTER, OTHER):
+			self.as_user(employee_user, confirm.my_confirm_payslip, MONTH)
+		frappe.cache.delete(frappe.cache.make_key(f"vet_hrm:payslip:{MONTH}:day6"))
+		notices.send_payslip_notice(MONTH, "day6")
+		self.assertNotIn(PAYER_USER, self.pushed_to())  # nobody left: no card of "0 people"
 
 	def test_the_last_confirmation_tells_the_payer_once_and_only_when_it_is_the_last(self):
 		self.switch()
