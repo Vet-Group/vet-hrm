@@ -279,6 +279,8 @@ REPORT_ROLES = {
 	"Accrued Earnings Report": HR,
 	# Over the payroll rehearsal: counts per month and line, read like the rehearsal itself.
 	"VET Payroll Rehearsal Summary": _PAY_READERS,
+	# Over Leave Allocation: days of old leave to pay out per employee, for HR only.
+	"VET Leave Payout": HR,
 	# These two list bank accounts.
 	"Bank Remittance": _BANK_READERS,
 	"Salary Payments via ECS": _BANK_READERS,

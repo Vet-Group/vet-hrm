@@ -8,7 +8,7 @@ const KIND_LABEL: Record<MyLeaveEntry['kind'], string> = {
   allocation: 'Cấp phép năm',
   carry: 'Phép tồn từ năm trước',
   leave: 'Nghỉ phép',
-  expired: 'Phép tồn hết hạn',
+  expired: 'Phép tồn hết hạn (thanh lý trong lương tháng 3)',
   adjustment: 'Điều chỉnh',
 }
 

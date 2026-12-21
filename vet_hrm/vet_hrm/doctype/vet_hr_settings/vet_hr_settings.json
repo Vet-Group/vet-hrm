@@ -12,7 +12,11 @@
   "schedule_section",
   "schedule_rules",
   "score_section",
-  "score_rules"
+  "score_rules",
+  "notices_section",
+  "punch_reminders",
+  "decision_notices",
+  "leave_payout_reminder"
  ],
  "fields": [
   {
@@ -69,11 +73,38 @@
    "fieldtype": "Table",
    "label": "Công ghi nhận",
    "options": "VET Score Rule"
+  },
+  {
+   "description": "Thay các workflow nhắc của Lark Base. Mặc định tắt trên mọi site: bật khi đã tắt workflow tương ứng của Base. Thông báo đến điện thoại qua Web Push của nhân viên đã đăng ký; không gửi qua Lark.",
+   "fieldname": "notices_section",
+   "fieldtype": "Section Break",
+   "label": "Thông báo cho nhân viên"
+  },
+  {
+   "default": "0",
+   "description": "07:15 và 11:30 từ thứ 2 đến thứ 7, 12:45 và 16:30 từ thứ 2 đến thứ 6; bỏ Chủ nhật và ngày lễ; chỉ từ ngày mở chấm công.",
+   "fieldname": "punch_reminders",
+   "fieldtype": "Check",
+   "label": "Nhắc chấm công 4 lần mỗi ngày"
+  },
+  {
+   "default": "0",
+   "description": "Báo cho người nộp khi đơn được duyệt hoặc bị từ chối. Chỉ nêu loại đơn, không có lý do và không có số tiền.",
+   "fieldname": "decision_notices",
+   "fieldtype": "Check",
+   "label": "Báo kết quả duyệt đơn"
+  },
+  {
+   "default": "0",
+   "description": "Ngày 25/03 hằng năm, nhắc HR Manager xem báo cáo VET Leave Payout (phép tồn cần thanh lý trong lương tháng 3).",
+   "fieldname": "leave_payout_reminder",
+   "fieldtype": "Check",
+   "label": "Nhắc thanh lý phép tồn ngày 25/03"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-19 00:30:00.000000",
+ "modified": "2026-12-22 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET HR Settings",
