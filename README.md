@@ -608,7 +608,7 @@ Request Type**): a late arrival or an early leave on annual leave goes manager, 
 (half day, short, over 3 days) carry the switch "Dùng phép năm" on the form: off, the leave is filed as leave without
 pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
-a morning or an afternoon; its end is its start. A request that takes more annual leave than the balance the portal
+a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than the balance the portal
 shows is flagged to who decides it ("Vượt phép: còn X, xin Y"); it never blocks the decision.
 
 ## Staff notices
@@ -617,7 +617,7 @@ Three notices replace Base workflows (30.A1-A4, 37.W2, 26.A1). They go out as We
 `vet_erp.contract.notices.push` to the people who subscribed in the Workspace; nothing goes to Lark. Each has a switch
 in **VET HR Settings**, **off by default on every site**, to turn on when the Base workflow it replaces is off (the
 runbook of the cutover lists them): `punch_reminders` (07:15 and 11:30 Monday to Saturday, 12:45 and 16:30 Monday to
-Friday; not on Sundays or company holidays, and not before check-in opens on 2027-01-01), `decision_notices` (the person
+Friday; not on Sundays or company holidays, not before check-in opens on 2027-01-01, and not to someone on approved leave or a business trip for that part of the day), `decision_notices` (the person
 who filed a request hears it was approved or rejected, kind of request only, never a reason or an amount) and
 `leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). The
 reminders are cron lines of `hooks.py` that queue one job on the `notify` queue (job id per day and slot, so a repeat

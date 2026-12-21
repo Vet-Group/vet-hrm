@@ -59,6 +59,13 @@ def test_a_reminder_that_runs_late_is_dropped():
 	assert not N.stale("afternoon_out", datetime(2027, 1, 5, 16, 30))
 
 
+def test_someone_away_on_leave_or_a_trip_is_not_reminded_for_the_part_of_the_day_they_are_away():
+	assert N.away("morning_in", None) and N.away("afternoon_out", "Cả ngày") and N.away("morning_out", "")
+	assert N.away("morning_in", "Sáng") and N.away("morning_out", "Sáng")
+	assert not N.away("afternoon_in", "Sáng") and not N.away("afternoon_out", "Sáng")
+	assert N.away("afternoon_in", "Chiều") and not N.away("morning_in", "Chiều")
+
+
 def test_payout_is_what_the_leave_taken_leaves_of_the_carry_and_never_negative():
 	assert N.payout_days(5, -2) == 3
 	assert N.payout_days(5, -5.25) == 0

@@ -116,6 +116,7 @@ describe('the request form', () => {
       { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null },
       { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 0.5 },
       { name: 'Nghỉ phép (≤ 3 ngày)', request_group: 'IV. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 3 },
+      { name: 'Giải trình công', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: true, max_days: null },
       { name: 'Đi trễ', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: ['Quản lý trực tiếp', 'HCNS'], at_one_time: true, max_days: null },
     ],
   }
@@ -197,6 +198,19 @@ describe('the request form', () => {
     fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-05' } })
     fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ request_type: 'Nghỉ phép (≤ 3 ngày)', uses_annual_leave: 0 })))
+  })
+
+  it('asks an explanation of the punches for one day, whole day first', async () => {
+    run.mockResolvedValue({ name: 'VHR-00013' })
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Giải trình công')
+    expect(screen.queryByLabelText('Kết thúc')).toBeNull()
+    expect(screen.getByRole('option', { name: 'Cả ngày' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2027-01-05' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ request_type: 'Giải trình công', start_at: '2027-01-05 00:00:00', end_at: '2027-01-05 00:00:00', session: 'Cả ngày' })),
+    )
   })
 
   it('asks a late arrival for a day and a morning or an afternoon, and adds HR when it takes annual leave', async () => {

@@ -106,6 +106,9 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const oneDay = leave && values.from !== '' && (halfDay || values.to === '' || values.to === values.from)
   // A late arrival or an early leave names a day and a morning or an afternoon, like a half day of leave.
   const atOneTime = kind?.at_one_time === true
+  // Only a late arrival or an early leave (annual leave) is a morning or an afternoon; an explanation may take the day.
+  const oneTimeSessions = kind?.may_use_annual_leave ? HALF_DAY_SESSIONS : SESSIONS
+  const oneTimeSession = values.session || oneTimeSessions[0]
   const annual = values.annual ?? leave
   const usesAnnualLeave = annual && (kind?.may_use_annual_leave === 1)
   const busy = fileRequest.busy || fileAdvance.busy
@@ -118,7 +121,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       return { request_type: kind.name, start_at: `${values.from} 00:00:00`, end_at: `${to} 23:59:59`, session: halfDay ? values.session || 'Sáng' : oneDay ? values.session || 'Cả ngày' : 'Cả ngày', uses_annual_leave: usesAnnualLeave ? 1 : 0 }
     }
     if (atOneTime) {
-      return values.start ? { request_type: kind.name, start_at: `${values.start} 00:00:00`, end_at: `${values.start} 00:00:00`, session: values.session || 'Sáng', uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
+      return values.start ? { request_type: kind.name, start_at: `${values.start} 00:00:00`, end_at: `${values.start} 00:00:00`, session: oneTimeSession, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
     }
     const start = fromDatetimeLocal(values.start)
     const end = fromDatetimeLocal(values.end)
@@ -160,7 +163,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           request_type: kind.name,
           start_at: `${values.start} 00:00:00`,
           end_at: `${values.start} 00:00:00`,
-          session: values.session || 'Sáng',
+          session: oneTimeSession,
           uses_annual_leave: usesAnnualLeave ? 1 : 0,
           reason: kind.is_health ? '' : values.reason,
           ...who,
@@ -246,7 +249,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           <Field label="Ngày">
             <Input type="date" value={values.start} onChange={(event) => set({ start: event.target.value })} />
           </Field>
-          <SessionField value={values.session || 'Sáng'} onChange={(session) => set({ session })} options={HALF_DAY_SESSIONS} />
+          <SessionField value={oneTimeSession} onChange={(session) => set({ session })} options={oneTimeSessions} />
           {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} note="Trừ 0,25 ngày phép năm, đơn đi thêm bước HR." /> : null}
         </>
       ) : null}

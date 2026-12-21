@@ -24,7 +24,8 @@ class NoticesCase(ApprovalCase):
 		self.addCleanup(patched.stop)
 
 		for slot, *_ in N.PUNCH_SLOTS:  # the claims live in Redis, which a test's rollback does not reach
-			frappe.cache.delete(frappe.cache.make_key(notices.punch_job(slot, "2027-01-05")))
+			for day in ("2027-01-05", "2027-01-06", "2027-01-07"):
+				frappe.cache.delete(frappe.cache.make_key(notices.punch_job(slot, day)))
 		frappe.cache.delete(frappe.cache.make_key(notices.payout_job(2027)))
 
 	def switch(self, name: str, on: int = 1) -> None:
@@ -80,6 +81,23 @@ class TestPunchReminders(NoticesCase):
 			notices.send_reminder("morning_in", self.DAY), 0
 		)  # a replay of the finished job sends nothing
 		self.push.assert_not_called()
+
+	def test_someone_on_approved_leave_or_a_business_trip_is_not_reminded(self):
+		self.switch(notices.PUNCH)
+		self.approved_leave(from_date=self.DAY, to_date=self.DAY)
+		notices.send_reminder("morning_in", self.DAY)
+		self.assertNotIn(REQUESTER, self.pushed_to())
+		trip = self.request(
+			kind=notices.BUSINESS_TRIP,
+			session=rules.FULL_DAY,
+			start_at="2027-01-06 00:00:00",
+			end_at="2027-01-06 23:59:59",
+		)
+		frappe.db.set_value(REQUEST, trip.name, "status", rules.APPROVED)
+		notices.send_reminder("morning_in", "2027-01-06")
+		self.assertNotIn(REQUESTER, self.pushed_to())
+		notices.send_reminder("morning_in", "2027-01-07")  # the next day, nothing keeps them away
+		self.assertIn(REQUESTER, self.pushed_to())
 
 	def test_no_reminder_with_the_switch_off_on_a_sunday_a_holiday_or_before_check_in_opens(self):
 		self.assertEqual(notices.send_reminder("morning_in", self.DAY), 0)

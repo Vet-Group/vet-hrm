@@ -179,7 +179,7 @@ def request_types(employee: str | None = None) -> dict:
 		row["steps"] = list(R.steps(row.pop("approval_chain")))
 		longer = row.pop("chain_with_annual_leave")
 		row["steps_with_annual_leave"] = list(R.steps(longer)) if longer else None
-		row["at_one_time"] = row["name"] in R.LATE_EARLY_TYPES
+		row["at_one_time"] = row["name"] in R.ONE_DAY_TYPES
 		# The most leave days a type takes, where it has a limit (half a day: one day, one session).
 		row["max_days"] = R.MAX_LEAVE_DAYS.get(row["name"])
 	manager = approval.first_approver(employee)
@@ -216,10 +216,11 @@ def file_request(
 	if session and session not in (R.MORNING, R.AFTERNOON, R.FULL_DAY):
 		frappe.throw(_("Buổi không hợp lệ."))
 	reason = (reason or "").strip() or None
-	if kind.name in R.LATE_EARLY_TYPES:
-		# One day and one session: the end is the start.
-		if session not in R.POINT_SESSIONS:
+	if kind.name in R.ONE_DAY_TYPES:
+		# One day: the end is the start. A late arrival or an early leave also names one session.
+		if kind.name in R.LATE_EARLY_TYPES and session not in R.POINT_SESSIONS:
 			frappe.throw(_("Chọn buổi Sáng hoặc Chiều."))
+		session = session or R.FULL_DAY
 		end_at = start_at
 	if kind.is_health and reason:
 		frappe.throw(_("A health request carries no reason: leave the reason empty."))

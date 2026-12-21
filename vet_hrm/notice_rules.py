@@ -3,6 +3,8 @@ No frappe here, so they are tested without a site; `notices` sends what they dec
 
 from datetime import date, datetime, time, timedelta
 
+from vet_hrm.requests.rules import AFTERNOON, MORNING
+
 SUNDAY, SATURDAY = 6, 5
 
 # The check-in reminders of the Base: (slot, hour, minute, sent on Saturdays too). The two of the afternoon skip them.
@@ -35,6 +37,14 @@ def slot_runs(slot: str, day: date, holiday: bool, start: date) -> bool:
 	if day < start or holiday or day.weekday() == SUNDAY:
 		return False
 	return saturday or day.weekday() != SATURDAY
+
+
+def away(slot: str, session: str | None) -> bool:
+	"""Whether someone on leave or a business trip for `session` of the day is away at the reminder `slot`: the whole day
+	(or no session named), or the half the slot belongs to."""
+	if session not in (MORNING, AFTERNOON):
+		return True
+	return slot.startswith("morning") == (session == MORNING)
 
 
 def stale(slot: str, now: datetime, grace_minutes: int = 30) -> bool:

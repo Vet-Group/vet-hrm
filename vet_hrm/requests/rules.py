@@ -147,6 +147,8 @@ REQUEST_TYPES = (
 MAX_LEAVE_DAYS = {HALF_DAY_LEAVE: 0.5, SHORT_LEAVE: 3}
 # A late arrival or an early leave names one day and one of these sessions (37 form of the Base).
 POINT_SESSIONS = (MORNING, AFTERNOON)
+# Requests that name one day: the late and early ones (one session) and the explanation of a day's punches.
+ONE_DAY_TYPES = frozenset({*LATE_EARLY_TYPES, "Giải trình công"})
 # The longest span of a request filed now (carried Lark requests keep theirs).
 MAX_SPAN_DAYS = 366
 

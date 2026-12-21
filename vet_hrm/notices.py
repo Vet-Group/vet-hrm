@@ -19,10 +19,12 @@ from vet_hrm import checkin
 from vet_hrm import notice_rules as N
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 from vet_hrm.requests import api as requests_api
+from vet_hrm.requests import rules as R
 
 SETTINGS = "VET HR Settings"
 PUNCH, DECISION, PAYOUT = "punch_reminders", "decision_notices", "leave_payout_reminder"
 QUEUE = "notify"
+BUSINESS_TRIP = "Nghỉ đi công tác"
 DAY_SECONDS = 86400
 # Pages of the Workspace (a push links inside /workspace/): the punch card of the home page, a request, HR's overview.
 HOME, OVERVIEW = "/workspace/hr/my/home", "/workspace/hr/overview"
@@ -106,6 +108,34 @@ def _queue_reminder(slot: str) -> None:
 	)
 
 
+def _away(slot: str, day) -> set[str]:
+	"""Employees with approved leave or an approved business trip on `day` that covers `slot`: no reminder for them."""
+	leaves = frappe.get_all(
+		"Leave Application",
+		filters={"status": "Approved", "docstatus": 1, "from_date": ["<=", day], "to_date": [">=", day]},
+		fields=["employee", "half_day", "half_day_date", "custom_session"],
+	)
+	trips = frappe.get_all(
+		"VET HR Request",
+		filters={
+			"request_type": BUSINESS_TRIP,
+			"status": R.APPROVED,
+			"start_at": ["<=", f"{day} 23:59:59"],
+			"end_at": [">=", f"{day} 00:00:00"],
+		},
+		fields=["employee", "session"],
+	)
+	out = {
+		row.employee
+		for row in leaves
+		if N.away(
+			slot,
+			(row.custom_session or R.MORNING) if row.half_day and getdate(row.half_day_date) == day else None,
+		)
+	}
+	return out | {row.employee for row in trips if N.away(slot, row.session)}
+
+
 def send_reminder(slot: str, day: str) -> int:
 	"""Push the check-in reminder `slot` to every working employee with a confirmed account who has no holiday on `day`;
 	returns how many pushes were handed to the queue (an employee who never subscribed counts). Looks at the switch again: a job queued before it was turned off sends nothing."""
@@ -119,9 +149,14 @@ def send_reminder(slot: str, day: str) -> int:
 		filters={"status": "Active", "user_id": ["is", "set"], CONFIRMED: ["is", "set"]},
 		fields=["name", "user_id", CONFIRMED_USER],
 	)
+	away = _away(slot, day)
 	sent = 0
 	for row in rows:
-		if row.get(CONFIRMED_USER) != row.user_id or day in requests_api._holidays(row.name, day, day):
+		if (
+			row.get(CONFIRMED_USER) != row.user_id
+			or row.name in away
+			or day in requests_api._holidays(row.name, day, day)
+		):
 			continue
 		sent += tell(row.user_id, _("Nhắc chấm công"), N.PUNCH_TEXT[slot], HOME)
 	return sent

@@ -137,6 +137,19 @@ class TestAnnualLeaveSwitch(ScreensCase):
 			(frappe.utils.get_datetime(values["start_at"]),) * 2,
 		)
 
+	def test_an_explanation_of_the_punches_is_one_day_that_may_take_the_whole_day(self):
+		types = {row.name: row for row in self.as_user(REQUESTER, screens.request_types)["types"]}
+		self.assertTrue(types["Giải trình công"].at_one_time)
+		name = self.as_user(
+			REQUESTER,
+			screens.file_request,
+			"Giải trình công",
+			start_at="2027-01-05 00:00:00",
+			end_at="2027-01-08 00:00:00",
+		)["name"]
+		start, end, session = frappe.db.get_value(REQUEST, name, ["start_at", "end_at", "session"])
+		self.assertEqual((start, session), (end, rules.FULL_DAY))
+
 	def test_the_decider_is_told_of_leave_beyond_the_balance_and_the_requester_is_not(self):
 		name = self.as_user(
 			REQUESTER,
