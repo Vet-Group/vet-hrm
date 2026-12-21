@@ -13,6 +13,9 @@ vi.mock('./routes/hr/payroll', () => ({ HrPayroll: () => <h1>screen payroll</h1>
 vi.mock('./routes/hr/employees', () => ({ HrEmployees: () => <h1>screen employees</h1> }))
 vi.mock('./routes/hr/my-requests', () => ({ HrMyRequests: () => <h1>screen my-requests</h1> }))
 vi.mock('./routes/hr/my-2026', () => ({ HrMy2026: () => <h1>screen my-2026</h1> }))
+vi.mock('./routes/hr/portal-home', () => ({ HrPortalHome: () => <h1>screen my-home</h1> }))
+vi.mock('./routes/hr/my-days', () => ({ HrMyDays: () => <h1>screen my-days</h1> }))
+vi.mock('./routes/hr/my-leave', () => ({ HrMyLeave: () => <h1>screen my-leave</h1> }))
 vi.mock('./routes/hr/settings', () => ({ HrSettings: () => <h1>screen settings</h1> }))
 vi.mock('./routes/hr/request-form', () => ({ HrRequestForm: ({ onBehalf }: { onBehalf?: boolean }) => <h1>{onBehalf ? 'screen file on behalf' : 'screen new request'}</h1> }))
 vi.mock('./routes/hr/request-detail', () => ({ HrRequestDetail: () => <h1>screen request</h1> }))
@@ -58,9 +61,10 @@ describe('the data of the space', () => {
   })
 
   it('shows a person their own entries first and keeps the HR entries to the HR keys', () => {
-    expect(SPACE.sub[0]).toMatchObject({ path: '/hr/my/requests', features: [HR_SELF_FEATURE] })
-    expect(SPACE.sub[1]).toMatchObject({ path: '/hr/my/2026', features: [HR_SELF_FEATURE] })
-    for (const screen of SPACE.sub.slice(2)) expect([[HR_FEATURE], [HR_OPS_FEATURE]]).toContainEqual(screen.features)
+    const own = SPACE.sub.slice(0, 5)
+    expect(own.map((screen) => screen.path)).toEqual(['/hr/my/home', '/hr/my/cong', '/hr/my/requests', '/hr/my/leave', '/hr/my/2026'])
+    for (const screen of own) expect(screen.features).toEqual([HR_SELF_FEATURE])
+    for (const screen of SPACE.sub.slice(5)) expect([[HR_FEATURE], [HR_OPS_FEATURE]]).toContainEqual(screen.features)
   })
 })
 
@@ -79,6 +83,15 @@ describe('the routes of the space', () => {
   ])('open %s', (path, heading) => {
     open(path)
     expect(screen.getByRole('heading', { name: heading })).toBeTruthy()
+  })
+
+  it('has the portal at /hr/my, which opens its first tab, with the tabs over each of its screens', () => {
+    open('/hr/my')
+    expect(screen.getByRole('heading', { name: 'screen my-home' })).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Cổng nhân viên' })).toBeTruthy()
+    cleanup()
+    open('/hr/my/requests/new')
+    expect(screen.getByRole('navigation', { name: 'Cổng nhân viên' })).toBeTruthy()
   })
 
   it('have no page at /hr itself, nor under an unknown name', () => {

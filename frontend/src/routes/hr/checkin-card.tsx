@@ -1,0 +1,190 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Box, Button, ErrorNotice, Notice, useMutation, type UiError } from '@vet/ui'
+import { clockText, dayText, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
+import { PORTAL_METHOD } from '../../lib/hr-api'
+import type { PortalCheckin, PortalHome, PunchAnswer } from '../../types/hr'
+
+/** A position read this recently is the one a punch sends; an older one is read again first. */
+const FRESH_MS = 30_000
+
+const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
+  on_time: 'Đúng giờ',
+  late: 'Đi trễ',
+  early: 'Về sớm',
+  wrong_location: 'Sai vị trí',
+}
+
+const LOG_LABEL = { IN: 'Vào', OUT: 'Ra' } as const
+
+/**
+ * The server's clock, ticking from the stamp of the answer; it is remounted on every new answer, so it never drifts.
+ * When it reaches `refreshAt` (the way of the punch changes, or the day does) it asks for a new answer, once.
+ */
+function ServerClock({
+  stamp,
+  refreshAt,
+  onRefresh,
+  children,
+}: {
+  stamp: string
+  refreshAt: string | undefined
+  onRefresh: () => void
+  children: (now: Date) => ReactNode
+}) {
+  const [elapsed, setElapsed] = useState(0)
+  const asked = useRef(false)
+  const refresh = useRef(onRefresh) // the timer must not restart when the parent hands a new function
+  useEffect(() => {
+    refresh.current = onRefresh
+  })
+  useEffect(() => {
+    const started = performance.now()
+    const timer = window.setInterval(() => {
+      const passed = performance.now() - started
+      setElapsed(passed)
+      if (refreshAt && !asked.current && parseStamp(stamp).getTime() + passed >= parseStamp(refreshAt).getTime()) {
+        asked.current = true
+        refresh.current()
+      }
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [stamp, refreshAt])
+  return <>{children(new Date(parseStamp(stamp).getTime() + elapsed))}</>
+}
+
+/**
+ * The check-in card: the server's time, one button for the next punch, where the device is against the office, and why
+ * the button is disabled whenever it is. The position is read once for the card and once more if it is stale when the
+ * button is pressed; the time of the punch is the server's, and the server checks the office again.
+ */
+export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => void }) {
+  const checkin = home.checkin
+  const fence = checkin?.fence
+  const [place, setPlace] = useState<Place>({ state: 'reading' })
+  const [answer, setAnswer] = useState<PunchAnswer | null>(null)
+  const [error, setError] = useState<UiError | null>(null)
+  const punch = useMutation<{ latitude: number; longitude: number }, PunchAnswer>(PORTAL_METHOD.punch)
+  const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
+  const reads = useRef(0) // the newest read of the position wins, whichever answers last
+  const ready = Boolean(checkin?.active && checkin.open && checkin.consent)
+  const [lat, lng] = [fence?.lat, fence?.lng]
+
+  useEffect(() => {
+    if (!ready) return
+    const id = ++reads.current
+    void readPlace(lat === undefined || lng === undefined ? undefined : { lat, lng }).then((found) => {
+      if (id === reads.current) setPlace(found)
+    })
+  }, [ready, lat, lng])
+
+  const read = async () => {
+    const id = ++reads.current
+    setPlace({ state: 'reading' })
+    const found = await readPlace(fence)
+    if (id === reads.current) setPlace(found)
+    return found
+  }
+
+  async function agree(version: string) {
+    setError(null)
+    try {
+      await consent.run({ version })
+      reload()
+    } catch (failure) {
+      setError(failure as UiError)
+    }
+  }
+
+  async function press(now: Date, at: number) {
+    if (!checkin || punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy }) !== null) return
+    setError(null)
+    let spot = place
+    if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
+      spot = await read()
+    }
+    if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) return
+    try {
+      setAnswer(await punch.run({ latitude: spot.lat, longitude: spot.lng }))
+      reload()
+    } catch (failure) {
+      setError(failure as UiError)
+    }
+  }
+
+  return (
+    <ServerClock key={home.now} stamp={home.now} refreshAt={checkin?.refresh_at} onRefresh={reload}>
+      {(now) => {
+        const block = punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy })
+        return (
+          <section aria-label="Chấm công" className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface px-4 py-4">
+            <div className="flex flex-col items-center gap-0.5">
+              <span className="text-[13px] text-muted">{dayText(now)}</span>
+              <span role="timer" aria-label="Giờ máy chủ" className="text-[48px] font-semibold leading-none tabular-nums">
+                {clockText(now)}
+              </span>
+              <span className="text-[12.5px] text-muted">Giờ của máy chủ VET ERP, không phải giờ điện thoại</span>
+            </div>
+            {checkin && !checkin.consent && checkin.notice ? (
+              <Box tone="info">
+                <p className="m-0 mb-2">{checkin.notice.text}</p>
+                <Button variant="primary" size="touch" disabled={consent.busy} onClick={() => void agree(checkin.notice?.version ?? '')}>
+                  {consent.busy ? 'Đang ghi…' : 'Tôi đã đọc và đồng ý'}
+                </Button>
+              </Box>
+            ) : null}
+            {ready && checkin ? <PlaceRow checkin={checkin} place={place} onRead={read} /> : null}
+            <Button
+              variant="primary"
+              className="h-16 w-full text-[16px]"
+              disabled={block !== null}
+              aria-describedby={block ? 'punch-reason' : undefined}
+              onClick={(event) => void press(now, event.timeStamp)}
+            >
+              {checkin?.way === 'OUT' ? 'Chấm công ra' : 'Chấm công vào'}
+            </Button>
+            {block ? (
+              <p id="punch-reason" className="m-0 text-center text-[13px] text-fg-2">
+                {block}
+              </p>
+            ) : null}
+            {error ? <ErrorNotice error={error} /> : null}
+            {answer ? <Feedback answer={answer} /> : null}
+          </section>
+        )
+      }}
+    </ServerClock>
+  )
+}
+
+function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: Place; onRead: () => Promise<unknown> }) {
+  const radius = checkin.fence?.radius_m
+  let text = 'Đang đọc vị trí…'
+  if (place.state === 'ready') {
+    text =
+      radius !== undefined && place.distance_m > radius
+        ? `Ngoài phạm vi ${radius} m (cách khoảng ${place.distance_m} m)`
+        : `Trong phạm vi ${radius ?? ''} m (cách khoảng ${place.distance_m} m)`
+  } else if (place.state !== 'reading') text = 'Chưa đọc được vị trí'
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-[13.5px]">
+      <span>
+        <span className="text-muted">Vị trí: </span>
+        {text}
+      </span>
+      <Button size="touch" onClick={() => void onRead()} disabled={place.state === 'reading'}>
+        Đọc lại vị trí
+      </Button>
+    </div>
+  )
+}
+
+function Feedback({ answer }: { answer: PunchAnswer }) {
+  const verdict = answer.verdict ? VERDICT_LABEL[answer.verdict] : null
+  const tone = !answer.location_ok || answer.verdict === 'late' || answer.verdict === 'early' || answer.verdict === 'wrong_location' ? 'warn' : 'success'
+  const parts = [answer.session ? `Buổi ${answer.session.toLowerCase()}` : null, verdict, answer.location_ok ? `Vị trí hợp lệ (cách khoảng ${answer.distance_m} m)` : 'Vị trí không hợp lệ']
+  return (
+    <Notice tone={tone} title={`Đã chấm công ${LOG_LABEL[answer.log_type].toLowerCase()} lúc ${clockText(parseStamp(answer.time))}`}>
+      {parts.filter(Boolean).join(' · ')}
+    </Notice>
+  )
+}

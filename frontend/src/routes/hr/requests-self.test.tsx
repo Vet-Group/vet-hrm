@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { LeaveToSubmit, MyRequests, RequestDetail, RequestTypes } from '../../types/hr'
+import type { LeaveToSubmit, MyRequests, RequestDetail, RequestPreview, RequestTypes } from '../../types/hr'
 import { HrLeaveToSubmit } from './leave-to-submit'
 import { HrMyRequests } from './my-requests'
 import { HrRequestDetail } from './request-detail'
@@ -18,6 +18,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useRequestTypes: vi.fn(),
   useRequestDetail: vi.fn(),
   useLeaveToSubmit: vi.fn(),
+  useRequestPreview: vi.fn(),
   useHrEmployees: vi.fn(),
   useHrOps: vi.fn(() => true),
 }))
@@ -28,6 +29,7 @@ const run = vi.fn()
 beforeEach(() => {
   run.mockReset()
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
+  vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview | null>(null) as Query<RequestPreview>)
 })
 afterEach(cleanup)
 
@@ -179,6 +181,21 @@ describe('the request form', () => {
         reason: '',
       }),
     )
+  })
+
+  it('says what a request would count once its dates are chosen, and asks nothing before', () => {
+    vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview>({ employee: true, cong: 0.5, leave_days: 0.5, leave_type: 'Phép năm' }))
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Nghỉ phép nửa ngày')
+    expect(vi.mocked(api.useRequestPreview).mock.lastCall?.[0]).toBeNull()
+    fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
+    expect(vi.mocked(api.useRequestPreview).mock.lastCall?.[0]).toEqual({
+      request_type: 'Nghỉ phép nửa ngày',
+      start_at: '2027-01-05 00:00:00',
+      end_at: '2027-01-05 23:59:59',
+      session: 'Sáng',
+    })
+    expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này cộng 0,5 công, trừ 0,5 ngày phép năm.')
   })
 
   it('shows a server refusal in its own words', async () => {

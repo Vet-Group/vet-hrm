@@ -551,15 +551,17 @@ before, `nothing_to_open`, HR's own allocations of the year (left alone), and er
 
 ## Check-in and location data
 
-Staff check in on the hrms PWA. Notes for the data-protection impact assessment (Decree 13/2023):
+Staff check in on the check-in card of the employee portal (`/hr/my/home`, see "Employee portal"); the hrms PWA stays only
+as a fallback and nothing links to it. Notes for the data-protection impact assessment (Decree 13/2023):
 
 - Location data is read from the employee's phone only for a check-in and is sent to the VET ERP to check the geofence.
-  The PWA's map is shown by Google (Google Maps), so **Google is a recipient of the position** while the map loads.
+  The portal card shows no map and loads none; the hrms PWA's map is shown by Google (Google Maps), so **Google is a
+  recipient of the position** while that map loads, and the notice keeps saying so.
 - Before the first location read the employee sees the notice `vet_hrm.checkin.consent_notice` (Vietnamese, version
   `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement is stored once per employee and
   notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
 - The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
-  button, or says the notice was already accepted and links to `/hrms`). The PWA itself is not patched.
+  button, or says the notice was already accepted and links to the portal's check-in card). The PWA itself is not patched.
 - No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
   message gives the page's address, and only real check-ins by the employee earn công. `go_live` refuses while any
   Active employee with a user has not agreed to the current notice version, so geolocation is enabled only after
@@ -682,7 +684,30 @@ a fixed list of fields, no pay, bank or personal field, no amount, a month of pa
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
 
-### "Dữ liệu 2026 của tôi" (`/hr/my/2026`, feature key `hr.self`)
+### Employee portal (`/hr/my/*`, feature key `hr.self`)
+
+From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
+holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
+punches and five summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, any month),
+"Đơn từ của tôi" (`/hr/my/requests`, with a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
+(`/hr/my/leave`) and "Lịch sử 2026" (`/hr/my/2026`). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
+time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
+filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).
+
+The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an account without an active Employee, without
+the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR
+Settings), for a position that is not one, and twice within a minute, and Frappe's rate limiter holds it to five calls a
+minute per user. It builds the Employee Checkin with the server's time and the way the engine reads that time as
+(`engine.way_of`: out for a leave, in otherwise, so the label never disagrees with `check_of`; the day's last punch decides
+only where no rule is in force) and nothing the client sends but the position; vet_erp then measures the
+distance to the office, refuses outside 200 m, takes the server's time again and clears the position (contract 1.21). The
+answer says the session, whether the punch was on time (`engine.check_of`) and the verdict on its place. The card reads the
+position once for its state and again on the press only when that read is older than 30 seconds; it computes the distance
+itself from the office's fence (`my_home` returns it only to a person who agreed, with the way of the next punch and the
+moment the card must ask again: when the way changes, or at midnight) to say why the button is disabled, and the
+server decides again. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
+
+### "Lịch sử 2026" (`/hr/my/2026`)
 
 For 2026 every employee reads their own data of the year on one screen: the Lark payslip that was paid
 (`VET Lark Payslip`) beside ERP's trial computation (the submitted slips of the 2026 parallel run, flag

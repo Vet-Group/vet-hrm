@@ -1,0 +1,113 @@
+import { Link } from 'react-router-dom'
+import { Button, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
+import { HR_PATH, useMyLeave } from '../../lib/hr-api'
+import type { MyLeave, MyLeaveBalance, MyLeaveEntry } from '../../types/hr'
+import { Empty, Panel } from './table'
+
+const KIND_LABEL: Record<MyLeaveEntry['kind'], string> = {
+  allocation: 'Cấp phép năm',
+  carry: 'Phép tồn từ năm trước',
+  leave: 'Nghỉ phép',
+  expired: 'Phép tồn hết hạn',
+  adjustment: 'Điều chỉnh',
+}
+
+const days = (value: number): string => `${formatNumber(value)} ngày`
+
+/** "Phép năm": the balance of the year broken down, and its ledger. */
+export function HrMyLeave() {
+  const query = useMyLeave()
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <PageHeader
+        title="Phép năm"
+        actions={
+          <Button variant="primary" size="touch" asChild>
+            <Link to={HR_PATH.newRequest}>Tạo đơn</Link>
+          </Button>
+        }
+      />
+      <QueryState query={query}>{(data) => <Leave data={data} />}</QueryState>
+    </div>
+  )
+}
+
+function Leave({ data }: { data: MyLeave }) {
+  if (!data.employee)
+    return (
+      <Panel label="Phép năm">
+        <Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên. Báo HR để gắn tài khoản trước khi xem phép.</Empty>
+      </Panel>
+    )
+  if (!data.balance)
+    return (
+      <Panel label="Phép năm">
+        <Empty>ERP chưa có phép năm của bạn cho năm nay. Báo HR để mở phép năm.</Empty>
+      </Panel>
+    )
+  return (
+    <>
+      <Balance balance={data.balance} />
+      <section aria-label="Sổ phép" className="flex min-w-0 flex-col gap-2">
+        <h2 className="m-0 text-[14px] font-medium">Sổ phép</h2>
+        <Panel label="Sổ phép">
+          {data.ledger.length ? (
+            <ul aria-label="Sổ phép" className="m-0 list-none p-0">
+              {data.ledger.map((entry, index) => (
+                <li
+                  key={`${entry.kind}-${entry.from}-${index}`}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-divider px-4 py-3 first:border-t-0"
+                >
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[13.5px] font-medium">{KIND_LABEL[entry.kind]}</span>
+                    <span className="text-[12.5px] text-muted">
+                      {entry.to !== entry.from ? `${formatDate(entry.from)} – ${formatDate(entry.to)}` : formatDate(entry.from)}
+                    </span>
+                  </span>
+                  <span className="text-[13.5px] font-medium tabular-nums">{`${entry.days > 0 ? '+' : ''}${formatNumber(entry.days)}`}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Năm nay chưa có dòng nào trong sổ phép.</Empty>
+          )}
+        </Panel>
+      </section>
+    </>
+  )
+}
+
+function Balance({ balance }: { balance: MyLeaveBalance }) {
+  const rows: [string, string, string?][] = [
+    ['Tổng được cấp', days(balance.opening), `Từ ${formatDate(balance.from)} đến ${formatDate(balance.to)}`],
+    [
+      'Phép tồn từ năm trước',
+      days(balance.carried),
+      balance.carry_expired ? `Đã hết hạn ngày ${formatDate(balance.carry_until)}` : `Dùng đến hết ngày ${formatDate(balance.carry_until)}`,
+    ],
+    ['Phép thâm niên', days(balance.seniority)],
+    ['Phép tích luỹ hằng tháng', days(balance.accrued)],
+    ...(balance.expired > 0 ? ([['Đã hết hạn', days(balance.expired)]] as [string, string][]) : []),
+    ['Đã dùng', days(balance.used)],
+    ['Đang chờ duyệt', days(balance.pending)],
+  ]
+  return (
+    <section aria-label="Số dư phép năm" className="rounded-card border border-line bg-surface">
+      <dl className="m-0 flex flex-col">
+        {rows.map(([label, value, note]) => (
+          <div key={label} className="flex flex-col gap-0.5 border-t border-divider px-4 py-3 first:border-t-0">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <dt className="text-[13.5px] text-fg-2">{label}</dt>
+              <dd className="m-0 text-[13.5px] font-medium tabular-nums">{value}</dd>
+            </div>
+            {note ? <span className="text-[12.5px] text-muted">{note}</span> : null}
+          </div>
+        ))}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 border-t border-divider px-4 py-3">
+          <dt className="text-[14px] font-medium">Còn lại</dt>
+          <dd className="m-0 text-[18px] font-semibold tabular-nums">{balance.left === null ? '—' : days(balance.left)}</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}

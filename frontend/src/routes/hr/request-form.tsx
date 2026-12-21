@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  Box,
   Button,
   ErrorNotice,
   Field,
@@ -10,12 +11,13 @@ import {
   QueryState,
   Select,
   Textarea,
+  formatNumber,
   fromDatetimeLocal,
   todayInVietnam,
   useMutation,
   type UiError,
 } from '@vet/ui'
-import { REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestTypes } from '../../lib/hr-api'
+import { REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestPreview, useRequestTypes } from '../../lib/hr-api'
 import type { RequestType, RequestTypes } from '../../types/hr'
 import { Panel } from './table'
 
@@ -102,6 +104,18 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const halfDay = leave && kind?.max_days === 0.5
   const oneDay = leave && values.from !== '' && (halfDay || values.to === '' || values.to === values.from)
   const busy = fileRequest.busy || fileAdvance.busy
+  // What the request would count, asked of the server once its dates are chosen: only for the person's own requests.
+  const preview = (() => {
+    if (onBehalf || !kind || kind.is_overtime) return null
+    if (leave) {
+      if (!values.from) return null
+      const to = halfDay ? values.from : values.to || values.from
+      return { request_type: kind.name, start_at: `${values.from} 00:00:00`, end_at: `${to} 23:59:59`, session: halfDay ? values.session || 'Sáng' : oneDay ? values.session || 'Cả ngày' : 'Cả ngày' }
+    }
+    const start = fromDatetimeLocal(values.start)
+    const end = fromDatetimeLocal(values.end)
+    return start && end ? { request_type: kind.name, start_at: start, end_at: end, session: values.session, uses_annual_leave: values.annual ? 1 : 0 } : null
+  })()
 
   function problem(): string | null {
     if (!kind && !advance) return 'Chọn loại đơn.'
@@ -232,6 +246,8 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         </Field>
       ) : null}
 
+      <PreviewLine params={preview} />
+
       {chain.length ? (
         <Panel label="Người duyệt">
           <div className="flex flex-col gap-1 p-2">
@@ -253,6 +269,24 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         ) : null}
       </div>
     </form>
+  )
+}
+
+/** "Tính 1 công, trừ 1 ngày phép năm": what the server says the request would count if it were approved. */
+function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
+  const query = useRequestPreview(params)
+  const data = query.data
+  if (!params || query.loading || !data?.employee || data.cong === undefined) return null
+  const cong = data.cong
+  const leaveDays = data.leave_days ?? 0
+  const text =
+    cong === 0 && leaveDays === 0
+      ? 'Đơn này không cộng công và không trừ phép.'
+      : `Đơn này cộng ${formatNumber(cong)} công${leaveDays > 0 ? `, trừ ${formatNumber(leaveDays)} ngày ${(data.leave_type ?? 'phép năm').toLowerCase()}` : ''}.`
+  return (
+    <Box tone="info" role="status" aria-label="Xem trước">
+      {text}
+    </Box>
   )
 }
 

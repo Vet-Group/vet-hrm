@@ -2,9 +2,10 @@ import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
 import { HR_PATH, monthLabel, requestPath, spanText, useMyRequestsAndLeave, useMyWorkdayMonth, useMyWorkdays } from '../../lib/hr-api'
-import type { LeaveBalance, My2026Leave, MyRequestsAndLeave, MyWorkdays, WorkdayDay, WorkdayMonth } from '../../types/hr'
+import type { LeaveBalance, My2026Leave, MyRequestsAndLeave, MyWorkdays, WorkdayMonth } from '../../types/hr'
+import { DayRows } from './day-table'
 import { MyPayslips2026 } from './my-2026-pay'
-import { Empty, Panel, RequestStatus, TABLE, TD, TH } from './table'
+import { Empty, Panel, RequestStatus } from './table'
 
 const TABS = [
   { id: 'luong', label: 'Lương' },
@@ -25,7 +26,7 @@ export function HrMy2026() {
   const tab: TabId = TABS.find((entry) => entry.id === params.get('tab'))?.id ?? 'luong'
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader title="Dữ liệu 2026 của tôi" />
+      <PageHeader title="Lịch sử 2026" />
       <p className="m-0 max-w-[60ch] text-[13.5px] text-fg-2">Chỉ hiện dữ liệu của riêng bạn trong năm 2026.</p>
       <nav aria-label="Mục dữ liệu" className="flex gap-1 border-b border-divider">
         {TABS.map((entry) => (
@@ -121,56 +122,13 @@ function DayTable({ month }: { month: string }) {
       <QueryState query={query} rows={3}>
         {(data) =>
           data.days.length ? (
-            <div className="overflow-x-auto">
-              <table aria-label={`Công từng ngày ${monthLabel(month)}`} className={TABLE}>
-                <thead>
-                  <tr>
-                    <th className={TH}>Ngày</th>
-                    <th className={`${TH} text-right`}>Sáng</th>
-                    <th className={`${TH} text-right`}>Chiều</th>
-                    <th className={`${TH} text-right`}>Đơn từ</th>
-                    <th className={`${TH} text-right`}>Tính</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.days.map((day) => (
-                    <DayRow key={day.date ?? ''} day={day} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DayRows days={data.days} label={`Công từng ngày ${monthLabel(month)}`} />
           ) : (
             <Empty>{`Không có chi tiết từng ngày của ${monthLabel(month)}. ${ASK_HR}`}</Empty>
           )
         }
       </QueryState>
     </div>
-  )
-}
-
-const DAY_FLAG_LABEL: [keyof WorkdayDay, string][] = [
-  ['holiday', 'Ngày lễ'],
-  ['late', 'Đi trễ'],
-  ['early', 'Về sớm'],
-  ['forgot_out', 'Quên OUT'],
-  ['wrong_location', 'Sai vị trí'],
-  ['no_credit', 'Không tính công'],
-]
-
-function DayRow({ day }: { day: WorkdayDay }) {
-  const flags = DAY_FLAG_LABEL.filter(([key]) => day[key]).map(([, label]) => label)
-  const num = `${TD} text-right tabular-nums`
-  return (
-    <tr className="border-t border-divider">
-      <td className={TD}>
-        {day.date ? formatDate(day.date) : '—'}
-        {flags.length ? <span className="block text-[12.5px] text-muted">{flags.join(' · ')}</span> : null}
-      </td>
-      <td className={num}>{formatNumber(day.morning)}</td>
-      <td className={num}>{formatNumber(day.afternoon)}</td>
-      <td className={num}>{formatNumber(day.request_cong)}</td>
-      <td className={`${num} font-medium`}>{formatNumber(day.day_final)}</td>
-    </tr>
   )
 }
 

@@ -222,6 +222,22 @@ def _classify(punch: Punch, settings: Settings) -> tuple[date, float, str, str, 
 	return day, hour, session, kind, klass
 
 
+def check_of(moment: datetime, location_ok: bool, settings: Settings) -> tuple[str, str]:
+	"""The session and the verdict of one punch made at `moment`, as the engine reads it: "on_time", "late" (an arrival
+	after the time allowed), "early" (a leave before it) or "wrong_location". Only for what a person is told at once; the
+	day's công stays the engine's `compute`."""
+	_, _, session, kind, klass = _classify(Punch(moment, location_ok=location_ok), settings)
+	if klass == 0:
+		return session, "wrong_location"
+	return session, "on_time" if klass == 1 else ("early" if kind == OUT else "late")
+
+
+def way_of(moment: datetime, settings: Settings) -> str:
+	"""The way (in or out) the engine reads a punch made at `moment`: out for a leave, in for any other punch, so the label
+	of a punch never disagrees with the verdict `check_of` gives it."""
+	return OUT if _classify(Punch(moment, location_ok=True), settings)[3] == OUT else IN
+
+
 def _matrix(day: date, settings: Settings, key: tuple) -> ScoreRule | None:
 	rows = [
 		row
