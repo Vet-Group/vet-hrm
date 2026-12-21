@@ -123,6 +123,24 @@ SNAPSHOT = {
 		"4F_Công công tác CN (manual)",
 	),
 	# --- requests carry-over (end) ---
+	# --- attendance 2026 (begin) ---
+	"tbltibnVoxnSPTQR": (
+		"Check-ID",
+		"4M_Date - Ngày giờ tạo",
+		"1F_NV-ID",
+		"1F_User Lark 1 (auto)",
+		"4F_Check - IN - OUT",
+		"1F_Đúng vị trí = 1",
+		"1F_VT-Khoảng cách (m)",
+		"4M_Không tính công",
+	),
+	"tbls4r6jwuIDZnei": (
+		"NV-ID",
+		"4M_Year-Month",
+		"4F_Toàn bộ công được tính",
+		"4L_Lễ tết 1 (auto)",
+	),
+	# --- attendance 2026 (end) ---
 }
 
 

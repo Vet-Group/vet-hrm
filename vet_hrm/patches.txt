@@ -53,3 +53,6 @@ vet_hrm.patches.request_todos
 # --- payroll rehearsal (begin) ---
 vet_hrm.patches.payroll_rehearsal_setup
 # --- payroll rehearsal (end) ---
+# --- lark attendance 2026 (begin) ---
+vet_hrm.patches.lark_attendance_setup
+# --- lark attendance 2026 (end) ---

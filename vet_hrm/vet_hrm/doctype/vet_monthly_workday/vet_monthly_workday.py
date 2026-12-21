@@ -35,11 +35,15 @@ class VETMonthlyWorkday(Document):
 			)
 		if (flt(self.manual_extra) or self.override) and not (self.adjustment_reason or "").strip():
 			frappe.throw(_("A reason is required for HR's extra credit or total."))
-		self.month_total = engine.month_total(
-			self.day_total,
-			self.holiday_credit,
-			self.manual_extra,
-			self.override_total if self.override else None,
+		self.month_total = (
+			flt(self.lark_total, engine.PLACES)  # a month of the Base: its total, whatever the parts say
+			if self.lark == workday.LARK_COPY
+			else engine.month_total(
+				self.day_total,
+				self.holiday_credit,
+				self.manual_extra,
+				self.override_total if self.override else None,
+			)
 		)
 		# A confirmation is for the total the employee saw.
 		if before and before.month_total != self.month_total:

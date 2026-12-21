@@ -20,6 +20,11 @@ BLOCK = ("blocked", "unverified_checkins")
 TIMEZONE = "Asia/Ho_Chi_Minh"
 # Employee Checkin fields owned by the check-in module (its save guard sets them server-side).
 CHECKIN_SOURCE, CHECKIN_LOCATION_VALID = "custom_vet_source", "custom_vet_location_ok"
+# The Base's "no credit" tick of a punch imported from Lark (`vet_hrm.attendance.lark_2026`); empty on every other.
+CHECKIN_NO_CREDIT = "custom_vet_no_credit"
+# `VET Monthly Workday.lark`: "copy" is a month that is the Base's total, locked, with no day rows (no punches of it
+# are kept); "compare" is a month the engine computed, with the Base's total beside it for the difference report.
+LARK_COPY, LARK_COMPARE = "copy", "compare"
 
 
 def install() -> None:
@@ -208,7 +213,7 @@ def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
 			["time", "<", add_days(end, 1)],
 		],
 		# Fields the check-in guard sets on every check-in; a check-in without them does not count.
-		fields=["time", "creation", CHECKIN_SOURCE, CHECKIN_LOCATION_VALID],
+		fields=["time", "creation", CHECKIN_SOURCE, CHECKIN_LOCATION_VALID, CHECKIN_NO_CREDIT],
 		order_by="time asc, creation asc",
 	)
 	punches, unverified = [], 0
@@ -221,6 +226,7 @@ def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
 						"creation": r.creation,
 						"source": r.get(CHECKIN_SOURCE),
 						"location_valid": r.get(CHECKIN_LOCATION_VALID),
+						"no_credit": r.get(CHECKIN_NO_CREDIT),
 					}
 				)
 			)
@@ -280,7 +286,11 @@ def _recompute(month: str) -> dict:
 	start, end = calendar.month_bounds(month)
 	rules = settings()
 	counts = {"created": 0, "updated": 0, "unchanged": 0, "blocked": 0}
+	copied = set(frappe.get_all(DOCTYPE, filters={"month": month, "lark": LARK_COPY}, pluck="employee"))
 	for employee in _employees(start, end):
+		if employee.name in copied:  # the Base's total of the month: never computed here
+			counts["unchanged"] += 1
+			continue
 		try:
 			totals, days = _values(compute_for(employee, month, rules))
 		except BlockedMonth as blocked:

@@ -20,6 +20,8 @@
   "override_total",
   "adjustment_reason",
   "month_total",
+  "lark",
+  "lark_total",
   "employee_confirmed_on",
   "days_section",
   "days"
@@ -140,6 +142,24 @@
    "read_only": 1
   },
   {
+   "description": "copy: tổng công của Lark, không tính lại. compare: ERP tự tính, kèm tổng công của Lark để đối chiếu.",
+   "fieldname": "lark",
+   "fieldtype": "Select",
+   "label": "Nguồn Lark",
+   "options": "\ncopy\ncompare",
+   "permlevel": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "lark",
+   "fieldname": "lark_total",
+   "fieldtype": "Float",
+   "label": "Tổng công của Lark",
+   "permlevel": 1,
+   "precision": "3",
+   "read_only": 1
+  },
+  {
    "fieldname": "employee_confirmed_on",
    "fieldtype": "Datetime",
    "label": "Nhân viên xác nhận lúc",
@@ -159,7 +179,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-19 00:30:00.000000",
+ "modified": "2026-12-21 15:30:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET Monthly Workday",

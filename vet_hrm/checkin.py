@@ -79,10 +79,30 @@ FIELDS = {
 			"fieldname": "custom_vet_source",
 			"label": "Nguồn chấm công",
 			"fieldtype": "Select",
-			"options": "\nself\nhr\nimport",
+			"options": "\nself\nhr\nimport\nlark",
 			"read_only": 1,
 			"permlevel": 1,
 			"insert_after": "custom_vet_location_ok",
+		},
+		# Written only by the attendance import of the Lark Base (`vet_hrm.attendance.lark_2026`), straight to the table.
+		{
+			"fieldname": "custom_vet_no_credit",
+			"label": "Lark không tính công",
+			"fieldtype": "Check",
+			"read_only": 1,
+			"permlevel": 1,
+			"insert_after": "custom_vet_source",
+		},
+		{
+			"fieldname": "custom_lark_legacy_key",
+			"label": "Lark legacy key",
+			"fieldtype": "Data",
+			"read_only": 1,
+			"hidden": 1,
+			"no_copy": 1,
+			"search_index": 1,
+			"permlevel": 1,
+			"insert_after": "custom_vet_no_credit",
 		},
 	]
 }

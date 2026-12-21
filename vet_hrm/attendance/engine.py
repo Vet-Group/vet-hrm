@@ -87,9 +87,11 @@ class Punch:
 	no_credit: bool = False
 
 
-# Who recorded a check-in (set server-side by the check-in guard): the person, HR, or an import. Anything else, or
-# nothing, blocks calculation for HR review.
-SOURCES = frozenset({"self", "hr", "import"})
+# Who recorded a check-in (set server-side by the check-in guard): the person, HR, an import, or the Lark Base's
+# attendance of 2026 (`vet_hrm.attendance.lark_2026`). Anything else, or nothing, blocks calculation for HR review.
+SOURCES = frozenset({"self", "hr", "import", "lark"})
+# The sources whose punches earn credit: the person's own, and the Base's, which kept the 2026 rules.
+CREDITED = frozenset({"self", "lark"})
 
 
 class UnverifiedCheckin(ValueError):
@@ -99,14 +101,15 @@ class UnverifiedCheckin(ValueError):
 def punch_from(row) -> Punch:
 	"""A stored check-in as a punch; unverified provenance blocks the calculation instead of becoming absence.
 	The location verdict is the check-in guard's; it is never derived from coordinates here. Only a check-in the
-	employee made themselves counts; a punch of HR or of an import is kept but earns nothing."""
+	employee made themselves, or the Base's own, counts; a punch of HR or of an import is kept but earns nothing, and
+	so does one the Base ticked "no credit" (`no_credit`)."""
 	if row.get("source") not in SOURCES or row.get("location_valid") not in (0, 1):
 		raise UnverifiedCheckin("Unverified check-in provenance or location; HR review is required.")
 	return Punch(
 		row["time"],
 		row.get("creation") or 0,
 		location_ok=bool(row["location_valid"]),
-		no_credit=row["source"] != "self",
+		no_credit=row["source"] not in CREDITED or bool(row.get("no_credit")),
 	)
 
 
