@@ -7,8 +7,8 @@ of the allocation: hrms allows one submitted adjustment per allocation, and in t
 recomputes it on every run: it counts the approved requests that start inside the allocation period and, when the days
 differ from the adjustment it made, cancels that adjustment and submits a new one, so a withdrawn or rejected request
 gives its quarter day back and a second run changes nothing. An adjustment HR made is never touched. The days stop at
-the balance left at the end of the period (a Reduce below zero is refused by hrms and would be a silent debt): the
-allocation is then listed.
+the balance left at the end of the period, on purpose: the deduction never makes the year-end balance negative on its
+own (hrms checks only the balance of the posting date). The allocation is then listed.
 
     bench --site <site> execute vet_hrm.late_early_leave.report --kwargs '{"year": 2026}'
 
@@ -50,6 +50,8 @@ def days(employee: str, from_date, to_date) -> float:
 def within_balance(employee: str, leave_type: str, to_date, wanted: float, given_back: float = 0) -> float:
 	"""`wanted` days, at most the balance on `to_date` once the days of the adjustment about to be replaced
 	(`given_back`) are counted back in; never below 0."""
+	if not wanted:
+		return 0.0
 	balance = flt(get_leave_balance_on(employee, leave_type, getdate(to_date))) + flt(given_back)
 	return round(max(min(wanted, balance), 0), lark_map.DAY_PRECISION)
 
@@ -62,6 +64,10 @@ def report(year: int) -> dict:
 		{
 			"leave_type": R.ANNUAL_LEAVE,
 			"docstatus": 1,
+			"custom_lark_legacy_key": [
+				"is",
+				"set",
+			],  # the allocations of the Lark import: the ones it recomputes
 			"from_date": ["<=", f"{year}-12-31"],
 			"to_date": [">=", f"{year}-01-01"],
 		},
@@ -74,9 +80,9 @@ def report(year: int) -> dict:
 		adjustments = frappe.get_all(
 			"Leave Adjustment",
 			{"leave_allocation": allocation.name, "docstatus": 1},
-			["leaves_to_adjust", "adjustment_type", "reason_for_adjustment"],
+			["leaves_to_adjust", "adjustment_type", "reason_for_adjustment", "amended_from"],
 		)
-		if any(a.reason_for_adjustment != REASON for a in adjustments):
+		if any(a.amended_from or a.reason_for_adjustment != REASON for a in adjustments):
 			if count:
 				other.append(
 					allocation.employee

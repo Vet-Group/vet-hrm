@@ -718,13 +718,15 @@ def leave(ctx: frappe._dict) -> None:
 				frappe.get_all(
 					"Leave Adjustment",
 					{"leave_allocation": allocation.name, "docstatus": 1},
-					["name", "leaves_to_adjust", "adjustment_type", "reason_for_adjustment"],
+					["name", "leaves_to_adjust", "adjustment_type", "reason_for_adjustment", "amended_from"],
 				)
 				if allocation
 				else []
 			)
+			# An amendment copies the reason of the adjustment it amends: only HR amends, the import cancels and replaces.
 			if any(
-				(a.adjustment_type, a.reason_for_adjustment)
+				a.amended_from
+				or (a.adjustment_type, a.reason_for_adjustment)
 				not in (("Reduce", USED_REASON), ("Reduce", LE.REASON))
 				for a in adjustments
 			):
