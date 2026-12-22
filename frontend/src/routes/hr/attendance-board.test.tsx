@@ -24,7 +24,6 @@ const person = (employee: string, name: string, extra: Partial<BoardPerson> = {}
   employee_name: name,
   locked: false,
   blocked: false,
-  unverified_checkins: 0,
   from_base: false,
   totals,
   days: { '4': ['late'], '5': ['missing', 'wrong_location'], '6': ['leave'] },
@@ -82,9 +81,8 @@ describe('the counts', () => {
     expect(screen.getByRole('heading', { name: 'Việc cần xử lý (3)' })).toBeTruthy()
     expect(within(screen.getByRole('region', { name: 'Danh sách việc cần xử lý' })).getAllByRole('listitem')).toHaveLength(3)
     expect(screen.getByRole('heading', { name: 'Công từng người (2)' })).toBeTruthy()
-    const summary = within(screen.getByRole('list', { name: 'Tóm tắt' }))
-    expect(summary.getByText('Số người: 2')).toBeTruthy()
-    expect(summary.getByText('Việc cần xử lý: 3')).toBeTruthy()
+    expect(screen.queryByText(/Số người/)).toBeNull()
+    expect(screen.getByText('Chưa khoá')).toBeTruthy()
     const grid = within(screen.getByRole('table'))
     expect(grid.getAllByRole('row')).toHaveLength(1 + 2)
     expect(within(screen.getByRole('list', { name: 'Công từng người' })).getAllByRole('listitem')).toHaveLength(2)

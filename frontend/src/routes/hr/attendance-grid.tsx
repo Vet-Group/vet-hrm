@@ -44,7 +44,7 @@ export function Legend() {
 function StateBadges({ person }: { person: BoardPerson }) {
   return (
   <>
-    {person.blocked ? <Badge tone="danger">{`${person.unverified_checkins} lần chưa xác thực`}</Badge> : null}
+    {person.blocked ? <Badge tone="danger">Chưa xác thực</Badge> : null}
     {person.from_base ? <Badge tone="neutral">Số của Lark</Badge> : null}
   </>
   )

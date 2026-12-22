@@ -114,8 +114,6 @@ export interface MyRequestRow {
 export interface MyRequests {
   /** false: the login is not bound to an Employee, so there is nothing to list or file. */
   employee: boolean
-  /** Days of annual leave left today; null when not set up. */
-  annual_leave: number | null
   rows: MyRequestRow[]
 }
 
@@ -175,7 +173,6 @@ export interface RequestDetail {
   employee: string | null
   employee_name: string
   status: string
-  creation: string
   history: RequestEvent[]
   mine: boolean
   can_decide: boolean
@@ -202,7 +199,7 @@ export interface RequestDetail {
   overtime?: { day: number; night: number } | null
   /** Designer overtime only. */
   items?: DesignItem[] | null
-  /** For who decides: the request asks more annual leave than is left (the balance the portal shows). */
+  /** For who decides: the request asks more annual leave than is left (the balance the portal shows; null: not opened yet). */
   over_balance?: { balance: number | null; asked: number } | null
 }
 
@@ -226,7 +223,6 @@ export interface WorkdayMonth {
   locked: boolean
   blocked: boolean
   unverified_checkins: number
-  has_days: boolean
 }
 
 export interface MyWorkdays {
@@ -265,16 +261,6 @@ export interface LeaveBalance {
   remaining: number
 }
 
-export interface My2026Request {
-  name: string
-  label: string
-  session: string | null
-  start: string
-  end: string | null
-  status: string
-  waiting_on: string | null
-}
-
 export interface My2026Leave {
   leave_type: string
   from_date: string | null
@@ -284,11 +270,10 @@ export interface My2026Leave {
   status: string
 }
 
-export interface MyRequestsAndLeave {
+/** The leave of 2026 posted without a request. */
+export interface MyDirectLeaves {
   employee: boolean
   year: number
-  balances: LeaveBalance[]
-  requests: My2026Request[]
   leaves: My2026Leave[]
 }
 
@@ -379,7 +364,6 @@ export interface PortalHome {
   now: string
   checkin?: PortalCheckin
   cards?: {
-    punches: number
     /** `total` null: the month has no record yet. */
     workdays: { month: string; total: number | null }
     leave_left: number | null
@@ -447,6 +431,8 @@ export interface MyLeave {
   employee: boolean
   balance: MyLeaveBalance | null
   ledger: MyLeaveEntry[]
+  /** The other leave types allocated today. */
+  others: LeaveBalance[]
 }
 
 export interface RequestPreview {

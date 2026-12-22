@@ -91,15 +91,6 @@ def _target_employee(employee: str | None) -> str:
 	return own
 
 
-def _annual_leave(employee: str) -> float | None:
-	"""Days of annual leave left today, as hrms counts them; None when the type is not set up."""
-	if not frappe.db.exists("Leave Type", R.ANNUAL_LEAVE):
-		return None
-	from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
-
-	return flt(get_leave_balance_on(employee, R.ANNUAL_LEAVE, nowdate()), 2)
-
-
 def annual_opened(employee: str) -> bool:
 	"""Whether ERP holds an annual leave allocation of the employee that covers today. Without one the balance is not 0 days:
 	it is not opened yet, and every screen says so the same way."""
@@ -118,6 +109,23 @@ def annual_opened(employee: str) -> bool:
 	)
 
 
+def leave_figures(employee: str) -> dict:
+	"""hrms's own figures of each leave type allocated today (the ones of its leave form), by leave type."""
+	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
+
+	return (get_leave_details(employee, nowdate()) or {}).get("leave_allocation") or {}
+
+
+def annual_left(employee: str, figures: dict | None = None) -> float | None:
+	"""Days of annual leave left, the one figure of the home card, the leave screen and the warning of who decides: what
+	hrms leaves after the days expired and all posted leave of the year, the days to come included. Leave that waits for
+	a decision is not taken off. None while ERP has no allocation of the year (`annual_opened`)."""
+	if not annual_opened(employee):
+		return None
+	figures = leave_figures(employee) if figures is None else figures
+	return flt(figures.get(R.ANNUAL_LEAVE, {}).get("remaining_leaves"), 2)
+
+
 def _health_types() -> set[str]:
 	return set(frappe.get_all("VET Request Type", filters={"is_health": 1}, pluck="name"))
 
@@ -126,27 +134,27 @@ def _health_types() -> set[str]:
 
 
 @frappe.whitelist(methods=["GET"])
-def my_requests(limit: int = 100, status: str | None = None) -> dict:
-	"""The session user's own requests and advances, newest first (those of one status when `status` is given, chosen
-	before the limit), and the annual leave left. No amount."""
+def my_requests(status: str | None = None) -> dict:
+	"""All the session user's own requests and advances, newest first (those of one status when `status` is given). No
+	amount."""
 	employee = _own_employee()
 	if not employee:
-		return {"employee": False, "annual_leave": None, "rows": []}
-	limit = max(1, min(cint(limit) or 100, MAX_ROWS))
+		return {"employee": False, "rows": []}
+	# shortcut: no limit, one person files some dozens a year; page it when a list passes a thousand rows.
 	filters = {"employee": employee, **({"status": status} if status else {})}
 	requests = frappe.get_list(
 		REQUEST,
 		filters=filters,
 		fields=list(MY_REQUEST_FIELDS),
 		order_by="creation desc",
-		limit_page_length=limit,
+		limit_page_length=0,
 	)
 	advances = frappe.get_list(
 		ADVANCE,
 		filters=filters,
 		fields=list(MY_ADVANCE_FIELDS),
 		order_by="creation desc",
-		limit_page_length=limit,
+		limit_page_length=0,
 	)
 	rows = [
 		{
@@ -178,11 +186,7 @@ def my_requests(limit: int = 100, status: str | None = None) -> dict:
 		for row in advances
 	]
 	rows.sort(key=lambda row: row["creation"], reverse=True)
-	return {
-		"employee": True,
-		"annual_leave": _annual_leave(employee) if annual_opened(employee) else None,
-		"rows": rows[:limit],
-	}
+	return {"employee": True, "rows": rows}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -453,7 +457,6 @@ def request_detail(name: str) -> dict:
 		"employee": doc.employee if hr else None,
 		"employee_name": doc.employee_name,
 		"status": doc.status,
-		"creation": doc.creation,
 		"history": _history(doc),
 		"mine": own,
 		# An advance is decided in the Desk, where its deciders read the amount; the screens never show it.
@@ -504,7 +507,7 @@ def _overtime(doc) -> dict | None:
 
 def _over_balance(doc) -> dict | None:
 	"""{"balance", "asked"} when a pending request takes more annual leave than the employee has left (the Base warns the
-	approver and does not block), else None."""
+	approver and does not block), else None. A balance of None is not opened yet: nothing to take from, so it warns too."""
 	if doc.status != R.PENDING or not doc.uses_annual_leave:
 		return None
 	if doc.leave_application:
@@ -516,7 +519,7 @@ def _over_balance(doc) -> dict | None:
 	else:
 		return None
 	balance = _balance_for_decider(doc.employee)
-	return {"balance": balance, "asked": asked} if R.over_balance(balance, asked) else None
+	return {"balance": balance, "asked": asked} if R.over_balance(balance or 0.0, asked) else None
 
 
 def _balance_for_decider(employee: str) -> float | None:
@@ -527,7 +530,7 @@ def _balance_for_decider(employee: str) -> float | None:
 	user = frappe.session.user
 	frappe.set_user("Administrator")
 	try:
-		return _annual_leave(employee)
+		return annual_left(employee)
 	finally:
 		frappe.set_user(user)
 
