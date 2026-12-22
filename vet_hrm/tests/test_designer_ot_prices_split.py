@@ -14,8 +14,10 @@ class TestDesignerOTPricesSplit(IntegrationTestCase):
 		# The DDL of the patch commits, so the rows are removed by hand.
 		for doctype in (PRICE, RATE):
 			frappe.db.delete(doctype, {"name": ["in", (KEPT, MOVED, UNPRICED)]})
+		frappe.client_cache.delete_value(patch.COLUMNS_KEY)
 		if frappe.db.has_column(RATE, "unit_price"):
 			frappe.db.sql_ddl(f"alter table `tab{RATE}` drop column `unit_price`")
+			frappe.client_cache.delete_value(patch.COLUMNS_KEY)
 		frappe.db.commit()
 		super().tearDown()
 
@@ -29,6 +31,7 @@ class TestDesignerOTPricesSplit(IntegrationTestCase):
 		for item in (KEPT, MOVED, UNPRICED):
 			frappe.get_doc({"doctype": RATE, "item": item}).insert(ignore_permissions=True)
 		frappe.db.sql_ddl(f"alter table `tab{RATE}` add column `unit_price` decimal(21,9) default null")
+		frappe.client_cache.delete_value(patch.COLUMNS_KEY)
 		frappe.db.sql(f"update `tab{RATE}` set unit_price = 1234 where name = %s", MOVED)
 		frappe.db.sql(f"update `tab{RATE}` set unit_price = 99 where name = %s", KEPT)
 		frappe.get_doc({"doctype": PRICE, "item": KEPT, "unit_price": 55}).insert(ignore_permissions=True)

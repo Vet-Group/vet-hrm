@@ -22,14 +22,15 @@ def check_save(doc) -> None:
 			frappe.throw(_("Only a designer overtime request has items."))
 		return
 	problem = design_overtime.items_problem(items)
+	before = doc.get_doc_before_save()
+	sent = before is not None and before.status != R.DRAFT
 	if problem == "empty":
 		frappe.throw(_("Add at least one item to a designer overtime request."))
-	if problem == "quantity":
+	if problem == "quantity" and not sent:  # a request sent before the ceiling keeps its quantities
 		frappe.throw(_("The quantity of an item is between 1 and {0}.").format(design_overtime.MAX_QUANTITY))
 	if problem == "duplicate":
 		frappe.throw(_("An item is listed once: add its quantities together."))
-	before = doc.get_doc_before_save()
-	if before is not None and before.status != R.DRAFT:
+	if sent:
 		if _items(before) != items:
 			frappe.throw(_("The items cannot change after the request was sent."))
 	elif frappe.db.exists(RATE, {"name": ["in", [item for item, _quantity in items]], "disabled": 1}):

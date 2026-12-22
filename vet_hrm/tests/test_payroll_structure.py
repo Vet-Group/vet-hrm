@@ -529,6 +529,11 @@ class TestPayrollStructure(IntegrationTestCase):
 				"company": COMPANY,
 				"status": "Active",
 				"custom_vn_dependants": dependants,
+				# The slip carries the number of the dated rows (`dependants_run.refuse_wrong_dependants`).
+				"custom_vn_dependant_details": [
+					{"full_name": f"Payroll Test Dependant {n}", "registered_from": date(2026, 1, 1)}
+					for n in range(dependants)
+				],
 			}
 		).insert(ignore_permissions=True)
 		ssa = fake.assignment(rng)
