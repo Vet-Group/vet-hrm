@@ -564,7 +564,7 @@ a step the requester alone could decide (the only board member, the only HR user
 A record that was decided (approved or rejected) is cancelled, never deleted.
 The next deciders and the requester receive Frappe bell notices without amounts or reasons. Department approvers
 come from table 53 and HR's reviewed list: `set_department_approvers(path, apply=0)` previews a local JSON mapping of
-Department names to ordered user lists; `apply=1` saves it. A Saturday is a half workday and
+Department names to ordered user lists; `apply=1` saves it. From 2026-11-01 a Saturday is a half workday and
 its afternoon is off: a paid leave may span Saturdays but is never a whole Saturday alone, and a Saturday half day is
 the morning. hrms deducts a whole day for every Saturday of a range except the one named as the half day, so name one
 as the half day (hrms keeps one half day per leave: each further Saturday of a range deducts a whole day).
@@ -622,7 +622,7 @@ reverses) and submits a new one; a recalled, deleted, rejected or otherwise canc
 record whose Leave Application hrms refuses is skipped whole and listed: `insufficient_balance` (a Leave Type that may
 not go negative) or `leave_refused` (for example an afternoon half day on a Saturday, a half day that falls before January 1, or an
 overlap; HR files it in ERP). A Lark half-day, short or long leave whose "use annual leave" cell is No is leave without pay: it is carried as the
-unpaid leave type and Leave Type, never deducted from annual leave. A full-day leave takes the first Saturday of its range as its morning half day. Late arrival and
+unpaid leave type and Leave Type, never deducted from annual leave. A full-day leave takes the first Saturday of its range from 2026-11-01 on as its morning half day; a leave longer than its type covers is carried as Lark approved it. Late arrival and
 early leave using annual leave are carried as requests; the Lark import deducts 0.25 day for each (see
 `late_early_leave`), carried ones included. `overlaps_native_leave` lists carried records that overlap another Leave
 Application. An apply that fails with an unexpected error part way writes nothing.

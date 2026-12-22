@@ -10,7 +10,7 @@ from vet_hrm.requests import rules as R
 
 
 def work_saturdays(employee: str, leave_type: str, start, end) -> list:
-	"""The Saturdays of a leave range that hrms deducts: not the public holidays of the employee (a Leave Type that
+	"""The half-workday Saturdays of a leave range that hrms deducts: not the public holidays of the employee (a Leave Type that
 	counts holidays deducts them all), none for leave without pay (it counts no day)."""
 	if frappe.db.get_value("Leave Type", leave_type, "is_lwp"):
 		return []
@@ -22,7 +22,7 @@ def work_saturdays(employee: str, leave_type: str, start, end) -> list:
 
 @save_guard
 def saturday_half_day(doc, method=None):
-	"""A Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a
+	"""From 2026-11-01 a Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a
 	whole Saturday alone (hrms would deduct a whole day for it), and a Saturday half day is the morning. hrms deducts
 	a whole day for every other Saturday of a range: name one as the half day to take half of it."""
 	if not (doc.leave_type and doc.from_date and doc.to_date):
@@ -45,6 +45,13 @@ def saturday_half_day(doc, method=None):
 		)
 
 
+def _is_carried(doc) -> bool:
+	"""Whether the Lark carry-over is saving this leave (only it holds the token)."""
+	from vet_hrm.requests.approval import _CARRY_TOKEN, CARRY_FLAG  # approval reaches this module on import
+
+	return doc.flags.get(CARRY_FLAG) is _CARRY_TOKEN
+
+
 def leave_kind(doc):
 	label = doc.custom_request_type
 	if not label:
@@ -57,8 +64,12 @@ def leave_kind(doc):
 	):
 		frappe.throw(_("The request type does not match this Leave Type."))
 	# The type decides the approval chain, so a leave longer than its type covers would skip steps, and so would one
-	# long leave filed as several short ones back to back.
-	if kind.name in R.MAX_LEAVE_DAYS and R.too_long(kind.name, days := _run_days(doc)):
+	# long leave filed as several short ones back to back. A leave carried from Lark was approved there as it is.
+	if (
+		not _is_carried(doc)
+		and kind.name in R.MAX_LEAVE_DAYS
+		and R.too_long(kind.name, days := _run_days(doc))
+	):
 		frappe.throw(
 			_(
 				"{0} covers at most {1} leave days; this leave and the leave next to it count {2}. Choose the longer "
@@ -178,7 +189,8 @@ def approved_leave(doc, method=None):
 				"This leave needs approval for its current employee, type, dates and duration before submission."
 			)
 		)
-	# Day level on purpose (stricter than sessions): a carried half day still blocks a native half day on that date.
+	# Day level on purpose (stricter than sessions): a carried half day still blocks a native half day on that date. Two
+	# carried half days of one date, a morning and an afternoon, are both what Lark approved.
 	leave_kinds = set(
 		frappe.get_all("VET Request Type", filters={"target_doctype": R.LEAVE_APPLICATION}, pluck="name")
 	)
@@ -191,8 +203,16 @@ def approved_leave(doc, method=None):
 			"start_at": ["<=", f"{doc.to_date} 23:59:59"],
 			"end_at": [">=", f"{doc.from_date} 00:00:00"],
 		},
-		fields=["name", "request_type", "uses_annual_leave"],
+		fields=["name", "request_type", "uses_annual_leave", "session", "start_at", "end_at"],
 	):
+		if (
+			_is_carried(doc)
+			and doc.half_day
+			and {doc.custom_session, carried.session} == {R.MORNING, R.AFTERNOON}
+			# Both are that one day: a range beside a half day of another date still takes the day twice.
+			and len({getdate(d) for d in (doc.from_date, doc.to_date, carried.start_at, carried.end_at)}) == 1
+		):
+			continue
 		if carried.name != approval and (carried.uses_annual_leave or carried.request_type in leave_kinds):
 			frappe.throw(
 				_("{0} already carries leave from Lark on these days.").format(carried.name),

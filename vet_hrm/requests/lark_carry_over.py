@@ -14,14 +14,14 @@ its start, no dates) is skipped and listed under `skipped` with its Lark record 
 ERP opens with the closing 2026 leave balance, so the Base deducted none of this leave and ERP deducts it once. A
 carried request of a leave type gets its own Leave Application (from the first day of 2027, same Leave Type, end and
 half day), linked to the carried request as its approval and submitted, so the hrms Leave Ledger deducts it. A
-Saturday is a half workday: a full-day leave takes the first Saturday of its range as the half day of its morning (hrms
-holds one half day per leave, so each further Saturday of a range deducts a whole day). When the Lark dates or type
-change, that Leave Application is cancelled (its ledger entry reverses) and a new one is submitted. The same Lark record
+Saturday is a half workday from 2026-11-01 (a whole one before): a full-day leave takes the first such Saturday of its
+range as the half day of its morning (hrms holds one half day per leave, so each further one deducts a whole day, and
+`leave_ledger` gives half of it back). When the Lark dates or type change, or the leave was made under another day rule, that Leave Application is cancelled (its ledger entry reverses) and a new one is submitted. The same Lark record
 recalled, deleted, rejected or moved wholly before 2027 cancels the Leave Application and the carried request; a carried
 request whose record is not in the dump at all is left as it is and listed under `missing_from_dump`, so a short or
 older dump never cancels leave. A record whose Leave Application hrms refuses is skipped whole: `insufficient_balance`
 for a Leave Type that may not go negative, `leave_refused` for any other refusal (an afternoon half day on a Saturday,
-a half day that falls before 2027, an overlap, a type too short for its days), listed for HR. The carried records that
+a half day that falls before 2027, an overlap), listed for HR. The carried records that
 overlap another Leave Application are listed in `overlaps_native_leave`.
 
 A Lark half-day, short or long leave request whose "use annual leave" cell is No is leave without pay: it is carried
@@ -54,6 +54,7 @@ from hrms.hr.doctype.leave_application.leave_application import InsufficientLeav
 
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map
+from vet_hrm.attendance.lark_attendance_map import employee_key
 from vet_hrm.lark_import import LEAVE_USED_SETTING, USED_REASON, quiet
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.approval import _CARRY_TOKEN, _DECISION_TOKEN, CARRY_FLAG, DECISION_FLAG, REQUEST
@@ -106,7 +107,7 @@ def _run(dump_dir, report_path, apply, confirm, since, all_states) -> dict:
 	all_states = bool(cint(all_states))
 	records = lark_map.load_dump(dump_dir)["tables"][F.REQUESTS]
 	types = set(frappe.get_all("VET Request Type", pluck="name"))
-	employees = dict(frappe.get_all("Employee", fields=["employee_number", "name"], as_list=True))
+	employees = _employees()
 	existing = frappe.get_all(
 		REQUEST,
 		filters={"lark_legacy_key": ["is", "set"]},
@@ -166,6 +167,19 @@ def _run(dump_dir, report_path, apply, confirm, since, all_states) -> dict:
 	return report
 
 
+def _code(number: str | None):
+	"""A staff code as the attendance import compares it: the Base writes one person as "VET53" and as "VET053"."""
+	return employee_key(number) or number
+
+
+def _employees() -> dict:
+	"""Staff code -> Employee; a code two employees share is left out, so its requests are listed for HR."""
+	names = {}
+	for number, name in frappe.get_all("Employee", fields=["employee_number", "name"], as_list=True):
+		names.setdefault(_code(number), []).append(name)
+	return {code: found[0] for code, found in names.items() if code and len(found) == 1}
+
+
 def _carry(record, first, all_states, types, employees, carried, counts, skipped, overlaps, adjusted) -> None:
 	row = R.lark_request(record)
 	key = row["lark_legacy_key"]
@@ -189,14 +203,14 @@ def _carry(record, first, all_states, types, employees, carried, counts, skipped
 			"unknown_type"
 			if row["request_type"] not in types
 			else "unknown_employee"
-			if row["employee_number"] not in employees
+			if _code(row["employee_number"]) not in employees
 			else None
 		)
 		if reason:
 			skipped.setdefault(reason, []).append(record["record_id"])
 			return
 		values = {key_: row[key_] for key_ in CARRIED if key_ != "employee"} | {
-			"employee": employees[row["employee_number"]],
+			"employee": employees[_code(row["employee_number"])],
 			"status": status,
 			"lark_request_no": row["lark_request_no"],
 			"lark_legacy_key": key,
@@ -221,7 +235,7 @@ def _carry(record, first, all_states, types, employees, carried, counts, skipped
 		if is_leave and _adjusted(adjusted, values, first):
 			skipped.setdefault("used_days_adjusted", []).append(record["record_id"])
 			return
-		if existing is not None and _same(existing, values) and (not is_leave or _submitted(own_leave)):
+		if existing is not None and _same(existing, values) and (not is_leave or _posted(existing, first)):
 			counts["unchanged"] += 1
 			return
 		if existing is not None:
@@ -250,9 +264,8 @@ def _adjusted(adjusted: list, values: dict, first) -> bool:
 	)
 
 
-def _submit_leave(doc, first) -> None:
-	"""The Leave Application of a carried leave: its days from `first` on, submitted with the carried request as its
-	approval (the submit guard finds it by fingerprint)."""
+def _leave_values(doc, first) -> dict:
+	"""What the Leave Application of a carried leave holds: its days from `first` on."""
 	kind = frappe.get_cached_doc("VET Request Type", doc.request_type)
 	lark_start, end = getdate(doc.start_at), getdate(doc.end_at)
 	start = max(lark_start, first)  # days before the month were deducted in the Base
@@ -264,24 +277,46 @@ def _submit_leave(doc, first) -> None:
 		session, half_date = doc.session, start
 	elif saturdays := work_saturdays(doc.employee, kind.leave_type, start, end):
 		session, half_date = R.MORNING, saturdays[0]  # a Saturday is a half workday
+	return {
+		"employee": doc.employee,
+		"leave_type": kind.leave_type,
+		"custom_request_type": kind.name,
+		"from_date": start,
+		"to_date": end,
+		"half_day": int(bool(half_date)),
+		"half_day_date": half_date,
+		"custom_session": session,
+	}
+
+
+def _submit_leave(doc, first) -> None:
+	"""The Leave Application of a carried leave, submitted with the carried request as its approval (the submit guard
+	finds it by fingerprint)."""
 	leave = frappe.get_doc(
-		{
+		_leave_values(doc, first)
+		| {
 			"doctype": R.LEAVE_APPLICATION,
-			"employee": doc.employee,
 			"company": frappe.db.get_value("Employee", doc.employee, "company"),
-			"leave_type": kind.leave_type,
-			"custom_request_type": kind.name,
-			"from_date": start,
-			"to_date": end,
-			"half_day": int(bool(half_date)),
-			"half_day_date": half_date,
-			"custom_session": session,
 			"status": "Approved",
 			"follow_via_email": 0,
 		}
-	).insert(ignore_permissions=True)
+	)
+	leave.flags[CARRY_FLAG] = _CARRY_TOKEN
+	leave.insert(ignore_permissions=True)
 	_save(doc, {"leave_application": leave.name, "leave_fingerprint": leave_fingerprint(leave)})
 	leave.submit()
+
+
+def _posted(doc, first) -> bool:
+	"""Whether the leave of a carried request is submitted with the days this run would give it: one made under an older
+	rule is made again."""
+	if not _submitted(doc.leave_application):
+		return False
+	wanted = _leave_values(doc, first)
+	made = frappe.db.get_value(R.LEAVE_APPLICATION, doc.leave_application, list(wanted), as_dict=True)
+	if getdate(made.from_date) < first:
+		return True  # made with an earlier `since`: making it again would give back the days before `first`
+	return all(str(made[key] or "") == str(value or "") for key, value in wanted.items())
 
 
 def _submitted(leave: str | None) -> bool:
