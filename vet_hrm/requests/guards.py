@@ -7,7 +7,6 @@ from hrms.utils.holiday_list import get_holiday_dates_between_range
 from vet_erp.contract.guards import locked_read, save_guard
 
 from vet_hrm.requests import rules as R
-from vet_hrm.requests.approval import _CARRY_TOKEN, CARRY_FLAG
 
 
 def work_saturdays(employee: str, leave_type: str, start, end) -> list:
@@ -48,6 +47,8 @@ def saturday_half_day(doc, method=None):
 
 def _is_carried(doc) -> bool:
 	"""Whether the Lark carry-over is saving this leave (only it holds the token)."""
+	from vet_hrm.requests.approval import _CARRY_TOKEN, CARRY_FLAG  # approval reaches this module on import
+
 	return doc.flags.get(CARRY_FLAG) is _CARRY_TOKEN
 
 
