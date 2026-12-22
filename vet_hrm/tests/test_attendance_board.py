@@ -1,0 +1,226 @@
+"""The attendance board on the test site: who may read and who may write, that its queue and totals count what its rows
+show, that HR's edits keep their history and a locked month is read-only. Made-up people; each record is written as the
+engine writes it (the calculation flag) and the requests of a person are stubbed."""
+
+from datetime import date
+from unittest.mock import patch
+
+import frappe
+
+from vet_hrm.attendance import board, workday
+from vet_hrm.requests import rules
+from vet_hrm.tests import fake_requests as fake
+from vet_hrm.tests.test_requests import BOARD, REQUESTER, RequestsCase
+
+MONTH = "2027-01"
+# HR people who are not an Employee: a user who is one is narrowed by the User Permission of their own Employee.
+MANAGER_USER = "board-manager@example.test"
+HR_USER = "board-hr@example.test"
+
+
+def day(number: int, **values) -> dict:
+	return {"date": date(2027, 1, number), "day_cap": 1.0, **values}
+
+
+class TestAttendanceBoard(RequestsCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		workday.install()
+		fake.make_user(MANAGER_USER, "HR Manager")
+		fake.make_user(HR_USER, "HR User")
+		cls.late, cls.missing, cls.clean = cls.requester, cls.other, cls.hr
+
+	def setUp(self):
+		super().setUp()
+		self.by_date = {}
+		stub = patch.object(board, "month_requests", lambda employee, month: self.by_date.get(employee, []))
+		stub.start()
+		self.addCleanup(stub.stop)
+		with_requests = patch.object(board, "_with_requests", lambda month: set(self.by_date))
+		with_requests.start()
+		self.addCleanup(with_requests.stop)
+		self.record(
+			self.late,
+			[day(4, late=1, day_final=0.5, punch_total=0.5, morning=0.5), day(5, early=1, day_final=0.5)],
+			punch_total=1.0,
+			day_total=1.0,
+		)
+		self.record(
+			self.missing,
+			[day(4, forgot_out=1), day(5, wrong_location=1), day(6, forgot_out=1, wrong_location=1)],
+		)
+		self.record(self.clean, [day(4, day_final=1.0, punch_total=1.0)], punch_total=1.0, day_total=1.0)
+
+	def record(self, employee: str, days: list[dict], **values):
+		doc = frappe.get_doc(
+			{
+				"doctype": workday.DOCTYPE,
+				"employee": employee,
+				"month": MONTH,
+				"days": days,
+				**dict.fromkeys(workday.TOTALS, 0.0),
+				**values,
+			}
+		)
+		doc.flags.workday_calculation = True
+		return doc.insert(ignore_permissions=True)
+
+	def as_user(self, user: str, method, *args, **kwargs):
+		frappe.set_user(user)
+		try:
+			return method(*args, **kwargs)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_queue_has_a_row_for_each_person_day_and_pending_request(self):
+		pending = self.request(REQUESTER, start_at="2027-01-11 07:30:00", end_at="2027-01-11 11:30:00")
+		frappe.db.set_value(pending.doctype, pending.name, "status", rules.PENDING)
+		answer = self.as_user(HR_USER, board.board, MONTH)
+		mine = {self.late, self.missing, self.clean}
+		self.assertTrue(mine <= {p["employee"] for p in answer["people"]})
+		queue = [row for row in answer["queue"] if row["employee"] in mine]
+		self.assertEqual(
+			[(row["kind"], row["date"]) for row in queue if row["employee"] == self.missing],
+			[("day", "2027-01-04"), ("day", "2027-01-05"), ("day", "2027-01-06")],
+		)
+		self.assertEqual(
+			[row["reasons"] for row in queue if row["kind"] == "day"],
+			[["missing"], ["wrong_location"], ["missing", "wrong_location"]],
+		)
+		self.assertEqual([row["request"] for row in queue if row["kind"] == "pending"], [pending.name])
+		self.assertEqual(len(queue), 4)
+
+	def test_a_request_that_covers_a_missing_punch_takes_it_off_the_queue(self):
+		self.by_date[self.missing] = [
+			{
+				"date": date(2027, 1, 4),
+				"session": rules.FULL_DAY,
+				"type": "Giải trình công",
+				"uses_annual_leave": 0,
+				"cong": 1,
+			}
+		]
+		queue = self.as_user(HR_USER, board.board, MONTH)["queue"]
+		self.assertEqual(
+			[row["date"] for row in queue if row["kind"] == "day" and row["employee"] == self.missing],
+			["2027-01-05", "2027-01-06"],
+		)
+
+	def test_a_person_has_their_chips_and_totals(self):
+		answer = self.as_user(HR_USER, board.board, MONTH)
+		person = next(p for p in answer["people"] if p["employee"] == self.late)
+		self.assertEqual(person["days"], {"4": ["late"], "5": ["early"]})
+		self.assertEqual(person["totals"]["punch_total"], 1.0)
+		self.assertIsNone(person["totals"]["override_total"])
+
+	def test_the_viewer_reads_but_staff_do_not(self):
+		for method, args in ((board.board, (MONTH,)), (board.person_month, (self.late, MONTH))):
+			self.assertTrue(self.as_user(BOARD, method, *args))
+			with self.assertRaises(frappe.PermissionError):
+				self.as_user(REQUESTER, method, *args)
+
+	def test_only_hr_manager_writes(self):
+		for user in (HR_USER, BOARD, REQUESTER):
+			with self.assertRaises(frappe.PermissionError):
+				self.as_user(user, board.adjust, self.late, MONTH, 0.5, 0, 0, "Because")
+			with self.assertRaises(frappe.PermissionError):
+				self.as_user(user, board.lock_month, MONTH, "Because")
+		self.assertTrue(self.as_user(HR_USER, board.board, MONTH)["can_write"] is False)
+		self.assertTrue(self.as_user(MANAGER_USER, board.board, MONTH)["can_write"])
+
+	def test_an_adjustment_needs_a_reason_and_keeps_its_history(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0.5, 0, 0, "  ")
+		answer = self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0.5, 0, 0, "Forgot to punch")
+		self.assertEqual(answer["month_total"], 1.5)
+		name = frappe.db.get_value(workday.DOCTYPE, {"employee": self.late, "month": MONTH})
+		self.assertTrue(frappe.db.exists("Version", {"ref_doctype": workday.DOCTYPE, "docname": name}))
+		panel = self.as_user(HR_USER, board.person_month, self.late, MONTH)
+		self.assertEqual(
+			(panel["totals"]["manual_extra"], panel["adjustment_reason"]), (0.5, "Forgot to punch")
+		)
+
+	def test_an_override_replaces_the_total_and_stays_within_the_standard_days(self):
+		self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0, 1, 20, "Agreed with the manager")
+		person = next(
+			p for p in self.as_user(HR_USER, board.board, MONTH)["people"] if p["employee"] == self.late
+		)
+		self.assertEqual((person["totals"]["override_total"], person["totals"]["month_total"]), (20, 20))
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0, 1, 99, "Too many")
+
+	def test_a_locked_month_is_read_only_and_asks_for_a_reason_to_open(self):
+		with patch.object(workday, "assert_ready"), patch.object(workday, "_recompute"):
+			with self.assertRaises(frappe.ValidationError):
+				self.as_user(MANAGER_USER, board.lock_month, MONTH, " ")
+			locked = self.as_user(MANAGER_USER, board.lock_month, MONTH, "Payroll closes")
+		self.assertGreaterEqual(locked, 3)
+		answer = self.as_user(HR_USER, board.board, MONTH)
+		self.assertEqual((answer["locked"], answer["locked_count"]), (True, len(answer["people"])))
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0.5, 0, 0, "Too late")
+		name = frappe.db.get_value(workday.DOCTYPE, {"employee": self.late, "month": MONTH})
+		self.assertTrue(
+			frappe.db.exists("Comment", {"reference_name": name, "content": ("like", "%Payroll closes%")})
+		)
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(MANAGER_USER, workday.unlock, MONTH, " ")
+		self.as_user(MANAGER_USER, workday.unlock, MONTH, "A request came late")
+		self.assertFalse(self.as_user(HR_USER, board.board, MONTH)["locked"])
+
+	def test_the_viewer_does_not_see_the_type_of_a_health_request(self):
+		self.by_date[self.late] = [
+			{
+				"date": date(2027, 1, 4),
+				"session": rules.FULL_DAY,
+				"type": "Nghỉ Ốm đau (Bản thân)",
+				"uses_annual_leave": 0,
+				"cong": 1,
+			}
+		]
+		seen = {user: self.as_user(user, board.person_month, self.late, MONTH) for user in (HR_USER, BOARD)}
+		self.assertEqual(seen[HR_USER]["days"][0]["requests"][0]["type"], "Nghỉ Ốm đau (Bản thân)")
+		self.assertIsNone(seen[BOARD]["days"][0]["requests"][0]["type"])
+
+	def test_the_viewer_does_not_read_the_reason_of_an_adjustment(self):
+		self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0.5, 0, 0, "Doctor's note")
+		seen = {user: self.as_user(user, board.person_month, self.late, MONTH) for user in (HR_USER, BOARD)}
+		self.assertEqual(seen[HR_USER]["adjustment_reason"], "Doctor's note")
+		self.assertIsNone(seen[BOARD]["adjustment_reason"])
+		# Not only this endpoint: the form and the lists of the doctype keep the field from the viewer as well.
+		name = frappe.db.get_value(workday.DOCTYPE, {"employee": self.late, "month": MONTH})
+		frappe.set_user(BOARD)
+		try:
+			doc = frappe.get_doc(workday.DOCTYPE, name)
+			self.assertFalse(doc.has_permlevel_access_to("adjustment_reason"))
+			self.assertTrue(doc.has_permlevel_access_to("manual_extra"))
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_a_month_copied_from_the_base_is_not_adjusted_here(self):
+		name = frappe.db.get_value(workday.DOCTYPE, {"employee": self.late, "month": MONTH})
+		frappe.db.set_value(workday.DOCTYPE, name, "lark", workday.LARK_COPY)
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0.5, 0, 0, "Because")
+
+	def test_a_person_month_needs_an_employee(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(HR_USER, board.person_month, "", MONTH)
+
+	def test_the_board_reads_more_than_a_thousand_day_rows_without_a_cut(self):
+		name = frappe.db.get_value(workday.DOCTYPE, {"employee": self.clean, "month": MONTH})
+		for n in range(1100):
+			frappe.get_doc(
+				{
+					**day(1 + n % 28, day_final=1.0),
+					"doctype": board.DAY,
+					"parent": name,
+					"parenttype": workday.DOCTYPE,
+					"parentfield": "days",
+					"idx": 10 + n,
+				}
+			).db_insert()
+		self.assertEqual(len(board._days_by_record([name])[name]), 1101)
+		answer = self.as_user(HR_USER, board.person_month, self.clean, MONTH)
+		self.assertEqual(len(answer["days"]), 1101)

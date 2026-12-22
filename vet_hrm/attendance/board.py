@@ -1,0 +1,311 @@
+"""The attendance board ("Bảng công") of the HR space: one screen of a month for HR, the grid of employees by day, the
+queue of what HR must look at, the totals of each person and the month lock.
+
+Reads go through `frappe.get_list`, so the permission rules of `VET Monthly Workday` apply (HR every record, the viewer
+read-only). Nothing here computes a workday: the numbers are the engine's, stored on the records, and HR's changes are
+saves of those records, which keep their history (`track_changes`). No salary, pay, bank or personal field is read.
+"""
+
+from collections import defaultdict
+
+import frappe
+from frappe import _
+from frappe.utils import cint, flt
+
+from vet_hrm import workspace
+from vet_hrm.attendance import board_rows, calendar, workday
+from vet_hrm.requests import rules
+from vet_hrm.requests.api import month_requests
+
+DOCTYPE, DAY, REQUEST = workday.DOCTYPE, "VET Workday Day", workspace.REQUEST
+LEAVE_TYPES = frozenset(workspace.ABSENCE_TYPES)
+# Who is on sick or maternity leave is health data: only HR sees the type, as on the overview.
+HEALTH_TYPES = frozenset(
+	name
+	for t in rules.REQUEST_TYPES
+	if t["is_health"]
+	for name in (t["request_type"], t["leave_type"])
+	if name
+)
+RECORD_FIELDS = (
+	"name",
+	"employee",
+	"employee_name",
+	"locked",
+	"blocked",
+	"unverified_checkins",
+	"lark",
+	"punch_total",
+	"day_total",
+	"holiday_credit",
+	"manual_extra",
+	"override",
+	"override_total",
+	"month_total",
+)
+DAY_FIELDS = ("parent", "date", "morning", "afternoon", "punch_total", "request_cong", "day_cap", "day_final")
+PENDING_FIELDS = ("name", "employee", "employee_name", "request_type", "start_at", "end_at", "is_health")
+
+
+def _records(month: str, employee: str | None = None) -> list[dict]:
+	filters = {"month": month} | ({"employee": employee} if employee else {})
+	return frappe.get_list(
+		DOCTYPE,
+		filters=filters,
+		fields=list(RECORD_FIELDS),
+		order_by="employee_name asc, employee asc",
+		limit_page_length=0,
+	)
+
+
+def _days_by_record(names: list[str]) -> dict[str, list[dict]]:
+	rows = frappe.get_list(
+		DAY,
+		parent_doctype=DOCTYPE,
+		filters=[["parent", "in", names]],
+		fields=[*DAY_FIELDS, *workday.DAY_FLAGS],
+		order_by="date asc",
+		limit_page_length=0,
+	)
+	by_record = defaultdict(list)
+	for row in rows:
+		by_record[row.pop("parent")].append(row)
+	return by_record
+
+
+def _with_requests(month: str) -> set[str]:
+	"""The employees with an approved request or leave in the month: `month_requests` runs for them only, not for every
+	record of the board."""
+	first, last = calendar.month_bounds(month)
+	asked = frappe.get_all(
+		REQUEST,
+		filters={
+			"status": rules.APPROVED,
+			"start_at": ["<=", f"{last} 23:59:59"],
+			"end_at": [">=", f"{first} 00:00:00"],
+		},
+		pluck="employee",
+	)
+	leave = frappe.get_all(
+		"Leave Application",
+		filters={"status": "Approved", "docstatus": 1, "from_date": ["<=", last], "to_date": [">=", first]},
+		pluck="employee",
+	)
+	return {*asked, *leave}
+
+
+def _requests_of(record: dict, month: str, with_requests: set[str] | None = None) -> dict:
+	"""The approved request-days of a person's month, by date, as the engine counted them; the Base's own months have
+	no day rows and no requests."""
+	if record["lark"] == workday.LARK_COPY or (
+		with_requests is not None and record["employee"] not in with_requests
+	):
+		return {}
+	by_date = defaultdict(list)
+	for row in month_requests(record["employee"], month):
+		by_date[row["date"]].append(row)
+	return by_date
+
+
+def _type(name: str, hr: bool) -> str | None:
+	return None if name in HEALTH_TYPES and not hr else name
+
+
+def _day_rows(days: list[dict], by_date: dict, hr: bool) -> list[dict]:
+	rows = []
+	for day in days:
+		requests = by_date.get(day["date"], [])
+		rows.append(
+			{
+				"date": day["date"].isoformat(),
+				**{
+					name: flt(day[name])
+					for name in ("morning", "afternoon", "punch_total", "request_cong", "day_final")
+				},
+				"chips": board_rows.chips(day, requests, LEAVE_TYPES),
+				"reasons": board_rows.exception_reasons(day, requests),
+				"requests": [
+					{"type": _type(r["type"], hr), "session": r["session"], "cong": flt(r["cong"])}
+					for r in requests
+				],
+			}
+		)
+	return rows
+
+
+def _reason(record: dict) -> str | None:
+	"""HR's note on the adjustment. Its own field level (HR only): the free text may name a health reason."""
+	if not (record["manual_extra"] or record["override"]):
+		return None
+	return frappe.get_list(DOCTYPE, filters={"name": record["name"]}, fields=["adjustment_reason"])[0][
+		"adjustment_reason"
+	]
+
+
+def _totals(record: dict, days: list[dict]) -> dict:
+	return {
+		"punch_total": flt(record["punch_total"]),
+		"request_total": board_rows.request_total(days),
+		"holiday_credit": flt(record["holiday_credit"]),
+		"manual_extra": flt(record["manual_extra"]),
+		"override_total": flt(record["override_total"]) if record["override"] else None,
+		"month_total": flt(record["month_total"]),
+	}
+
+
+def _pending(month: str, hr: bool) -> list[dict]:
+	"""Pending requests that touch the month: they can still change its total."""
+	first, last = calendar.month_bounds(month)
+	rows = frappe.get_list(
+		REQUEST,
+		filters=[
+			["status", "=", workspace.PENDING],
+			["start_at", "<=", f"{last} 23:59:59"],
+			["end_at", ">=", f"{first} 00:00:00"],
+		],
+		fields=list(PENDING_FIELDS),
+		order_by="start_at asc",
+		limit_page_length=0,
+	)
+	return [
+		{
+			"kind": "pending",
+			"employee": row["employee"],
+			"employee_name": row["employee_name"] or row["employee"],
+			"date": str(row["start_at"])[:10],
+			"request": row["name"],
+			"request_type": _type(row["request_type"], hr),
+			"start_at": str(row["start_at"]),
+			"end_at": str(row["end_at"]),
+		}
+		for row in rows
+	]
+
+
+@frappe.whitelist(methods=["GET"])
+def board(month: str) -> dict:
+	"""The month for HR: a row per person with the chips of each day and the month's totals, the queue of people-days
+	and requests HR must look at (as many rows as `queue`), and the lock of the month."""
+	frappe.only_for(workspace.SPACE_ROLES)
+	workday._month(month)
+	hr = workspace._is_hr()
+	records = _records(month)
+	days = _days_by_record([r["name"] for r in records]) if records else {}
+	with_requests = _with_requests(month)
+	people, queue = [], []
+	for record in records:
+		own_days = days.get(record["name"], [])
+		rows = _day_rows(own_days, _requests_of(record, month, with_requests), hr)
+		name = record["employee_name"] or record["employee"]
+		if record["blocked"]:
+			queue.append(
+				{
+					"kind": "blocked",
+					"employee": record["employee"],
+					"employee_name": name,
+					"date": None,
+					"count": cint(record["unverified_checkins"]),
+				}
+			)
+		queue += [
+			{
+				"kind": "day",
+				"employee": record["employee"],
+				"employee_name": name,
+				"date": row["date"],
+				"reasons": row["reasons"],
+			}
+			for row in rows
+			if row["reasons"]
+		]
+		people.append(
+			{
+				"employee": record["employee"],
+				"employee_name": name,
+				"locked": bool(record["locked"]),
+				"blocked": bool(record["blocked"]),
+				"unverified_checkins": cint(record["unverified_checkins"]),
+				"from_base": record["lark"] == workday.LARK_COPY,
+				"totals": _totals(record, own_days),
+				"days": {row["date"][8:].lstrip("0"): row["chips"] for row in rows if row["chips"]},
+			}
+		)
+	locked_count = sum(1 for p in people if p["locked"])
+	locked = bool(people) and locked_count == len(people)
+	if not locked:
+		queue += _pending(month, hr)
+	queue.sort(key=lambda row: (row["employee_name"], row["date"] or ""))
+	return {
+		"month": month,
+		"people": people,
+		"queue": queue,
+		"locked": locked,
+		"locked_count": locked_count,
+		"standard_days": calendar.standard_days(month),
+		# Only HR Manager writes HR's extra credit and the lock (`VET Monthly Workday`, field level 1).
+		"can_write": "HR Manager" in frappe.get_roles(),
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def person_month(employee: str, month: str) -> dict:
+	"""One person's month for the side panel: what HR may change, and a row per day with the reasons."""
+	frappe.only_for(workspace.SPACE_ROLES)
+	workday._month(month)
+	if not employee:
+		frappe.throw(_("An employee is required."), frappe.ValidationError)
+	records = _records(month, employee)
+	if not records:
+		frappe.throw(_("No workday record for this employee and month."), frappe.DoesNotExistError)
+	record = records[0]
+	days = _days_by_record([record["name"]]).get(record["name"], [])
+	hr = workspace._is_hr()
+	return {
+		"employee": employee,
+		"employee_name": record["employee_name"] or employee,
+		"month": month,
+		"locked": bool(record["locked"]),
+		"from_base": record["lark"] == workday.LARK_COPY,
+		"totals": _totals(record, days) | {"day_total": flt(record["day_total"])},
+		"override": bool(record["override"]),
+		"adjustment_reason": _reason(record) if hr else None,
+		"days": _day_rows(days, _requests_of(record, month), hr),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def adjust(
+	employee: str, month: str, manual_extra: float, override: int, override_total: float, reason: str
+) -> dict:
+	"""HR Manager: set HR's extra credit and total of one person's month, with the reason. A save of the record, so its
+	history keeps who changed what; a locked month refuses it and so does a value outside the month's standard days."""
+	frappe.only_for("HR Manager")
+	reason = (reason or "").strip()
+	if not reason:
+		frappe.throw(_("A reason is required for HR's extra credit or total."))
+	name = frappe.db.get_value(DOCTYPE, {"employee": employee, "month": workday._month(month)})
+	if not name:
+		frappe.throw(_("No workday record for this employee and month."), frappe.DoesNotExistError)
+	doc = frappe.get_doc(DOCTYPE, name)
+	if doc.lark == workday.LARK_COPY:
+		frappe.throw(_("This month is the Base's total; it is not adjusted here."))
+	doc.update(
+		{
+			"manual_extra": manual_extra,
+			"override": cint(bool(override)),
+			"override_total": override_total if override else 0,
+			"adjustment_reason": reason,
+		}
+	)
+	doc.save(ignore_version=False)
+	return {"month_total": doc.month_total}
+
+
+@frappe.whitelist(methods=["POST"])
+def lock_month(month: str, reason: str) -> int:
+	"""HR Manager: lock the month (`workday.lock`) with the reason noted on every record; returns how many were locked."""
+	frappe.only_for("HR Manager")
+	reason = (reason or "").strip()
+	if not reason:
+		frappe.throw(_("A reason is required to lock a month."))
+	return workday.lock(month, reason)

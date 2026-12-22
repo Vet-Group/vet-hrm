@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
+import { HrAttendanceBoard } from './routes/hr/attendance-board'
 import { HrEmployees } from './routes/hr/employees'
 import { HrLeaveToSubmit } from './routes/hr/leave-to-submit'
 import { HrMy2026 } from './routes/hr/my-2026'
@@ -45,6 +46,7 @@ export default function HrSpace() {
       <Route path="requests/to-submit" element={<HrLeaveToSubmit />} />
       {/* The decision box: the bell and My Work open a request here (`self_service.request_route`). */}
       <Route path="requests/:name" element={<HrRequestDetail />} />
+      <Route path="attendance" element={<HrAttendanceBoard />} />
       <Route path="payroll" element={<HrPayroll />} />
       <Route path="pay-sheet" element={<HrPayrollSheet />} />
       <Route path="pay-rules" element={<HrPayrollRules />} />

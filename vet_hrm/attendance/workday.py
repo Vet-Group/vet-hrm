@@ -12,6 +12,8 @@ from vet_hrm.attendance import base_rules, calendar, engine
 DOCTYPE = "VET Monthly Workday"
 SETTINGS = "VET HR Settings"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
+# The viewer reads every record, like HR; the permission rules of the DocType leave it read-only.
+READER_ROLES = HR_ROLES | {"VET HR Viewer"}
 DAY_FLOATS = ("morning", "afternoon", "punch_total", "request_cong", "day_cap", "day_final")
 DAY_FLAGS = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
 TOTALS = ("punch_total", "day_total", "holiday_credit")
@@ -380,9 +382,10 @@ def recompute_month(month: str) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
-def lock(month: str) -> int:
+def lock(month: str, reason: str = "") -> int:
 	"""HR Manager: recompute the month from today's data and lock every record of it in one transaction (payroll reads
-	it from then on); returns how many were locked. Refused while an employee's month is blocked."""
+	it from then on); returns how many were locked. Refused while an employee's month is blocked. The reason, when given
+	(the attendance board asks for it), is noted with the lock on every record."""
 	frappe.only_for("HR Manager")
 	assert_ready()
 	serialize_month_write()
@@ -399,7 +402,12 @@ def lock(month: str) -> int:
 	for name in names:
 		# Not a save: a locked record refuses saves, this is the one way in.
 		frappe.db.set_value(DOCTYPE, name, "locked", 1)
-		frappe.get_doc(DOCTYPE, name).add_comment("Info", _("Locked by {0}.").format(frappe.session.user))
+		note = (
+			_("Locked by {0}: {1}").format(frappe.session.user, reason)
+			if reason
+			else _("Locked by {0}.").format(frappe.session.user)
+		)
+		frappe.get_doc(DOCTYPE, name).add_comment("Info", note)
 	return len(names)
 
 
@@ -421,11 +429,11 @@ def unlock(month: str, reason: str) -> int:
 
 
 def _is_hr(user: str) -> bool:
-	return user == "Administrator" or bool(HR_ROLES & set(frappe.get_roles(user)))
+	return user == "Administrator" or bool(READER_ROLES & set(frappe.get_roles(user)))
 
 
 def has_permission(doc, ptype=None, user=None) -> bool:
-	"""HR: every record. Anyone else: only the record of the Employee whose confirmed identity they are."""
+	"""HR and the viewer: every record. Anyone else: only the record of the Employee whose confirmed identity they are."""
 	from vet_hrm.identity import (
 		employee_of,
 	)  # here: identity imports lark_import, which imports setup, which imports this
