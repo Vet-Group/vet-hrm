@@ -90,7 +90,7 @@ function RequestPage({ name }: { name: string }) {
               }}
             />
             <Steps doc={doc} />
-            <History events={doc.history} />
+            <History events={doc.history} shownNote={doc.status === 'Rejected' ? doc.decision_note : null} />
           </>
         )}
       </QueryState>
@@ -283,7 +283,8 @@ function Steps({ doc }: { doc: RequestDetail }) {
   )
 }
 
-function History({ events }: { events: RequestEvent[] }) {
+/** `shownNote` is the reject reason the decision box above already shows: its event does not repeat it. */
+function History({ events, shownNote }: { events: RequestEvent[]; shownNote: string | null }) {
   return (
     <Panel label="Lịch sử">
       <h2 className={HEADING}>Lịch sử</h2>
@@ -296,7 +297,7 @@ function History({ events }: { events: RequestEvent[] }) {
             </span>
             {event.by ? <span>{event.by}</span> : null}
             {event.at ? <span className="text-muted">{formatServerDayTime(event.at)}</span> : null}
-            {event.note ? <span className="basis-full text-fg-2 [overflow-wrap:anywhere]">{event.note}</span> : null}
+            {event.note && !(event.action === 'rejected' && event.note === shownNote) ? <span className="basis-full text-fg-2 [overflow-wrap:anywhere]">{event.note}</span> : null}
           </li>
         ))}
       </ol>

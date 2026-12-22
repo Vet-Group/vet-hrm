@@ -470,6 +470,7 @@ describe('one request', () => {
     const box = () => within(screen.getByRole('region', { name: 'Đơn VHR-00002' }))
     expect(box().queryByText('Người duyệt')).toBeNull()
     expect(box().getByRole('region', { name: 'Lý do từ chối' }).textContent).toContain('Trùng lịch')
+    expect(screen.getAllByText('Trùng lịch')).toHaveLength(1)
     cleanup()
     open(rejected)
     expect(box().getByText('Người duyệt')).toBeTruthy()
