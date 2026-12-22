@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Field, Notice, PageHeader, QueryState, ReasonDialog, Select, formatDate, useMutation } from '@vet/ui'
 import { ATTENDANCE_METHOD, QUEUE_KIND_LABEL, REASON_LABEL, askedMonth, monthOptions, useAttendanceBoard } from '../../lib/attendance-api'
-import { monthLabel, requestPath, spanText } from '../../lib/hr-api'
+import { monthInText, monthLabel, requestPath, spanText } from '../../lib/hr-api'
 import type { AttendanceBoard, QueueRow } from '../../types/attendance'
 import { BoardCards, BoardGrid, Legend } from './attendance-grid'
 import { PersonPanel } from './attendance-panel'
+import { LEAVE_QUESTION } from './leave-guard'
 import { Empty, Panel } from './table'
 
 const QUEUE_TONE = { blocked: 'danger', pending: 'info' } as const
@@ -20,8 +21,17 @@ export function HrAttendanceBoard() {
   const [dialog, setDialog] = useState<'lock' | 'unlock' | null>(null)
   const [done, setDone] = useState<string | null>(null)
 
+  // An unsaved edit of a person's workdays: asked before the panel moves off it.
+  const unsaved = useRef(false)
+  const navigate = useNavigate()
+  const opened = (useLocation().state as { panel?: boolean } | null)?.panel === true
+
   const change = (next: Record<string, string | null>) => {
+    if (unsaved.current && !window.confirm(LEAVE_QUESTION)) return
+    unsaved.current = false
     setDone(null)
+    // Closing a panel this screen opened goes back to the board's own history entry.
+    if (next.open === null && !('month' in next) && opened) return void navigate(-1)
     setParams(
       (previous) => {
         const merged = new URLSearchParams(previous)
@@ -31,7 +41,8 @@ export function HrAttendanceBoard() {
         }
         return merged
       },
-      { replace: true },
+      // A panel is a history entry of its own, so the Back button closes it.
+      { replace: !(next.open && !open), state: next.open && !open ? { panel: true } : opened ? { panel: true } : null },
     )
   }
 
@@ -54,19 +65,19 @@ export function HrAttendanceBoard() {
             <>
               <Month board={board} onLock={() => setDialog('lock')} onUnlock={() => setDialog('unlock')} />
               <Queue board={board} onOpen={(employee, date) => change({ open: employee, day: date })} />
-              <section aria-label={`Bảng công ${monthLabel(month)}`} className="flex min-w-0 flex-col gap-3">
+              <section aria-label={`Bảng công ${monthInText(month)}`} className="flex min-w-0 flex-col gap-3">
                 <h2 className="m-0 text-[15px] font-semibold">{`Công từng người (${board.people.length})`}</h2>
                 {board.people.length ? (
                   <>
                     <Legend />
-                    <Panel label={`Lưới công ${monthLabel(month)}`}>
+                    <Panel label={`Lưới công ${monthInText(month)}`}>
                       <BoardGrid month={month} people={board.people} open={open} onOpen={(employee) => change({ open: employee, day: null })} />
                     </Panel>
                     <BoardCards people={board.people} open={open} onOpen={(employee) => change({ open: employee, day: null })} />
                   </>
                 ) : (
                   <Panel label="Công từng người">
-                    <Empty>{`Chưa có bản ghi công của ${monthLabel(month)}.`}</Empty>
+                    <Empty>{`Chưa có bản ghi công của ${monthInText(month)}.`}</Empty>
                   </Panel>
                 )}
               </section>
@@ -95,6 +106,9 @@ export function HrAttendanceBoard() {
         standardDays={query.data?.standard_days ?? 0}
         onClose={() => change({ open: null, day: null })}
         onChanged={query.reload}
+        onDirty={(dirty) => {
+          unsaved.current = dirty
+        }}
       />
     </div>
   )
@@ -153,21 +167,21 @@ function LockDialogs({
     <>
       <ReasonDialog
         open={dialog === 'lock'}
-        title={`Khoá công ${monthLabel(month)}`}
+        title={`Khoá công ${monthInText(month)}`}
         description={board.queue.length ? `Còn ${board.queue.length} việc cần xử lý.` : 'Không còn việc cần xử lý.'}
         reasonLabel="Lý do khoá"
         confirmLabel="Khoá tháng"
-        run={async (reason) => `Đã khoá ${await lock.run({ month, reason })} bản ghi công của ${monthLabel(month)}.`}
+        run={async (reason) => `Đã khoá ${await lock.run({ month, reason })} bản ghi công của ${monthInText(month)}.`}
         onClose={onClose}
         onDone={onDone}
       />
       <ReasonDialog
         open={dialog === 'unlock'}
-        title={`Mở khoá công ${monthLabel(month)}`}
+        title={`Mở khoá công ${monthInText(month)}`}
         description={`${board.locked_count} bản ghi đang khoá.`}
         reasonLabel="Lý do mở khoá"
         confirmLabel="Mở khoá tháng"
-        run={async (reason) => `Đã mở khoá ${await unlock.run({ month, reason })} bản ghi công của ${monthLabel(month)}.`}
+        run={async (reason) => `Đã mở khoá ${await unlock.run({ month, reason })} bản ghi công của ${monthInText(month)}.`}
         onClose={onClose}
         onDone={onDone}
       />

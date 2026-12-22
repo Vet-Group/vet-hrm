@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, DetailPanel, ErrorNotice, Field, FieldRow, Input, QueryState, ReasonField, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
 import { ATTENDANCE_METHOD, CHIP, REASON_LABEL, WEEKDAY, usePersonMonth } from '../../lib/attendance-api'
-import { monthLabel, requestPath, spanText } from '../../lib/hr-api'
+import { monthInText, requestPath, spanText } from '../../lib/hr-api'
 import type { PersonDay, PersonMonth, QueueRow } from '../../types/attendance'
+import { LEAVE_QUESTION, useLeaveGuard } from './leave-guard'
 import { Empty } from './table'
 
 const NUMBER = 'tabular-nums'
@@ -21,6 +22,7 @@ export function PersonPanel({
   standardDays,
   onClose,
   onChanged,
+  onDirty,
 }: {
   employee: string | null
   month: string
@@ -30,6 +32,8 @@ export function PersonPanel({
   standardDays: number
   onClose: () => void
   onChanged: () => void
+  /** Whether HR's edit holds input that is not saved. */
+  onDirty: (dirty: boolean) => void
 }) {
   const query = usePersonMonth(employee, month)
   const title = query.data?.employee_name ?? employee ?? ''
@@ -48,6 +52,7 @@ export function PersonPanel({
             waiting={queue.filter((row) => row.employee === person.employee && row.kind !== 'day')}
             canWrite={canWrite}
             standardDays={standardDays}
+            onDirty={onDirty}
             onChanged={() => {
               query.reload()
               onChanged()
@@ -66,6 +71,7 @@ function PersonBody({
   canWrite,
   standardDays,
   onChanged,
+  onDirty,
 }: {
   person: PersonMonth
   day: string | null
@@ -73,12 +79,13 @@ function PersonBody({
   canWrite: boolean
   standardDays: number
   onChanged: () => void
+  onDirty: (dirty: boolean) => void
 }) {
   const [editing, setEditing] = useState(false)
   const totals = person.totals
   return (
     <div className="flex flex-col gap-4">
-      <section aria-label={`Tổng ${monthLabel(person.month)}`} className="flex flex-col gap-0.5">
+      <section aria-label={`Tổng ${monthInText(person.month)}`} className="flex flex-col gap-0.5">
         <FieldRow label="Công chấm" valueClassName={NUMBER}>{formatNumber(totals.punch_total)}</FieldRow>
         <FieldRow label="Công đơn" valueClassName={NUMBER}>{formatNumber(totals.request_total)}</FieldRow>
         <FieldRow label="Công ngày" valueClassName={NUMBER}>{formatNumber(totals.day_total)}</FieldRow>
@@ -108,7 +115,7 @@ function PersonBody({
       ) : null}
       {canWrite && !person.locked && !person.from_base ? (
         editing ? (
-          <AdjustForm person={person} standardDays={standardDays} onClose={() => setEditing(false)} onDone={() => { setEditing(false); onChanged() }} />
+          <AdjustForm person={person} standardDays={standardDays} onDirty={onDirty} onClose={() => setEditing(false)} onDone={() => { setEditing(false); onChanged() }} />
         ) : (
           <Button size="touch" className="self-start" onClick={() => setEditing(true)}>
             Sửa công HR
@@ -152,7 +159,7 @@ function Days({ days, day, fromBase }: { days: PersonDay[]; day: string | null; 
 }
 
 /** HR's extra công and total of the month, with the reason: a save of the record, so its history keeps who and why. */
-function AdjustForm({ person, standardDays, onClose, onDone }: { person: PersonMonth; standardDays: number; onClose: () => void; onDone: () => void }) {
+function AdjustForm({ person, standardDays, onDirty, onClose, onDone }: { person: PersonMonth; standardDays: number; onDirty: (dirty: boolean) => void; onClose: () => void; onDone: () => void }) {
   const adjust = useMutation<{ employee: string; month: string; manual_extra: number; override: number; override_total: number; reason: string }, { month_total: number }>(ATTENDANCE_METHOD.adjust)
   const [extra, setExtra] = useState(String(person.totals.manual_extra))
   const [override, setOverride] = useState(person.totals.override_total === null ? '' : String(person.totals.override_total))
@@ -163,6 +170,14 @@ function AdjustForm({ person, standardDays, onClose, onDone }: { person: PersonM
   const extraBad = !within(extra)
   const overrideBad = override !== '' && !within(override)
   const reasonMissing = reason.trim() === ''
+  const dirty = reason !== '' || extra !== String(person.totals.manual_extra) || override !== (person.totals.override_total === null ? '' : String(person.totals.override_total))
+  useLeaveGuard(dirty)
+  useEffect(() => {
+    onDirty(dirty)
+    return () => onDirty(false)
+    // The callback is new on every render; only a change of `dirty` is reported.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty])
 
   async function save() {
     setTried(true)
@@ -191,7 +206,7 @@ function AdjustForm({ person, standardDays, onClose, onDone }: { person: PersonM
         <Button variant="primary" size="touch" disabled={adjust.busy} onClick={() => void save()}>
           {adjust.busy ? 'Đang ghi…' : 'Lưu'}
         </Button>
-        <Button size="touch" disabled={adjust.busy} onClick={onClose}>
+        <Button size="touch" disabled={adjust.busy} onClick={() => (!dirty || window.confirm(LEAVE_QUESTION)) && onClose()}>
           Thôi
         </Button>
       </div>

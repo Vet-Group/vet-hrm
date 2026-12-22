@@ -58,6 +58,10 @@ describe('Kỳ lương', () => {
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
     page(<HrPayroll />)
     fireEvent.click(screen.getByRole('button', { name: 'Ghi sổ phiếu lương' }))
+    const question = within(screen.getByRole('dialog', { name: 'Ghi sổ phiếu lương: tháng 01/2027?' }))
+    expect(question.getByText('Tháng 01/2027 · 3 phiếu lương')).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(question.getByRole('button', { name: 'Ghi sổ phiếu lương' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01' }))
     expect(screen.queryByRole('button', { name: 'Khoá công' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Bảng lương: 3 phiếu' }).getAttribute('href')).toBe('/hr/pay-sheet?month=2027-01')
@@ -70,6 +74,42 @@ describe('Kỳ lương', () => {
     expect(screen.getByText('A slip could not be made.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Lập phiếu lương' }))
     await waitFor(() => expect(screen.getByText('Đã chạy: Lập phiếu lương, đang chạy nền')).toBeTruthy())
+  })
+
+  it('asks before each step that cannot be taken back, and closing the question runs nothing', () => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: ['publish', 'mark_paid', 'close'] })))
+    page(<HrPayroll />)
+    for (const name of ['Công bố phiếu lương', 'Đánh dấu đã trả lương', 'Đóng tháng']) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      const question = within(screen.getByRole('dialog', { name: `${name}: tháng 01/2027?` }))
+      expect(question.getByRole('button', { name })).toBeTruthy()
+      fireEvent.click(question.getAllByRole('button', { name: 'Đóng' })[0]!)
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('chooses a new month from a list in words and sends it as the server writes months', async () => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: [] })))
+    page(<HrPayroll />)
+    const value = payrun.newMonthOptions('2027-01-15')
+    expect([value[0], value[12], value[24]]).toEqual(['2026-01', '2027-01', '2028-01'])
+    const select = screen.getByLabelText('Tháng mới') as HTMLSelectElement
+    const chosen = select.options[13]!
+    expect(chosen.textContent).toMatch(/^Tháng \d\d\/\d{4}$/)
+    fireEvent.change(select, { target: { value: chosen.value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo tháng' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: chosen.value }))
+  })
+
+  it('puts the open step and its buttons before the other steps on a phone', () => {
+    phone(true)
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
+    page(<HrPayroll />)
+    const button = screen.getByRole('button', { name: 'Ghi sổ phiếu lương' })
+    const steps = screen.getByRole('list', { name: 'Các bước kỳ lương' })
+    expect(button.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText(/^Bước \d\/8: /)).toBeTruthy()
   })
 
   it('offers no step to a person who may not run them', () => {
@@ -139,6 +179,15 @@ describe('Bảng lương', () => {
     const table = screen.getByRole('table', { name: 'Bảng lương' })
     expect(within(table).queryByText('Le Van Mau')).toBeNull()
     expect(within(table).getByText('Tran Thi Mau')).toBeTruthy()
+  })
+})
+
+describe('an empty pay sheet', () => {
+  it('says when slips appear and links to the pay period', () => {
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([])))
+    page(<HrPayrollSheet />)
+    expect(screen.getByText(/Chưa có phiếu lương của tháng 01\/2027\. Phiếu có sau bước “Lập phiếu lương”/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Mở kỳ lương' }).getAttribute('href')).toBe('/hr/payroll?month=2027-01')
   })
 })
 

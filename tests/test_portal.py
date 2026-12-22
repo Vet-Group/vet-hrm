@@ -96,6 +96,8 @@ class _Frappe(types.ModuleType):
 	def _read(self, doctype, kwargs):
 		self.calls.append((doctype, kwargs))
 		rows = [_Row(row) for row in self.rows.get(doctype, [])]
+		if kwargs.get("as_list"):
+			return [tuple(row[field] for field in kwargs["fields"]) for row in rows]
 		return [row[kwargs["pluck"]] for row in rows] if kwargs.get("pluck") else rows
 
 	def sql(self, query, values, as_dict=False):
@@ -206,14 +208,14 @@ def portal(monkeypatch):
 
 	for name, module in stubs.items():
 		_install(monkeypatch, name, module)
-	for name in ("vet_hrm.self_2026", "vet_hrm.errors", "vet_hrm.portal"):
+	for name in ("vet_hrm.self_2026", "vet_hrm.errors", "vet_hrm.confirm", "vet_hrm.portal"):
 		monkeypatch.delitem(sys.modules, name, raising=False)
-	for name in ("self_2026", "errors", "portal"):
+	for name in ("self_2026", "errors", "confirm", "portal"):
 		monkeypatch.delattr(vet_hrm, name, raising=False)
 	module = importlib.import_module("vet_hrm.portal")
 	fake.workday_settings = workday
 	yield module, fake
-	for name in ("vet_hrm.self_2026", "vet_hrm.errors", "vet_hrm.portal"):
+	for name in ("vet_hrm.self_2026", "vet_hrm.errors", "vet_hrm.confirm", "vet_hrm.portal"):
 		sys.modules.pop(name, None)
 
 
@@ -517,3 +519,28 @@ def test_the_card_says_when_the_employee_is_not_active(portal):
 	assert module.my_home()["checkin"]["active"] is True
 	fake.status = "Suspended"
 	assert module.my_home()["checkin"]["active"] is False
+
+
+def test_the_payslip_card_keeps_the_2026_history_until_the_erp_payroll_publishes_a_slip(portal):
+	module, fake = portal
+	fake.rows = {"VET Lark Payslip": [{"month": "2026-11-01"}]}
+	cards = module.my_home()["cards"]
+	assert cards["payslip"] == {"count": 1, "latest": "2026-11", "erp": False}
+	assert cards["workdays"]["total"] is None  # no record yet, which is not 0 workdays
+	# A slip of a month that is not published changes nothing.
+	fake.rows["Salary Slip"] = [{"custom_vn_payroll_month": "2027-01", "start_date": "2027-01-01"}]
+	assert module.my_home()["cards"]["payslip"]["erp"] is False
+
+
+def test_the_payslip_card_counts_the_published_erp_slips(portal):
+	module, fake = portal
+	fake.rows = {
+		"VET Lark Payslip": [{"month": "2026-11-01"}],
+		"Salary Slip": [{"custom_vn_payroll_month": "2027-01", "start_date": "2027-01-01"}],
+	}
+	fake.rows["VET Payroll Month"] = [{"name": "2027-01", "status": "Published"}]
+	assert module.my_home()["cards"]["payslip"] == {"count": 1, "latest": "2027-01", "erp": True}
+	slips = [kwargs for doctype, kwargs in fake.calls if doctype == "Salary Slip" and "fields" in kwargs]
+	# Months only: the card reads no amount.
+	assert all(kwargs["fields"] == ["custom_vn_payroll_month"] for kwargs in slips)
+	assert all(kwargs["filters"]["employee"] == OWN for kwargs in slips)

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
-import { HR_PATH, PAYROLL_STATUS_LABEL, deskForm, deskList, statusLabel, useHrAbsences, useHrOverview, useHrRequestSummary, useHrUpcoming, waitedLabel } from '../../lib/hr-api'
+import { HR_PATH, PAYROLL_STATUS_LABEL, deskForm, deskList, monthLabel, statusLabel, useHrAbsences, useHrOverview, useHrRequestSummary, useHrUpcoming, waitedLabel } from '../../lib/hr-api'
 import type { AbsenceRow, HrRequestSummary, Upcoming, UpcomingRow } from '../../types/hr'
 import { Empty, Panel } from './table'
 
@@ -29,7 +29,7 @@ export function HrOverview() {
             <Link to={HR_PATH.payroll} className={CARD}>
               <Figure
                 label="Tháng lương mới nhất"
-                value={data.latest_payroll_month?.month ?? '—'}
+                value={data.latest_payroll_month ? monthLabel(data.latest_payroll_month.month) : '—'}
                 note={data.latest_payroll_month ? statusLabel(PAYROLL_STATUS_LABEL, data.latest_payroll_month.status) : undefined}
               />
             </Link>

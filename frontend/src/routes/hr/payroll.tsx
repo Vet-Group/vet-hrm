@@ -6,19 +6,23 @@ import {
   ErrorNotice,
   Field,
   Input,
+  MOBILE_QUERY,
   Notice,
   PageHeader,
+  Select,
   QueryState,
   ReasonDialog,
   formatDate,
   formatNumber,
+  useMediaQuery,
   useMutation,
   type Query,
   type UiError,
 } from '@vet/ui'
-import { PAYROLL_STATUS_LABEL, statusLabel, useHrOps, usePayrollMonths } from '../../lib/hr-api'
-import { MILESTONE_LABEL, PAYRUN_METHOD, PAYRUN_PATH, PROBLEM_LABEL, RUN_ACTION, usePayrunMonth } from '../../lib/payrun'
+import { PAYROLL_STATUS_LABEL, monthInText, monthLabel, statusLabel, useHrOps, usePayrollMonths } from '../../lib/hr-api'
+import { MILESTONE_LABEL, PAYRUN_METHOD, PAYRUN_PATH, PROBLEM_LABEL, RUN_ACTION, RUN_CONSEQUENCE, newMonthOptions, usePayrunMonth } from '../../lib/payrun'
 import type { PayrunMilestone, PayrunMonth, PayrunProblem, PayrunStep } from '../../types/payrun'
+import { ConfirmDialog } from './confirm-dialog'
 import { Empty, Panel, StatusBadge } from './table'
 
 /** "Kỳ lương": a month at a time, the eight steps it goes through, what blocks the open one and the steps HR Manager starts. */
@@ -41,9 +45,9 @@ export function HrPayroll() {
                   key={row.name}
                   to={`${PAYRUN_PATH.months}?month=${row.month}`}
                   aria-current={row.month === month ? 'page' : undefined}
-                  className="inline-flex min-h-9 items-center gap-2 rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
+                  className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
                 >
-                  {row.month}
+                  {monthLabel(row.month)}
                   <span className="text-muted">{statusLabel(PAYROLL_STATUS_LABEL, row.status)}</span>
                 </Link>
               ))}
@@ -63,7 +67,7 @@ export function HrPayroll() {
   )
 }
 
-/** Makes the month HR types; the server refuses a month no reviewed policy covers, in its own words. */
+/** Makes the month HR chooses; the server refuses a month no reviewed policy covers, in its own words. */
 function CreateMonth({ onDone }: { onDone: () => void }) {
   const create = useMutation<{ month: string }, { month: string }>(PAYRUN_METHOD.createMonth)
   const [month, setMonth] = useState('')
@@ -71,7 +75,7 @@ function CreateMonth({ onDone }: { onDone: () => void }) {
   const submit = async () => {
     setError(null)
     try {
-      await create.run({ month: month.trim() })
+      await create.run({ month })
       setMonth('')
       onDone()
     } catch (failure) {
@@ -87,10 +91,17 @@ function CreateMonth({ onDone }: { onDone: () => void }) {
         void submit()
       }}
     >
-      <Field label="Tháng mới (YYYY-MM)" className="w-44">
-        <Input value={month} onChange={(event) => setMonth(event.target.value)} placeholder="2027-01" inputMode="numeric" />
+      <Field label="Tháng mới" className="w-44">
+        <Select value={month} onChange={(event) => setMonth(event.target.value)}>
+          <option value="">Chọn tháng</option>
+          {newMonthOptions().map((value) => (
+            <option key={value} value={value}>
+              {monthLabel(value)}
+            </option>
+          ))}
+        </Select>
       </Field>
-      <Button type="submit" disabled={create.busy}>
+      <Button type="submit" size="touch" disabled={create.busy || !month}>
         Tạo tháng
       </Button>
       {error ? <ErrorNotice error={error} /> : null}
@@ -100,19 +111,47 @@ function CreateMonth({ onDone }: { onDone: () => void }) {
 
 function MonthDetail({ month, onCreated }: { month: string; onCreated: () => void }) {
   const query = usePayrunMonth(month)
+  const phone = useMediaQuery(MOBILE_QUERY)
   return (
     <QueryState query={query}>
       {(data) => (
-        <div className="flex min-w-0 flex-col gap-5">
-          {data.can_run ? <CreateMonth onDone={onCreated} /> : null}
-          <Stepper steps={data.steps} lark={data.parallel === 1 && data.status === 'Closed by Lark'} />
-          {data.failed ? <Notice tone="danger" title="Bước chạy nền thất bại">{data.failed}</Notice> : null}
-          <Problems steps={data.steps} warnings={data.warnings} />
-          <Actions data={data} query={query} />
-          <Milestones data={data} onSaved={query.reload} />
-        </div>
+        <MonthBody data={data} query={query} phone={phone} onCreated={onCreated} />
       )}
     </QueryState>
+  )
+}
+
+/** On a phone the open step and its buttons come first, then what blocks it and the other steps. */
+function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query: Query<PayrunMonth>; phone: boolean; onCreated: () => void }) {
+  const at = data.steps.findIndex((step) => step.state === 'current')
+  const open = data.steps[at]
+  const actions = <Actions data={data} query={query} />
+  const stepper = <Stepper steps={data.steps} lark={data.parallel === 1 && data.status === 'Closed by Lark'} />
+  const create = data.can_run ? <CreateMonth onDone={onCreated} /> : null
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      {phone ? (
+        <>
+          {open ? <p className="m-0 text-[14px] font-semibold">{`Bước ${at + 1}/${data.steps.length}: ${statusLabel(PAYROLL_STATUS_LABEL, open.status)}`}</p> : null}
+          {actions}
+        </>
+      ) : (
+        <>
+          {create}
+          {stepper}
+        </>
+      )}
+      {data.failed ? (
+        <Notice tone="danger" title="Chưa lập được phiếu lương">
+          <span>{data.failed}</span>
+          <span className="mt-1 block">Chưa có phiếu nào được lập. Sửa theo lỗi trên rồi bấm “Lập phiếu lương” lại; nếu vẫn lỗi, báo người quản trị.</span>
+        </Notice>
+      ) : null}
+      <Problems steps={data.steps} warnings={data.warnings} />
+      {phone ? stepper : actions}
+      <Milestones data={data} onSaved={query.reload} />
+      {phone ? create : null}
+    </div>
   )
 }
 
@@ -127,7 +166,7 @@ function Stepper({ steps, lark }: { steps: PayrunStep[]; lark: boolean }) {
           <li
             key={step.status}
             aria-current={step.state === 'current' ? 'step' : undefined}
-            className="flex min-w-0 flex-col gap-1 rounded-control border border-line p-2.5 aria-[current=step]:border-fg"
+            className="flex min-w-0 flex-col items-start gap-1 rounded-control border border-line p-2.5 aria-[current=step]:border-fg mobile:flex-row mobile:flex-wrap mobile:items-center mobile:justify-between mobile:px-2.5 mobile:py-1.5"
           >
             <span className="text-[12px] text-muted">{`Bước ${index + 1}`}</span>
             <span className="text-[13.5px] font-medium">{statusLabel(PAYROLL_STATUS_LABEL, step.status)}</span>
@@ -144,13 +183,13 @@ function Stepper({ steps, lark }: { steps: PayrunStep[]; lark: boolean }) {
 function Problem({ problem }: { problem: PayrunProblem }) {
   return (
     <details className="rounded-control border border-line px-3 py-2">
-      <summary className="cursor-pointer text-[13.5px]">
+      <summary className="cursor-pointer text-[13.5px] mobile:py-3">
         {`${PROBLEM_LABEL[problem.code] ?? problem.code}: `}
         <strong>{formatNumber(problem.count)}</strong>
       </summary>
       <ul className="m-0 mt-2 list-none p-0 text-[13px] text-fg-2">
         {problem.rows.map((row) => (
-          <li key={row.id}>{row.name === row.id ? row.id : `${row.name} (${row.id})`}</li>
+          <li key={row.id}>{row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}</li>
         ))}
       </ul>
     </details>
@@ -187,6 +226,9 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
   // The status a queued step started from: the wait ends when the month leaves it.
   const [waitingFor, setWaitingFor] = useState<string | null>(null)
   const waiting = waitingFor === data.status
+  // The wait is over but the month has not moved: the step may still be running.
+  const [stalledAt, setStalledAt] = useState<string | null>(null)
+  const stalled = stalledAt === data.status && !data.failed
   // A step the server queues ends later: read the month again until its status moves (or a minute has passed).
   useEffect(() => {
     if (!waiting) return
@@ -194,7 +236,10 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
     const timer = setInterval(() => {
       reads += 1
       query.reload()
-      if (reads >= 15) setWaitingFor(null)
+      if (reads >= 15) {
+        setWaitingFor(null)
+        setStalledAt(data.status)
+      }
     }, 4000)
     return () => clearInterval(timer)
     // `query` is a new object each render; `reload` only asks again.
@@ -208,7 +253,9 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
           action={key}
           primary={index === 0}
           month={data.month}
+          slips={data.slips}
           onDone={(message, queued) => {
+            setStalledAt(null)
             setDone(queued ? `${message}, đang chạy nền` : message)
             setWaitingFor(queued ? data.status : null)
             query.reload()
@@ -220,21 +267,30 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
           {`Bảng lương: ${formatNumber(data.slips)} phiếu`}
         </Link>
       ) : null}
-      {done ? <Notice tone="success" title={done} /> : null}
+      {stalled ? (
+        <Notice tone="info" title="Vẫn đang chạy nền" action={<Button size="touch" onClick={query.reload}>Tải lại</Button>}>
+          Bước này lâu hơn bình thường. Bấm Tải lại để xem tháng đã sang bước mới chưa.
+        </Notice>
+      ) : done ? (
+        <Notice tone="success" title={done} />
+      ) : null}
     </section>
   )
 }
 
-function ActionButton({ action, month, primary, onDone }: { action: string; month: string; primary: boolean; onDone: (message: string, queued: boolean) => void }) {
+function ActionButton({ action, month, slips, primary, onDone }: { action: string; month: string; slips: number; primary: boolean; onDone: (message: string, queued: boolean) => void }) {
   const step = RUN_ACTION[action]
   const call = useMutation<{ month: string; reason?: string }, { queued?: number } | null>(step?.method ?? '')
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
   if (!step) return null
+  const consequence = RUN_CONSEQUENCE[action]
+  const label = monthLabel(month)
   const run = async () => {
     setError(null)
     try {
       const result = await call.run({ month })
+      setAsking(false)
       onDone(`Đã chạy: ${step.label}`, Boolean(result?.queued))
     } catch (failure) {
       setError(failure as UiError)
@@ -242,15 +298,34 @@ function ActionButton({ action, month, primary, onDone }: { action: string; mont
   }
   return (
     <span className="flex flex-col gap-1">
-      <Button size="touch" variant={primary && !step.reason ? 'primary' : 'secondary'} disabled={call.busy} onClick={() => (step.reason ? setAsking(true) : void run())}>
+      <Button size="touch" variant={primary && !step.reason ? 'primary' : 'secondary'} disabled={call.busy} onClick={() => {
+          setError(null)
+          if (step.reason || consequence) setAsking(true)
+          else void run()
+        }}
+      >
         {step.label}
       </Button>
-      {error ? <ErrorNotice error={error} /> : null}
+      {error && !asking ? <ErrorNotice error={error} /> : null}
+      {consequence ? (
+        <ConfirmDialog
+          open={asking}
+          title={`${step.label}: ${monthInText(month)}?`}
+          confirmLabel={step.label}
+          busy={call.busy}
+          error={error}
+          onConfirm={() => void run()}
+          onClose={() => setAsking(false)}
+        >
+          <p className="m-0 font-medium">{`${label} · ${formatNumber(slips)} phiếu lương`}</p>
+          <p className="m-0">{consequence}</p>
+        </ConfirmDialog>
+      ) : null}
       {step.reason ? (
         <ReasonDialog
           open={asking}
-          title={step.label}
-          description="Xoá các phiếu nháp và quay lại bước đầu vào."
+          title={`${step.label}: ${monthInText(month)}`}
+          description={`Xoá ${formatNumber(slips)} phiếu lương nháp của ${monthInText(month)} và quay lại bước đầu vào.`}
           reasonLabel="Lý do"
           confirmLabel={step.label}
           run={async (reason) => {
@@ -304,7 +379,7 @@ function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void 
         </ul>
         {ops ? (
           <div className="flex flex-wrap items-center gap-3">
-            <Button disabled={save.busy} onClick={() => void submit()}>
+            <Button size="touch" disabled={save.busy} onClick={() => void submit()}>
               Lưu ngày mốc
             </Button>
             {error ? <ErrorNotice error={error} /> : null}

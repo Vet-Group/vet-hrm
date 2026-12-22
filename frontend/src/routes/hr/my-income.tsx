@@ -1,5 +1,6 @@
-import { Badge, PageHeader, QueryState, formatDate, formatNumber, formatVnd } from '@vet/ui'
-import { monthLabel, useMyIncome } from '../../lib/hr-api'
+import { Link } from 'react-router-dom'
+import { Badge, Button, PageHeader, QueryState, formatDate, formatNumber, formatVnd } from '@vet/ui'
+import { HR_PATH, monthLabel, useMyIncome } from '../../lib/hr-api'
 import type { ConfirmState, IncomePayslip, MyIncome } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
 import { Headline, Row, SlipLines } from './my-2026-pay'
@@ -36,7 +37,12 @@ function Months({ data, reload }: { data: MyIncome; reload: () => void }) {
   if (!data.slips.length)
     return (
       <Panel label="Thu nhập">
-        <Empty>Chưa có phiếu lương nào được công bố. Phiếu hiện ở đây khi HR công bố tháng lương, kèm thông báo nếu HR đã bật.</Empty>
+        <Empty>Chưa có phiếu lương nào được công bố. Phiếu hiện ở đây khi HR công bố tháng lương, kèm thông báo nếu HR đã bật. Phiếu của năm 2026 nằm ở Lịch sử 2026.</Empty>
+        <div className="px-4 pb-4">
+          <Button size="touch" asChild>
+            <Link to={{ pathname: HR_PATH.my2026, search: '?tab=luong' }}>Xem phiếu lương 2026</Link>
+          </Button>
+        </div>
       </Panel>
     )
   const months = [...new Set(data.slips.map((slip) => slip.month))]

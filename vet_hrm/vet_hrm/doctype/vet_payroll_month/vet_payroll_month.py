@@ -39,8 +39,13 @@ class VETPayrollMonth(Document):
 					raise vn_payroll.UnverifiedPayrollPolicy(
 						"Company is not enrolled in reviewed payroll scope."
 					)
-			except vn_payroll.UnverifiedPayrollPolicy as refusal:
-				frappe.throw(str(refusal), title=_("Payroll not verified"))
+			except vn_payroll.UnverifiedPayrollPolicy:
+				frappe.throw(
+					_(
+						"Payroll for {0} cannot run: no reviewed payroll policy covers this month and company. Choose a month with a reviewed policy, or ask the administrator."
+					).format(f"{self.month[5:]}/{self.month[:4]}"),
+					title=_("Payroll not verified"),
+				)
 			return
 		if before.status == month.CLOSED:
 			frappe.throw(_("The payroll month {0} is closed.").format(self.name))

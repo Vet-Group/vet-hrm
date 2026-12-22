@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Badge, Button, ErrorNotice, ReasonDialog, formatServerDayTime, useMutation, type UiError } from '@vet/ui'
-import { CONFIRM_METHOD, monthLabel } from '../../lib/hr-api'
+import { CONFIRM_METHOD, monthInText } from '../../lib/hr-api'
 import type { ConfirmState } from '../../types/hr'
+import { ConfirmDialog } from './confirm-dialog'
 
 const KIND = {
-  workday: { method: CONFIRM_METHOD.confirmWorkday, noun: 'công' },
-  payslip: { method: CONFIRM_METHOD.confirmPayslip, noun: 'phiếu lương' },
+  workday: { method: CONFIRM_METHOD.confirmWorkday, noun: 'công', after: 'trừ khi tổng công thay đổi và bạn được xác nhận lại' },
+  payslip: { method: CONFIRM_METHOD.confirmPayslip, noun: 'phiếu lương', after: 'trừ khi HR lập lại phiếu' },
 } as const
 
 /**
@@ -14,11 +15,12 @@ const KIND = {
  * neither is allowed (a month that is not over, a month HR has locked, a month of 2026).
  */
 export function ConfirmBar({ kind, month, state, reload }: { kind: keyof typeof KIND; month: string; state: ConfirmState; reload: () => void }) {
-  const { method, noun } = KIND[kind]
+  const { method, noun, after } = KIND[kind]
   const confirm = useMutation<{ month: string }, { month: string; confirmed_on: string }>(method)
   const complain = useMutation<{ kind: string; month: string; text: string }, { name: string }>(CONFIRM_METHOD.complaint)
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [filed, setFiled] = useState(false)
 
   if (state.confirmed_on) return <Badge tone="success">{`Đã xác nhận lúc ${formatServerDayTime(state.confirmed_on)}`}</Badge>
@@ -28,8 +30,10 @@ export function ConfirmBar({ kind, month, state, reload }: { kind: keyof typeof 
     setError(null)
     try {
       await confirm.run({ month })
+      setConfirming(false)
       reload()
     } catch (failure) {
+      setConfirming(false)
       setError(failure as UiError)
       reload() // the record may have changed under the person (confirmed elsewhere, locked): show what it is now
     }
@@ -40,7 +44,7 @@ export function ConfirmBar({ kind, month, state, reload }: { kind: keyof typeof 
       {error ? <ErrorNotice error={error} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         {state.can_confirm ? (
-          <Button variant="primary" size="touch" disabled={confirm.busy} onClick={() => void accept()}>
+          <Button variant="primary" size="touch" disabled={confirm.busy} onClick={() => setConfirming(true)}>
             {`Xác nhận ${noun}`}
           </Button>
         ) : null}
@@ -51,10 +55,20 @@ export function ConfirmBar({ kind, month, state, reload }: { kind: keyof typeof 
         ) : null}
         {filed ? <Badge tone="info">Đã gửi khiếu nại, HR sẽ xem</Badge> : null}
       </div>
-      {state.can_confirm ? <p className="m-0 text-[12.5px] text-muted">{`Xác nhận là bạn đồng ý với ${noun} của ${monthLabel(month).toLowerCase()}. Nếu chưa đúng, khiếu nại trước khi xác nhận.`}</p> : null}
+      {state.can_confirm ? <p className="m-0 text-[12.5px] text-muted">{`Xác nhận là bạn đồng ý với ${noun} của ${monthInText(month)}. Nếu chưa đúng, khiếu nại trước khi xác nhận.`}</p> : null}
+      <ConfirmDialog
+        open={confirming}
+        title={`Xác nhận ${noun} ${monthInText(month)}?`}
+        confirmLabel={`Xác nhận ${noun}`}
+        busy={confirm.busy}
+        onConfirm={() => void accept()}
+        onClose={() => setConfirming(false)}
+      >
+        <p className="m-0">{`Sau khi xác nhận bạn không khiếu nại được nữa, ${after}.`}</p>
+      </ConfirmDialog>
       <ReasonDialog
         open={asking}
-        title={`Khiếu nại ${noun} ${monthLabel(month).toLowerCase()}`}
+        title={`Khiếu nại ${noun} ${monthInText(month)}`}
         description="HR đọc khiếu nại và liên hệ bạn. Sau khi xác nhận thì không khiếu nại được nữa."
         reasonLabel="Nội dung khiếu nại"
         confirmLabel="Gửi khiếu nại"

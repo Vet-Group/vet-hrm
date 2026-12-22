@@ -130,7 +130,9 @@ def my_payslips() -> dict:
 	return self_2026._safe(_payslips, employee)
 
 
-def _payslips(employee: str) -> dict:
+def shown_slips(employee: str, fields: list[str] | None = None) -> tuple[list, dict]:
+	"""The slips of 2027 on their owner is shown (those of a published month), newest first, and the status of each
+	month. Without `fields` only the month is read, so no amount."""
 	slips = frappe.get_all(
 		SLIP,
 		filters={
@@ -139,7 +141,7 @@ def _payslips(employee: str) -> dict:
 			"start_date": [">=", f"{C.FIRST_MONTH}-01"],
 			"custom_vn_payroll_month": ["is", "set"],
 		},
-		fields=SLIP_COLUMNS,
+		fields=fields or ["custom_vn_payroll_month"],
 		order_by="start_date desc",
 		limit_page_length=self_2026.MAX_ROWS,
 	)
@@ -158,7 +160,11 @@ def _payslips(employee: str) -> dict:
 		if slips
 		else {}
 	)
-	shown = [slip for slip in slips if slip.custom_vn_payroll_month in statuses]
+	return [slip for slip in slips if slip.custom_vn_payroll_month in statuses], statuses
+
+
+def _payslips(employee: str) -> dict:
+	shown, statuses = shown_slips(employee, SLIP_COLUMNS)
 	if shown:
 		make_access_log(doctype=SLIP, document=employee, file_type="json", method="Own payslips read")
 	rows = self_2026._slip_rows(shown)

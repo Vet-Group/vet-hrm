@@ -48,3 +48,12 @@ def test_the_overtime_rows_start_the_day_their_law_is_in_force():
 	start = {r["code"]: r["from"] for r in statutory.overtime_rules()}
 	assert start["month_limit"] == start["year_limit"] == "2021-01-01"  # Labour Code 45/2019/QH14
 	assert start["coefficient_NT"] == start["night_premium"] == "2021-02-01"  # Decree 145/2020/ND-CP
+
+
+def test_the_screen_shows_a_vietnamese_basis_and_no_note_of_the_code():
+	rows = statutory.rows()
+	assert not [r["source"] for r in rows if "TODO" in r["source"] or "Article" in r["source"]]
+	unverified = [r for r in rows if r["source"] == statutory.UNVERIFIED]
+	# Only a missing figure, and the base salary carried into 2028, have no verified basis.
+	assert all(r["value"] is None or r["from"] == "2028-01-01" for r in unverified)
+	assert all(r["source"] == statutory.UNVERIFIED for r in rows if r["value"] is None)

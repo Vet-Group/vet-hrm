@@ -19,6 +19,7 @@ import {
 } from '@vet/ui'
 import { REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestPreview, useRequestTypes } from '../../lib/hr-api'
 import type { RequestType, RequestTypes } from '../../types/hr'
+import { useLeaveGuard } from './leave-guard'
 import { Panel } from './table'
 
 const SESSIONS = ['Cả ngày', 'Sáng', 'Chiều'] as const
@@ -32,6 +33,8 @@ interface Values {
   to: string
   start: string
   end: string
+  /** The one day of a late arrival, an early leave or designer overtime. */
+  day: string
   session: string
   /** The switch "Dùng phép năm"; null until touched: on for a leave, but not for a half day, and off for the others. */
   annual: boolean | null
@@ -49,7 +52,7 @@ const NEW_ROW: ItemRow = { item: '', quantity: '1' }
 /** The server's ceiling of one item (`design_overtime.MAX_QUANTITY`). */
 const MAX_QUANTITY = 1000
 
-const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', session: '', annual: null, reason: '', amount: '', items: [NEW_ROW] }
+const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', day: '', session: '', annual: null, reason: '', amount: '', items: [NEW_ROW] }
 
 /**
  * "Tạo đơn": the type first, then only that type's fields (from `VET Request Type`), and who will approve it. HR files
@@ -58,12 +61,19 @@ const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', sessio
 export function HrRequestForm({ onBehalf = false }: { onBehalf?: boolean }) {
   const [employee, setEmployee] = useState<string | null>(null)
   const types = useRequestTypes(employee, !onBehalf || employee !== null)
+  // The last types that loaded stay, so a lost network or a failed reload does not take the typed form away.
+  const [last, setLast] = useState<RequestTypes | null>(null)
+  if (types.data && types.data !== last) setLast(types.data)
+  const data = types.data ?? (last && (!onBehalf || last.employee === employee) ? last : null)
   return (
     <div className="flex min-w-0 max-w-[560px] flex-col gap-4">
-      <PageHeader title={onBehalf ? 'Tạo thay' : 'Tạo đơn'} />
+      <PageHeader title={onBehalf ? 'Tạo đơn thay' : 'Tạo đơn'} />
       {onBehalf ? <EmployeePicker value={employee} onChange={setEmployee} /> : null}
       {onBehalf && !employee ? null : (
-        <QueryState query={types}>{(data) => <RequestFields key={data.employee} data={data} onBehalf={onBehalf} />}</QueryState>
+        <>
+          {data && !types.data ? <QueryState query={types}>{() => null}</QueryState> : null}
+          {data ? <RequestFields key={data.employee} data={data} onBehalf={onBehalf} /> : <QueryState query={types}>{() => null}</QueryState>}
+        </>
       )}
     </div>
   )
@@ -81,7 +91,7 @@ function EmployeePicker({ value, onChange }: { value: string | null; onChange: (
       <Field label="Nhân viên">
         <Select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)} disabled={!employees.data}>
           <option value="">{employees.loading ? 'Đang tải…' : 'Chọn nhân viên'}</option>
-          {(employees.data ?? []).map((row) => (
+          {(employees.data?.rows ?? []).map((row) => (
             <option key={row.name} value={row.name}>
               {row.employee_name}
               {row.department ? ` · ${row.department}` : ''}
@@ -103,7 +113,6 @@ function groups(data: RequestTypes): [string, RequestType[]][] {
 function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boolean }) {
   const navigate = useNavigate()
   const [values, setValues] = useState<Values>(EMPTY)
-  const [missing, setMissing] = useState<string | null>(null)
   const [error, setError] = useState<UiError | null>(null)
   const [tried, setTried] = useState(false)
   const fileRequest = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.file)
@@ -124,6 +133,14 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const usesAnnualLeave = annual && (kind?.may_use_annual_leave === 1)
   const busy = fileRequest.busy || fileAdvance.busy
   const hasItems = kind?.has_items === true
+  useLeaveGuard(Boolean(values.from || values.to || values.start || values.end || values.day || values.reason || values.amount) || values.items.some((row) => row.item !== ''))
+
+  /** Another type keeps what was typed: the date moves to the field the new type reads it from. */
+  function choose(choice: string) {
+    const date = advance || leave ? values.from : atOneTime || hasItems ? values.day : values.start.slice(0, 10)
+    set({ choice, session: '', annual: null, from: date || values.from, day: date || values.day })
+    setTried(false)
+  }
   // What the request would count, asked of the server once its dates are chosen: only for the person's own requests.
   const preview = (() => {
     if (onBehalf || !kind || kind.is_overtime || kind.has_items) return null
@@ -133,34 +150,34 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       return { request_type: kind.name, start_at: `${values.from} 00:00:00`, end_at: `${to} 23:59:59`, session: halfDay ? values.session || 'Sáng' : oneDay ? values.session || 'Cả ngày' : 'Cả ngày', uses_annual_leave: usesAnnualLeave ? 1 : 0 }
     }
     if (atOneTime) {
-      return values.start ? { request_type: kind.name, start_at: `${values.start} 00:00:00`, end_at: `${values.start} 00:00:00`, session: oneTimeSession, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
+      return values.day ? { request_type: kind.name, start_at: `${values.day} 00:00:00`, end_at: `${values.day} 00:00:00`, session: oneTimeSession, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
     }
     const start = fromDatetimeLocal(values.start)
     const end = fromDatetimeLocal(values.end)
     return start && end ? { request_type: kind.name, start_at: start, end_at: end, session: values.session, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
   })()
 
-  function problem(): string | null {
-    if (!kind && !advance) return 'Chọn loại đơn.'
-    if (advance) return !values.from ? 'Chọn ngày ứng.' : Number(values.amount) > 0 ? null : 'Nhập số tiền đề nghị.'
-    if (leave) return values.from ? null : 'Chọn ngày nghỉ.'
+  /** What is missing, by field; all of it at once, so each field says its own. */
+  function problems(): Partial<Record<'choice' | 'from' | 'amount' | 'day' | 'start' | 'end' | 'items', string>> {
+    if (!kind && !advance) return { choice: 'Chọn loại đơn.' }
+    if (advance) return { ...(values.from ? {} : { from: 'Chọn ngày ứng.' }), ...(Number(values.amount) > 0 ? {} : { amount: 'Nhập số tiền đề nghị.' }) }
+    if (leave) return values.from ? {} : { from: 'Chọn ngày nghỉ.' }
     // The fields of the items say what is wrong with them themselves.
     if (hasItems) {
-      if (!data.design_items.length) return 'Chưa có hạng mục để chọn.'
+      if (!data.design_items.length) return { items: 'Chưa có hạng mục để chọn.' }
       const rowsOk = values.items.every((_, index) => Object.values(rowProblem(values.items, index)).every((why) => !why))
-      return values.start && rowsOk ? null : 'Kiểm tra lại các ô báo lỗi.'
+      return { ...(values.day ? {} : { day: 'Chọn ngày tăng ca.' }), ...(rowsOk ? {} : { items: 'Kiểm tra lại các ô báo lỗi.' }) }
     }
-    if (atOneTime) return values.start ? null : 'Chọn ngày.'
-    return values.start && values.end ? null : 'Chọn giờ bắt đầu và kết thúc.'
+    if (atOneTime) return values.day ? {} : { day: 'Chọn ngày.' }
+    return { ...(values.start ? {} : { start: 'Chọn giờ bắt đầu.' }), ...(values.end ? {} : { end: 'Chọn giờ kết thúc.' }) }
   }
+  const wrong = tried ? problems() : {}
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const why = problem()
-    setMissing(why)
     setTried(true)
     setError(null)
-    if (why) return
+    if (Object.keys(problems()).length) return
     const who = onBehalf ? { employee: data.employee } : {}
     try {
       let answer: { name: string }
@@ -180,8 +197,8 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       } else if (kind && hasItems) {
         answer = await fileRequest.run({
           request_type: kind.name,
-          start_at: `${values.start} 00:00:00`,
-          end_at: `${values.start} 23:59:59`,
+          start_at: `${values.day} 00:00:00`,
+          end_at: `${values.day} 23:59:59`,
           items: values.items.map((row) => ({ item: row.item, quantity: Number(row.quantity) })),
           reason: values.reason,
           ...who,
@@ -189,8 +206,8 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       } else if (kind && atOneTime) {
         answer = await fileRequest.run({
           request_type: kind.name,
-          start_at: `${values.start} 00:00:00`,
-          end_at: `${values.start} 00:00:00`,
+          start_at: `${values.day} 00:00:00`,
+          end_at: `${values.day} 00:00:00`,
           session: oneTimeSession,
           uses_annual_leave: usesAnnualLeave ? 1 : 0,
           reason: kind.is_health ? '' : values.reason,
@@ -218,12 +235,8 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       {onBehalf ? <FieldRow label="Nhân viên">{data.employee_name}</FieldRow> : null}
-      <Field label="Loại đơn">
-        <Select value={values.choice} onChange={(event) => {
-          setValues({ ...EMPTY, choice: event.target.value })
-          setMissing(null)
-          setTried(false)
-        }}>
+      <Field label="Loại đơn" error={wrong.choice}>
+        <Select value={values.choice} onChange={(event) => choose(event.target.value)}>
           <option value="">Chọn loại đơn</option>
           {groups(data).map(([group, rows]) => (
             <optgroup key={group} label={group}>
@@ -246,10 +259,10 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
 
       {advance ? (
         <>
-          <Field label="Ngày ứng">
+          <Field label="Ngày ứng" error={wrong.from}>
             <Input type="date" value={values.from} min={todayInVietnam()} onChange={(event) => set({ from: event.target.value })} />
           </Field>
-          <Field label="Số tiền đề nghị (đồng)">
+          <Field label="Số tiền đề nghị (đồng)" error={wrong.amount}>
             <Input type="number" inputMode="numeric" min={1} step={1000} value={values.amount} onChange={(event) => set({ amount: event.target.value })} />
           </Field>
         </>
@@ -258,7 +271,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       {kind && leave ? (
         <>
           <div className="grid grid-cols-2 gap-3 mobile:grid-cols-1">
-            <Field label={halfDay ? 'Ngày nghỉ' : 'Từ ngày'}>
+            <Field label={halfDay ? 'Ngày nghỉ' : 'Từ ngày'} error={wrong.from}>
               <Input type="date" value={values.from} onChange={(event) => set({ from: event.target.value, to: values.to && values.to < event.target.value ? event.target.value : values.to })} />
             </Field>
             {halfDay ? null : (
@@ -278,8 +291,8 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
 
       {kind && !leave && atOneTime ? (
         <>
-          <Field label="Ngày">
-            <Input type="date" value={values.start} onChange={(event) => set({ start: event.target.value })} />
+          <Field label="Ngày" error={wrong.day}>
+            <Input type="date" value={values.day} onChange={(event) => set({ day: event.target.value })} />
           </Field>
           <SessionField value={oneTimeSession} onChange={(session) => set({ session })} options={oneTimeSessions} />
           {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} note="Trừ 0,25 ngày phép năm, đơn đi thêm bước HR." /> : null}
@@ -288,8 +301,8 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
 
       {kind && hasItems ? (
         <>
-          <Field label="Ngày tăng ca" error={tried && !values.start ? 'Chọn ngày tăng ca.' : null}>
-            <Input type="date" value={values.start} onChange={(event) => set({ start: event.target.value })} />
+          <Field label="Ngày tăng ca" error={wrong.day}>
+            <Input type="date" value={values.day} onChange={(event) => set({ day: event.target.value })} />
           </Field>
           <DesignItems choices={data.design_items} rows={values.items} tried={tried} onChange={(items) => set({ items })} />
         </>
@@ -298,10 +311,10 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       {kind && !leave && !atOneTime && !hasItems ? (
         <>
           <div className="grid grid-cols-2 gap-3 mobile:grid-cols-1">
-            <Field label="Bắt đầu">
+            <Field label="Bắt đầu" error={wrong.start}>
               <Input type="datetime-local" value={values.start} onChange={(event) => set({ start: event.target.value, end: values.end || event.target.value })} />
             </Field>
-            <Field label="Kết thúc">
+            <Field label="Kết thúc" error={wrong.end}>
               <Input type="datetime-local" value={values.end} min={values.start || undefined} onChange={(event) => set({ end: event.target.value })} />
             </Field>
           </div>
@@ -330,12 +343,12 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       {error ? <ErrorNotice error={error} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" size="touch" disabled={busy}>
-          {busy ? 'Đang gửi…' : 'Gửi'}
+          {busy ? 'Đang gửi…' : 'Gửi đơn'}
         </Button>
         {/* The fields of the items are checked as they are typed, so the summary goes once they are right. */}
-        {missing && (!hasItems || problem()) ? (
+        {wrong.items ? (
           <span role="alert" className="text-[13px] text-danger-strong">
-            {missing}
+            {wrong.items}
           </span>
         ) : null}
       </div>
@@ -415,7 +428,7 @@ function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
 function AnnualLeaveSwitch({ checked, onChange, note }: { checked: boolean; onChange: (checked: boolean) => void; note?: string }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <label className="flex items-center gap-2 text-[13.5px]">
+      <label className="flex items-center gap-2 text-[13.5px] mobile:min-h-11">
         <input type="checkbox" className="size-4" checked={checked} onChange={(event) => onChange(event.target.checked)} />
         Dùng phép năm
       </label>

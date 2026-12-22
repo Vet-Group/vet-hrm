@@ -222,10 +222,6 @@ msgid "The requests module is not installed; workday calculation is blocked."
 msgstr "Chưa cài mô-đun requests; không thể tính công."
 
 #, python-brace-format
-msgid "The slips of {0} are already being submitted."
-msgstr "Phiếu lương của {0} đang được nộp."
-
-#, python-brace-format
 msgid "The system time zone must be {0}; workday calculation is blocked."
 msgstr "Múi giờ hệ thống phải là {0}; không thể tính công."
 
@@ -241,10 +237,6 @@ msgstr "Đơn nghỉ này cần được duyệt theo đúng nhân viên, loại
 
 msgid "This request does not wait on you."
 msgstr "Đơn này không chờ bạn duyệt."
-
-#, python-brace-format
-msgid "This step needs the month in status {0}; it is {1}."
-msgstr "Bước này cần tháng ở trạng thái {0}; hiện đang là {1}."
 
 msgid "Trusted check-in ingress is not installed; workday calculation is blocked."
 msgstr "Chưa cài cổng nhận chấm công tin cậy; không thể tính công."
@@ -365,10 +357,6 @@ msgid "{0} covers at most {1} leave days; this leave and the leave next to it co
 msgstr "{0} chỉ áp dụng tối đa {1} ngày nghỉ; đơn nghỉ này cùng với đợt nghỉ liền kề là {2} ngày. Hãy chọn loại nghỉ dài hơn."
 
 #, python-brace-format
-msgid "{0} has no draft slip."
-msgstr "{0} chưa có phiếu lương nháp."
-
-#, python-brace-format
 msgid "{0} is not filed as a VET HR Request."
 msgstr "{0} không được nộp bằng Đơn từ."
 
@@ -413,3 +401,60 @@ msgstr "Đơn tăng ca thiết kế chỉ cho một ngày."
 #, python-brace-format
 msgid "The quantity of an item is between 1 and {0}."
 msgstr "Số lượng của một hạng mục từ 1 đến {0}."
+
+msgid "Choose a month from the list, then try again."
+msgstr "Chọn một tháng trong danh sách rồi thử lại."
+
+msgid "{0} of {1} workday records of {2} are not locked. Open the attendance board of that month, clear what waits there and run this step again."
+msgstr "Còn {0} trên {1} bản ghi công của tháng {2} chưa khoá. Mở bảng công tháng đó, xử lý việc đang chờ rồi chạy lại bước này."
+
+msgid "Additional Salary rows of {0} were entered outside this pay period for employees {1}. Cancel those rows in the Desk, then run this step again."
+msgstr "Có khoản {0} nhập ngoài kỳ lương cho nhân viên {1}. Huỷ các khoản đó trong Desk rồi chạy lại bước này."
+
+msgid "Company {0} has no default payroll payable account or cost center. Set both on the company, then run this step again."
+msgstr "Công ty {0} chưa có tài khoản phải trả lương mặc định hoặc trung tâm chi phí. Cài đủ hai mục trên công ty rồi chạy lại bước này."
+
+msgid "The inputs of the older salary rows are out of date for employees {0}. Run the step that prepares the inputs again."
+msgstr "Đầu vào của dòng lương cũ đã lỗi thời với nhân viên {0}. Chạy lại bước chuẩn bị đầu vào."
+
+msgid "Employees {0} have no locked workday record. Clear them on the attendance board and lock the month, then try again."
+msgstr "Nhân viên {0} chưa có bảng công đã khoá. Xử lý trên bảng công, khoá tháng rồi thử lại."
+
+msgid "{0} slips of {1} are already posted to the books, so the month cannot go back to the inputs. Ask accounting to correct them."
+msgstr "Đã có {0} phiếu lương của tháng {1} được ghi sổ nên không quay lại đầu vào được. Nhờ kế toán điều chỉnh."
+
+msgid "The slips of {0} are being posted. Wait a few minutes, then reload."
+msgstr "Phiếu lương tháng {0} đang được ghi sổ. Chờ vài phút rồi tải lại."
+
+msgid "Posting the slips failed. Open Payroll Entry {0} in the Desk, read its error message, fix it and post again."
+msgstr "Ghi sổ phiếu lương thất bại. Mở Payroll Entry {0} trong Desk, đọc lỗi ghi ở đó, sửa rồi ghi sổ lại."
+
+msgid "{0} slips of {1} are not posted to the books yet. Post the slips first, then mark the month as paid."
+msgstr "Còn {0} phiếu lương của tháng {1} chưa ghi sổ. Ghi sổ phiếu trước rồi mới đánh dấu đã trả."
+
+msgid "Payroll for {0} cannot run: no reviewed payroll policy covers this month and company. Choose a month with a reviewed policy, or ask the administrator."
+msgstr "Không chạy được lương tháng {0}: chưa có chính sách lương đã duyệt cho tháng và công ty này. Chọn tháng đã có chính sách, hoặc báo người quản trị."
+
+msgid "Payroll Entry {0} does not match the month {1}. Ask the administrator to check it."
+msgstr "Payroll Entry {0} không khớp với tháng {1}. Báo người quản trị kiểm tra."
+
+msgid "No salary row of {0} applies from or before {1}."
+msgstr "Nhân viên {0} không có dòng lương nào áp dụng từ ngày {1} trở về trước. Thêm dòng lương rồi chạy lại bước này."
+
+msgid "Only a month of 2026 closes by Lark."
+msgstr "Chỉ tháng của năm 2026 mới đóng qua Lark."
+
+msgid "An employee has one insurance override a month."
+msgstr "Mỗi nhân viên chỉ có một dòng ép bảo hiểm trong một tháng."
+
+msgid "A reason is required for each insurance override."
+msgstr "Mỗi dòng ép bảo hiểm cần có lý do."
+
+msgid "The insurance overrides change only before the slips are drafted."
+msgstr "Chỉ đổi được ép bảo hiểm trước khi lập phiếu lương."
+
+msgid "The month {0} is no longer at the step this button is for. Reload the page and try again."
+msgstr "Tháng {0} không còn ở bước của nút này. Tải lại trang rồi thử lại."
+
+msgid "The month {0} has no draft slip. Go back to the inputs and draft the slips again."
+msgstr "Tháng {0} chưa có phiếu lương nháp. Quay lại đầu vào rồi lập phiếu lại."

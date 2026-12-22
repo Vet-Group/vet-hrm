@@ -71,6 +71,12 @@ export interface PayrollMonths {
   by_status: Record<string, number>
 }
 
+/** `total`: how many match; `rows` holds the first of them (null: the reader may not count). */
+export interface EmployeeList {
+  rows: EmployeeRow[]
+  total: number | null
+}
+
 export interface EmployeeRow {
   name: string
   employee_name: string
@@ -374,10 +380,12 @@ export interface PortalHome {
   checkin?: PortalCheckin
   cards?: {
     punches: number
-    workdays: { month: string; total: number }
+    /** `total` null: the month has no record yet. */
+    workdays: { month: string; total: number | null }
     leave_left: number | null
     requests_waiting: number
-    payslip: { count: number; latest: string | null }
+    /** `erp`: the months are payslips the ERP payroll published (the income screen), else those of 2026. */
+    payslip: { count: number; latest: string | null; erp: boolean }
   }
 }
 

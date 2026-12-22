@@ -185,17 +185,22 @@ def _home(employee: str, now) -> dict:
 		card["fence"] = {"lat": fence["lat"], "lng": fence["lng"], "radius_m": fence["radius_m"]}
 	month = str(today)[:7]
 	total = frappe.db.get_value(workday.DOCTYPE, {"employee": employee, "month": month}, "month_total")
-	months = _payslip_months(employee)
+	published = {slip.custom_vn_payroll_month for slip in confirm.shown_slips(employee)[0]}
+	months = published or _payslip_months(employee)
 	return {
 		"employee": True,
 		"now": _stamp(now),
 		"checkin": card,
 		"cards": {
 			"punches": len(punches),
-			"workdays": {"month": month, "total": flt(total)},
+			"workdays": {"month": month, "total": None if total is None else flt(total)},
 			"leave_left": _left(employee),
 			"requests_waiting": _waiting(employee),
-			"payslip": {"count": len(months), "latest": max(months) if months else None},
+			"payslip": {
+				"count": len(months),
+				"latest": max(months) if months else None,
+				"erp": bool(published),
+			},
 		},
 	}
 

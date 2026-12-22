@@ -464,3 +464,21 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 		list(workspace.JOINER_FIELDS),
 	]
 	assert not {"date_of_birth", "birthday"} & _listed(workspace)
+
+
+def test_pending_requests_come_oldest_first_and_a_page_more_is_read_on_asking(workspace):
+	workspace.request_list(status="Pending")
+	kwargs = workspace.frappe.calls[-1][1]
+	assert (kwargs["order_by"], kwargs["limit_page_length"]) == ("creation asc, name asc", 50)
+	workspace.request_list(status="Approved", pages=3)
+	kwargs = workspace.frappe.calls[-1][1]
+	assert (kwargs["order_by"], kwargs["limit_page_length"]) == ("creation desc, name desc", 150)
+	workspace.request_list(pages=10**9)
+	assert workspace.frappe.calls[-1][1]["limit_page_length"] == 50 * workspace.MAX_PAGES
+
+
+def test_the_employee_list_says_how_many_match_with_the_same_filters(workspace):
+	workspace.frappe.rows = lambda kwargs: [{"n": 230}] if kwargs["fields"][0] != "name" else []
+	assert workspace.employee_list(search="Mau") == {"rows": [], "total": 230}
+	(_, listed), (_, counted) = workspace.frappe.calls[-2:]
+	assert counted["filters"] == listed["filters"]

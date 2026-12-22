@@ -135,10 +135,53 @@ describe('the request form', () => {
 
   const choose = (value: string) => fireEvent.change(screen.getByLabelText('Loại đơn'), { target: { value } })
 
+  it('keeps what was typed when the type changes, but never sends a reason with a health request', () => {
+    page(<HrRequestForm />)
+    choose('type:Tăng ca')
+    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Giao hàng gấp' } })
+    choose('type:Đi trễ')
+    expect((screen.getByLabelText('Ngày') as HTMLInputElement).value).toBe('2027-01-04')
+    expect((screen.getByLabelText('Lý do') as HTMLTextAreaElement).value).toBe('Giao hàng gấp')
+  })
+
+  it('keeps the typed form when a later read fails', () => {
+    const screenOf = () => (
+      <MemoryRouter>
+        <HrRequestForm />
+      </MemoryRouter>
+    )
+    const view = render(screenOf())
+    choose('type:Tăng ca')
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Giao hàng gấp' } })
+    vi.mocked(api.useRequestTypes).mockReturnValue({ data: null, loading: false, error: null, offline: true, reload: () => {} })
+    view.rerender(screenOf())
+    expect(screen.getByText('Không có mạng')).toBeTruthy()
+    expect((screen.getByLabelText('Lý do') as HTMLTextAreaElement).value).toBe('Giao hàng gấp')
+  })
+
+  it('asks before leaving with unsent input, and only then', () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    page(
+      <>
+        <a href="/away">Rời đi</a>
+        <HrRequestForm />
+      </>,
+    )
+    const click = () => fireEvent.click(screen.getByRole('link', { name: 'Rời đi' }))
+    click()
+    expect(ask).not.toHaveBeenCalled()
+    choose('type:Tăng ca')
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Giao hàng gấp' } })
+    expect(click()).toBe(false)
+    expect(ask).toHaveBeenCalledOnce()
+    ask.mockRestore()
+  })
+
   it('asks for the type first and says what is missing', () => {
     page(<HrRequestForm />)
     expect(screen.queryByLabelText('Lý do')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     expect(screen.getByRole('alert').textContent).toBe('Chọn loại đơn.')
     expect(run).not.toHaveBeenCalled()
   })
@@ -153,7 +196,7 @@ describe('the request form', () => {
     fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
     fireEvent.change(screen.getByLabelText('Kết thúc'), { target: { value: '2027-01-04T20:00' } })
     fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Giao hàng gấp' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() => expect(run).toHaveBeenCalled())
     expect(run).toHaveBeenCalledWith({
       request_type: 'Tăng ca',
@@ -184,7 +227,7 @@ describe('the request form', () => {
     fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
     expect(screen.queryByRole('option', { name: 'Cả ngày' })).toBeNull()
     fireEvent.change(screen.getByLabelText('Buổi'), { target: { value: 'Chiều' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith({
         request_type: 'Nghỉ phép nửa ngày',
@@ -206,7 +249,7 @@ describe('the request form', () => {
     fireEvent.click(switchBox)
     expect(screen.getByText('Quản lý trực tiếp')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-05' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ request_type: 'Nghỉ phép (≤ 3 ngày)', uses_annual_leave: 0 })))
   })
 
@@ -217,7 +260,7 @@ describe('the request form', () => {
     expect(screen.queryByLabelText('Kết thúc')).toBeNull()
     expect(screen.getByRole('option', { name: 'Cả ngày' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2027-01-05' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(expect.objectContaining({ request_type: 'Giải trình công', start_at: '2027-01-05 00:00:00', end_at: '2027-01-05 00:00:00', session: 'Cả ngày' })),
     )
@@ -235,7 +278,7 @@ describe('the request form', () => {
     expect(screen.getByText('Quản lý trực tiếp → HR')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2027-01-05' } })
     fireEvent.change(screen.getByLabelText('Buổi'), { target: { value: 'Chiều' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith({
         request_type: 'Đi trễ',
@@ -269,7 +312,7 @@ describe('the request form', () => {
     page(<HrRequestForm />, '/', '/')
     choose('type:Tăng ca thiết kế')
     expect(screen.queryByLabelText('Bắt đầu')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     expect(screen.getByText('Chọn ngày tăng ca.')).toBeTruthy()
     expect(screen.getByText('Chọn hạng mục.')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Ngày tăng ca'), { target: { value: '2027-01-04' } })
@@ -277,13 +320,13 @@ describe('the request form', () => {
     fireEvent.change(screen.getByLabelText('Số lượng 1'), { target: { value: '1001' } })
     fireEvent.click(screen.getByRole('button', { name: 'Thêm hạng mục' }))
     fireEvent.change(screen.getByLabelText('Hạng mục 2'), { target: { value: 'Banner' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     expect(screen.getByText('Nhập số nguyên từ 1 đến 1.000.')).toBeTruthy()
     expect(screen.getByText('Hạng mục này đã chọn. Gộp số lượng vào một dòng.')).toBeTruthy()
     expect(run).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Số lượng 1'), { target: { value: '3' } })
     fireEvent.change(screen.getByLabelText('Hạng mục 2'), { target: { value: 'Mockup' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() => expect(run).toHaveBeenCalled())
     expect(run).toHaveBeenCalledWith({
       request_type: 'Tăng ca thiết kế',
@@ -303,7 +346,7 @@ describe('the request form', () => {
     choose('advance:Ứng lương')
     fireEvent.change(screen.getByLabelText('Ngày ứng'), { target: { value: '2027-01-10' } })
     fireEvent.change(screen.getByLabelText('Số tiền đề nghị (đồng)'), { target: { value: '1000000' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     expect(await screen.findByText('Thứ Bảy là nửa ngày công')).toBeTruthy()
     expect(run).toHaveBeenCalledWith({ kind: 'Ứng lương', advance_date: '2027-01-10', amount: 1000000 })
   })
@@ -348,6 +391,20 @@ describe('one request', () => {
     page(<HrRequestDetail />, `/requests/${doc.name}`, 'requests/:name')
   }
 
+  it('leads back to the same filtered list after a decision, when opened from it', async () => {
+    run.mockResolvedValue({ status: 'Approved', message: 'Đã duyệt đơn.' })
+    vi.mocked(api.useRequestDetail).mockReturnValue(answer(pending))
+    render(
+      <MemoryRouter initialEntries={[{ pathname: `/hr/requests/${pending.name}`, state: { list: '?status=Pending&pages=2' } }]}>
+        <Routes>
+          <Route path="/hr/requests/:name" element={<HrRequestDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
+    expect((await screen.findByRole('link', { name: 'Về danh sách đơn' })).getAttribute('href')).toBe('/hr/requests?status=Pending&pages=2')
+  })
+
   it('shows the items and quantities of designer overtime', () => {
     open({ ...pending, label: 'Tăng ca thiết kế', overtime: null, items: [{ item: 'Banner', quantity: 3 }, { item: 'Mockup', quantity: 1000 }] })
     expect(screen.getByRole('region', { name: 'Đơn VHR-00002' }).textContent).toContain('Banner × 3, Mockup × 1.000')
@@ -360,14 +417,14 @@ describe('one request', () => {
     expect(text.indexOf('Tăng ca')).toBeLessThan(text.indexOf('Giao hàng gấp'))
     expect(text.indexOf('Giao hàng gấp')).toBeLessThan(text.indexOf('Người yêu cầu'))
     expect(text).toContain('120 phút ngày · 0 phút đêm')
-    expect(within(box).getByRole('button', { name: 'Duyệt' })).toBeTruthy()
-    expect(within(box).getByRole('button', { name: 'Từ chối' })).toBeTruthy()
+    expect(within(box).getByRole('button', { name: 'Duyệt đơn' })).toBeTruthy()
+    expect(within(box).getByRole('button', { name: 'Từ chối đơn' })).toBeTruthy()
   })
 
   it('warns the decider when the request asks more annual leave than is left, and still lets them decide', () => {
     open({ ...pending, uses_annual_leave: true, over_balance: { balance: 0.5, asked: 2 } })
     expect(screen.getByRole('alert').textContent).toContain('Vượt phép: còn 0,5, xin 2')
-    expect(screen.getByRole('button', { name: 'Duyệt' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Duyệt đơn' })).toBeTruthy()
   })
 
   it('shows no warning when the balance is enough', () => {
@@ -378,7 +435,7 @@ describe('one request', () => {
   it('asks a reason before it rejects, and shows the answer of the server', async () => {
     run.mockResolvedValue({ status: 'Rejected', message: 'Đã từ chối đơn.' })
     open(pending)
-    fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Từ chối đơn' }))
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }))
     expect(screen.getByText('Nhập lý do từ chối.')).toBeTruthy()
     expect(run).not.toHaveBeenCalled()
@@ -391,7 +448,7 @@ describe('one request', () => {
   it('approves in one click and shows the sentence of the server', async () => {
     run.mockResolvedValue({ status: 'Pending', message: 'Đã duyệt. Đơn chuyển sang bước HR.' })
     open(pending)
-    fireEvent.click(screen.getByRole('button', { name: 'Duyệt' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
     expect(await screen.findByText('Đã duyệt. Đơn chuyển sang bước HR.')).toBeTruthy()
     expect(run).toHaveBeenCalledWith({ name: 'VHR-00002', action: 'approve' })
     // The request is no longer the decider's to read: no reload, the way back to their work instead.
@@ -408,7 +465,7 @@ describe('one request', () => {
   it('lets the requester withdraw an open request after a confirmation', async () => {
     run.mockResolvedValue('Cancelled')
     open({ ...pending, mine: true, can_decide: false, can_withdraw: true })
-    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Duyệt đơn' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Rút đơn' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rút đơn' }))
@@ -420,7 +477,7 @@ describe('one request', () => {
   it('sends the decider of an advance to the Desk, where its amount is', () => {
     open({ ...pending, doctype: 'VET Salary Advance', name: 'VSA-00001', label: 'Ứng lương', is_advance: true, can_decide: false, decide_in_desk: true, steps: [], overtime: null, reason: null })
     expect(screen.getByRole('link', { name: 'Mở trong Desk để duyệt' }).getAttribute('href')).toBe('/desk/vet-salary-advance/VSA-00001')
-    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Duyệt đơn' })).toBeNull()
   })
 })
 
@@ -434,6 +491,8 @@ describe('leave to submit', () => {
     const list = screen.getByRole('list', { name: 'Phép chờ ghi sổ' })
     expect(within(list).getByText(/05\/01\/2027 – 06\/01\/2027 · 2 ngày/)).toBeTruthy()
     fireEvent.click(within(list).getByRole('button', { name: 'Ghi sổ phép' }))
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Ghi sổ phép này?' })).getByRole('button', { name: 'Ghi sổ phép' }))
     expect(await screen.findByText('Đã ghi sổ phép HR-LAP-00001.')).toBeTruthy()
     expect(run).toHaveBeenCalledWith({ name: 'HR-LAP-00001' })
   })

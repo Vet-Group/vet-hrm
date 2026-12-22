@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
-import { usePayrollMonths } from '../../lib/hr-api'
+import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
+import { monthInText, monthLabel, usePayrollMonths } from '../../lib/hr-api'
 import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, usePayrollSheet } from '../../lib/payrun'
 import type { PayrollSheet, SheetGroup, SheetRow } from '../../types/payrun'
 import { Empty, Panel, TABLE, TD, TH } from './table'
@@ -14,13 +14,24 @@ const DEDUCTIONS: SheetGroup[] = ['insurance', 'tax', 'other']
 /** "Bảng lương": the slips of a month with their line groups and totals. The server answers only the roles that read pay. */
 export function HrPayrollSheet() {
   const months = usePayrollMonths()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const month = params.get('month') ?? months.data?.rows[0]?.month ?? null
   const query = usePayrollSheet(month)
-  const [flag, setFlag] = useState<string | null>(null)
+  // The flag is in the address, so a reload or Back keeps the filtered table.
+  const flag = params.get('flag')
+  const setFlag = (next: string | null) =>
+    setParams(
+      (previous) => {
+        const merged = new URLSearchParams(previous)
+        if (next === null) merged.delete('flag')
+        else merged.set('flag', next)
+        return merged
+      },
+      { replace: true },
+    )
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <PageHeader title="Bảng lương" subtitle={month ?? undefined} />
+      <PageHeader title="Bảng lương" subtitle={month ? monthLabel(month) : undefined} />
       {months.data?.rows.length ? (
         <nav aria-label="Các tháng lương" className="flex flex-wrap gap-2">
           {months.data.rows.map((row) => (
@@ -28,9 +39,9 @@ export function HrPayrollSheet() {
               key={row.name}
               to={`${PAYRUN_PATH.sheet}?month=${row.month}`}
               aria-current={row.month === month ? 'page' : undefined}
-              className="inline-flex min-h-9 items-center rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
+              className="inline-flex min-h-9 items-center mobile:min-h-11 rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
             >
-              {row.month}
+              {monthLabel(row.month)}
             </Link>
           ))}
         </nav>
@@ -39,7 +50,7 @@ export function HrPayrollSheet() {
         {(sheet) => (
           <>
             <Flags sheet={sheet} flag={flag} onFlag={setFlag} />
-            <SheetTable rows={flag ? sheet.rows.filter((row) => row.flags.includes(flag)) : sheet.rows} />
+            <SheetTable month={sheet.month} rows={flag ? sheet.rows.filter((row) => row.flags.includes(flag)) : sheet.rows} onClear={flag ? () => setFlag(null) : null} />
           </>
         )}
       </QueryState>
@@ -65,7 +76,7 @@ function FlagChip({ label, n, active, onClick }: { label: string; n: number; act
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className="inline-flex min-h-9 items-center gap-2 rounded-pill border border-line bg-surface px-3 text-[13px] text-fg aria-pressed:border-fg aria-pressed:font-medium"
+      className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line bg-surface px-3 text-[13px] text-fg aria-pressed:border-fg aria-pressed:font-medium"
     >
       {label}
       <span className="tabular-nums text-muted">{formatNumber(n)}</span>
@@ -83,7 +94,7 @@ function totalOf(rows: SheetRow[]) {
   }
 }
 
-function SheetTable({ rows }: { rows: SheetRow[] }) {
+function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[]; onClear: (() => void) | null }) {
   const [open, setOpen] = useState<string | null>(null)
   const phone = useMediaQuery(MOBILE_QUERY)
   const total = totalOf(rows)
@@ -91,7 +102,20 @@ function SheetTable({ rows }: { rows: SheetRow[] }) {
   if (!rows.length) {
     return (
       <Panel label="Bảng lương">
-        <Empty>Không có phiếu lương.</Empty>
+        <Empty>{onClear ? 'Không có phiếu nào mang cờ này.' : `Chưa có phiếu lương của ${monthInText(month)}. Phiếu có sau bước “Lập phiếu lương” của kỳ lương.`}</Empty>
+        {onClear ? (
+          <div className="px-4 pb-4">
+            <Button size="touch" onClick={onClear}>
+              Xoá lọc
+            </Button>
+          </div>
+        ) : (
+          <div className="px-4 pb-4">
+            <Button size="touch" asChild>
+              <Link to={`${PAYRUN_PATH.months}?month=${month}`}>Mở kỳ lương</Link>
+            </Button>
+          </div>
+        )}
       </Panel>
     )
   }
@@ -244,7 +268,7 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
               <dd className={`m-0 ${NUM} font-medium`}>{formatVnd(row.net)}</dd>
             </dl>
             <details className="mt-2">
-              <summary className="cursor-pointer text-[13px] text-fg-2">{`Các khoản của ${row.employee_name}`}</summary>
+              <summary className="cursor-pointer text-[13px] text-fg-2 mobile:py-3">{`Các khoản của ${row.employee_name}`}</summary>
               <Lines row={row} />
             </details>
           </li>

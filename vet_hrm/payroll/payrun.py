@@ -48,7 +48,7 @@ def _month(month: str, permission: str = "read"):
 	try:
 		calendar.month_bounds(month)
 	except ValueError:
-		raise VetHrmError("a month is written YYYY-MM") from None
+		raise VetHrmError(_("Choose a month from the list, then try again.")) from None
 	doc = frappe.get_doc(DOCTYPE, month)
 	doc.check_permission(permission)
 	return doc
@@ -200,7 +200,7 @@ def create_month(month: str, company: str = "") -> dict:
 	try:
 		calendar.month_bounds(month)
 	except ValueError:
-		raise VetHrmError("a month is written YYYY-MM") from None
+		raise VetHrmError(_("Choose a month from the list, then try again.")) from None
 	covered = list(covered_companies())
 	company = company or (covered[0] if len(covered) == 1 else "")
 	if not company:
@@ -277,7 +277,7 @@ def sheet_of(month: str) -> dict:
 	try:
 		calendar.month_bounds(month)
 	except ValueError:
-		raise VetHrmError("a month is written YYYY-MM") from None
+		raise VetHrmError(_("Choose a month from the list, then try again.")) from None
 	if not frappe.db.exists(DOCTYPE, month):
 		frappe.throw(_("{0} {1} does not exist.").format(DOCTYPE, month), frappe.DoesNotExistError)
 	# Logged first: a read that cannot be audited does not happen, and no frame holds the amounts while another call fails.

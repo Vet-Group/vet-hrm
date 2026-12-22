@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
-import { HR_PATH, monthLabel, requestPath, spanText, useMyRequestsAndLeave, useMyWorkdayMonth, useMyWorkdays } from '../../lib/hr-api'
+import { HR_PATH, monthInText, monthLabel, requestPath, spanText, useMyRequestsAndLeave, useMyWorkdayMonth, useMyWorkdays } from '../../lib/hr-api'
 import type { LeaveBalance, My2026Leave, MyRequestsAndLeave, MyWorkdays, WorkdayMonth } from '../../types/hr'
 import { DayRows } from './day-table'
 import { MyPayslips2026 } from './my-2026-pay'
@@ -122,9 +122,9 @@ function DayTable({ month }: { month: string }) {
       <QueryState query={query} rows={3}>
         {(data) =>
           data.days.length ? (
-            <DayRows days={data.days} label={`Công từng ngày ${monthLabel(month)}`} />
+            <DayRows days={data.days} label={`Công từng ngày ${monthInText(month)}`} />
           ) : (
-            <Empty>{`Không có chi tiết từng ngày của ${monthLabel(month)}. ${ASK_HR}`}</Empty>
+            <Empty>{`Không có chi tiết từng ngày của ${monthInText(month)}. ${ASK_HR}`}</Empty>
           )
         }
       </QueryState>

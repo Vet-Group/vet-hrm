@@ -6,7 +6,7 @@ const DAY_FLAG_LABEL: [keyof WorkdayDay, string][] = [
   ['holiday', 'Ngày lễ'],
   ['late', 'Đi trễ'],
   ['early', 'Về sớm'],
-  ['forgot_out', 'Quên OUT'],
+  ['forgot_out', 'Quên chấm ra'],
   ['wrong_location', 'Sai vị trí'],
   ['no_credit', 'Không tính công'],
 ]

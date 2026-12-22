@@ -23,6 +23,9 @@ REQUEST, ADVANCE, PAYROLL_MONTH, EMPLOYEE = (
 )
 
 MAX_LIMIT = 200
+# A page of "Đơn từ". "Tải thêm" asks for a page more; the ceiling on pages is far above what HR lists.
+PAGE = 50
+MAX_PAGES = 200
 PENDING = "Pending"
 REQUEST_STATUSES = ("Draft", "Pending", "Approved", "Rejected", "Cancelled")
 EMPLOYEE_STATUSES = ("Active", "Inactive", "Suspended", "Left")
@@ -112,16 +115,17 @@ def overview() -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def request_list(status: str = "", limit: int = 100) -> list[dict]:
-	"""The latest VET HR Requests, newest first, optionally of one status."""
+def request_list(status: str = "", limit: int = PAGE, pages: int = 1) -> list[dict]:
+	"""VET HR Requests, optionally of one status: the pending ones oldest first (the one that waited longest is decided
+	first), the others newest first. `pages` pages of `limit` rows."""
 	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
 	rows = frappe.get_list(
 		REQUEST,
 		filters=[status_filter] if status_filter else [],
 		fields=[*REQUEST_FIELDS, "is_health"],
-		order_by="creation desc",
-		limit_page_length=_limit(limit),
+		order_by="creation asc, name asc" if status == PENDING else "creation desc, name desc",
+		limit_page_length=_limit(limit) * max(1, min(int(pages), MAX_PAGES)),
 	)
 	now = frappe.utils.now_datetime()
 	for row in _hide_health_types(rows):
@@ -241,21 +245,22 @@ def payroll_list(limit: int = 36) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def employee_list(status: str = "Active", search: str = "", limit: int = MAX_LIMIT) -> list[dict]:
-	"""Employees by name, optionally of one status (empty: any) and with a text in the name."""
+def employee_list(status: str = "Active", search: str = "", limit: int = MAX_LIMIT) -> dict:
+	"""Employees by name, optionally of one status (empty: any) and with a text in the name, and how many match."""
 	frappe.only_for(SPACE_ROLES)
 	filters = []
 	if status_filter := _status(status, EMPLOYEE_STATUSES):
 		filters.append(status_filter)
 	if search.strip():
 		filters.append(["employee_name", "like", f"%{search.strip()}%"])
-	return frappe.get_list(
+	rows = frappe.get_list(
 		EMPLOYEE,
 		filters=filters,
 		fields=list(EMPLOYEE_FIELDS),
 		order_by="employee_name asc",
 		limit_page_length=_limit(limit),
 	)
+	return {"rows": rows, "total": _count(EMPLOYEE, filters)}
 
 
 def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict]:
