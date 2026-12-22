@@ -197,7 +197,7 @@ function Problem({ month, problem }: { month: string; problem: PayrunProblem }) 
           {`${PROBLEM_LABEL[problem.code]}: `}
           <strong>{formatNumber(problem.count)}</strong>
         </span>
-        <Link to={place.to} className="inline-flex items-center text-fg mobile:min-h-11">
+        <Link to={place.to} className="inline-flex items-center text-fg underline underline-offset-2 mobile:min-h-11">
           {place.label}
         </Link>
       </p>
@@ -284,7 +284,7 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
         />
       ))}
       {data.slips ? (
-        <Link to={`${PAYRUN_PATH.sheet}?month=${data.month}`} className="text-[13.5px] text-fg underline-offset-2 hover:underline">
+        <Link to={`${PAYRUN_PATH.sheet}?month=${data.month}`} className="text-[13.5px] text-fg underline underline-offset-2">
           {`Bảng lương: ${formatNumber(data.slips)} phiếu`}
         </Link>
       ) : null}
@@ -394,7 +394,7 @@ function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void 
                   <span className="text-[13.5px]">{m.date ? formatDate(m.date) : '—'}</span>
                 </>
               )}
-              {m.overdue ? <Badge tone="attention">{`Quá hạn, bước ${statusLabel(PAYROLL_STATUS_LABEL, m.step)}`}</Badge> : null}
+              {m.overdue ? <Badge className="self-start" tone="attention">{`Quá hạn, bước ${statusLabel(PAYROLL_STATUS_LABEL, m.step)}`}</Badge> : null}
             </li>
           ))}
         </ul>

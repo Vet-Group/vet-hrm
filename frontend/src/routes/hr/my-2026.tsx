@@ -94,7 +94,7 @@ function WorkdayMonthItem({ row }: { row: WorkdayMonth }) {
             {`Tháng này đang chờ vì còn ${row.unverified_checkins} lần chấm công chưa xác thực. Báo HR để xác thực.`}
           </p>
         ) : null}
-        <Link to={`${HR_PATH.myDays}?month=${row.month}`} className="inline-flex min-h-11 items-center self-start text-[13.5px] text-fg">
+        <Link to={`${HR_PATH.myDays}?month=${row.month}`} className="inline-flex min-h-11 items-center self-start text-[13.5px] text-fg underline underline-offset-2">
           Xem từng ngày
         </Link>
       </div>
@@ -117,7 +117,7 @@ const LEAVE_STATUS_LABEL: Record<string, string> = {
 }
 const LEAVE_TONE = { Open: 'warn', Approved: 'success', Rejected: 'danger', Cancelled: 'neutral' } as const
 
-const LINK = 'inline-flex min-h-11 items-center text-[13.5px] text-fg'
+const LINK = 'inline-flex min-h-11 items-center text-[13.5px] text-fg underline underline-offset-2'
 
 function DirectLeaves({ data }: { data: MyDirectLeaves }) {
   if (!data.employee)
@@ -161,7 +161,7 @@ function LeaveItem({ leave }: { leave: My2026Leave }) {
         <span className="text-[13.5px] font-medium [overflow-wrap:anywhere]">{leave.leave_type}</span>
         <span className="text-[12.5px] text-muted">{`${from}${to} · ${formatNumber(leave.days)} ngày${leave.half_day ? ' (nửa ngày)' : ''}`}</span>
       </span>
-      <Badge tone={LEAVE_TONE[leave.status as keyof typeof LEAVE_TONE] ?? 'neutral'}>{LEAVE_STATUS_LABEL[leave.status] ?? leave.status}</Badge>
+      <Badge className="justify-self-start" tone={LEAVE_TONE[leave.status as keyof typeof LEAVE_TONE] ?? 'neutral'}>{LEAVE_STATUS_LABEL[leave.status] ?? leave.status}</Badge>
     </li>
   )
 }

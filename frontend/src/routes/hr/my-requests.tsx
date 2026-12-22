@@ -48,7 +48,7 @@ function MyList({ data, status, year, onYear }: { data: MyRequests; status: stri
   const years = [...new Set([...data.rows.map(yearOf), ...(year ? [year] : [])])].sort().reverse()
   return (
     <>
-      <Link to={HR_PATH.myLeave} className="inline-flex min-h-11 items-center self-start text-[13.5px] text-fg">
+      <Link to={HR_PATH.myLeave} className="inline-flex min-h-11 items-center self-start text-[13.5px] text-fg underline underline-offset-2">
         Xem phép năm còn lại
       </Link>
       {years.length ? (
@@ -66,7 +66,7 @@ function MyList({ data, status, year, onYear }: { data: MyRequests; status: stri
       {status ? (
         <p className="m-0 flex flex-wrap items-center gap-x-3 text-[13.5px] text-fg-2">
           {`Đang xem: ${statusLabel(REQUEST_STATUS_LABEL, status)} (${rows.length} đơn)`}
-          <Link to={HR_PATH.myRequests} className="inline-flex min-h-11 items-center text-fg">
+          <Link to={HR_PATH.myRequests} className="inline-flex min-h-11 items-center text-fg underline underline-offset-2">
             Xem tất cả
           </Link>
         </p>

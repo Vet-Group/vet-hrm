@@ -452,9 +452,10 @@ describe('one request', () => {
     expect(screen.getByRole('button', { name: 'Duyệt đơn' })).toBeTruthy()
   })
 
-  it('warns with the words of the leave screen, not 0 days, when no annual leave is opened', () => {
+  it('says no annual leave is opened, never that 0 days are left or that the balance is exceeded', () => {
     open({ ...pending, uses_annual_leave: true, over_balance: { balance: null, asked: 2 } })
-    expect(screen.getByRole('alert').textContent).toContain(`Vượt phép: ${api.LEAVE_NOT_OPENED}, xin 2`)
+    expect(screen.getByRole('alert').textContent).toContain('Đơn xin 2 ngày phép năm, nhưng ERP chưa mở phép năm của người này')
+    expect(screen.queryByText(/Vượt phép/)).toBeNull()
   })
 
   it('names the step it waits on and its approver in the steps, once', () => {

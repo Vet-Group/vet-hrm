@@ -19,7 +19,7 @@ import {
   type ChangeField,
   type UiError,
 } from '@vet/ui'
-import { HR_PATH, LEAVE_NOT_OPENED, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, spanText, stepLabel, useRequestDetail } from '../../lib/hr-api'
+import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, spanText, stepLabel, useRequestDetail } from '../../lib/hr-api'
 import type { RequestDetail, RequestEvent } from '../../types/hr'
 import { Panel, RequestStatus } from './table'
 
@@ -129,9 +129,15 @@ function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: st
         </div>
         <ChangeBlock title="Đơn" fields={asked(doc)} />
         {doc.over_balance ? (
-          <Notice tone="warn" title={`Vượt phép: ${doc.over_balance.balance === null ? LEAVE_NOT_OPENED : `còn ${formatNumber(doc.over_balance.balance)}`}, xin ${formatNumber(doc.over_balance.asked)}`}>
-            Đơn dùng nhiều ngày phép năm hơn số còn lại. Bạn vẫn duyệt được.
-          </Notice>
+          doc.over_balance.balance === null ? (
+            <Notice tone="warn" title={`Đơn xin ${formatNumber(doc.over_balance.asked)} ngày phép năm, nhưng ERP chưa mở phép năm của người này`}>
+              Chưa đối chiếu được số phép còn lại. Báo HR mở phép năm; bạn vẫn duyệt được.
+            </Notice>
+          ) : (
+            <Notice tone="warn" title={`Vượt phép: còn ${formatNumber(doc.over_balance.balance)}, xin ${formatNumber(doc.over_balance.asked)}`}>
+              Đơn dùng nhiều ngày phép năm hơn số còn lại. Bạn vẫn duyệt được.
+            </Notice>
+          )
         ) : null}
         {doc.reason ? (
           <FieldRow as="section" aria-label="Lý do" label="Lý do" tone="info" valueClassName="whitespace-pre-line">
