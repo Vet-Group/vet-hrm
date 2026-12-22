@@ -11,6 +11,8 @@ export interface HrRequestRow {
   waiting_days: number | null
   /** A Pending request that waited longer than the summary's `overdue_days`. */
   overdue: boolean
+  /** Designer overtime only. */
+  items?: DesignItem[]
 }
 
 /** One approved absence: the type is null for a health leave the person may not see the type of. */
@@ -125,6 +127,8 @@ export interface RequestType {
   at_one_time: boolean
   /** The most leave days the type takes, where it has a limit (0.5: one day, one session). */
   max_days: number | null
+  /** Designer overtime: the request lists items and quantities. */
+  has_items: boolean
 }
 
 export interface RequestTypes {
@@ -134,6 +138,13 @@ export interface RequestTypes {
   manager_name: string | null
   types: RequestType[]
   advance_kinds: string[]
+  /** The names of the items designer overtime may list (no price). */
+  design_items: string[]
+}
+
+export interface DesignItem {
+  item: string
+  quantity: number
 }
 
 export interface RequestStep {
@@ -183,6 +194,8 @@ export interface RequestDetail {
   leave_application?: string | null
   /** Minutes of an overtime request, by day and night. */
   overtime?: { day: number; night: number } | null
+  /** Designer overtime only. */
+  items?: DesignItem[] | null
   /** For who decides: the request asks more annual leave than is left (the balance the portal shows). */
   over_balance?: { balance: number | null; asked: number } | null
 }

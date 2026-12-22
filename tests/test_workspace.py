@@ -232,6 +232,22 @@ def test_a_request_list_row_says_how_long_a_pending_request_waited(workspace):
 	assert all("creation" not in row for row in rows)
 
 
+def test_a_designer_overtime_row_lists_items_and_quantities_only(workspace):
+	workspace.frappe.rows = [
+		{
+			"name": "VHR-1",
+			"request_type": "Tăng ca thiết kế",
+			"status": "Draft",
+			"creation": NOW,
+			"is_health": 0,
+		}
+	]
+	workspace.frappe.get_all = lambda doctype, **kwargs: [
+		{"parent": "VHR-1", "item": "Banner", "quantity": 2, "unit_price": 5}
+	]
+	assert workspace.request_list()[0]["items"] == [{"item": "Banner", "quantity": 2}]
+
+
 def _summary(workspace, roles):
 	workspace.frappe.roles = roles
 

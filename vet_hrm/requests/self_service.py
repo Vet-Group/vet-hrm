@@ -17,7 +17,8 @@ from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetim
 
 from vet_hrm import checkin, leave_ledger
 from vet_hrm.identity import employee_of
-from vet_hrm.requests import approval
+from vet_hrm.payroll import design_overtime
+from vet_hrm.requests import approval, design_items
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import work_saturdays
 
@@ -191,9 +192,7 @@ def request_types(employee: str | None = None) -> dict:
 	# Leave without pay is the "Dùng phép năm" switch of the annual leave types; its own type stays for carried requests.
 	types = frappe.get_all(
 		"VET Request Type",
-		# The portal form has no items to pick: designer overtime is filed and decided in the Desk. Leave without pay
-		# is the switch of the annual leave types.
-		filters={"disabled": 0, "name": ["not in", [R.DESIGN_OVERTIME, R.UNPAID_LEAVE]]},
+		filters={"disabled": 0, "name": ["!=", R.UNPAID_LEAVE]},
 		fields=list(TYPE_FIELDS),
 		order_by="request_group asc, name asc",
 	)
@@ -204,6 +203,7 @@ def request_types(employee: str | None = None) -> dict:
 		row["at_one_time"] = row["name"] in R.ONE_DAY_TYPES
 		# The most leave days a type takes, where it has a limit (half a day: one day, one session).
 		row["max_days"] = R.MAX_LEAVE_DAYS.get(row["name"])
+		row["has_items"] = row["name"] == R.DESIGN_OVERTIME
 	manager = approval.first_approver(employee)
 	return {
 		"employee": employee,
@@ -211,6 +211,10 @@ def request_types(employee: str | None = None) -> dict:
 		"manager_name": _full_name(manager),
 		"types": types,
 		"advance_kinds": list(ADVANCE_KINDS),
+		# Names only: the unit prices are another DocType that only HR reads.
+		"design_items": frappe.get_all(
+			design_items.RATE, filters={"disabled": 0}, pluck="name", order_by="name asc"
+		),
 	}
 
 
@@ -227,10 +231,11 @@ def file_request(
 	uses_annual_leave: int | None = None,
 	reason: str | None = None,
 	employee: str | None = None,
+	items: list | str | None = None,
 ) -> dict:
 	"""File and send a request of `request_type`: a Leave Application with its approval for a leave type, else a VET HR
 	Request. `uses_annual_leave` is the "Dùng phép năm" switch; a leave type that takes annual leave goes unpaid when it
-	is off, and takes annual leave when it is left out. Answers the request's name: the page the screen opens next."""
+	is off, and takes annual leave when it is left out. `items` are those of designer overtime. Answers the request's name: the page the screen opens next."""
 	employee = _target_employee(employee)
 	kind = frappe.get_doc("VET Request Type", request_type)
 	if kind.disabled:
@@ -266,10 +271,28 @@ def file_request(
 			"end_at": end_at,
 			"uses_annual_leave": cint(uses_annual_leave),
 			"reason": reason,
+			"design_items": _item_rows(items),
 		}
 	).insert()
 	approval.send(REQUEST, doc.name)
 	return {"name": doc.name}
+
+
+def _item_rows(items: list | str | None) -> list[dict]:
+	"""The item rows the screen sent: an item name and a whole quantity each, and no other key. The request's save applies
+	the rules (`design_items.check_save`)."""
+	if not items:
+		return []
+	try:
+		rows = json.loads(items) if isinstance(items, str) else items
+		# No more rows than a list shows: each one costs a link check before the save rules run.
+		if len(rows) > MAX_ROWS or not all(
+			isinstance(row["item"], str) and type(row["quantity"]) is int for row in rows
+		):
+			raise ValueError
+	except (ValueError, TypeError, KeyError):
+		frappe.throw(_("The quantity of an item is between 1 and {0}.").format(design_overtime.MAX_QUANTITY))
+	return [{"item": row["item"], "quantity": row["quantity"]} for row in rows]
 
 
 def _reason(doc) -> str | None:
@@ -431,8 +454,8 @@ def request_detail(name: str) -> dict:
 		"history": _history(doc),
 		"mine": own,
 		# An advance is decided in the Desk, where its deciders read the amount; the screens never show it.
-		"can_decide": may_decide and doctype == REQUEST and doc.request_type != R.DESIGN_OVERTIME,
-		"decide_in_desk": may_decide and (doctype == ADVANCE or doc.get("request_type") == R.DESIGN_OVERTIME),
+		"can_decide": may_decide and doctype == REQUEST,
+		"decide_in_desk": may_decide and doctype == ADVANCE,
 		"can_withdraw": own and doc.status in R.OPEN,
 		"can_cancel": hr and doc.status != R.CANCELLED and not (own and doc.status in R.OPEN),
 		"decision_note": doc.decision_note,
@@ -462,6 +485,8 @@ def request_detail(name: str) -> dict:
 		"steps": _steps(doc),
 		"leave_application": doc.leave_application if hr else None,
 		"overtime": _overtime(doc) if knows_type else None,
+		# Item and quantity alone, never a price.
+		"items": design_items.listed(doc.design_items) if doc.request_type == R.DESIGN_OVERTIME else None,
 		# Only for who decides: the days it asks of annual leave when they exceed the balance the portal shows.
 		"over_balance": _over_balance(doc) if may_decide or hr else None,
 	}

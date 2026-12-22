@@ -37,9 +37,19 @@ interface Values {
   annual: boolean | null
   reason: string
   amount: string
+  items: ItemRow[]
 }
 
-const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', session: '', annual: null, reason: '', amount: '' }
+interface ItemRow {
+  item: string
+  quantity: string
+}
+
+const NEW_ROW: ItemRow = { item: '', quantity: '1' }
+/** The server's ceiling of one item (`design_overtime.MAX_QUANTITY`). */
+const MAX_QUANTITY = 1000
+
+const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', session: '', annual: null, reason: '', amount: '', items: [NEW_ROW] }
 
 /**
  * "Tạo đơn": the type first, then only that type's fields (from `VET Request Type`), and who will approve it. HR files
@@ -95,6 +105,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const [values, setValues] = useState<Values>(EMPTY)
   const [missing, setMissing] = useState<string | null>(null)
   const [error, setError] = useState<UiError | null>(null)
+  const [tried, setTried] = useState(false)
   const fileRequest = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.file)
   const fileAdvance = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.fileAdvance)
   const set = (patch: Partial<Values>) => setValues((old) => ({ ...old, ...patch }))
@@ -112,9 +123,10 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const annual = values.annual ?? leave
   const usesAnnualLeave = annual && (kind?.may_use_annual_leave === 1)
   const busy = fileRequest.busy || fileAdvance.busy
+  const hasItems = kind?.has_items === true
   // What the request would count, asked of the server once its dates are chosen: only for the person's own requests.
   const preview = (() => {
-    if (onBehalf || !kind || kind.is_overtime) return null
+    if (onBehalf || !kind || kind.is_overtime || kind.has_items) return null
     if (leave) {
       if (!values.from) return null
       const to = halfDay ? values.from : values.to || values.from
@@ -132,6 +144,12 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     if (!kind && !advance) return 'Chọn loại đơn.'
     if (advance) return !values.from ? 'Chọn ngày ứng.' : Number(values.amount) > 0 ? null : 'Nhập số tiền đề nghị.'
     if (leave) return values.from ? null : 'Chọn ngày nghỉ.'
+    // The fields of the items say what is wrong with them themselves.
+    if (hasItems) {
+      if (!data.design_items.length) return 'Chưa có sản phẩm để chọn.'
+      const rowsOk = values.items.every((_, index) => Object.values(rowProblem(values.items, index)).every((why) => !why))
+      return values.start && rowsOk ? null : 'Kiểm tra lại các ô báo lỗi.'
+    }
     if (atOneTime) return values.start ? null : 'Chọn ngày.'
     return values.start && values.end ? null : 'Chọn giờ bắt đầu và kết thúc.'
   }
@@ -140,6 +158,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     event.preventDefault()
     const why = problem()
     setMissing(why)
+    setTried(true)
     setError(null)
     if (why) return
     const who = onBehalf ? { employee: data.employee } : {}
@@ -156,6 +175,15 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           session: halfDay ? values.session || 'Sáng' : oneDay ? values.session || 'Cả ngày' : 'Cả ngày',
           uses_annual_leave: usesAnnualLeave ? 1 : 0,
           reason: kind.is_health ? '' : values.reason,
+          ...who,
+        })
+      } else if (kind && hasItems) {
+        answer = await fileRequest.run({
+          request_type: kind.name,
+          start_at: `${values.start} 00:00:00`,
+          end_at: `${values.start} 23:59:59`,
+          items: values.items.map((row) => ({ item: row.item, quantity: Number(row.quantity) })),
+          reason: values.reason,
           ...who,
         })
       } else if (kind && atOneTime) {
@@ -191,7 +219,11 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       {onBehalf ? <FieldRow label="Nhân viên">{data.employee_name}</FieldRow> : null}
       <Field label="Loại đơn">
-        <Select value={values.choice} onChange={(event) => setValues({ ...EMPTY, choice: event.target.value })}>
+        <Select value={values.choice} onChange={(event) => {
+          setValues({ ...EMPTY, choice: event.target.value })
+          setMissing(null)
+          setTried(false)
+        }}>
           <option value="">Chọn loại đơn</option>
           {groups(data).map(([group, rows]) => (
             <optgroup key={group} label={group}>
@@ -254,7 +286,16 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         </>
       ) : null}
 
-      {kind && !leave && !atOneTime ? (
+      {kind && hasItems ? (
+        <>
+          <Field label="Ngày tăng ca" error={tried && !values.start ? 'Chọn ngày tăng ca.' : null}>
+            <Input type="date" value={values.start} onChange={(event) => set({ start: event.target.value })} />
+          </Field>
+          <DesignItems choices={data.design_items} rows={values.items} tried={tried} onChange={(items) => set({ items })} />
+        </>
+      ) : null}
+
+      {kind && !leave && !atOneTime && !hasItems ? (
         <>
           <div className="grid grid-cols-2 gap-3 mobile:grid-cols-1">
             <Field label="Bắt đầu">
@@ -291,13 +332,64 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         <Button type="submit" variant="primary" size="touch" disabled={busy}>
           {busy ? 'Đang gửi…' : 'Gửi'}
         </Button>
-        {missing ? (
+        {/* The fields of the items are checked as they are typed, so the summary goes once they are right. */}
+        {missing && (!hasItems || problem()) ? (
           <span role="alert" className="text-[13px] text-danger-strong">
             {missing}
           </span>
         ) : null}
       </div>
     </form>
+  )
+}
+
+function rowProblem(rows: ItemRow[], index: number): { item: string | null; quantity: string | null } {
+  const row = rows[index] ?? NEW_ROW
+  const quantity = Number(row.quantity)
+  return {
+    item: !row.item ? 'Chọn sản phẩm.' : rows.findIndex((other) => other.item === row.item) < index ? 'Sản phẩm này đã chọn. Gộp số lượng vào một dòng.' : null,
+    quantity: Number.isInteger(quantity) && quantity >= 1 && quantity <= MAX_QUANTITY ? null : `Nhập số nguyên từ 1 đến ${formatNumber(MAX_QUANTITY)}.`,
+  }
+}
+
+/** The items of designer overtime: what was made and how many. No price is known to this screen. */
+function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; rows: ItemRow[]; tried: boolean; onChange: (rows: ItemRow[]) => void }) {
+  if (!choices.length) return <Box tone="info">Chưa có sản phẩm để chọn. Nhờ HR thêm sản phẩm.</Box>
+  const patch = (index: number, change: Partial<ItemRow>) => onChange(rows.map((row, at) => (at === index ? { ...row, ...change } : row)))
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+      <legend className="mb-2 p-0 text-[13px] font-medium">Sản phẩm đã làm</legend>
+      {rows.map((row, index) => {
+        const why = tried ? rowProblem(rows, index) : null
+        return (
+          <div key={index} className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-start gap-2">
+            <Field label={`Sản phẩm ${index + 1}`} error={why?.item}>
+              <Select value={row.item} onChange={(event) => patch(index, { item: event.target.value })}>
+                <option value="">Chọn sản phẩm</option>
+                {choices.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={`Số lượng ${index + 1}`} error={why?.quantity}>
+              <Input type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} step={1} value={row.quantity} onChange={(event) => patch(index, { quantity: event.target.value })} />
+            </Field>
+            {rows.length > 1 ? (
+              <Button type="button" size="touch" className="mt-[22px]" aria-label={`Xoá dòng ${index + 1}`} onClick={() => onChange(rows.filter((_, at) => at !== index))}>
+                Xoá
+              </Button>
+            ) : null}
+          </div>
+        )
+      })}
+      <div>
+        <Button type="button" size="touch" disabled={rows.length >= choices.length} onClick={() => onChange([...rows, NEW_ROW])}>
+          Thêm sản phẩm
+        </Button>
+      </div>
+    </fieldset>
   )
 }
 
