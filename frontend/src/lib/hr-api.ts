@@ -27,6 +27,8 @@ export const HR_FEATURE = 'hr.page'
 export const HR_SELF_FEATURE = 'hr.self'
 /** The feature key of HR's actions: file on behalf, post leave, the masters in the Desk. */
 export const HR_OPS_FEATURE = 'hr.ops'
+/** The pay screens (Kỳ lương, Bảng lương, the statutory rules): HR, the board and the accounting payroll readers. */
+export const HR_PAY_FEATURE = 'hr.pay'
 
 const API = 'vet_hrm.workspace'
 
@@ -121,6 +123,7 @@ export const PAYROLL_STATUS_LABEL: Record<string, string> = {
   Confirmed: 'Đã xác nhận',
   Paid: 'Đã trả',
   Closed: 'Đã đóng',
+  'Closed by Lark': 'Đã đóng qua Lark',
 }
 
 export const EMPLOYEE_STATUS_LABEL: Record<string, string> = {

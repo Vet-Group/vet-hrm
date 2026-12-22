@@ -796,14 +796,35 @@ accounting voucher from the imported sheet, so there is no voucher file.
 
 ## Workspace space "Nhân sự"
 
-The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with four screens: overview, requests,
-payroll months and employees. The screens are in `frontend/` and are compiled into the Workspace shell when the erp image
+The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with these screens: overview, requests,
+payroll months, the pay-run screens and employees. The screens are in `frontend/` and are compiled into the Workspace shell when the erp image
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
 `tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
+
+### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
+
+Three more screens, listed under the keys `hr.pay` and `hr.page` (`hr.pay` is for the accounting payroll readers, who do not
+hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payrun.py`:
+
+- "Kỳ lương" (`month_steps`, GET, the pay roles): the eight steps of a month (the existing statuses of
+  `VET Payroll Month`, `payroll/stepper.py`), what blocks the open step and what the last step only reported, each as a
+  count with the employees it opens (no amount), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
+  `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
+  marked) and the steps HR Manager may
+  start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
+- "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
+  deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
+  joiner, a leaver, a raise, a missing bank record or a missing MISA code. Only HR Manager, HR User, VET HR Viewer and VET Payroll Reader
+  (`workspace.PAY_ROLES`; the ledger's own role reads totals only, through `ledger_totals`) may call it (`frappe.only_for` first, so any other role gets 403
+  before any pay is read); each read writes one Access Log row (`Payroll sheet read`); the rows hold the fields of
+  `payroll/sheet.py` only; the answer is `Cache-Control: private, no-store`.
+- "Thuế và bảo hiểm luật định" (`statutory_rules`, GET): the rows of `vn_pit.RULES`, `vn_payroll.RULES`, the overtime
+  rules and the verified periods, each with its dates and the legal source recorded in code (`payroll/statutory.py`).
+  The overtime rows start on 2021-01-01 (limits, Labour Code 45/2019/QH14) and 2021-02-01 (rates, Decree 145/2020/ND-CP).
 
 ### Employee portal (`/hr/my/*`, feature key `hr.self`)
 

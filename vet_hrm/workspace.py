@@ -33,6 +33,8 @@ PAYROLL_FIELDS = ("name", "month", "status")
 EMPLOYEE_FIELDS = ("name", "employee_name", "department", "designation", "status", "date_of_joining")
 # The roles behind erp's `hr.page` key: the methods refuse anyone else, not only hide the screens.
 SPACE_ROLES = (*access_fields.HR, access_fields.VIEWER)
+# The pay screens (erp's `hr.pay` key) also open to the accounting payroll readers, who see nothing else of the space.
+PAY_ROLES = (*SPACE_ROLES, "VET Payroll Reader")
 # An absence is a request of a type with a Leave Type: the person is off the whole day. Remote work, trips and training
 # count as workdays, and "Nghỉ việc" is a resignation, so none of them is "away".
 ABSENCE_TYPES = tuple(t["request_type"] for t in rules.REQUEST_TYPES if t["leave_type"])
@@ -205,7 +207,7 @@ def absences() -> dict:
 @frappe.whitelist(methods=["GET"])
 def payroll_list(limit: int = 36) -> dict:
 	"""The VET Payroll Months, latest first, and how many there are in each status. Month, status and counts only."""
-	frappe.only_for(SPACE_ROLES)
+	frappe.only_for(PAY_ROLES)
 	rows = frappe.get_list(
 		PAYROLL_MONTH,
 		fields=list(PAYROLL_FIELDS),

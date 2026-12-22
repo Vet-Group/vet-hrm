@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as ui from '@vet/ui'
+import type { Query } from '@vet/ui'
+import * as api from '../../lib/hr-api'
+import * as payrun from '../../lib/payrun'
+import { month, row, rules, sheet } from './payrun.fixtures'
+import { HrPayroll } from './payroll'
+import { HrPayrollRules } from './payroll-rules'
+import { HrPayrollSheet } from './payroll-sheet'
+
+vi.mock('../../lib/hr-api', async (original) => ({
+  ...(await original<typeof import('../../lib/hr-api')>()),
+  usePayrollMonths: vi.fn(),
+  useHrOps: vi.fn(() => true),
+}))
+vi.mock('../../lib/payrun', async (original) => ({
+  ...(await original<typeof import('../../lib/payrun')>()),
+  usePayrunMonth: vi.fn(),
+  usePayrollSheet: vi.fn(),
+  useStatutoryRules: vi.fn(),
+}))
+vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
+
+const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, offline: false, reload: () => {} })
+const page = (element: React.ReactNode, path = '/') => render(<MemoryRouter initialEntries={[path]}>{element}</MemoryRouter>)
+const run = vi.fn()
+const phone = (matches: boolean) =>
+  vi.stubGlobal('matchMedia', () => ({ matches, addEventListener: () => {}, removeEventListener: () => {} }))
+
+beforeEach(() => {
+  phone(false)
+  run.mockReset()
+  run.mockResolvedValue({})
+  vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
+  vi.mocked(api.usePayrollMonths).mockReturnValue(
+    answer({ rows: [{ name: '2027-01', month: '2027-01', status: 'Confirmed' }], by_status: { Confirmed: 1 } }),
+  )
+})
+afterEach(cleanup)
+
+describe('Kỳ lương', () => {
+  it('shows the eight steps with the open one marked, and a blocker with the rows its count is made of', () => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
+    page(<HrPayroll />)
+    expect(vi.mocked(payrun.usePayrunMonth)).toHaveBeenLastCalledWith('2027-01')
+    const steps = within(screen.getByRole('list', { name: 'Các bước kỳ lương' })).getAllByRole('listitem')
+    expect(steps).toHaveLength(8)
+    expect(steps.filter((step) => step.getAttribute('aria-current') === 'step')).toHaveLength(1)
+    const blocker = screen.getByText(/Phiếu lương chưa ghi sổ/).closest('details') as HTMLElement
+    expect(within(blocker).getByText('2')).toBeTruthy()
+    expect(within(blocker).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('offers the steps the server allows, and runs one with the month', async () => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
+    page(<HrPayroll />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi sổ phiếu lương' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01' }))
+    expect(screen.queryByRole('button', { name: 'Khoá công' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Bảng lương: 3 phiếu' }).getAttribute('href')).toBe('/hr/pay-sheet?month=2027-01')
+  })
+
+  it('says a queued step runs in the background, and shows the failure a background step left', async () => {
+    run.mockResolvedValue({ queued: 1 })
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ status: 'Inputs ready', actions: ['draft_slips'], failed: 'A slip could not be made.' })))
+    page(<HrPayroll />)
+    expect(screen.getByText('A slip could not be made.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Lập phiếu lương' }))
+    await waitFor(() => expect(screen.getByText('Đã chạy: Lập phiếu lương, đang chạy nền')).toBeTruthy())
+  })
+
+  it('offers no step to a person who may not run them', () => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: [] })))
+    page(<HrPayroll />)
+    expect(screen.queryByRole('button', { name: 'Ghi sổ phiếu lương' })).toBeNull()
+  })
+
+  it('shows the four dates, marks a late one, and saves the edited ones', async () => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
+    page(<HrPayroll />)
+    expect(screen.getByText('Quá hạn, bước Đã xác nhận')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Trả lương'), { target: { value: '2027-02-05' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu ngày mốc' }))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith({
+        month: '2027-01',
+        workday_notice_on: '2027-01-03',
+        payslip_notice_on: '2027-01-25',
+        cutoff_on: '2027-01-28',
+        pay_on: '2027-02-05',
+      }),
+    )
+  })
+
+  it('shows the dates as text to a person who may not edit them', () => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: [], can_run: false })))
+    page(<HrPayroll />)
+    expect(screen.queryByLabelText('Trả lương')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Lưu ngày mốc' })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Tạo tháng lương' })).toBeNull()
+  })
+})
+
+describe('Bảng lương', () => {
+  it('lists the slips with the sums of their groups, the totals and the flags', () => {
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row({ flags: ['no_bank'] }), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau' })])))
+    page(<HrPayrollSheet />)
+    const table = screen.getByRole('table', { name: 'Bảng lương' })
+    expect(within(table).getByText('Nguyen Van Mau')).toBeTruthy()
+    expect(within(table).getByText('Thiếu ngân hàng')).toBeTruthy()
+    expect(within(table).getByText('Cộng: 2 phiếu')).toBeTruthy()
+  })
+
+  it('adds up only the slips it lists when a flag filters the table', () => {
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row({ flags: ['no_bank'] }), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau' })])))
+    page(<HrPayrollSheet />)
+    fireEvent.click(screen.getByRole('button', { name: /Thiếu ngân hàng/ }))
+    expect(within(screen.getByRole('table', { name: 'Bảng lương' })).getByText('Cộng: 1 phiếu')).toBeTruthy()
+  })
+
+  it('shows the lines of a slip under their groups when its name is opened', () => {
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row()])))
+    page(<HrPayrollSheet />)
+    fireEvent.click(screen.getByRole('button', { name: 'Nguyen Van Mau' }))
+    expect(screen.getByRole('region', { name: 'Bảo hiểm' })).toBeTruthy()
+    expect(screen.getByText('Công ty đóng (không cộng vào tổng)')).toBeTruthy()
+  })
+
+  it('filters to the slips of a flag, and a chip count is the rows it opens', () => {
+    const rows = [row({ flags: ['no_bank'] }), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau', flags: ['no_bank'] }), row({ slip: 'SAL-3', employee: 'HR-EMP-3', employee_name: 'Le Van Mau' })]
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(rows)))
+    page(<HrPayrollSheet />)
+    const chip = screen.getByRole('button', { name: /Thiếu ngân hàng/ })
+    expect(chip.textContent).toContain('2')
+    fireEvent.click(chip)
+    const table = screen.getByRole('table', { name: 'Bảng lương' })
+    expect(within(table).queryByText('Le Van Mau')).toBeNull()
+    expect(within(table).getByText('Tran Thi Mau')).toBeTruthy()
+  })
+})
+
+describe('Bảng lương on a phone', () => {
+  it('shows a card per slip with its net pay, and the total line', () => {
+    phone(true)
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row(), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau' })])))
+    page(<HrPayrollSheet />)
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Bảng lương' })).getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByText(/Cộng: 2 phiếu/)).toBeTruthy()
+  })
+})
+
+describe('Thuế và bảo hiểm luật định', () => {
+  it('shows each area with its dates and legal source', () => {
+    vi.mocked(payrun.useStatutoryRules).mockReturnValue(answer(rules))
+    page(<HrPayrollRules />)
+    expect(within(screen.getByRole('table', { name: 'Thuế thu nhập cá nhân' })).getByText('Law A')).toBeTruthy()
+    expect(within(screen.getByRole('table', { name: 'Bảo hiểm' })).getByText('Law B')).toBeTruthy()
+    expect(within(screen.getByRole('table', { name: 'Làm thêm giờ' })).getByText('Law C')).toBeTruthy()
+    expect(screen.queryByRole('table', { name: 'Giai đoạn chạy lương' })).toBeNull()
+  })
+
+  it('shows an unknown amount as unverified, not as zero', () => {
+    vi.mocked(payrun.useStatutoryRules).mockReturnValue(answer([{ area: 'pit' as const, code: 'lunch_exempt', value: null, unit: 'vnd' as const, region: null, from: '2026-01-01', through: '2026-06-30', source: 'Law A' }]))
+    page(<HrPayrollRules />)
+    expect(screen.getByText('Chưa xác minh')).toBeTruthy()
+  })
+})

@@ -4,10 +4,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, PayrollMonths, Upcoming } from '../../types/hr'
+import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, Upcoming } from '../../types/hr'
 import { HrEmployees } from './employees'
 import { HrOverview } from './overview'
-import { HrPayroll } from './payroll'
 import { HrRequests } from './requests'
 
 vi.mock('../../lib/hr-api', async (original) => ({
@@ -17,7 +16,6 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrAbsences: vi.fn(),
   useHrUpcoming: vi.fn(),
   useHrRequests: vi.fn(),
-  usePayrollMonths: vi.fn(),
   useHrEmployees: vi.fn(),
   useHrOps: vi.fn(() => false),
 }))
@@ -218,19 +216,6 @@ describe('the requests', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer([]))
     page(<HrRequests />)
     expect(screen.getByText('Không có đơn nào.')).toBeTruthy()
-  })
-})
-
-describe('the payroll months', () => {
-  it('lists the month and status and the count of each status, nothing else', () => {
-    const months: PayrollMonths = { rows: [{ name: '2026-11', month: '2026-11', status: 'Paid' }], by_status: { Paid: 3, Draft: 1 } }
-    vi.mocked(api.usePayrollMonths).mockReturnValue(answer(months))
-    page(<HrPayroll />)
-    const table = screen.getByRole('table', { name: 'Tháng lương' })
-    expect(within(table).getByRole('link', { name: '2026-11' }).getAttribute('href')).toBe('/desk/vet-payroll-month/2026-11')
-    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Tháng', 'Trạng thái'])
-    expect(screen.getByText('Đã trả: 3')).toBeTruthy()
-    expect(screen.getByText('Nháp: 1')).toBeTruthy()
   })
 })
 

@@ -1,0 +1,126 @@
+import { useQuery, type Query } from '@vet/ui'
+import type { PayrollSheet, PayrunMonth, StatutoryRow } from '../types/payrun'
+
+const API = 'vet_hrm.payroll.payrun'
+const RUN = 'vet_hrm.payroll.run'
+
+/** Server methods of the pay-run screens (`vet_hrm/payroll/payrun.py`) and the steps of the run they start. */
+export const PAYRUN_METHOD = {
+  steps: `${API}.month_steps`,
+  setMilestones: `${API}.set_milestones`,
+  createMonth: `${API}.create_month`,
+  sheet: `${API}.sheet_of`,
+  rules: `${API}.statutory_rules`,
+} as const
+
+export const PAYRUN_PATH = {
+  months: '/hr/payroll',
+  sheet: '/hr/pay-sheet',
+  rules: '/hr/pay-rules',
+} as const
+
+export const usePayrunMonth = (month: string | null): Query<PayrunMonth> =>
+  useQuery(PAYRUN_METHOD.steps, month ? { month } : undefined, month !== null)
+
+export const usePayrollSheet = (month: string | null): Query<PayrollSheet> =>
+  useQuery(PAYRUN_METHOD.sheet, month ? { month } : undefined, month !== null)
+
+export const useStatutoryRules = (): Query<StatutoryRow[]> => useQuery(PAYRUN_METHOD.rules, undefined)
+
+/** A step of the run (`vet_hrm.payroll.run`): the method, the label of its button, and whether it asks for a reason. */
+export const RUN_ACTION: Record<string, { method: string; label: string; reason?: true }> = {
+  lock_workdays: { method: `${RUN}.lock_workdays`, label: 'Khoá công' },
+  prepare_inputs: { method: `${RUN}.prepare_inputs`, label: 'Chuẩn bị đầu vào' },
+  draft_slips: { method: `${RUN}.draft_slips`, label: 'Lập phiếu lương' },
+  publish: { method: `${RUN}.publish`, label: 'Công bố phiếu lương' },
+  confirm: { method: `${RUN}.confirm`, label: 'Xác nhận kỳ lương' },
+  submit_slips: { method: `${RUN}.submit_slips`, label: 'Ghi sổ phiếu lương' },
+  mark_paid: { method: `${RUN}.mark_paid`, label: 'Đã trả lương' },
+  close: { method: `${RUN}.close`, label: 'Đóng tháng' },
+  back_to_inputs: { method: `${RUN}.back_to_inputs`, label: 'Quay lại đầu vào', reason: true },
+}
+
+/** What a problem is, in words (a code the screen does not know is shown as it is). */
+export const PROBLEM_LABEL: Record<string, string> = {
+  policy_unverified: 'Tháng chưa có chính sách đã duyệt',
+  workday_blocked: 'Bảng công bị chặn vì chấm công chưa xác minh',
+  inputs_entered_outside_the_run: 'Đầu vào nhập ngoài kỳ lương, cần huỷ trước',
+  workday_not_locked: 'Chưa có bảng công đã khoá',
+  no_draft_slips: 'Chưa có phiếu lương nháp',
+  slips_not_submitted: 'Phiếu lương chưa ghi sổ',
+  no_bank_account: 'Thiếu tài khoản ngân hàng',
+  no_salary_assignment: 'Không có dòng lương, không có phiếu',
+  mid_month_structure_change: 'Đổi cấu trúc lương giữa tháng',
+  mid_month_salary_row: 'Có thêm dòng lương giữa tháng',
+  mid_month_without_day_rows: 'Đổi dòng lương nhưng không có công từng ngày',
+  new_salary_row_without_paid_days: 'Dòng lương mới chưa có công',
+  additional_salary_before_new_row: 'Khoản thêm đề ngày trước dòng lương mới',
+  negative_net_pay: 'Thực lĩnh âm',
+  advance_without_slip: 'Ứng lương của người không có phiếu',
+  sunday_trip_without_slip: 'Công tác Chủ nhật của người không có phiếu',
+  joiner_without_day_rows: 'Người mới vào chưa có công từng ngày',
+}
+
+export const MILESTONE_LABEL: Record<string, string> = {
+  workday_notice_on: 'Gửi phiếu công',
+  payslip_notice_on: 'Gửi phiếu lương',
+  cutoff_on: 'Chốt',
+  pay_on: 'Trả lương',
+}
+
+export const FLAG_LABEL: Record<string, string> = {
+  new_joiner: 'Người mới',
+  leaver: 'Nghỉ việc',
+  raise: 'Tăng lương',
+  no_bank: 'Thiếu ngân hàng',
+  no_misa_code: 'Thiếu mã MISA',
+}
+
+export const GROUP_LABEL: Record<string, string> = {
+  income: 'Thu nhập',
+  insurance: 'Bảo hiểm',
+  tax: 'Thuế TNCN',
+  other: 'Khấu trừ khác',
+  taxable: 'Thu nhập tính thuế',
+  employer: 'Công ty đóng',
+}
+
+export const AREA_LABEL: Record<string, string> = {
+  pit: 'Thuế thu nhập cá nhân',
+  insurance: 'Bảo hiểm',
+  overtime: 'Làm thêm giờ',
+  policy: 'Giai đoạn chạy lương',
+}
+
+const CODE_LABEL: Record<string, string> = {
+  self_deduction: 'Giảm trừ bản thân',
+  dependant_deduction: 'Giảm trừ mỗi người phụ thuộc',
+  lunch_exempt: 'Ăn trưa miễn thuế',
+  withholding_rate: 'Khấu trừ tại nguồn',
+  withholding_from: 'Khấu trừ tại nguồn từ mức',
+  exempt_overtime: 'Khoản miễn thuế',
+  base_salary: 'Lương cơ sở',
+  regional_minimum: 'Lương tối thiểu vùng',
+  night_premium: 'Phụ cấp làm đêm',
+  night_overtime_premium: 'Phụ cấp làm thêm ban đêm',
+  month_limit: 'Giới hạn giờ làm thêm theo tháng',
+  year_limit: 'Giới hạn giờ làm thêm theo năm',
+  verified: 'Đã duyệt cho chạy lương thật',
+  past: 'Chạy song song 2026',
+}
+
+/** A statutory row in words; a code the screen does not know is shown as it is. */
+export function ruleLabel(code: string, region: number | null, side?: string): string {
+  const bracket = /^bracket_(\d+)$/.exec(code)
+  const cap = /^cap_(.+)$/.exec(code)
+  const coefficient = /^coefficient_(.+)$/.exec(code)
+  const base = bracket
+    ? `Bậc thuế ${bracket[1]}`
+    : cap
+      ? `Trần đóng ${cap[1]}`
+      : coefficient
+        ? `Hệ số làm thêm: ${coefficient[1]}`
+        : (CODE_LABEL[code] ?? code)
+  const who = side === 'employer' ? ' (công ty)' : side === 'employee' ? ' (người lao động)' : ''
+  return `${base}${who}${region ? `, vùng ${region}` : ''}`
+}
