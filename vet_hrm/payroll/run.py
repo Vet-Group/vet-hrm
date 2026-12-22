@@ -51,13 +51,23 @@ PRICE = "VET Designer OT Price"
 # ---------------------------------------------------------------- shared
 
 
+def _month_text(month: str) -> str:
+	"""A month as people read it: "01/2027" from "2027-01"."""
+	return f"{month[5:]}/{month[:4]}"
+
+
 def _refuse_unverified(doc) -> None:
 	try:
 		rules.require_verified(doc.month)
 		if doc.company not in covered_companies():
 			raise vn_payroll.UnverifiedPayrollPolicy("Company is not enrolled in reviewed payroll scope.")
-	except vn_payroll.UnverifiedPayrollPolicy as refusal:
-		frappe.throw(str(refusal), title=_("Payroll not verified"))
+	except vn_payroll.UnverifiedPayrollPolicy:
+		frappe.throw(
+			_(
+				"Payroll for {0} cannot run: no reviewed payroll policy covers this month and company. Choose a month with a reviewed policy, or ask the administrator."
+			).format(_month_text(doc.month)),
+			title=_("Payroll not verified"),
+		)
 
 
 def _open(month: str, *allowed: str):
@@ -67,7 +77,9 @@ def _open(month: str, *allowed: str):
 	_refuse_unverified(doc)
 	if doc.status not in allowed:
 		frappe.throw(
-			_("This step needs the month in status {0}; it is {1}.").format(" or ".join(allowed), doc.status)
+			_(
+				"The month {0} is no longer at the step this button is for. Reload the page and try again."
+			).format(_month_text(doc.name))
 		)
 	return doc
 
@@ -274,7 +286,11 @@ def lock_workdays(month: str) -> dict:
 	total = frappe.db.count(WORKDAY, {"month": doc.month})
 	open_rows = frappe.db.count(WORKDAY, {"month": doc.month, "locked": 0})
 	if open_rows:
-		raise VetHrmError(f"{DOCTYPE} {doc.name}: {open_rows} of {total} workday records are not locked")
+		raise VetHrmError(
+			_(
+				"{0} of {1} workday records of {2} are not locked. Open the attendance board of that month, clear what waits there and run this step again."
+			).format(open_rows, total, _month_text(doc.name))
+		)
 	report = {"workdays": total}
 	_move(doc, rules.LOCKED, report, month_days=calendar.standard_days(doc.month))
 	return report
@@ -399,8 +415,9 @@ def prepare_inputs(month: str) -> dict:
 	foreign = sorted({r.employee for r in rows if not _is_mine(doc, r)})
 	if foreign:
 		raise VetHrmError(
-			f"{DOCTYPE} {doc.name}: rows of {', '.join(rules.owned_components(doc.parallel))} entered outside the run for "
-			f"employees {', '.join(foreign)}: cancel them first"
+			_(
+				"Additional Salary rows of {0} were entered outside this pay period for employees {1}. Cancel those rows in the Desk, then run this step again."
+			).format(", ".join(rules.owned_components(doc.parallel)), ", ".join(foreign))
 		)
 	_clear_inputs(doc, rows)
 	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
@@ -478,12 +495,18 @@ def _ensure_entry(doc, start, end):
 	if doc.payroll_entry:
 		entry = frappe.get_doc(ENTRY, doc.payroll_entry)
 		if (entry.company, entry.start_date, entry.end_date, entry.docstatus) != (doc.company, start, end, 1):
-			raise VetHrmError(f"{ENTRY} {entry.name} is not the submitted entry of {DOCTYPE} {doc.name}")
+			raise VetHrmError(
+				_(
+					"Payroll Entry {0} does not match the month {1}. Ask the administrator to check it."
+				).format(entry.name, _month_text(doc.name))
+			)
 		return entry
 	company = frappe.get_cached_doc("Company", doc.company)
 	if not (company.default_payroll_payable_account and company.cost_center):
 		raise VetHrmError(
-			f"Company {company.name}: set the default payroll payable account and the cost center"
+			_(
+				"Company {0} has no default payroll payable account or cost center. Set both on the company, then run this step again."
+			).format(company.name)
 		)
 	entry = frappe.get_doc(
 		{
@@ -599,8 +622,9 @@ def _check_old_parts(doc, staff: list, month_days: float) -> None:
 	stale += [employee for employee, _component in made]
 	if stale:
 		raise VetHrmError(
-			f"{DOCTYPE} {doc.name}: the inputs of the older salary rows are out of date for employees "
-			f"{', '.join(sorted(set(stale)))}: run the inputs step again"
+			_(
+				"The inputs of the older salary rows are out of date for employees {0}. Run the step that prepares the inputs again."
+			).format(", ".join(sorted(set(stale))))
 		)
 
 
@@ -615,7 +639,9 @@ def _draft(doc) -> dict:
 	)
 	if unlocked:
 		raise VetHrmError(
-			f"{DOCTYPE} {doc.name}: no locked workday record for employees {', '.join(unlocked)}"
+			_(
+				"Employees {0} have no locked workday record. Clear them on the attendance board and lock the month, then try again."
+			).format(", ".join(unlocked))
 		)
 	past = bool(doc.parallel)
 	skipped = set()
@@ -706,9 +732,11 @@ def _draft(doc) -> dict:
 	return report
 
 
-def draft_slips_job(month: str) -> None:
+def draft_slips_job(month: str, lang: str | None = None) -> None:
 	"""The background body of `draft_slips`: one transaction, so a failure leaves no slip behind."""
 	frappe.only_for(HR_MANAGER)
+	if lang:
+		frappe.local.lang = lang  # a failure is shown to the person who started the step
 	doc = frappe.get_doc(DOCTYPE, month)
 	if doc.status != rules.INPUTS:
 		return
@@ -739,6 +767,7 @@ def draft_slips(month: str) -> dict:
 		job_id=f"vet_hrm:payroll_month:{doc.name}:slips",
 		deduplicate=True,
 		month=doc.name,
+		lang=getattr(frappe.local, "lang", None),
 	)
 	return {"queued": 1}
 
@@ -765,9 +794,17 @@ def back_to_inputs(month: str, reason: str) -> dict:
 		frappe.throw(_("A reason is required to go back to the inputs."))
 	counts = _slip_counts(doc.payroll_entry)
 	if counts["submitted"]:
-		raise VetHrmError(f"{DOCTYPE} {doc.name}: {counts['submitted']} slips are submitted")
+		raise VetHrmError(
+			_(
+				"{0} slips of {1} are already posted to the books, so the month cannot go back to the inputs. Ask accounting to correct them."
+			).format(counts["submitted"], _month_text(doc.name))
+		)
 	if frappe.db.get_value(ENTRY, doc.payroll_entry, "status") == "Queued":
-		raise VetHrmError(f"{DOCTYPE} {doc.name}: the slips are being submitted")
+		raise VetHrmError(
+			_("The slips of {0} are being posted. Wait a few minutes, then reload.").format(
+				_month_text(doc.name)
+			)
+		)
 	for name in frappe.get_all(SLIP, {"payroll_entry": doc.payroll_entry, "docstatus": 0}, pluck="name"):
 		frappe.delete_doc(SLIP, name, force=True, ignore_permissions=True)
 	report = {"discarded": counts["draft"]}
@@ -781,7 +818,11 @@ def back_to_inputs(month: str, reason: str) -> dict:
 
 def _need_draft_slips(doc) -> None:
 	if not _slip_counts(doc.payroll_entry)["draft"]:
-		frappe.throw(_("{0} has no draft slip.").format(doc.name))
+		frappe.throw(
+			_("The month {0} has no draft slip. Go back to the inputs and draft the slips again.").format(
+				_month_text(doc.name)
+			)
+		)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -832,14 +873,22 @@ def submit_slips(month: str) -> dict:
 	doc = _open(month, rules.CONFIRMED)
 	entry = frappe.get_doc(ENTRY, doc.payroll_entry)
 	if entry.status == "Queued":
-		frappe.throw(_("The slips of {0} are already being submitted.").format(doc.name))
+		frappe.throw(
+			_("The slips of {0} are being posted. Wait a few minutes, then reload.").format(
+				_month_text(doc.name)
+			)
+		)
 	try:
 		entry.submit_salary_slips()
 	except Exception as error:
 		raise safe_error(error, ENTRY, entry.name) from None
 	entry.reload()
 	if entry.status == "Failed":
-		raise VetHrmError(f"{ENTRY} {entry.name} failed: read its error message")
+		raise VetHrmError(
+			_(
+				"Posting the slips failed. Open Payroll Entry {0} in the Desk, read its error message, fix it and post again."
+			).format(entry.name)
+		)
 	return _slip_counts(entry.name)
 
 
@@ -849,7 +898,11 @@ def mark_paid(month: str) -> dict:
 	doc = _open(month, rules.CONFIRMED)
 	counts = _slip_counts(doc.payroll_entry)
 	if counts["draft"] or not counts["submitted"]:
-		raise VetHrmError(f"{DOCTYPE} {doc.name}: {counts['draft']} slips are not submitted")
+		raise VetHrmError(
+			_(
+				"{0} slips of {1} are not posted to the books yet. Post the slips first, then mark the month as paid."
+			).format(counts["draft"], _month_text(doc.name))
+		)
 	_move(doc, rules.PAID, {"slips": counts})
 	return counts
 

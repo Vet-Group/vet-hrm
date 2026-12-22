@@ -12,6 +12,52 @@ from vet_hrm.payroll import overtime
 PIT, INSURANCE, OVERTIME, POLICY = "pit", "insurance", "overtime", "policy"
 VND, RATE, MULTIPLE, HOURS = "vnd", "rate", "multiple", "hours"
 
+UNVERIFIED = "Chưa xác minh"
+# What the screen shows for each source recorded in the code: the law or decree, article and clause, in Vietnamese. The
+# notes of the English source (dates, open points) stay in the code. A test keeps every row covered.
+_D73 = "Nghị định 73/2024/NĐ-CP, Điều 3 khoản 2"
+_D161 = "Nghị định 161/2026/NĐ-CP, Điều 3 khoản 2"
+_D293 = "Nghị định 293/2025/NĐ-CP, Điều 3 khoản 1"
+_D399 = "Nghị định 399/2026/NĐ-CP, Điều 3 khoản 1"
+_PIT = "Luật 109/2025/QH15, Điều 9, Điều 10 và Điều 29 khoản 2"
+BASIS = {
+	vn_pit.RULES[0]["source"]: _PIT,
+	vn_pit.RULES[1]["source"]: f"{_PIT}; Nghị định 253/2026/NĐ-CP, Điều 8 khoản 2 điểm g",
+	vn_pit.WITHHOLDING_SOURCE: "Nghị định 253/2026/NĐ-CP, Điều 50 khoản 2",
+	vn_pit.EXEMPT_SOURCE: "Luật 109/2025/QH15, Điều 4 khoản 8",
+	vn_payroll.RULES[0]["source"]: f"{_D73}; {_D293}",
+	vn_payroll.RULES[1]["source"]: f"{_D161}; {_D293}",
+	vn_payroll.RULES[2]["source"]: f"{_D161}; {_D399}",
+	vn_payroll.RULES[3]["source"]: f"{_D161}; {_D399}",
+	# The 2028 base salary is carried over, not verified.
+	vn_payroll.RULES[4]["source"]: UNVERIFIED,
+	vn_payroll.RATE_SOURCE["BHXH"]: "Luật 41/2024/QH15, Điều 33 khoản 1 điểm a",
+	vn_payroll.RATE_SOURCE["BHYT"]: "Nghị định 188/2025/NĐ-CP, Điều 6 khoản 1 điểm a",
+	vn_payroll.RATE_SOURCE[
+		"BHTN"
+	]: "Luật 74/2025/QH15, Điều 33 khoản 1 điểm a; Nghị định 374/2025/NĐ-CP, Điều 4 khoản 1",
+	vn_payroll.RATE_SOURCE["BHXH_DN"]: "Luật 41/2024/QH15, Điều 34 khoản 1",
+	vn_payroll.RATE_SOURCE["BHTNLD_DN"]: (
+		"Nghị định 58/2020/NĐ-CP, Điều 4 khoản 1 điểm a, sửa bởi Nghị định 158/2025/NĐ-CP; "
+		"Nghị định 424/2026/NĐ-CP, Điều 3 khoản 1 điểm a, b và Điều 8 khoản 1"
+	),
+	vn_payroll.RATE_SOURCE["BHYT_DN"]: "Nghị định 188/2025/NĐ-CP, Điều 6 khoản 1 điểm a",
+	vn_payroll.RATE_SOURCE["BHTN_DN"]: (
+		"Nghị định 374/2025/NĐ-CP, Điều 4 khoản 2; Luật 74/2025/QH15, Điều 33 khoản 1 điểm b"
+	),
+	vn_payroll.RATE_SOURCE["KPCD_DN"]: "Luật 50/2024/QH15, Điều 29 khoản 1 điểm b; Luật 97/2025/QH15",
+	vn_payroll.CAP_SOURCE["BHXH"]: "Luật 41/2024/QH15, Điều 31 khoản 1 điểm đ và Điều 141 khoản 13",
+	vn_payroll.CAP_SOURCE["BHYT"]: (
+		"Luật Bảo hiểm y tế, Điều 14 khoản 5, sửa bởi Luật 51/2024/QH15, Điều 1 khoản 12; "
+		"Luật 51/2024/QH15, Điều 3 khoản 5 điểm b"
+	),
+	vn_payroll.CAP_SOURCE["BHTN"]: "Luật 74/2025/QH15, Điều 34 khoản 2",
+	overtime.RATE_SOURCE: "Bộ luật Lao động 45/2019/QH14, Điều 98; Nghị định 145/2020/NĐ-CP, Điều 55",
+	overtime.LIMIT_SOURCE: "Bộ luật Lao động 45/2019/QH14, Điều 107",
+	vn_payroll.POLICY_SOURCE["verified"]: "Đã đối chiếu văn bản gốc ngày 19/12/2026 và 22/12/2026, vùng II",
+	vn_payroll.POLICY_SOURCE["past"]: "Quy định đang hiệu lực của năm 2026, chạy song song",
+}
+
 
 def _row(area, code, value, unit, source, start=None, end=None, **extra) -> dict:
 	return {
@@ -22,7 +68,7 @@ def _row(area, code, value, unit, source, start=None, end=None, **extra) -> dict
 		"region": extra.pop("region", None),
 		"from": start.isoformat() if start else None,
 		"through": end.isoformat() if end else None,
-		"source": source,
+		"source": UNVERIFIED if value is None else BASIS.get(source, UNVERIFIED),
 		**extra,
 	}
 

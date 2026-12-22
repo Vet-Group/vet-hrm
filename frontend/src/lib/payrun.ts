@@ -1,4 +1,4 @@
-import { useQuery, type Query } from '@vet/ui'
+import { todayInVietnam, useQuery, type Query } from '@vet/ui'
 import type { PayrollSheet, PayrunMonth, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
@@ -35,9 +35,26 @@ export const RUN_ACTION: Record<string, { method: string; label: string; reason?
   publish: { method: `${RUN}.publish`, label: 'Công bố phiếu lương' },
   confirm: { method: `${RUN}.confirm`, label: 'Xác nhận kỳ lương' },
   submit_slips: { method: `${RUN}.submit_slips`, label: 'Ghi sổ phiếu lương' },
-  mark_paid: { method: `${RUN}.mark_paid`, label: 'Đã trả lương' },
+  mark_paid: { method: `${RUN}.mark_paid`, label: 'Đánh dấu đã trả lương' },
   close: { method: `${RUN}.close`, label: 'Đóng tháng' },
   back_to_inputs: { method: `${RUN}.back_to_inputs`, label: 'Quay lại đầu vào', reason: true },
+}
+
+/** The steps that cannot be taken back as they were: what each does, asked before it runs. The others just run. */
+export const RUN_CONSEQUENCE: Record<string, string> = {
+  publish: 'Nhân viên xem được phiếu lương của mình, xác nhận hoặc khiếu nại. Thông báo được gửi nếu HR đã bật.',
+  submit_slips: 'Phiếu lương được ghi sổ kèm bút toán lương. Sau đó không quay lại bước đầu vào được nữa.',
+  mark_paid: 'Tháng chuyển sang Đã trả, không chuyển lại được. ERP không tự chuyển tiền: chỉ bấm khi đã chuyển khoản lương.',
+  close: 'Tháng chuyển sang Đã đóng. Không có bước mở lại.',
+}
+
+/** The months "Tạo tháng" offers: the twelve before this one, this one and the twelve after. */
+export function newMonthOptions(today: string = todayInVietnam()): string[] {
+  const now = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1
+  return Array.from({ length: 25 }, (_, index) => {
+    const at = now - 12 + index
+    return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`
+  })
 }
 
 /** What a problem is, in words (a code the screen does not know is shown as it is). */

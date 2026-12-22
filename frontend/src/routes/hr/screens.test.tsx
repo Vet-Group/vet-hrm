@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
@@ -20,6 +20,9 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrOps: vi.fn(() => false),
 }))
 
+const phone = (matches: boolean) =>
+  vi.stubGlobal('matchMedia', () => ({ matches, addEventListener: () => {}, removeEventListener: () => {} }))
+beforeEach(() => phone(false))
 afterEach(cleanup)
 
 const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, offline: false, reload: () => {} })
@@ -59,7 +62,7 @@ describe('the overview', () => {
     const hrefs = Object.fromEntries(screen.getAllByRole('link').map((link) => [link.textContent?.trim(), link.getAttribute('href')]))
     expect(hrefs['Đơn từ chờ duyệt 7 Cũ nhất chờ 6 ngày 2 đơn quá 3 ngày']).toBe('/hr/requests?status=Pending')
     expect(hrefs['Ứng lương chờ duyệt 2']).toBe('/desk/vet-salary-advance?status=Pending')
-    expect(hrefs['Tháng lương mới nhất 2026-11 Đã công bố']).toBe('/hr/payroll')
+    expect(hrefs['Tháng lương mới nhất Tháng 11/2026 Đã công bố']).toBe('/hr/payroll')
     expect(hrefs['Nhân viên đang làm 120']).toBe('/hr/employees')
   })
 
@@ -172,7 +175,7 @@ describe('the requests', () => {
   it('lists a request with a link to its page and reads the status of the address', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
     page(<HrRequests />, '/hr/requests?status=Pending')
-    expect(api.useHrRequests).toHaveBeenLastCalledWith('Pending')
+    expect(api.useHrRequests).toHaveBeenLastCalledWith('Pending', 1)
     const table = screen.getByRole('table', { name: 'Đơn từ' })
     expect(within(table).getByRole('link', { name: 'Nguyen Van Thu' }).getAttribute('href')).toBe('/hr/requests/VHR-00001')
     expect(within(table).getByText('Chờ duyệt')).toBeTruthy()
@@ -200,10 +203,12 @@ describe('the requests', () => {
     expect(chips[0]?.getAttribute('href')).toBe('/hr/requests')
   })
 
-  it('says that only the latest requests are listed when the chip counts more', () => {
+  it('asks for a page more when the chip counts more than is listed, and keeps the pages in the address', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
     page(<HrRequests />, '/hr/requests?status=Pending')
-    expect(screen.getByText('Hiện 1 đơn mới nhất trong 7 đơn.')).toBeTruthy()
+    expect(screen.getByText('Hiện 1 trong 7 đơn.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }))
+    expect(api.useHrRequests).toHaveBeenLastCalledWith('Pending', 2)
   })
 
   it('hides the type of a health request it is not allowed to see', () => {
@@ -212,10 +217,27 @@ describe('the requests', () => {
     expect(within(screen.getByRole('table', { name: 'Đơn từ' })).getByText('Đơn riêng tư')).toBeTruthy()
   })
 
+  it('writes a whole-day leave as its days, with no midnight time', () => {
+    vi.mocked(api.useHrRequests).mockReturnValue(answer<HrRequestRow[]>([{ ...first, start_at: '2027-01-05 00:00:00', end_at: '2027-01-05 23:59:59' }]))
+    page(<HrRequests />)
+    const table = within(screen.getByRole('table', { name: 'Đơn từ' }))
+    expect(table.getByText('05/01/2027')).toBeTruthy()
+    expect(table.queryByText(/00:00|23:59/)).toBeNull()
+  })
+
+  it('shows cards on a phone', () => {
+    phone(true)
+    vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+    page(<HrRequests />)
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(within(screen.getByRole('list', { name: 'Đơn từ' })).getByRole('link').getAttribute('href')).toBe('/hr/requests/VHR-00001')
+  })
+
   it('says so when there is no request', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer([]))
     page(<HrRequests />)
-    expect(screen.getByText('Không có đơn nào.')).toBeTruthy()
+    expect(screen.getByText('Chưa có đơn nào.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Tải thêm' })).toBeNull()
   })
 })
 
@@ -224,12 +246,22 @@ describe('the employees', () => {
     const rows: EmployeeRow[] = [
       { name: 'HR-EMP-00001', employee_name: 'Tran Thi Mau', department: 'Phòng Mẫu', designation: null, status: 'Active', date_of_joining: '2024-03-01' },
     ]
-    vi.mocked(api.useHrEmployees).mockReturnValue(answer(rows))
+    vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows, total: 1 }))
     page(<HrEmployees />)
     expect(api.useHrEmployees).toHaveBeenLastCalledWith('Active', '')
     const table = screen.getByRole('table', { name: 'Nhân viên' })
     expect(within(table).getByRole('link', { name: 'Tran Thi Mau' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-00001')
     expect(within(table).getByText('01/03/2024')).toBeTruthy()
     expect(within(table).getByText('Đang làm')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('Hiện 1 trong 1 người.')
+  })
+
+  it('reads the filters of the address, says how many of how many, and clears them', () => {
+    vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows: [], total: 0 }))
+    page(<HrEmployees />, '/hr/employees?status=Left&q=Mau')
+    expect(api.useHrEmployees).toHaveBeenLastCalledWith('Left', 'Mau')
+    fireEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
+    expect((screen.getByLabelText('Trạng thái') as HTMLSelectElement).value).toBe('Active')
+    expect((screen.getByLabelText('Tìm theo tên') as HTMLInputElement).value).toBe('')
   })
 })

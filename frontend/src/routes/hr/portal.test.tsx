@@ -56,7 +56,7 @@ const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   employee: true,
   now: '2027-01-04 09:30:00',
   checkin: checkin(),
-  cards: { punches: 0, workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null } },
+  cards: { punches: 0, workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } },
   ...over,
 })
 const card = (data: PortalHome) => render(<MemoryRouter><CheckinCard home={data} reload={() => {}} /></MemoryRouter>)
@@ -238,6 +238,19 @@ describe('the check-in card', () => {
 })
 
 describe('the home', () => {
+  it('opens the income screen from the payslip card once the ERP payroll published a slip, else the 2026 history', () => {
+    for (const [erp, href] of [[true, '/hr/my/thu-nhap'], [false, '/hr/my/2026?tab=luong']] as const) {
+      vi.mocked(api.useMyHome).mockReturnValue(
+        answer(home({ cards: { punches: 0, workdays: { month: '2027-01', total: null }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 2, latest: '2027-01', erp } } })),
+      )
+      render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+      const cards = within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
+      expect(cards[4]!.getAttribute('href')).toBe(href)
+      expect(within(cards[1]!).getByText('—')).toBeTruthy()
+      cleanup()
+    }
+  })
+
   it('has five cards, each count the rows of the screen it opens', () => {
     at(1.0003, 100)
     const punches = [
@@ -248,7 +261,7 @@ describe('the home', () => {
       answer(
         home({
           checkin: checkin({ punches }),
-          cards: { punches: 2, workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11' } },
+          cards: { punches: 2, workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11', erp: false } },
         }),
       ),
     )
@@ -269,7 +282,7 @@ describe('the home', () => {
 
   it('shows a dash and the short text, not 0 days, on the leave card while ERP has no allocation', () => {
     vi.mocked(api.useMyHome).mockReturnValue(
-      answer(home({ cards: { punches: 0, workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null } } })),
+      answer(home({ cards: { punches: 0, workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } } })),
     )
     render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
     const card = screen.getByRole('link', { name: /Phép năm còn/ })
@@ -313,7 +326,7 @@ describe('the workdays of a month', () => {
   it('says why a month has nothing and what to do', () => {
     vi.mocked(api.useMyDays).mockReturnValue(answer<MyWorkdayMonth>({ ...MyDaysSpec, found: false, totals: null, days: [], lark_total: null }))
     render(<MemoryRouter><HrMyDays /></MemoryRouter>)
-    expect(screen.getByText(/ERP chưa có công của Tháng 11\/2026/)).toBeTruthy()
+    expect(screen.getByText(/ERP chưa có công của tháng 11\/2026/)).toBeTruthy()
   })
 })
 
@@ -346,6 +359,10 @@ describe('the confirmation of a workday month', () => {
     run.mockResolvedValue({ month: '2027-01', confirmed_on: '2027-02-03 08:00:00' })
     render(<MemoryRouter initialEntries={['/hr/my/cong?month=2027-01']}><HrMyDays /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận công' }))
+    const question = within(screen.getByRole('dialog', { name: 'Xác nhận công tháng 01/2027?' }))
+    expect(question.getByText(/Sau khi xác nhận bạn không khiếu nại được nữa/)).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(question.getByRole('button', { name: 'Xác nhận công' }))
     await waitFor(() => expect(reload).toHaveBeenCalled())
     expect(run).toHaveBeenCalledWith({ month: '2027-01' })
   })
@@ -395,6 +412,8 @@ describe('the payslips of 2027', () => {
     expect(screen.getByText('Lương theo công')).toBeTruthy()
     expect(screen.getByText('Bảo hiểm')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận phiếu lương' }))
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận phiếu lương' }))
     await waitFor(() => expect(reload).toHaveBeenCalled())
     expect(run).toHaveBeenCalledWith({ month: '2027-01' })
   })

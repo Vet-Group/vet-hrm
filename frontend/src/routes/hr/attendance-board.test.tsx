@@ -95,7 +95,7 @@ describe('the counts', () => {
     page()
     expect(screen.getByRole('heading', { name: 'Việc cần xử lý (0)' })).toBeTruthy()
     expect(screen.getByText('Không có việc cần xử lý.')).toBeTruthy()
-    expect(screen.getByText('Chưa có bản ghi công của Tháng 1/2027.')).toBeTruthy()
+    expect(screen.getByText('Chưa có bản ghi công của tháng 01/2027.')).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
   })
 })
@@ -129,7 +129,7 @@ describe('the lock', () => {
     fireEvent.change(dialog.getByLabelText('Lý do khoá'), { target: { value: 'Lương kỳ này chốt' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Khoá tháng' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith({ month: MONTH, reason: 'Lương kỳ này chốt' }))
-    expect(await screen.findByText('Đã khoá 2 bản ghi công của Tháng 1/2027.')).toBeTruthy()
+    expect(await screen.findByText('Đã khoá 2 bản ghi công của tháng 01/2027.')).toBeTruthy()
   })
 
   it('cannot lock while a person has unverified punches, and says so next to the button', () => {

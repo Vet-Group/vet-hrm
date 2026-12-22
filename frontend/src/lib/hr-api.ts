@@ -1,7 +1,7 @@
 import { formatDate, formatNumber, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
   Absences,
-  EmployeeRow,
+  EmployeeList,
   HrOverviewData,
   HrRequestRow,
   HrRequestSummary,
@@ -153,8 +153,11 @@ export const statusLabel = (labels: Record<string, string>, status: string): str
 
 export const useHrOverview = (): Query<HrOverviewData> => useQuery(HR_METHOD.overview, undefined)
 
-export const useHrRequests = (status: string): Query<HrRequestRow[]> =>
-  useQuery(HR_METHOD.requests, status ? { status } : undefined, true, { keepPrevious: true })
+/** The rows a page of "Đơn từ" adds. */
+export const REQUEST_PAGE = 50
+
+export const useHrRequests = (status: string, pages: number): Query<HrRequestRow[]> =>
+  useQuery(HR_METHOD.requests, { ...(status ? { status } : {}), limit: REQUEST_PAGE, pages }, true, { keepPrevious: true })
 
 export const useHrRequestSummary = (): Query<HrRequestSummary> => useQuery(HR_METHOD.requestSummary, undefined)
 
@@ -167,7 +170,7 @@ export const waitedLabel = (days: number): string => (days < 1 ? 'Dưới 1 ngà
 
 export const usePayrollMonths = (): Query<PayrollMonths> => useQuery(HR_METHOD.payroll, undefined)
 
-export const useHrEmployees = (status: string, search: string): Query<EmployeeRow[]> =>
+export const useHrEmployees = (status: string, search: string): Query<EmployeeList> =>
   useQuery(HR_METHOD.employees, { status, ...(search ? { search } : {}) }, true, { keepPrevious: true })
 
 /** Whether the person works HR's actions (`hr.ops`): file on behalf, post leave, the Desk masters. */
@@ -199,8 +202,11 @@ export const useMyIncome = (): Query<MyIncome> => useQuery(CONFIRM_METHOD.paysli
 
 export const useMyPayslips = (): Query<MyPayslips> => useQuery(SELF_2026_METHOD.payslips, undefined)
 
-/** "Tháng 3/2026" from "2026-03". */
-export const monthLabel = (month: string): string => `Tháng ${Number(month.slice(5, 7))}/${month.slice(0, 4)}`
+/** "Tháng 03/2026" from "2026-03". */
+export const monthLabel = (month: string): string => `Tháng ${month.slice(5, 7)}/${month.slice(0, 4)}`
+
+/** The same month inside a sentence: "tháng 03/2026". */
+export const monthInText = (month: string): string => monthLabel(month).toLowerCase()
 
 export const useRequestTypes = (employee: string | null, enabled = true): Query<RequestTypes> =>
   useQuery(REQUEST_METHOD.types, employee ? { employee } : undefined, enabled)

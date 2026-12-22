@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   Button,
   ChangeBlock,
@@ -19,7 +19,7 @@ import {
   type ChangeField,
   type UiError,
 } from '@vet/ui'
-import { PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, spanText, stepLabel, useRequestDetail } from '../../lib/hr-api'
+import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, spanText, stepLabel, useRequestDetail } from '../../lib/hr-api'
 import type { RequestDetail, RequestEvent } from '../../types/hr'
 import { Panel, RequestStatus } from './table'
 
@@ -53,13 +53,20 @@ function RequestPage({ name }: { name: string }) {
   const query = useRequestDetail(name)
   const [done, setDone] = useState<string | null>(null)
   const [decided, setDecided] = useState<string | null>(null)
+  // The query string of "Đơn từ" when the request was opened from that list.
+  const list = (useLocation().state as { list?: string } | null)?.list
   if (decided) {
     // No reload: a decider reads a request only while it waits on them, so the server refuses it now.
     return (
       <div className="flex min-w-0 max-w-[720px] flex-col gap-4">
         <PageHeader title={name} />
         <Notice tone="success" title={decided} />
-        <div>
+        <div className="flex flex-wrap gap-2">
+          {list === undefined ? null : (
+            <Button variant="primary" size="touch" asChild>
+              <Link to={`${HR_PATH.requests}${list}`}>Về danh sách đơn</Link>
+            </Button>
+          )}
           <Button size="touch" asChild>
             <Link to={AFTER_DECISION}>Về Việc của tôi</Link>
           </Button>
@@ -186,10 +193,10 @@ function Actions({ doc, onDone }: { doc: RequestDetail; onDone: (message: string
         {doc.can_decide && !rejecting ? (
           <>
             <Button variant="primary" size="touch" disabled={busy} onClick={() => void run(async () => (await decide.run({ name: doc.name, action: 'approve' })).message, true)}>
-              Duyệt
+              Duyệt đơn
             </Button>
             <Button variant="danger" size="touch" disabled={busy} onClick={() => setRejecting(true)}>
-              Từ chối
+              Từ chối đơn
             </Button>
           </>
         ) : null}

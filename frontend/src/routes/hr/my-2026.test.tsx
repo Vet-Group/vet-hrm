@@ -71,7 +71,7 @@ describe('the pay tab', () => {
     vi.mocked(api.useMyPayslips).mockReturnValue(answer(slips))
     page()
     expect(screen.getByText(/và không phải số đã trả\./)).toBeTruthy()
-    const march = within(screen.getByRole('region', { name: 'Tháng 3/2026' }))
+    const march = within(screen.getByRole('region', { name: 'Tháng 03/2026' }))
     const lark = march.getByRole('article', { name: 'Phiếu lương Lark, số đã trả' })
     expect(within(lark).getByText('Số đã trả')).toBeTruthy()
     // The headline and the line of the payslip.
@@ -88,7 +88,7 @@ describe('the pay tab', () => {
   it('shows a chevron on each payslip disclosure and opens it to the lines', () => {
     vi.mocked(api.useMyPayslips).mockReturnValue(answer(slips))
     page()
-    const march = within(screen.getByRole('region', { name: 'Tháng 3/2026' }))
+    const march = within(screen.getByRole('region', { name: 'Tháng 03/2026' }))
     for (const name of ['Xem từng dòng của phiếu Lark', 'Xem từng khoản của phiếu ERP']) {
       const summary = march.getByText(name).closest('summary')!
       expect(summary.querySelector('svg[aria-hidden="true"]')).toBeTruthy()
@@ -146,7 +146,7 @@ describe('the workday tab', () => {
     expect(screen.getByText(/còn 2 lần chấm công chưa xác thực/)).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Xem từng ngày' }))
-    const table = screen.getByRole('table', { name: 'Công từng ngày Tháng 3/2026' })
+    const table = screen.getByRole('table', { name: 'Công từng ngày tháng 03/2026' })
     expect(within(table).getByText('Đi trễ')).toBeTruthy()
   })
 

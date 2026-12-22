@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom'
 import { Badge, Field, PageHeader, QueryState, Select, formatNumber } from '@vet/ui'
-import { monthLabel, useMyDays } from '../../lib/hr-api'
+import { monthInText, monthLabel, useMyDays } from '../../lib/hr-api'
 import type { MyWorkdayMonth } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
 import { DayRows } from './day-table'
@@ -51,13 +51,13 @@ function Month({ data, reload }: { data: MyWorkdayMonth; reload: () => void }) {
   if (!data.found || !data.totals)
     return (
       <Panel label={monthLabel(data.month)}>
-        <Empty>{`ERP chưa có công của ${monthLabel(data.month)}. Công được tính mỗi đêm từ các lần chấm công và đơn đã duyệt. ${ASK_HR}`}</Empty>
+        <Empty>{`ERP chưa có công của ${monthInText(data.month)}. Công được tính mỗi đêm từ các lần chấm công và đơn đã duyệt. ${ASK_HR}`}</Empty>
       </Panel>
     )
   const totals = data.totals
   return (
     <>
-      <section aria-label={`Tổng ${monthLabel(data.month)}`} className="flex flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3">
+      <section aria-label={`Tổng ${monthInText(data.month)}`} className="flex flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 className="m-0 text-[14px] font-medium">{monthLabel(data.month)}</h2>
           <strong className="text-[20px] font-semibold tabular-nums">{`${formatNumber(totals.month_total)} công`}</strong>
@@ -74,9 +74,9 @@ function Month({ data, reload }: { data: MyWorkdayMonth; reload: () => void }) {
           <p className="m-0 text-[13px] text-warn">{`Tháng này đang chờ vì còn ${totals.unverified_checkins} lần chấm công chưa xác thực. Báo HR để xác thực.`}</p>
         ) : null}
       </section>
-      <Panel label={`Công từng ngày ${monthLabel(data.month)}`}>
+      <Panel label={`Công từng ngày ${monthInText(data.month)}`}>
         {data.days.length ? (
-          <DayRows days={data.days} label={`Công từng ngày ${monthLabel(data.month)}`} />
+          <DayRows days={data.days} label={`Công từng ngày ${monthInText(data.month)}`} />
         ) : (
           <Empty>{`Tháng này chỉ có tổng công, không có chi tiết từng ngày. ${ASK_HR}`}</Empty>
         )}

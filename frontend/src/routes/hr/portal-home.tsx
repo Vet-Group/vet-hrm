@@ -60,7 +60,7 @@ function Cards({ home }: { home: PortalHome }) {
     { label: 'Lượt chấm hôm nay', value: formatNumber(cards.punches), note: 'lượt', to: { pathname: HR_PATH.myHome, hash: '#punches-today' } },
     {
       label: 'Công tháng này',
-      value: formatNumber(cards.workdays.total),
+      value: cards.workdays.total === null ? '—' : formatNumber(cards.workdays.total),
       note: `công · ${monthLabel(cards.workdays.month)}`,
       to: { pathname: HR_PATH.myDays, search: `?month=${cards.workdays.month}` },
     },
@@ -70,7 +70,8 @@ function Cards({ home }: { home: PortalHome }) {
       label: 'Phiếu lương',
       value: formatNumber(cards.payslip.count),
       note: cards.payslip.latest ? `mới nhất: ${monthLabel(cards.payslip.latest)}` : 'chưa có phiếu',
-      to: { pathname: HR_PATH.my2026, search: '?tab=luong' },
+      // Payslips of the ERP payroll (2027 on) open the income screen; until there is one, the 2026 history.
+      to: cards.payslip.erp ? { pathname: HR_PATH.myIncome } : { pathname: HR_PATH.my2026, search: '?tab=luong' },
     },
   ]
   return (
