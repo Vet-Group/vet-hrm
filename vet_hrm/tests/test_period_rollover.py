@@ -1,16 +1,19 @@
 """Rolling payroll to a later verified rule period (`period_rollover`) on a made-up company and made-up people, and the
 guard that refuses a slip computed on another period's structure."""
 
+import collections
 import json
 import random
 from datetime import date
 from unittest.mock import patch
 
 import frappe
+from frappe.model.document import Document
 from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
 
 from vet_hrm import access, lark_import, lark_pay_import, period_rollover, vn_payroll
+from vet_hrm.errors import VetHrmError
 from vet_hrm.patches import payroll_structure
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests.test_payroll_structure import COMPANY, END, START, ensure_company
@@ -19,6 +22,7 @@ FEB, FEB_END, MAR_END = date(2027, 2, 1), date(2027, 2, 28), date(2027, 3, 31)
 SSA = "Salary Structure Assignment"
 KEY = lark_pay_import.KEY
 REGION = 1  # the made-up people work in region I, as in the structure tests
+SECRET = "SECRET-VALUE-4711"  # what an exception message could quote: it must never leave the run
 
 
 def _policies() -> tuple:
@@ -182,6 +186,35 @@ class TestPeriodRollover(IntegrationTestCase):
 				self._roll(apply=1, confirm=frappe.local.site)
 		self.assertEqual(frappe.db.count(SSA), before)
 
+	def test_an_apply_is_refused_unless_apply_is_the_whole_number_one(self):
+		self._person()
+		before = frappe.db.count(SSA)
+		for apply in (2, -1, 1.0, True, "1", "yes", None):
+			with self.subTest(apply=apply), self.assertRaises(frappe.ValidationError):
+				self._roll(apply=apply, confirm=frappe.local.site)
+		for region in (2.0, True, "1"):
+			with self.subTest(region=region), self.assertRaises(frappe.ValidationError):
+				period_rollover.run(COMPANY, "2027-02-01", apply=1, confirm=frappe.local.site, region=region)
+		self.assertEqual(frappe.db.count(SSA), before)
+
+	def test_confirm_must_be_the_site_name_itself(self):
+		site = frappe.local.site
+		for confirm in (None, "", f"{site} ", site.upper(), "another.site", 1, [site], site.encode()):
+			with self.subTest(confirm=confirm):
+				self.assertIn("confirm must be the site name", period_rollover._problems(COMPANY, confirm))
+				with self.assertRaises(frappe.ValidationError):
+					self._roll(apply=1, confirm=confirm)
+		self.assertNotIn("confirm must be the site name", period_rollover._problems(COMPANY, site))
+
+	def test_the_site_flag_must_be_exactly_one(self):
+		flag, message = lark_pay_import.FLAG, f"site config {lark_pay_import.FLAG} is not set to 1"
+		with patch.object(frappe, "in_test", False):
+			for value in (None, 0, 2, -1, 1.0, True, "1", "true", [1]):
+				with self.subTest(value=value), patch.dict(frappe.conf, {flag: value}):
+					self.assertIn(message, period_rollover._problems(COMPANY, frappe.local.site))
+			with patch.dict(frappe.conf, {flag: 1}):
+				self.assertNotIn(message, period_rollover._problems(COMPANY, frappe.local.site))
+
 	def test_a_period_that_is_not_a_later_verified_one_is_refused(self):
 		self._person()
 		before = frappe.db.count(SSA)
@@ -230,6 +263,12 @@ class TestPeriodRollover(IntegrationTestCase):
 		self.assertEqual([row[KEY] for row in live], [None, carried, "test:rollover:row"])
 		(cancelled,) = self._rows(person.employee, docstatus=2)
 		self.assertIsNone(cancelled[KEY])
+		(comment,) = frappe.get_all(
+			"Comment",
+			{"reference_doctype": SSA, "reference_name": cancelled.name, "comment_type": "Info"},
+			pluck="content",
+		)
+		self.assertIn("Lark key test:rollover:row cleared", comment)
 		again = self._roll(apply=1, confirm=frappe.local.site)
 		self.assertEqual((again["carried_over"], again["repointed"]), (0, 0))
 
@@ -242,6 +281,74 @@ class TestPeriodRollover(IntegrationTestCase):
 		self.assertEqual(self._change(report)[:2], (1, 0))
 		self.assertIn(person.employee, report["skipped"]["slip_since_start"])
 		self.assertEqual(len(self._rows(person.employee, docstatus=2)), 0)
+
+	def test_a_slip_made_after_the_plan_keeps_its_assignment(self):
+		refreshed = self._person()
+		self._roll(apply=1, confirm=frappe.local.site)
+		january = self._rows(refreshed.employee, docstatus=1)[0]
+		frappe.db.set_value(SSA, january.name, "base", january.base + 1000)
+		repointed = self._person(rows=((date(2027, 2, 15), "test:rollover:late"),))
+		seen = collections.Counter()
+
+		def late(employee, from_date):
+			"""No slip when the plan is made, one by the time of the write."""
+			seen[employee] += 1
+			return employee in (repointed.employee, refreshed.employee) and seen[employee] > 1
+
+		with patch.object(lark_pay_import, "_slip_since", late):
+			report = self._roll(apply=1, confirm=frappe.local.site)
+		for person in (repointed, refreshed):
+			self.assertIn(person.employee, report["skipped"]["slip_since_start"])
+			self.assertEqual(len(self._rows(person.employee, docstatus=2)), 0)
+		self.assertNotEqual(self._rows(refreshed.employee, docstatus=1)[1].base, january.base + 1000)
+
+	def test_a_failed_write_rolls_back_the_whole_apply_and_names_no_value(self):
+		self._person()
+		self._person("flat10")
+		before = frappe.db.count(SSA)
+		made, make = [], period_rollover._make
+
+		def failing(employee, *args, **kwargs):
+			made.append(employee)
+			if len(made) == 2:
+				raise ValueError(f"database refused {SECRET}")
+			return make(employee, *args, **kwargs)
+
+		with patch.object(period_rollover, "_make", failing), self.assertRaises(VetHrmError) as raised:
+			self._roll(apply=1, confirm=frappe.local.site)
+		message = str(raised.exception)
+		self.assertEqual(message, f"ValueError on {SSA} {made[1]}")
+		self.assertIsNone(raised.exception.__cause__)
+		self.assertEqual(frappe.local.message_log, [])
+		self.assertEqual(frappe.db.count(SSA), before)  # what the first write made went with it
+		self.assertEqual(self._roll()["carried_over"], self.baseline["carried_over"] + 2)
+
+	def test_a_failed_structure_write_is_named_by_its_class_only(self):
+		self._person()
+		before = frappe.db.count(SSA)
+		with (
+			patch.object(period_rollover, "make_structures", side_effect=ValueError(SECRET)),
+			self.assertRaises(VetHrmError) as raised,
+		):
+			self._roll(apply=1, confirm=frappe.local.site)
+		self.assertEqual(str(raised.exception), "ValueError on Salary Structure")
+		self.assertEqual(frappe.db.count(SSA), before)
+
+	def test_the_run_cancels_with_the_insert_permissions_and_sends_no_mail(self):
+		self._person(rows=((date(2027, 2, 15), "test:rollover:mail"),))
+		flags, cancel = [], Document.cancel
+
+		def spy_cancel(doc):
+			flags.append((doc.flags.ignore_permissions, frappe.flags.get("mute_emails")))
+			return cancel(doc)
+
+		before = frappe.flags.get("mute_emails")
+		frappe.flags.mute_emails = False
+		self.addCleanup(frappe.flags.update, {"mute_emails": before})
+		with patch.object(Document, "cancel", spy_cancel):
+			self._roll(apply=1, confirm=frappe.local.site)
+		self.assertEqual(set(flags), {(True, True)})
+		self.assertFalse(frappe.flags.mute_emails)
 
 	def test_a_carry_over_follows_its_source_row_until_a_slip_exists(self):
 		person = self._person()

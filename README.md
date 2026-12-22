@@ -349,10 +349,12 @@ import points rows dated in a verified period at that period's structure (a date
   start it stays and is listed (`slip_since_start`).
 
 It refuses a start that is not the first day of a verified period after the first, an employee whose structure is not
-a VET one (listed as `other_structure`), and any apply without `confirm` equal to the site name, site config
-`vet_hrm_pay_import_allowed`, the company in `vet_hrm_payroll_companies` and an access inventory of the same day. A
-dry run (the default) writes nothing; the report holds counts and employee ids, never an amount. A second apply changes
-nothing.
+a VET one (listed as `other_structure`), and any apply without `apply` equal to the whole number 1 (anything but 0 or 1
+is refused), `confirm` equal to the site name, site config `vet_hrm_pay_import_allowed` set to 1, the company in
+`vet_hrm_payroll_companies` and an access inventory of the same day. A dry run (the default) writes nothing; the report
+holds counts and employee ids, never an amount. An apply is one transaction: a failed write rolls all of it back and is
+reported by its class and employee only. A cancelled assignment that gave its Lark key away carries a comment saying so.
+A second apply changes nothing.
 
 ```
 bench --site <site> execute vet_hrm.period_rollover.run --kwargs '{"company": "<company>", "period_start": "2027-02-01"}'
