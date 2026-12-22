@@ -163,9 +163,8 @@ class TestAnnualLeaveSwitch(ScreensCase):
 			end_at="2027-01-05 00:00:00",
 		)["name"]
 		seen = self.as_user(MANAGER, screens.request_detail, name)["over_balance"]
-		self.assertEqual(
-			seen, {"balance": 0.0, "asked": 0.25}
-		)  # the made-up employee has no annual leave left
+		# The made-up employee has no annual leave opened: nothing to take from, told as such and not as 0 days.
+		self.assertEqual(seen, {"balance": None, "asked": 0.25})
 		self.assertIsNone(self.as_user(REQUESTER, screens.request_detail, name)["over_balance"])
 
 

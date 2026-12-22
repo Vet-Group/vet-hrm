@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { LeaveToSubmit, MyRequests, RequestDetail, RequestPreview, RequestTypes } from '../../types/hr'
+import type { EmployeeRow, LeaveToSubmit, MyRequests, RequestDetail, RequestPreview, RequestTypes } from '../../types/hr'
 import { HrLeaveToSubmit } from './leave-to-submit'
 import { HrMyRequests } from './my-requests'
 import { HrRequestDetail } from './request-detail'
@@ -48,7 +48,6 @@ const page = (element: React.ReactNode, path = '/', route = '*') =>
 describe('my requests', () => {
   const data: MyRequests = {
     employee: true,
-    annual_leave: 5.5,
     rows: [
       {
         doctype: 'VET HR Request',
@@ -77,10 +76,10 @@ describe('my requests', () => {
     ],
   }
 
-  it('lists the own requests with where each waits, and the annual leave left', () => {
+  it('lists the own requests with where each waits, and links to the annual leave left', () => {
     vi.mocked(api.useMyRequests).mockReturnValue(answer(data))
     page(<HrMyRequests />)
-    expect(screen.getByText('5,5 ngày')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Xem phép năm còn lại' }).getAttribute('href')).toBe('/hr/my/leave')
     const list = screen.getByRole('list', { name: 'Đơn từ của tôi' })
     const first = within(list).getAllByRole('link')[0]
     expect(first?.getAttribute('href')).toBe('/hr/my/requests/VHR-00002')
@@ -90,23 +89,27 @@ describe('my requests', () => {
     expect(screen.getByRole('link', { name: 'Tạo đơn' }).getAttribute('href')).toBe('/hr/my/requests/new')
   })
 
-  it('shows a dash and the short text, not 0 days, while ERP has no annual leave allocation', () => {
-    vi.mocked(api.useMyRequests).mockReturnValue(answer({ ...data, annual_leave: null }))
-    page(<HrMyRequests />)
-    const line = screen.getByText(/Phép năm còn/)
-    expect(line.textContent).toBe(`Phép năm còn — (${api.LEAVE_NOT_OPENED})`)
-    expect(line.textContent).not.toContain('ngày')
+  it('lists the requests of the year the address names, and of the one chosen', () => {
+    const old = { ...data.rows[1]!, name: 'VHR-00000', start: '2026-12-30 00:00:00', end: '2027-01-02 23:59:59', creation: '2027-01-02 09:00:00' }
+    vi.mocked(api.useMyRequests).mockReturnValue(answer({ ...data, rows: [...data.rows, old] }))
+    page(<HrMyRequests />, '/?year=2026')
+    const rows = () => within(screen.getByRole('list', { name: 'Đơn từ của tôi' })).getAllByRole('link').map((link) => link.getAttribute('href'))
+    expect(rows()).toEqual(['/hr/my/requests/VHR-00000'])
+    fireEvent.change(screen.getByLabelText('Năm'), { target: { value: '2027' } })
+    expect(rows()).toEqual(['/hr/my/requests/VHR-00002', '/hr/my/requests/VHR-00001'])
+    fireEvent.change(screen.getByLabelText('Năm'), { target: { value: '' } })
+    expect(rows()).toHaveLength(3)
   })
 
-  it('says so when there is none, with the button to file one', () => {
+  it('says so when there is none, with one button to file one', () => {
     vi.mocked(api.useMyRequests).mockReturnValue(answer({ ...data, rows: [] }))
     page(<HrMyRequests />)
     expect(screen.getByText('Chưa có đơn nào.')).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: 'Tạo đơn' })).toHaveLength(2)
+    expect(screen.getAllByRole('link', { name: 'Tạo đơn' })).toHaveLength(1)
   })
 
   it('files nothing for a login without an employee', () => {
-    vi.mocked(api.useMyRequests).mockReturnValue(answer({ employee: false, annual_leave: null, rows: [] }))
+    vi.mocked(api.useMyRequests).mockReturnValue(answer({ employee: false, rows: [] }))
     page(<HrMyRequests />)
     expect(screen.getByText('Tài khoản của bạn chưa gắn với hồ sơ nhân viên.')).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Tạo đơn' })).toBeNull()
@@ -176,6 +179,26 @@ describe('the request form', () => {
     expect(click()).toBe(false)
     expect(ask).toHaveBeenCalledOnce()
     ask.mockRestore()
+  })
+
+  it('opens on the type the address names, and on none when the person may not file it', () => {
+    page(<HrRequestForm />, api.newLeavePath)
+    expect((screen.getByLabelText('Loại đơn') as HTMLSelectElement).selectedOptions[0]?.textContent).toContain('Nghỉ phép (≤ 3 ngày)')
+    cleanup()
+    page(<HrRequestForm />, '/hr/my/requests/new?type=Khác')
+    expect((screen.getByLabelText('Loại đơn') as HTMLSelectElement).value).toBe('')
+  })
+
+  it('names the person HR files for in the picker alone, and keeps them there after another search', () => {
+    const row = { name: 'HR-EMP-00001', employee_name: 'Nguyen Van Thu', department: null } as EmployeeRow
+    vi.mocked(api.useHrEmployees).mockImplementation((_, search) => answer({ rows: search ? [] : [row], total: search ? 0 : 1 }))
+    page(<HrRequestForm onBehalf />)
+    const picker = screen.getByLabelText('Nhân viên') as HTMLSelectElement
+    fireEvent.change(picker, { target: { value: 'HR-EMP-00001' } })
+    expect(screen.getAllByText('Nguyen Van Thu')).toHaveLength(1)
+    fireEvent.change(screen.getByLabelText('Tìm nhân viên'), { target: { value: 'khac' } })
+    expect(picker.selectedOptions[0]?.textContent).toBe('Nguyen Van Thu')
+    expect(screen.getByLabelText('Loại đơn')).toBeTruthy()
   })
 
   it('asks for the type first and says what is missing', () => {
@@ -360,7 +383,6 @@ describe('one request', () => {
     employee: null,
     employee_name: 'Nguyen Van Thu',
     status: 'Pending',
-    creation: '2027-01-04 09:00:00',
     history: [
       { action: 'created', by: 'Nguyen Van Thu', at: '2027-01-04 09:00:00' },
       { action: 'sent', by: 'Nguyen Van Thu', at: '2027-01-04 09:00:01' },
@@ -410,12 +432,15 @@ describe('one request', () => {
     expect(screen.getByRole('region', { name: 'Đơn VHR-00002' }).textContent).toContain('Banner × 3, Mockup × 1.000')
   })
 
-  it('shows the decider what is asked, the reason, the people, then the buttons', () => {
+  it('shows the decider what is asked, the reason, then the buttons, and the type and the person in the heading alone', () => {
     open(pending)
     const box = screen.getByRole('region', { name: 'Đơn VHR-00002' })
     const text = box.textContent ?? ''
-    expect(text.indexOf('Tăng ca')).toBeLessThan(text.indexOf('Giao hàng gấp'))
-    expect(text.indexOf('Giao hàng gấp')).toBeLessThan(text.indexOf('Người yêu cầu'))
+    expect(screen.getByRole('heading', { name: 'Tăng ca' })).toBeTruthy()
+    expect(screen.getByText('VHR-00002 · Nguyen Van Thu')).toBeTruthy()
+    expect(text).not.toContain('Nguyen Van Thu')
+    expect(text.indexOf('120 phút ngày')).toBeLessThan(text.indexOf('Giao hàng gấp'))
+    expect(text.indexOf('Giao hàng gấp')).toBeLessThan(text.indexOf('Duyệt đơn'))
     expect(text).toContain('120 phút ngày · 0 phút đêm')
     expect(within(box).getByRole('button', { name: 'Duyệt đơn' })).toBeTruthy()
     expect(within(box).getByRole('button', { name: 'Từ chối đơn' })).toBeTruthy()
@@ -425,6 +450,29 @@ describe('one request', () => {
     open({ ...pending, uses_annual_leave: true, over_balance: { balance: 0.5, asked: 2 } })
     expect(screen.getByRole('alert').textContent).toContain('Vượt phép: còn 0,5, xin 2')
     expect(screen.getByRole('button', { name: 'Duyệt đơn' })).toBeTruthy()
+  })
+
+  it('warns with the words of the leave screen, not 0 days, when no annual leave is opened', () => {
+    open({ ...pending, uses_annual_leave: true, over_balance: { balance: null, asked: 2 } })
+    expect(screen.getByRole('alert').textContent).toContain(`Vượt phép: ${api.LEAVE_NOT_OPENED}, xin 2`)
+  })
+
+  it('names the step it waits on and its approver in the steps, once', () => {
+    open(pending)
+    expect(screen.getAllByText(/Le Van Quan/)).toHaveLength(1)
+    expect(within(screen.getByRole('region', { name: 'Các bước duyệt' })).getByText(/Le Van Quan/)).toBeTruthy()
+  })
+
+  it('names who decided in the history, or in the box when the history of a carried request does not', () => {
+    const rejected = { ...pending, status: 'Rejected', can_decide: false, waiting_on: null, approver_name: null, steps: [], decided_by: 'Le Van Quan', decided_on: '2027-01-05 08:00:00', decision_note: 'Trùng lịch' }
+    open({ ...rejected, history: [...pending.history, { action: 'rejected', by: 'Le Van Quan', at: '2027-01-05 08:00:00', note: 'Trùng lịch' }] })
+    const box = () => within(screen.getByRole('region', { name: 'Đơn VHR-00002' }))
+    expect(box().queryByText('Người duyệt')).toBeNull()
+    expect(box().getByRole('region', { name: 'Lý do từ chối' }).textContent).toContain('Trùng lịch')
+    cleanup()
+    open(rejected)
+    expect(box().getByText('Người duyệt')).toBeTruthy()
+    expect(box().getByText(/05\/01\/2027 08:00/)).toBeTruthy()
   })
 
   it('shows no warning when the balance is enough', () => {

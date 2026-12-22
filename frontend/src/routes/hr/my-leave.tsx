@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Button, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
-import { HR_PATH, useMyLeave } from '../../lib/hr-api'
-import type { MyLeave, MyLeaveBalance, MyLeaveEntry } from '../../types/hr'
+import { newLeavePath, useMyLeave } from '../../lib/hr-api'
+import type { LeaveBalance, MyLeave, MyLeaveBalance, MyLeaveEntry } from '../../types/hr'
 import { Empty, Panel } from './table'
 
 const KIND_LABEL: Record<MyLeaveEntry['kind'], string> = {
@@ -14,7 +14,7 @@ const KIND_LABEL: Record<MyLeaveEntry['kind'], string> = {
 
 const days = (value: number): string => `${formatNumber(value)} ngày`
 
-/** "Phép năm": the balance of the year broken down, and its ledger. */
+/** "Phép năm": the balance of the year broken down, the balance of each other leave type, and the ledger of the year. */
 export function HrMyLeave() {
   const query = useMyLeave()
   return (
@@ -22,9 +22,11 @@ export function HrMyLeave() {
       <PageHeader
         title="Phép năm"
         actions={
-          <Button variant="primary" size="touch" asChild>
-            <Link to={HR_PATH.newRequest}>Tạo đơn</Link>
-          </Button>
+          query.data?.employee ? (
+            <Button variant="primary" size="touch" asChild>
+              <Link to={newLeavePath}>Xin nghỉ phép</Link>
+            </Button>
+          ) : undefined
         }
       />
       <QueryState query={query}>{(data) => <Leave data={data} />}</QueryState>
@@ -41,13 +43,17 @@ function Leave({ data }: { data: MyLeave }) {
     )
   if (!data.balance)
     return (
-      <Panel label="Phép năm">
-        <Empty>ERP chưa có phép năm của bạn cho năm nay. Báo HR để mở phép năm.</Empty>
-      </Panel>
+      <>
+        <Panel label="Phép năm">
+          <Empty>ERP chưa có phép năm của bạn cho năm nay. Báo HR để mở phép năm.</Empty>
+        </Panel>
+        <OtherLeave balances={data.others} />
+      </>
     )
   return (
     <>
       <Balance balance={data.balance} />
+      <OtherLeave balances={data.others} />
       <section aria-label="Sổ phép" className="flex min-w-0 flex-col gap-2">
         <h2 className="m-0 text-[14px] font-medium">Sổ phép</h2>
         <Panel label="Sổ phép">
@@ -74,6 +80,28 @@ function Leave({ data }: { data: MyLeave }) {
         </Panel>
       </section>
     </>
+  )
+}
+
+function OtherLeave({ balances }: { balances: LeaveBalance[] }) {
+  if (!balances.length) return null
+  return (
+    <section aria-label="Loại phép khác" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 text-[14px] font-medium">Loại phép khác</h2>
+      <Panel label="Loại phép khác">
+        <ul aria-label="Loại phép khác" className="m-0 list-none p-0">
+          {balances.map((balance) => (
+            <li key={balance.leave_type} className="flex flex-col gap-0.5 border-t border-divider px-4 py-3 first:border-t-0">
+              <span className="flex flex-wrap items-baseline justify-between gap-x-4 text-[13.5px]">
+                <span className="font-medium">{balance.leave_type}</span>
+                <span className="tabular-nums">{`Còn ${formatNumber(balance.remaining)} / ${days(balance.total)}`}</span>
+              </span>
+              <span className="text-[12.5px] text-muted">{`Đã dùng ${days(balance.taken)} · Chờ duyệt ${days(balance.pending)}`}</span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </section>
   )
 }
 

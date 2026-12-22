@@ -102,7 +102,6 @@ class TestPortalPunch(IntegrationTestCase):
 		frappe.set_user(self.stranger)
 		home = portal.my_home()
 		self.assertTrue(home["employee"])
-		self.assertEqual(home["cards"]["punches"], 0)
 		self.assertEqual(home["checkin"]["punches"], [])
 		self.assertEqual(portal.my_workday(str(now_datetime())[:7])["totals"], None)
 		self.assertEqual(self.count(self.me), 1)

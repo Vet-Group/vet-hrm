@@ -1,5 +1,5 @@
 """A person's own HR data of 2026, for the screen "Dữ liệu 2026 của tôi" of the HR space: the monthly workdays, the
-requests and the leave, and the payslips of 2026 twice: the Lark payslip that was paid, and ERP's trial computation.
+leave posted without a request, and the payslips of 2026 twice: the Lark payslip that was paid, and ERP's trial computation.
 
 None of these methods takes an Employee: each reads the Employee whose confirmed identity is the session user
 (`identity.employee_of`) and filters every query on it, so a person never reads another's record, whatever the roles of
@@ -8,12 +8,9 @@ Employee role has no rule on them): the amounts are read here, for that Employee
 Access Log row. No bank account, no personal field and no note of a request is ever answered.
 """
 
-import re
-
 import frappe
-from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
-from frappe.utils import flt, nowdate
+from frappe.utils import flt
 
 from vet_hrm import payslip_labels
 from vet_hrm.errors import safe_error
@@ -28,7 +25,6 @@ SALARY_SLIP, SALARY_DETAIL = "Salary Slip", "Salary Detail"
 # not have the field yet has no such slip: `payslips` then says ERP's side is not ready.
 PAID_VIA_LARK = "custom_vn_paid_via_lark"
 
-MONTH = re.compile(rf"{YEAR}-(0[1-9]|1[0-2])")
 FIRST_DAY, LAST_DAY = f"{YEAR}-01-01", f"{YEAR}-12-31"
 MAX_ROWS = 200
 
@@ -46,17 +42,6 @@ WORKDAY_FIELDS = (
 )
 DAY_FLOATS = ("morning", "afternoon", "request_cong", "day_final")
 DAY_FLAGS = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
-# No reason, no decision note, no approver: a request is read here for what it is and where it stands.
-REQUEST_FIELDS = (
-	"name",
-	"request_type",
-	"session",
-	"start_at",
-	"end_at",
-	"status",
-	"waiting_on",
-	"leave_application",
-)
 LEAVE_FIELDS = ("name", "leave_type", "from_date", "to_date", "total_leave_days", "half_day", "status")
 SLIP_FIELDS = ["name", "start_date", "end_date", "payment_days", "gross_pay", "total_deduction", "net_pay"]
 
@@ -80,7 +65,7 @@ def _day(value) -> str | None:
 	return str(value)[:10] if value else None
 
 
-def _month_row(row: dict, days: set[str]) -> dict:
+def _month_row(row: dict) -> dict:
 	return {
 		"month": row.month,
 		"month_total": flt(row.month_total),
@@ -91,7 +76,6 @@ def _month_row(row: dict, days: set[str]) -> dict:
 		"blocked": bool(row.blocked),
 		"unverified_checkins": row.unverified_checkins or 0,
 		"confirmed_on": str(row.employee_confirmed_on) if row.employee_confirmed_on else None,
-		"has_days": row.name in days,
 	}
 
 
@@ -100,16 +84,7 @@ def _workday_rows(employee: str, month: str | None = None) -> list[dict]:
 	rows = frappe.get_list(
 		WORKDAY, filters=filters, fields=list(WORKDAY_FIELDS), order_by="month desc", limit_page_length=12
 	)
-	if not rows:
-		return []
-	with_days = set(
-		frappe.get_all(
-			WORKDAY_DAY,
-			filters={"parent": ["in", [row.name for row in rows]], "parenttype": WORKDAY},
-			pluck="parent",
-		)
-	)
-	return [_month_row(row, with_days) for row in rows]
+	return [_month_row(row) for row in rows]
 
 
 @frappe.whitelist(methods=["GET"])
@@ -121,18 +96,11 @@ def workdays() -> dict:
 	return {"employee": True, "year": YEAR, "rows": _safe(_workday_rows, employee)}
 
 
-@frappe.whitelist(methods=["GET"])
-def workday_month(month: str) -> dict:
-	"""The session user's own totals and day rows of one month `YYYY-MM` of 2026; `found` is false when ERP has none."""
-	if not MONTH.fullmatch(month or ""):
-		frappe.throw(_("The month is written YYYY-MM, in {0}.").format(YEAR), frappe.ValidationError)
-	return _safe(_workday_month, _own(), month)
-
-
-def _workday_month(employee: str | None, month: str) -> dict:
-	rows = _workday_rows(employee, month) if employee else []
+def _workday_month(employee: str, month: str) -> dict:
+	"""The totals and day rows of one month `YYYY-MM` (`portal.my_workday`); `found` is false when ERP has none."""
+	rows = _workday_rows(employee, month)
 	if not rows:
-		return {"employee": bool(employee), "found": False, "month": month, "totals": None, "days": []}
+		return {"employee": True, "found": False, "month": month, "totals": None, "days": []}
 	days = frappe.get_all(
 		WORKDAY_DAY,
 		filters={
@@ -159,46 +127,24 @@ def _workday_month(employee: str | None, month: str) -> dict:
 	}
 
 
-def _balance_date() -> str:
-	"""Today, kept inside the year of the screen."""
-	return min(max(nowdate(), FIRST_DAY), LAST_DAY)
-
-
-def _leave_balances(employee: str) -> list[dict]:
-	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
-
-	allocation = (get_leave_details(employee, _balance_date()) or {}).get("leave_allocation") or {}
-	return [
-		{
-			"leave_type": kind,
-			"total": flt(row.get("total_leaves")),
-			"taken": flt(row.get("leaves_taken")),
-			"pending": flt(row.get("leaves_pending_approval")),
-			"remaining": flt(row.get("remaining_leaves")),
-		}
-		for kind, row in sorted(allocation.items())
-	]
-
-
 @frappe.whitelist(methods=["GET"])
-def requests_and_leave() -> dict:
-	"""The session user's own requests that start in 2026, their leave applications that no request already shows, and
-	the leave balance of each leave type."""
+def direct_leaves() -> dict:
+	"""The session user's own leave applications of 2026 that no request shows ("Đơn từ của tôi" lists the requests)."""
 	employee = _own()
 	if not employee:
-		return {"employee": False, "year": YEAR, "balances": [], "requests": [], "leaves": []}
-	return _safe(_requests_and_leave, employee)
+		return {"employee": False, "year": YEAR, "leaves": []}
+	return _safe(_direct_leaves, employee)
 
 
-def _requests_and_leave(employee: str) -> dict:
-	requests = frappe.get_list(
-		REQUEST,
-		filters={"employee": employee, "start_at": ["between", [FIRST_DAY, f"{LAST_DAY} 23:59:59"]]},
-		fields=list(REQUEST_FIELDS),
-		order_by="start_at desc",
-		limit_page_length=MAX_ROWS,
+def _direct_leaves(employee: str) -> dict:
+	shown = set(
+		frappe.get_list(
+			REQUEST,
+			filters={"employee": employee, "leave_application": ["is", "set"]},
+			pluck="leave_application",
+			limit_page_length=0,
+		)
 	)
-	shown = {row.leave_application for row in requests if row.leave_application}
 	leaves = frappe.get_list(
 		LEAVE,
 		filters={"employee": employee, "from_date": ["between", [FIRST_DAY, LAST_DAY]]},
@@ -209,19 +155,6 @@ def _requests_and_leave(employee: str) -> dict:
 	return {
 		"employee": True,
 		"year": YEAR,
-		"balances": _leave_balances(employee),
-		"requests": [
-			{
-				"name": row.name,
-				"label": row.request_type,
-				"session": row.session,
-				"start": str(row.start_at),
-				"end": str(row.end_at) if row.end_at else None,
-				"status": row.status,
-				"waiting_on": row.waiting_on,
-			}
-			for row in requests
-		],
 		"leaves": [
 			{
 				"leave_type": row.leave_type,

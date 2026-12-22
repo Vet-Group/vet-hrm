@@ -163,8 +163,16 @@ def portal(monkeypatch):
 	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
 	service = types.ModuleType("vet_hrm.requests.self_service")
 	service.MAX_ROWS = 200
-	service._annual_leave = lambda employee: 5.5
-	service.annual_opened = lambda employee: True
+	service.leave_figures = lambda employee: {
+		"Phép năm": {"remaining_leaves": 5.5},
+		"Nghỉ bù": {
+			"total_leaves": 3,
+			"leaves_taken": 1,
+			"leaves_pending_approval": 0.5,
+			"remaining_leaves": 2,
+		},
+	}
+	service.annual_left = lambda employee, figures=None: 5.5
 	api = types.ModuleType("vet_hrm.requests.api")
 	api._holidays = lambda employee, start, end: set()
 	limiter = types.ModuleType("frappe.rate_limiter")
@@ -181,8 +189,6 @@ def portal(monkeypatch):
 	guards.work_saturdays = lambda employee, leave_type, start, end: fake.saturdays(start, end)
 	late = types.ModuleType("vet_hrm.late_early_leave")
 	late.DAY = 0.25
-	leave = types.ModuleType("hrms.hr.doctype.leave_application.leave_application")
-	leave.get_leave_details = lambda employee, date: {"leave_allocation": {}}
 	stubs = {
 		"frappe": fake,
 		"frappe.utils": utils,
@@ -191,11 +197,6 @@ def portal(monkeypatch):
 		"frappe.core.doctype": types.ModuleType("frappe.core.doctype"),
 		"frappe.core.doctype.access_log": types.ModuleType("frappe.core.doctype.access_log"),
 		"frappe.core.doctype.access_log.access_log": logged,
-		"hrms": types.ModuleType("hrms"),
-		"hrms.hr": types.ModuleType("hrms.hr"),
-		"hrms.hr.doctype": types.ModuleType("hrms.hr.doctype"),
-		"hrms.hr.doctype.leave_application": types.ModuleType("hrms.hr.doctype.leave_application"),
-		"hrms.hr.doctype.leave_application.leave_application": leave,
 		"vet_hrm.identity": identity,
 		"vet_hrm.checkin": checkin,
 		"vet_hrm.attendance.workday": workday,
@@ -294,6 +295,16 @@ def test_an_account_without_an_employee_reads_and_writes_nothing(portal):
 	with pytest.raises(fake.PermissionError):
 		module.my_punch(10.0, 100.0)
 	assert fake.calls == [] and fake.lookups == [] and fake.inserted == []
+
+
+def test_the_other_leave_types_are_listed_also_without_an_annual_allocation(portal):
+	module, fake = portal
+	fake.rows = {"Leave Allocation": []}
+	answer = module.my_leave()
+	assert answer["balance"] is None
+	assert answer["others"] == [
+		{"leave_type": "Nghỉ bù", "total": 3.0, "taken": 1.0, "pending": 0.5, "remaining": 2.0}
+	]
 
 
 def test_every_read_of_a_person_is_filtered_on_the_own_employee(portal):

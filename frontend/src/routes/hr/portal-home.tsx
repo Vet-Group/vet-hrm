@@ -6,7 +6,7 @@ import type { PortalHome } from '../../types/hr'
 import { CheckinCard } from './checkin-card'
 import { Empty, Panel } from './table'
 
-/** "Chấm công": the check-in card, today's punches and five summary cards, each count the rows of the screen it opens. */
+/** "Chấm công": the check-in card, today's punches and four summary cards, each count the rows of the screen it opens. */
 export function HrPortalHome() {
   const query = useMyHome()
   return (
@@ -32,7 +32,7 @@ function Home({ home, reload }: { home: PortalHome; reload: () => void }) {
     <>
       <CheckinCard home={home} reload={reload} />
       <Cards home={home} />
-      <section id="punches-today" aria-label="Lượt chấm hôm nay" className="flex min-w-0 flex-col gap-2">
+      <section aria-label="Lượt chấm hôm nay" className="flex min-w-0 flex-col gap-2">
         <h2 className="m-0 text-[14px] font-medium">{`Lượt chấm hôm nay (${punches.length})`}</h2>
         <Panel label="Lượt chấm hôm nay">
           {punches.length ? (
@@ -57,7 +57,6 @@ function Cards({ home }: { home: PortalHome }) {
   const cards = home.cards
   if (!cards) return null
   const items = [
-    { label: 'Lượt chấm hôm nay', value: formatNumber(cards.punches), note: 'lượt', to: { pathname: HR_PATH.myHome, hash: '#punches-today' } },
     {
       label: 'Công tháng này',
       value: cards.workdays.total === null ? '—' : formatNumber(cards.workdays.total),
@@ -75,7 +74,7 @@ function Cards({ home }: { home: PortalHome }) {
     },
   ]
   return (
-    <ul aria-label="Tóm tắt" className="m-0 grid list-none grid-cols-5 gap-3 p-0 mobile:grid-cols-2">
+    <ul aria-label="Tóm tắt" className="m-0 grid list-none grid-cols-4 gap-3 p-0 mobile:grid-cols-2">
       {items.map((item) => (
         <li key={item.label} className="min-w-0">
           <Link

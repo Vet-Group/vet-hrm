@@ -7,10 +7,10 @@ import type {
   HrRequestSummary,
   LeaveToSubmit,
   MyIncome,
+  MyDirectLeaves,
   MyLeave,
   MyPayslips,
   MyRequests,
-  MyRequestsAndLeave,
   MyWorkdayMonth,
   MyWorkdays,
   PayrollMonths,
@@ -19,7 +19,6 @@ import type {
   RequestDetail,
   RequestTypes,
   Upcoming,
-  WorkdayMonthDetail,
 } from '../types/hr'
 
 /** The feature key of the HR screens (HR roles and the board). */
@@ -65,8 +64,7 @@ const SELF_2026 = 'vet_hrm.self_2026'
 /** Server methods of "Dữ liệu 2026 của tôi" (`vet_hrm/self_2026.py`): each reads the session user's own Employee only. */
 export const SELF_2026_METHOD = {
   workdays: `${SELF_2026}.workdays`,
-  workdayMonth: `${SELF_2026}.workday_month`,
-  requests: `${SELF_2026}.requests_and_leave`,
+  directLeaves: `${SELF_2026}.direct_leaves`,
   payslips: `${SELF_2026}.payslips`,
 } as const
 
@@ -111,6 +109,9 @@ export const HR_PATH = {
   leaveToSubmit: '/hr/requests/to-submit',
   settings: '/hr/settings',
 } as const
+
+/** The request form with a leave on annual leave chosen (`SHORT_LEAVE` of `vet_hrm/requests/rules.py`); the person may still change the type. */
+export const newLeavePath = `${HR_PATH.newRequest}?${new URLSearchParams({ type: 'Nghỉ phép (≤ 3 ngày)' })}`
 
 /** The page of one request: the requester's own, or the page its deciders and HR open. */
 export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
@@ -179,16 +180,13 @@ export const useHrOps = (): boolean => hasFeature(useBoot().data, HR_OPS_FEATURE
 /** Whether the person opens HR's own screens (`hr.page`), the attendance board among them. */
 export const useHrPage = (): boolean => hasFeature(useBoot().data, HR_FEATURE)
 
-/** `status` picks one status on the server, before the limit of the list. */
+/** All the person's own requests; `status` picks one status on the server. */
 export const useMyRequests = (status: string | null = null): Query<MyRequests> =>
   useQuery(REQUEST_METHOD.mine, status ? { status } : undefined)
 
 export const useMyWorkdays = (): Query<MyWorkdays> => useQuery(SELF_2026_METHOD.workdays, undefined)
 
-export const useMyWorkdayMonth = (month: string, enabled: boolean): Query<WorkdayMonthDetail> =>
-  useQuery(SELF_2026_METHOD.workdayMonth, { month }, enabled)
-
-export const useMyRequestsAndLeave = (): Query<MyRequestsAndLeave> => useQuery(SELF_2026_METHOD.requests, undefined)
+export const useMyDirectLeaves = (): Query<MyDirectLeaves> => useQuery(SELF_2026_METHOD.directLeaves, undefined)
 
 export const useMyHome = (): Query<PortalHome> => useQuery(PORTAL_METHOD.home, undefined)
 
