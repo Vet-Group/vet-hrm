@@ -147,8 +147,7 @@ def row(slip: dict) -> dict:
 
 def taxable_income_matches(slip: dict) -> bool:
 	"""Whether the TNTT line of a progressive slip (a missing one reads 0: HRMS may drop a zero line) is what `vn_pit` gives
-	from the slip's own lines and the employee's dependants today. False when the dependants changed since the run or
-	the lines no longer fit the rules: the tax columns would then disagree with the slip."""
+	from the slip's own lines and its dependants. False when the lines no longer fit the rules (changed since the run): the tax columns would then disagree with the slip."""
 	if not slip["progressive"]:
 		return True
 	deductions = slip["deductions"]

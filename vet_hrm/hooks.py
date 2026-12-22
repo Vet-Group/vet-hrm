@@ -81,7 +81,10 @@ doc_events = {
 	},  # requests
 	# Payroll policy: check and refuse only; no writes during another app's save.
 	"Salary Slip": {
-		"validate": "vet_hrm.patches.payroll_structure.refuse_unverified_payroll"
+		"validate": [
+			"vet_hrm.patches.payroll_structure.refuse_unverified_payroll",
+			"vet_hrm.payroll.dependants_run.refuse_wrong_dependants",
+		]
 	},  # payroll structure
 	"Employee Checkin": {
 		"before_insert": "vet_hrm.checkin.refuse_punch_for_others",

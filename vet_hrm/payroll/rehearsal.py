@@ -27,6 +27,7 @@ from vet_hrm import access
 from vet_hrm import access_fields as A
 from vet_hrm.attendance import calendar
 from vet_hrm.errors import safe_error
+from vet_hrm.payroll import dependants_run
 from vet_hrm.payroll import rehearsal_rules as R
 
 DOCTYPE, LINE = A.REHEARSAL, A.REHEARSAL_LINE
@@ -71,9 +72,10 @@ def _month(month: str) -> dict:
 		for p in frappe.get_all(
 			"Employee",
 			{"name": ["in", ids]},
-			["name", "employment_type", "custom_vn_dependants", "custom_vn_pit_commitment"],
+			["name", "employment_type", "custom_vn_pit_commitment"],
 		)
 	}
+	dependants = dependants_run.slip_counts(ids, month)
 	stages = dict(frappe.get_all("Employment Type", fields=["name", "custom_vn_stage_code"], as_list=True))
 	history = {}
 	for row in frappe.get_all(
@@ -113,7 +115,7 @@ def _month(month: str) -> dict:
 				R.stage_in_month(regime, stages.get(person.employment_type)),
 				joiner,
 				{
-					"custom_vn_dependants": cint(person.custom_vn_dependants),
+					"custom_vn_dependants": dependants[slip.employee],
 					"custom_vn_pit_commitment": cint(person.custom_vn_pit_commitment),
 				},
 			)

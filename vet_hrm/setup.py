@@ -22,7 +22,8 @@ EMPLOYEE_FIELDS = {
 			"fieldtype": "Int",
 			"insert_after": "marital_status",
 			"non_negative": 1,
-			"description": "Người phụ thuộc đã đăng ký giảm trừ gia cảnh",
+			"read_only": 1,
+			"description": "Số của Lark, chỉ để chuyển thành danh sách người phụ thuộc có ngày; phiếu lương tính từ danh sách đó",
 		},
 		{
 			"fieldname": "custom_vn_pit_commitment",

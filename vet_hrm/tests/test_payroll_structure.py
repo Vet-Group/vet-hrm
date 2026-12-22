@@ -456,7 +456,13 @@ class TestPayrollStructure(IntegrationTestCase):
 		pit_withheld = 0
 		for person in people[:DRAFTED]:
 			slip = frappe.get_doc("Salary Slip", made[person.employee])
-			slip.update({**person.days, "custom_vn_insured": person.insured})
+			slip.update(
+				{
+					**person.days,
+					"custom_vn_insured": person.insured,
+					"custom_vn_dependants": person.dependants,
+				}
+			)
 			slip.save()
 			expected = (
 				vn_payroll.evaluate(

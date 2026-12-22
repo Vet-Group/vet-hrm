@@ -76,6 +76,16 @@ SLIP_FIELDS = [
 		"no_copy": 1,
 		"insert_after": "custom_vn_insured",
 	},
+	# The dependants the slip is taxed on, counted for its month (`payroll.dependants`). hrms reads the slip's value before the
+	# employee's, so the family deduction follows the month; the default only covers a slip no run made.
+	{
+		"fieldname": "custom_vn_dependants",
+		"label": "Số người phụ thuộc trong tháng",
+		"fieldtype": "Int",
+		"read_only": 1,
+		"default": "0",
+		"insert_after": "custom_vn_insured",
+	},
 	{
 		"fieldname": "custom_vn_confirmed_on",
 		"label": "Nhân viên xác nhận lúc",
