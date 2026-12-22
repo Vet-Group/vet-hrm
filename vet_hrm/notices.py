@@ -1,5 +1,6 @@
 """Notices that replace the Base's staff-facing workflows: the check-in reminders (30.A1-A4), the result of a request
-(37.W2, to the person who filed it) and the reminder of 25 March to pay out the old leave (26.A1, to HR only).
+(37.W2, to the person who filed it), the reminder of 25 March to pay out the old leave (26.A1, to HR only) and the
+monthly cards that ask for the confirmation of the workdays (41.W1), of the payslip (41.W2, 41.W8) and tell the people who pay.
 
 They go out as Web Push through the notification path of vet_erp (`vet_erp.contract.notices.push`) to the people who
 subscribed in the Workspace; nothing goes to Lark. Each has its own switch in VET HR Settings, off by default on every
@@ -16,18 +17,23 @@ from vet_erp.contract.notices import push
 from vet_erp.contract.ops import log_error_without_locals
 
 from vet_hrm import checkin
+from vet_hrm import confirm_rules as C
 from vet_hrm import notice_rules as N
+from vet_hrm.access_fields import PAYER
+from vet_hrm.attendance import calendar, workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
 
 SETTINGS = "VET HR Settings"
 PUNCH, DECISION, PAYOUT = "punch_reminders", "decision_notices", "leave_payout_reminder"
+MONTHLY = "monthly_confirm_notices"
 QUEUE = "notify"
 BUSINESS_TRIP = "Nghỉ đi công tác"
 DAY_SECONDS = 86400
 # Pages of the Workspace (a push links inside /workspace/): the punch card of the home page, a request, HR's overview.
 HOME, OVERVIEW = "/workspace/hr/my/home", "/workspace/hr/overview"
+WORKDAY_PAGE, INCOME_PAGE = "/workspace/hr/my/cong", "/workspace/hr/my/thu-nhap"
 
 
 def is_on(switch: str) -> bool:
@@ -47,6 +53,33 @@ def _claim(job: str, seconds: int) -> bool:
 	is waiting or running, so a replay of a job that has finished would send again: the claim (Redis, atomic) stops it.
 	A job that dies after its claim is not run again: a missed reminder is better than a repeated one."""
 	return bool(frappe.cache.set(frappe.cache.make_key(job), 1, ex=seconds, nx=True))
+
+
+def _holders(*roles: str) -> list[str]:
+	"""The enabled users who hold one of `roles`."""
+	holders = frappe.get_all(
+		"Has Role", filters={"role": ["in", list(roles)], "parenttype": "User"}, pluck="parent"
+	)
+	return sorted(
+		frappe.get_all("User", filters={"name": ["in", holders or [""]], "enabled": 1}, pluck="name")
+	)
+
+
+def _users_of(employees: set[str]) -> list[str]:
+	"""The accounts of `employees` that are confirmed as theirs (an unbound account gets nothing)."""
+	rows = frappe.get_all(
+		"Employee",
+		filters={
+			"name": ["in", sorted(employees) or [""]],
+			"status": ["!=", "Left"],
+			"user_id": ["is", "set"],
+		},
+		fields=["user_id", CONFIRMED, CONFIRMED_USER],
+	)
+	users = {row.user_id for row in rows if row.get(CONFIRMED) and row.get(CONFIRMED_USER) == row.user_id}
+	return sorted(
+		frappe.get_all("User", filters={"name": ["in", sorted(users) or [""]], "enabled": 1}, pluck="name")
+	)
 
 
 def tell(user: str, title: str, body: str, url: str) -> bool:
@@ -188,6 +221,152 @@ def send_leave_payout() -> int:
 	body = _("{0} nhân viên còn phép tồn cần thanh lý. Xem báo cáo VET Leave Payout.").format(
 		len(leave_payout.rows())
 	)
-	holders = frappe.get_all("Has Role", filters={"role": "HR Manager", "parenttype": "User"}, pluck="parent")
-	users = frappe.get_all("User", filters={"name": ["in", holders or [""]], "enabled": 1}, pluck="name")
-	return sum(tell(user, _("Đến hạn thanh lý phép tồn"), body, OVERVIEW) for user in sorted(users))
+	return sum(tell(user, _("Đến hạn thanh lý phép tồn"), body, OVERVIEW) for user in _holders("HR Manager"))
+
+
+# ---------------------------------------------------------------- monthly confirmation cards
+
+# Each says the kind of thing and the month only: no workday total, no amount, no name.
+
+
+def remind_workday_confirm() -> None:
+	"""Cron of the 1st, 07:30 and then each hour until 12:00 (41.W1): queue the card of the workday month that has just
+	ended once its recompute of the night is done, or at 12:00 without it, with a note to HR. One job a month."""
+	today = getdate(nowdate())
+	month = N.previous_month(today)
+	if not is_on(MONTHLY) or month < C.FIRST_MONTH:
+		return
+	step = N.workday_card_step(workday.is_recomputed(month, today), now_datetime().hour)
+	if step:
+		frappe.enqueue(
+			"vet_hrm.notices.send_workday_notice",
+			queue=QUEUE,
+			job_id=f"vet_hrm:workday-notice:{month}",
+			deduplicate=True,
+			month=month,
+			late=step == "late",
+		)
+
+
+def _full_cong(employees: list[str], month: str) -> set[str]:
+	"""The employees whose pay of `month` is the full standard days (their latest assignment says so): no card for them."""
+	latest: dict[str, int] = {}
+	for row in frappe.get_all(
+		"Salary Structure Assignment",
+		filters={
+			"employee": ["in", employees],
+			"docstatus": 1,
+			"from_date": ["<=", calendar.month_bounds(month)[1]],
+		},
+		fields=["employee", "custom_vn_full_cong"],
+		order_by="from_date desc, creation desc",
+	):
+		latest.setdefault(row.employee, cint(row.custom_vn_full_cong))
+	return {employee for employee, full in latest.items() if full}
+
+
+def send_workday_notice(month: str, late: bool = False) -> int:
+	"""Tell everyone whose workday record of `month` is open and not confirmed to check it and confirm or complain; returns
+	how many pushes were handed to the queue. Looks at the switch again, and sends a month once. `late`: the recompute
+	of the month was not done by noon, so HR is told the card went without it."""
+	if not is_on(MONTHLY) or not _claim(f"vet_hrm:workday-notice:{month}", 40 * DAY_SECONDS):
+		return 0
+	if late:
+		note = _("Thẻ công tháng {0} đã gửi khi công chưa tính lại xong. Kiểm tra lần tính lại.").format(
+			N.month_label(month)
+		)
+		for user in _holders("HR Manager"):
+			tell(user, _("Thẻ công gửi muộn"), note, OVERVIEW)
+	people = frappe.get_all(
+		"VET Monthly Workday",
+		filters={"month": month, "locked": 0, "blocked": 0, "employee_confirmed_on": ["is", "not set"]},
+		pluck="employee",
+	)
+	title = _("Xác nhận công tháng {0}").format(N.month_label(month))
+	body = _("Phiếu công đã sẵn sàng. Vào xem, rồi xác nhận hoặc khiếu nại.")
+	url = f"{WORKDAY_PAGE}?month={month}"
+	skipped = _full_cong(people, month) if people else set()
+	return sum(tell(user, title, body, url) for user in _users_of(set(people) - skipped))
+
+
+def _unconfirmed(month: str, open_only: bool = True) -> set[str]:
+	"""The employees whose slip of `month` is not confirmed; `open_only`: only those that can still be (not submitted)."""
+	return set(
+		frappe.get_all(
+			"Salary Slip",
+			filters={
+				"custom_vn_payroll_month": month,
+				"docstatus": 0 if open_only else ["<", 2],
+				"custom_vn_confirmed_on": ["is", "not set"],
+			},
+			pluck="employee",
+		)
+	)
+
+
+def remind_payslip() -> None:
+	"""Cron of the 5th, 09:00 (41.W2): the payslip card again to those who have not confirmed."""
+	_queue_payslip("day5")
+
+
+def remind_unconfirmed() -> None:
+	"""Cron of the 6th, 09:30 (41.W8): a reminder to those who have not confirmed, and the count to the people who pay."""
+	_queue_payslip("day6")
+
+
+def _queue_payslip(kind: str) -> None:
+	if not is_on(MONTHLY):
+		return
+	for month in frappe.get_all(
+		"VET Payroll Month",
+		filters={"status": ["in", list(C.OPEN)], "month": [">=", C.FIRST_MONTH]},
+		pluck="month",
+	):
+		frappe.enqueue(
+			"vet_hrm.notices.send_payslip_notice",
+			queue=QUEUE,
+			job_id=f"vet_hrm:payslip:{month}:{kind}",
+			deduplicate=True,
+			month=month,
+			kind=kind,
+		)
+
+
+def send_payslip_notice(month: str, kind: str) -> int:
+	"""Tell the employees whose slip of `month` is not confirmed to check it and confirm or complain (`kind`: "published"
+	when HR publishes the month, "day5", or "day6", which also tells the people who pay how many are left). Each kind goes
+	once a month; looks at the switch again."""
+	if not is_on(MONTHLY) or not _claim(f"vet_hrm:payslip:{month}:{kind}", 40 * DAY_SECONDS):
+		return 0
+	waiting = _unconfirmed(month)
+	label = N.month_label(month)
+	if kind == "day6":
+		title, body = (
+			_("Nhắc xác nhận lương tháng {0}").format(label),
+			_("Bạn chưa xác nhận phiếu lương. Vào xem, rồi xác nhận hoặc khiếu nại."),
+		)
+	else:
+		title, body = (
+			_("Phiếu lương tháng {0}").format(label),
+			_("Phiếu lương đã công bố. Vào xem, rồi xác nhận hoặc khiếu nại."),
+		)
+	sent = sum(tell(user, title, body, INCOME_PAGE) for user in _users_of(waiting))
+	if kind == "day6" and (left := len(_unconfirmed(month, False))):
+		count = _("{0} nhân viên chưa xác nhận phiếu lương.").format(left)
+		for user in _holders(PAYER, "HR Manager"):
+			tell(user, _("Xác nhận lương tháng {0}").format(label), count, OVERVIEW)
+	return sent
+
+
+def send_all_confirmed(month: str) -> int:
+	"""Tell the people who pay that every slip of `month` is confirmed (queued by the last confirmation); once a month."""
+	# The job reads with a fresh snapshot: two last confirmations at once are both seen here, though by neither request.
+	if (
+		not is_on(MONTHLY)
+		or _unconfirmed(month, False)
+		or not _claim(f"vet_hrm:payslip:{month}:all", 40 * DAY_SECONDS)
+	):
+		return 0
+	title = _("Xác nhận lương tháng {0}").format(N.month_label(month))
+	body = _("Tất cả nhân viên đã xác nhận phiếu lương.")
+	return sum(tell(user, title, body, OVERVIEW) for user in _holders(PAYER, "HR Manager"))

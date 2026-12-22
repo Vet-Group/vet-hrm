@@ -17,14 +17,14 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 
-from vet_hrm import checkin, leave_rules, self_2026, vet_contract
+from vet_hrm import checkin, confirm, leave_rules, self_2026, vet_contract
 from vet_hrm.attendance import engine, workday
 from vet_hrm.errors import safe_error
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import work_saturdays
-from vet_hrm.requests.self_service import MAX_ROWS, _annual_leave
+from vet_hrm.requests.self_service import MAX_ROWS, _annual_leave, annual_opened
 
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
@@ -84,7 +84,10 @@ def _annual_details(employee: str) -> dict:
 
 def _left(employee: str, details: dict | None = None) -> float | None:
 	"""Days of annual leave left, as one figure for the home card and the leave screen: what hrms leaves after the leave
-	taken, the leave waiting and the days expired, approved leave of the days to come included."""
+	taken, the leave waiting and the days expired, approved leave of the days to come included; None while ERP has no
+	allocation of the year."""
+	if not annual_opened(employee):
+		return None
 	details = _annual_details(employee) if details is None else details
 	return flt(details["remaining_leaves"], 2) if "remaining_leaves" in details else _annual_leave(employee)
 
@@ -334,6 +337,7 @@ def _workday(employee: str, month: str) -> dict:
 		order_by="month desc",
 		limit_page_length=MONTHS_LISTED,
 	)
+	answer["confirm"] = confirm.workday_state(month, answer["totals"]) if answer["found"] else None
 	answer["lark_total"] = None
 	if answer["found"] and month.startswith(f"{self_2026.YEAR}-"):
 		# Level 1 of the record, read through the Employee filter of this method: the person's own Base total.

@@ -377,7 +377,24 @@ export interface PunchAnswer {
   distance_m: number
 }
 
+/** What the person may do with a workday month or a payslip: confirm it, or complain before confirming. */
+export interface ConfirmState {
+  confirmed_on: string | null
+  can_confirm: boolean
+  can_complain: boolean
+}
+
+/** A published payslip of 2027 on, with its groups of lines and `ConfirmState`. */
+export interface IncomePayslip extends ErpPayslip, ConfirmState {}
+
+export interface MyIncome {
+  employee: boolean
+  slips: IncomePayslip[]
+}
+
 export interface MyWorkdayMonth extends WorkdayMonthDetail {
+  /** Null while ERP has no record of the month. */
+  confirm: ConfirmState | null
   months: string[]
   /** The Base's own total of a month of 2026 beside ERP's; null where there is none. */
   lark_total: number | null

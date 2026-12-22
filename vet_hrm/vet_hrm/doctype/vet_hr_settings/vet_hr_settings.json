@@ -16,7 +16,8 @@
   "notices_section",
   "punch_reminders",
   "decision_notices",
-  "leave_payout_reminder"
+  "leave_payout_reminder",
+  "monthly_confirm_notices"
  ],
  "fields": [
   {
@@ -100,11 +101,18 @@
    "fieldname": "leave_payout_reminder",
    "fieldtype": "Check",
    "label": "Nhắc thanh lý phép tồn ngày 25/03"
+  },
+  {
+   "default": "0",
+   "description": "Ngày 01 lúc 07:30 gửi phiếu công tháng trước, khi công bố phiếu lương và ngày 05 gửi phiếu lương, ngày 06 nhắc người chưa xác nhận và báo vai trò chi trả (thay thẻ 41.W1, 41.W2, 41.W8 của Base). Chỉ nêu loại việc, không có số công hay số tiền.",
+   "fieldname": "monthly_confirm_notices",
+   "fieldtype": "Check",
+   "label": "Báo xác nhận công và lương hằng tháng"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-22 09:00:00.000000",
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET HR Settings",

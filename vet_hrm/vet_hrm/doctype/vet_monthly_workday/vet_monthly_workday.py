@@ -49,8 +49,17 @@ class VETMonthlyWorkday(Document):
 				self.override_total if self.override else None,
 			)
 		)
-		# A confirmation is for the total the employee saw.
+		# A confirmation is for the total the employee saw: another total voids it, and HR's own edit of a confirmed
+		# month needs a new reason (a recompute is not HR's edit).
 		if before and before.month_total != self.month_total:
+			if (
+				before.employee_confirmed_on
+				and not self.flags.workday_calculation
+				and (self.adjustment_reason or "").strip() == (before.adjustment_reason or "").strip()
+			):
+				frappe.throw(
+					_("The employee confirmed {0}: give a new reason for the change.").format(self.month)
+				)
 			self.employee_confirmed_on = None
 
 	def on_trash(self):

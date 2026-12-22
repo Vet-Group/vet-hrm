@@ -22,6 +22,7 @@ export const SPACE = {
     { id: 'hr-my-days', label: 'Công của tôi', path: '/hr/my/cong', features: ['hr.self'] },
     { id: 'hr-my-requests', label: 'Đơn từ của tôi', path: '/hr/my/requests', features: ['hr.self'] },
     { id: 'hr-my-leave', label: 'Phép năm', path: '/hr/my/leave', features: ['hr.self'] },
+    { id: 'hr-my-income', label: 'Thu nhập', path: '/hr/my/thu-nhap', features: ['hr.self'] },
     { id: 'hr-my-2026', label: 'Lịch sử 2026', path: '/hr/my/2026', features: ['hr.self'] },
     { id: 'hr-overview', label: 'Tổng quan', path: '/hr/overview', features: ['hr.page'] },
     { id: 'hr-requests', label: 'Đơn từ', path: '/hr/requests', features: ['hr.page'] },

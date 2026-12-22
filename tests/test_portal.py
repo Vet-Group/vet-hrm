@@ -162,6 +162,7 @@ def portal(monkeypatch):
 	service = types.ModuleType("vet_hrm.requests.self_service")
 	service.MAX_ROWS = 200
 	service._annual_leave = lambda employee: 5.5
+	service.annual_opened = lambda employee: True
 	api = types.ModuleType("vet_hrm.requests.api")
 	api._holidays = lambda employee, start, end: set()
 	limiter = types.ModuleType("frappe.rate_limiter")

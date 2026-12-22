@@ -42,6 +42,7 @@ WORKDAY_FIELDS = (
 	"locked",
 	"blocked",
 	"unverified_checkins",
+	"employee_confirmed_on",
 )
 DAY_FLOATS = ("morning", "afternoon", "request_cong", "day_final")
 DAY_FLAGS = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
@@ -57,6 +58,7 @@ REQUEST_FIELDS = (
 	"leave_application",
 )
 LEAVE_FIELDS = ("name", "leave_type", "from_date", "to_date", "total_leave_days", "half_day", "status")
+SLIP_FIELDS = ["name", "start_date", "end_date", "payment_days", "gross_pay", "total_deduction", "net_pay"]
 
 
 def _own() -> str | None:
@@ -88,6 +90,7 @@ def _month_row(row: dict, days: set[str]) -> dict:
 		"locked": bool(row.locked),
 		"blocked": bool(row.blocked),
 		"unverified_checkins": row.unverified_checkins or 0,
+		"confirmed_on": str(row.employee_confirmed_on) if row.employee_confirmed_on else None,
 		"has_days": row.name in days,
 	}
 
@@ -285,19 +288,26 @@ def _erp_slips(employee: str) -> list[dict] | None:
 	the run is not installed)."""
 	if not frappe.get_meta(SALARY_SLIP).has_field(PAID_VIA_LARK):
 		return None
-	slips = frappe.get_all(
-		SALARY_SLIP,
-		filters={
-			"employee": employee,
-			"docstatus": 1,
-			PAID_VIA_LARK: 1,
-			"start_date": [">=", FIRST_DAY],
-			"end_date": ["<=", LAST_DAY],
-		},
-		fields=["name", "start_date", "end_date", "payment_days", "gross_pay", "total_deduction", "net_pay"],
-		order_by="start_date asc",
-		limit_page_length=MAX_ROWS,
+	return _slip_rows(
+		frappe.get_all(
+			SALARY_SLIP,
+			filters={
+				"employee": employee,
+				"docstatus": 1,
+				PAID_VIA_LARK: 1,
+				"start_date": [">=", FIRST_DAY],
+				"end_date": ["<=", LAST_DAY],
+			},
+			fields=SLIP_FIELDS,
+			order_by="start_date asc",
+			limit_page_length=MAX_ROWS,
+		)
 	)
+
+
+def _slip_rows(slips: list) -> list[dict]:
+	"""`slips` (rows with `SLIP_FIELDS`) as the answer shows them, with the rows of their earnings, deductions and memo
+	tables. The caller has filtered them on one Employee."""
 	details = (
 		frappe.get_all(
 			SALARY_DETAIL,
