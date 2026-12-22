@@ -75,13 +75,13 @@ describe('the pay tab', () => {
     const lark = march.getByRole('article', { name: 'Phiếu lương Lark, số đã trả' })
     expect(within(lark).getByText('Số đã trả')).toBeTruthy()
     // The headline and the line of the payslip.
-    expect(within(lark).getAllByText('1.234.567 đ').length).toBe(2)
+    expect(within(lark).getAllByText('1.234.567 ₫').length).toBe(2)
     expect(within(lark).getByText('22,5 công')).toBeTruthy()
     expect(within(lark).getByText('Có')).toBeTruthy()
     const erp = march.getByRole('article', { name: 'Phiếu ERP tính thử, không phải số đã trả' })
     expect(within(erp).getByText('Không phải số đã trả')).toBeTruthy()
     expect(within(erp).getByText('Thực nhận (ERP tính thử)')).toBeTruthy()
-    expect(within(erp).getByText('1.234.500 đ')).toBeTruthy()
+    expect(within(erp).getByText('1.234.500 ₫')).toBeTruthy()
     expect(within(erp).getByRole('region', { name: 'Chỉ để xem, không trừ vào lương' })).toBeTruthy()
   })
 
