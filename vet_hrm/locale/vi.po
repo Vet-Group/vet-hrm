@@ -373,7 +373,6 @@ msgstr "{0} bản ghi công của {1} bị chặn do chấm công chưa xác th�
 #, python-brace-format
 msgid "The dependants of this slip must be {0}, the number of the dated rows for {1}."
 msgstr "Số người phụ thuộc của phiếu này phải là {0}, theo các dòng có ngày của {1}."
-||||||| parent of 5888f1d (Add the pay-run stepper, the payroll sheet and the statutory rules screens to the HR space.)
 msgid "{0} {1} does not exist."
 msgstr "{0} {1} không tồn tại."
 
