@@ -129,7 +129,24 @@ def request_list(status: str = "", limit: int = 100) -> list[dict]:
 		waited = now - created if row["status"] == PENDING else None
 		row["waiting_days"] = waited.days if waited else None
 		row["overdue"] = bool(waited and waited > OVERDUE)
+	_add_design_items(rows)
 	return rows
+
+
+def _add_design_items(rows: list[dict]) -> None:
+	"""Put the items and quantities on the designer overtime rows the reader was already given; no price."""
+	design = {row["name"]: row for row in rows if row.get("request_type") == rules.DESIGN_OVERTIME}
+	if not design:
+		return
+	for item in frappe.get_all(
+		"VET Designer OT Item",
+		filters={"parenttype": REQUEST, "parent": ["in", list(design)]},
+		fields=["parent", "item", "quantity"],
+		order_by="parent asc, idx asc",
+	):
+		design[item["parent"]].setdefault("items", []).append(
+			{"item": item["item"], "quantity": item["quantity"]}
+		)
 
 
 @frappe.whitelist(methods=["GET"])

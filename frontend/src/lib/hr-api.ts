@@ -1,4 +1,4 @@
-import { formatDate, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
+import { formatDate, formatNumber, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
   Absences,
   EmployeeRow,
@@ -227,6 +227,9 @@ export const PRIVATE_LABEL = 'Đơn riêng tư'
 
 const WHOLE_DAY = /^(\d{4}-\d{2}-\d{2})( 00:00:00(\.0+)?)?$/
 const END_OF_DAY = /^(\d{4}-\d{2}-\d{2}) 23:59:59(\.\d+)?$/
+
+/** "Banner × 2, Mockup × 1": the items of a designer overtime request. */
+export const itemsText = (items: { item: string; quantity: number }[]): string => items.map((row) => `${row.item} × ${formatNumber(row.quantity)}`).join(', ')
 
 /**
  * When a request runs, in Vietnam time: days alone for whole days ("05/01/2027", "05/01/2027 – 07/01/2027"), else

@@ -3,9 +3,11 @@
 decider of the current step decides, a health type and its reason stay with HR and the requester, and no amount is
 ever answered. Each test is rolled back to a savepoint."""
 
+import json
+
 import frappe
 
-from vet_hrm import checkin
+from vet_hrm import checkin, workspace
 from vet_hrm.requests import approval, rules
 from vet_hrm.requests import self_service as screens
 from vet_hrm.tests import fake_requests as fake
@@ -362,6 +364,82 @@ class TestCheckinCard(ScreensCase):
 		).insert(ignore_permissions=True)
 		self.assertTrue(self.as_user(REQUESTER, screens.checkin_today)["consent"])
 		self.assertFalse(self.as_user(OTHER, screens.checkin_today)["consent"])
+
+
+class TestDesignerOvertime(ScreensCase):
+	ITEM = "VET Test Portal Design Item"
+
+	def setUp(self):
+		super().setUp()
+		frappe.get_doc({"doctype": "VET Designer OT Rate", "item": self.ITEM}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{"doctype": "VET Designer OT Price", "item": self.ITEM, "unit_price": fake.FAKE_AMOUNT}
+		).insert(ignore_permissions=True)
+
+	def design(self, items) -> str:
+		return self.file(kind=rules.DESIGN_OVERTIME, items=items, session=None)
+
+	def assert_no_price(self, answer) -> None:
+		def keys(value):
+			if isinstance(value, dict):
+				for key, inner in value.items():
+					yield key
+					yield from keys(inner)
+			elif isinstance(value, list):
+				for inner in value:
+					yield from keys(inner)
+
+		self.assertFalse(
+			[key for key in keys(answer) if any(w in key for w in ("price", "amount", "total", "rate"))]
+		)
+		self.assertNotIn(str(fake.FAKE_AMOUNT), json.dumps(answer, default=str, ensure_ascii=False))
+
+	def test_no_answer_to_staff_holds_a_price(self):
+		types = self.as_user(REQUESTER, screens.request_types)
+		self.assertIn(rules.DESIGN_OVERTIME, {row.name for row in types["types"] if row.has_items})
+		self.assertIn(self.ITEM, types["design_items"])  # names only
+		self.assert_no_price(types)
+		name = self.design([{"item": self.ITEM, "quantity": 3, "unit_price": 1}])
+		items = [{"item": self.ITEM, "quantity": 3}]
+		for user, may_decide in ((REQUESTER, False), (MANAGER, True)):
+			detail = self.as_user(user, screens.request_detail, name)
+			self.assertEqual((detail["items"], detail["can_decide"]), (items, may_decide), user)
+			self.assertFalse(detail["decide_in_desk"], user)
+			self.assert_no_price(detail)
+		self.assert_no_price(self.as_user(REQUESTER, screens.my_requests))
+		listed = self.as_user(HR, workspace.request_list)
+		self.assertEqual([row["items"] for row in listed if row["name"] == name], [items])
+		self.assert_no_price(listed)
+		# Decided in the portal: the leader, then HR.
+		for user in (MANAGER, HR):
+			self.assert_no_price(self.as_user(user, screens.decide, name, "approve"))
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.APPROVED)
+
+	def test_the_portal_files_one_day(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.file(
+				kind=rules.DESIGN_OVERTIME,
+				items=[{"item": self.ITEM, "quantity": 1}],
+				session=None,
+				end_at="2027-01-06 23:59:59",
+			)
+
+	def test_items_go_through_the_save_rules(self):
+		row = {"item": self.ITEM, "quantity": 1}
+		for items in (
+			None,
+			[],
+			[row, row],
+			[{**row, "quantity": 0}],
+			[{**row, "quantity": 1001}],
+			[{**row, "quantity": 1.5}],
+			[{**row, "quantity": "2"}],
+			[{"quantity": 1}],
+			"not a list",
+		):
+			with self.assertRaises(frappe.ValidationError, msg=items) as refused:
+				self.design(items)
+			self.assertNotIn(str(fake.FAKE_AMOUNT), str(refused.exception))
 
 
 class TestVerbs(ScreensCase):

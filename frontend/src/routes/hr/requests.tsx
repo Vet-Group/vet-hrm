@@ -1,6 +1,6 @@
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { Badge, Button, PageHeader, QueryState, formatNumber, formatServerDatetime } from '@vet/ui'
-import { HR_PATH, REQUEST_STATUS_LABEL, requestPath, statusLabel, useHrOps, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
+import { HR_PATH, REQUEST_STATUS_LABEL, itemsText, requestPath, statusLabel, useHrOps, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
 import type { HrRequestRow, HrRequestSummary } from '../../types/hr'
 import { Empty, Panel, REQUEST_TONE, StatusBadge, TABLE, TD, TH } from './table'
 
@@ -97,7 +97,10 @@ function RequestTable({ rows, total }: { rows: HrRequestRow[]; total: number | n
                   {row.employee_name}
                 </Link>
               </td>
-              <td className={TD}>{row.request_type ?? 'Đơn riêng tư'}</td>
+              <td className={TD}>
+                {row.request_type ?? 'Đơn riêng tư'}
+                {row.items ? <div className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{itemsText(row.items)}</div> : null}
+              </td>
               <td className={TD}>{row.start_at ? formatServerDatetime(row.start_at) : '—'}</td>
               <td className={TD}>{row.end_at ? formatServerDatetime(row.end_at) : '—'}</td>
               <td className={TD}>

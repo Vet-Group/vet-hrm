@@ -119,13 +119,15 @@ describe('the request form', () => {
     employee_name: 'Nguyen Van Thu',
     manager_name: 'Le Van Quan',
     advance_kinds: ['Ứng lương', 'Ứng thưởng'],
+    design_items: ['Banner', 'Mockup'],
     types: [
-      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null },
-      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null },
-      { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 0.5 },
-      { name: 'Nghỉ phép (≤ 3 ngày)', request_group: 'IV. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 3 },
-      { name: 'Giải trình công', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: true, max_days: null },
-      { name: 'Đi trễ', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: ['Quản lý trực tiếp', 'HCNS'], at_one_time: true, max_days: null },
+      { name: 'Tăng ca thiết kế', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, has_items: true },
+      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, has_items: false },
+      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, has_items: false },
+      { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 0.5, has_items: false },
+      { name: 'Nghỉ phép (≤ 3 ngày)', request_group: 'IV. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 3, has_items: false },
+      { name: 'Giải trình công', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: true, max_days: null, has_items: false },
+      { name: 'Đi trễ', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: ['Quản lý trực tiếp', 'HCNS'], at_one_time: true, max_days: null, has_items: false },
     ],
   }
 
@@ -262,6 +264,39 @@ describe('the request form', () => {
     expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này cộng 0,5 công, trừ 0,5 ngày phép năm.')
   })
 
+  it('lists items and quantities of designer overtime for one day, with no time and no price', async () => {
+    run.mockResolvedValue({ name: 'VHR-00010' })
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Tăng ca thiết kế')
+    expect(screen.queryByLabelText('Bắt đầu')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    expect(screen.getByText('Chọn ngày tăng ca.')).toBeTruthy()
+    expect(screen.getByText('Chọn hạng mục.')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Ngày tăng ca'), { target: { value: '2027-01-04' } })
+    fireEvent.change(screen.getByLabelText('Hạng mục 1'), { target: { value: 'Banner' } })
+    fireEvent.change(screen.getByLabelText('Số lượng 1'), { target: { value: '1001' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm hạng mục' }))
+    fireEvent.change(screen.getByLabelText('Hạng mục 2'), { target: { value: 'Banner' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    expect(screen.getByText('Nhập số nguyên từ 1 đến 1.000.')).toBeTruthy()
+    expect(screen.getByText('Hạng mục này đã chọn. Gộp số lượng vào một dòng.')).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Số lượng 1'), { target: { value: '3' } })
+    fireEvent.change(screen.getByLabelText('Hạng mục 2'), { target: { value: 'Mockup' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await waitFor(() => expect(run).toHaveBeenCalled())
+    expect(run).toHaveBeenCalledWith({
+      request_type: 'Tăng ca thiết kế',
+      start_at: '2027-01-04 00:00:00',
+      end_at: '2027-01-04 23:59:59',
+      items: [
+        { item: 'Banner', quantity: 3 },
+        { item: 'Mockup', quantity: 1 },
+      ],
+      reason: '',
+    })
+  })
+
   it('shows a server refusal in its own words', async () => {
     run.mockRejectedValue({ kind: 'server', title: 'Không gửi được', detail: 'Thứ Bảy là nửa ngày công' })
     page(<HrRequestForm />)
@@ -312,6 +347,11 @@ describe('one request', () => {
     vi.mocked(api.useRequestDetail).mockReturnValue({ ...answer(doc), reload })
     page(<HrRequestDetail />, `/requests/${doc.name}`, 'requests/:name')
   }
+
+  it('shows the items and quantities of designer overtime', () => {
+    open({ ...pending, label: 'Tăng ca thiết kế', overtime: null, items: [{ item: 'Banner', quantity: 3 }, { item: 'Mockup', quantity: 1000 }] })
+    expect(screen.getByRole('region', { name: 'Đơn VHR-00002' }).textContent).toContain('Banner × 3, Mockup × 1.000')
+  })
 
   it('shows the decider what is asked, the reason, the people, then the buttons', () => {
     open(pending)

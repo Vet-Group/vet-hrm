@@ -15,6 +15,11 @@ def _items(doc) -> list[tuple[str, int]]:
 	return [(row.item, int(row.quantity or 0)) for row in doc.get(TABLE) or []]
 
 
+def listed(rows) -> list[dict]:
+	"""What a screen shows of the item rows: the item and the quantity."""
+	return [{"item": row.item, "quantity": row.quantity} for row in rows]
+
+
 def check_save(doc) -> None:
 	items = _items(doc)
 	if doc.request_type != R.DESIGN_OVERTIME:
