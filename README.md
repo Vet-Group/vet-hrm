@@ -634,7 +634,8 @@ Request Type**): a late arrival or an early leave on annual leave goes manager, 
 pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
 a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than the balance the portal
-shows is flagged to who decides it ("Vượt phép: còn X, xin Y"); it never blocks the decision.
+shows (`self_service.annual_left`, one figure for the home, "Phép năm" and this warning) is flagged to who decides it
+("Vượt phép: còn X, xin Y"); it never blocks the decision.
 
 ## Staff notices
 
@@ -841,7 +842,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 
 - "Kỳ lương" (`month_steps`, GET, the pay roles): the eight steps of a month (the existing statuses of
   `VET Payroll Month`, `payroll/stepper.py`), what blocks the open step and what the last step only reported, each as a
-  count with the employees it opens (no amount), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
+  count with the employees it opens (no amount; blocked workdays link to the attendance board for who may open it, and
+  missing bank accounts to "Bảng lương"), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
@@ -859,9 +861,9 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
 holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
-punches and five summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, any month),
-"Đơn từ của tôi" (`/hr/my/requests`, with a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
-(`/hr/my/leave`) and "Lịch sử 2026" (`/hr/my/2026`). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
+punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, any month),
+"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
+(`/hr/my/leave`, the annual leave and the balance of each other leave type) and "Lịch sử 2026" (`/hr/my/2026`). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
 filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).
 
@@ -882,8 +884,8 @@ server decides again. Without the agreement the card shows the notice and one bu
 
 For 2026 every employee reads their own data of the year on one screen: the Lark payslip that was paid
 (`VET Lark Payslip`) beside ERP's trial computation (the submitted slips of the 2026 parallel run, flag
-`custom_vn_paid_via_lark`), the monthly workdays with their day rows, and the requests, leave applications and leave
-balance. It reads through `vet_hrm/self_2026.py`: GET only, no method takes an Employee, each reads the Employee whose
+`custom_vn_paid_via_lark`), the monthly workdays, each with a link to its days in "Công của tôi", and the leave posted without
+a request; the requests and the leave balance are on "Đơn từ của tôi" and "Phép năm". It reads through `vet_hrm/self_2026.py`: GET only, no method takes an Employee, each reads the Employee whose
 confirmed identity is the session user and filters every query on it (the Employee role still has no read right on the
 pay DocTypes), and each read of pay writes an Access Log row. The Lark column ids are shown with the readable Vietnamese
 labels of `vet_hrm/payslip_labels.py`; a test fails when a column of the Base has none. Where the site has no flagged

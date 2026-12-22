@@ -9,8 +9,8 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import flt
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
-from vet_hrm import leave_ledger, leave_opening, leave_payout, portal
-from vet_hrm.requests import approval, rules
+from vet_hrm import leave_ledger, leave_opening, leave_payout
+from vet_hrm.requests import approval, rules, self_service
 from vet_hrm.requests import leave_types as masters
 from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.tests import fake_requests as fake
@@ -348,6 +348,15 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
 		self.assertAlmostEqual(self.balance(), 10.0, places=3)
 
+	def test_posted_leave_of_the_days_to_come_is_off_the_figure_of_the_person_and_of_who_decides(self):
+		self.allocate(20)
+		self.post_leave_over_two_saturdays()
+		with patch("vet_hrm.requests.self_service.nowdate", return_value="2027-01-15"):
+			left = self_service.annual_left(self.employee)
+			self.assertEqual(self_service._balance_for_decider(self.employee), left)
+		self.assertLess(left, 20)
+		self.assertAlmostEqual(left, self.balance(), places=3)  # the balance at the end of the year
+
 	def test_the_payout_days_equal_the_carried_balance_the_portal_shows_on_25_march(self):
 		"""The "VET Leave Payout" report reads hrms's carry-forward row: with derived lines in the window (two quarter
 		days, a leave over two Saturdays) it must give the days the portal shows left on 25 March, new days aside."""
@@ -359,8 +368,8 @@ class TestLeaveLedger(IntegrationTestCase):
 			leave_ledger.sync(self.employee)
 			leave_ledger.sync(self.employee)  # settled: a second run changes nothing
 		self.assertEqual(len(self.late_rows()), 2)
-		with patch("vet_hrm.portal.nowdate", return_value="2027-03-25"):
-			shown = flt(portal._annual_details(self.employee)["remaining_leaves"])
+		with patch("vet_hrm.requests.self_service.nowdate", return_value="2027-03-25"):
+			shown = self_service.annual_left(self.employee)
 		paid = {row["employee"]: row["days"] for row in leave_payout.rows(2027)}
 		self.assertGreater(shown, 0)
 		self.assertAlmostEqual(paid[self.employee], shown, places=3)

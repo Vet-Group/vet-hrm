@@ -4,14 +4,13 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { MyPayslips, MyRequestsAndLeave, MyWorkdays, WorkdayMonthDetail } from '../../types/hr'
+import type { MyDirectLeaves, MyPayslips, MyWorkdays } from '../../types/hr'
 import { HrMy2026 } from './my-2026'
 
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
   useMyWorkdays: vi.fn(),
-  useMyWorkdayMonth: vi.fn(),
-  useMyRequestsAndLeave: vi.fn(),
+  useMyDirectLeaves: vi.fn(),
   useMyPayslips: vi.fn(),
 }))
 
@@ -75,13 +74,13 @@ describe('the pay tab', () => {
     const lark = march.getByRole('article', { name: 'Phiếu lương Lark, số đã trả' })
     expect(within(lark).getByText('Số đã trả')).toBeTruthy()
     // The headline and the line of the payslip.
-    expect(within(lark).getAllByText('1.234.567 đ').length).toBe(2)
+    expect(within(lark).getAllByText('1.234.567 ₫').length).toBe(2)
     expect(within(lark).getByText('22,5 công')).toBeTruthy()
     expect(within(lark).getByText('Có')).toBeTruthy()
     const erp = march.getByRole('article', { name: 'Phiếu ERP tính thử, không phải số đã trả' })
     expect(within(erp).getByText('Không phải số đã trả')).toBeTruthy()
     expect(within(erp).getByText('Thực nhận (ERP tính thử)')).toBeTruthy()
-    expect(within(erp).getByText('1.234.500 đ')).toBeTruthy()
+    expect(within(erp).getByText('1.234.500 ₫')).toBeTruthy()
     expect(within(erp).getByRole('region', { name: 'Chỉ để xem, không trừ vào lương' })).toBeTruthy()
   })
 
@@ -123,31 +122,20 @@ describe('the workday tab', () => {
     employee: true,
     year: 2026,
     rows: [
-      { month: '2026-03', month_total: 22.5, day_total: 22, punch_total: 21, holiday_credit: 1, locked: true, blocked: false, unverified_checkins: 0, has_days: true },
-      { month: '2026-02', month_total: 20, day_total: 20, punch_total: 20, holiday_credit: 0, locked: false, blocked: true, unverified_checkins: 2, has_days: false },
+      { month: '2026-03', month_total: 22.5, day_total: 22, punch_total: 21, holiday_credit: 1, locked: true, blocked: false, unverified_checkins: 0 },
+      { month: '2026-02', month_total: 20, day_total: 20, punch_total: 20, holiday_credit: 0, locked: false, blocked: true, unverified_checkins: 2 },
     ],
   }
-  const detail: WorkdayMonthDetail = {
-    employee: true,
-    found: true,
-    month: '2026-03',
-    totals: data.rows[0] ?? null,
-    days: [
-      { date: '2026-03-02', morning: 0.5, afternoon: 0.5, request_cong: 0, day_final: 1, late: true, early: false, forgot_out: false, wrong_location: false, no_credit: false, holiday: false },
-    ],
-  }
-
-  it('lists the months, opens the day rows on demand and says when a month has only a total', () => {
+  it('lists the months, each with a link to its days on the workday screen', () => {
     vi.mocked(api.useMyWorkdays).mockReturnValue(answer(data))
-    vi.mocked(api.useMyWorkdayMonth).mockReturnValue(answer(detail))
     page('cong')
     expect(screen.getByText('22,5 công')).toBeTruthy()
-    expect(screen.getByText(/Tháng này chỉ có tổng công/)).toBeTruthy()
     expect(screen.getByText(/còn 2 lần chấm công chưa xác thực/)).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Xem từng ngày' }))
-    const table = screen.getByRole('table', { name: 'Công từng ngày tháng 03/2026' })
-    expect(within(table).getByText('Đi trễ')).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: 'Xem từng ngày' }).map((link) => link.getAttribute('href'))).toEqual([
+      '/hr/my/cong?month=2026-03',
+      '/hr/my/cong?month=2026-02',
+    ])
   })
 
   it('tells a person with no month what to do', () => {
@@ -158,23 +146,16 @@ describe('the workday tab', () => {
 })
 
 describe('the requests tab', () => {
-  it('shows the balance, the requests with a link to each, and the leave no request shows', () => {
-    const data: MyRequestsAndLeave = {
+  it('lists the leave no request shows, and links to the requests of the year and to the leave balance', () => {
+    const data: MyDirectLeaves = {
       employee: true,
       year: 2026,
-      balances: [{ leave_type: 'Phép năm', total: 12, taken: 6.5, pending: 0, remaining: 5.5 }],
-      requests: [
-        { name: 'VHR-00001', label: 'Tăng ca', session: null, start: '2026-03-04 18:00:00', end: '2026-03-04 20:00:00', status: 'Approved', waiting_on: null },
-      ],
       leaves: [{ leave_type: 'Phép năm', from_date: '2026-05-04', to_date: '2026-05-05', days: 2, half_day: false, status: 'Approved' }],
     }
-    vi.mocked(api.useMyRequestsAndLeave).mockReturnValue(answer(data))
+    vi.mocked(api.useMyDirectLeaves).mockReturnValue(answer(data))
     page('don')
-    expect(screen.getByText('Còn 5,5 / 12 ngày')).toBeTruthy()
-    const list = screen.getByRole('list', { name: 'Đơn từ 2026' })
-    expect(within(list).getByRole('link').getAttribute('href')).toBe('/hr/my/requests/VHR-00001')
-    // The status badge sizes to its content instead of stretching across the phone card.
-    expect(within(list).getByText('Đã duyệt').closest('span.justify-self-start')).toBeTruthy()
-    expect(screen.getByRole('list', { name: 'Nghỉ phép ghi thẳng sổ' })).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Nghỉ phép ghi thẳng sổ' })).getAllByRole('listitem')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Xem đơn từ năm 2026' }).getAttribute('href')).toBe('/hr/my/requests?year=2026')
+    expect(screen.getByRole('link', { name: 'Xem phép còn lại' }).getAttribute('href')).toBe('/hr/my/leave')
   })
 })

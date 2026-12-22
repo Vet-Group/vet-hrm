@@ -120,13 +120,7 @@ function Month({ board, onLock, onUnlock }: { board: AttendanceBoard; onLock: ()
   const partly = board.locked_count > 0 && !board.locked
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-      <ul aria-label="Tóm tắt" className="m-0 flex list-none flex-wrap items-center gap-x-5 gap-y-1 p-0 text-[13.5px]">
-        <li>{`Số người: ${board.people.length}`}</li>
-        <li>{`Việc cần xử lý: ${board.queue.length}`}</li>
-        <li>
-          <Badge tone={board.locked ? 'neutral' : 'info'}>{board.locked ? 'Đã khoá' : partly ? `Khoá ${board.locked_count}/${board.people.length}` : 'Chưa khoá'}</Badge>
-        </li>
-      </ul>
+      <Badge tone={board.locked ? 'neutral' : 'info'}>{board.locked ? 'Đã khoá' : partly ? `Khoá ${board.locked_count}/${board.people.length}` : 'Chưa khoá'}</Badge>
       {board.can_write && board.people.length ? (
         board.locked || partly ? (
           <span className="flex flex-wrap items-center gap-2">

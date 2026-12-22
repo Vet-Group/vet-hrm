@@ -89,7 +89,7 @@ export const FLAG_LABEL: Record<string, string> = {
   new_joiner: 'Người mới',
   leaver: 'Nghỉ việc',
   raise: 'Tăng lương',
-  no_bank: 'Thiếu ngân hàng',
+  no_bank: 'Thiếu tài khoản ngân hàng',
   no_misa_code: 'Thiếu mã MISA',
 }
 

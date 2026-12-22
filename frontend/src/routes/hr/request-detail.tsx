@@ -90,7 +90,7 @@ function RequestPage({ name }: { name: string }) {
               }}
             />
             <Steps doc={doc} />
-            <History events={doc.history} />
+            <History events={doc.history} shownNote={doc.status === 'Rejected' ? doc.decision_note : null} />
           </>
         )}
       </QueryState>
@@ -98,9 +98,9 @@ function RequestPage({ name }: { name: string }) {
   )
 }
 
-/** What the request asks, as the decision box of the Workspace orders it: the request, its reason, people and times. */
+/** What the request asks. Its type and its person are the heading of the page. */
 function asked(doc: RequestDetail): ChangeField[] {
-  const fields: ChangeField[] = [{ field: 'label', label: 'Loại đơn', value: doc.label ?? PRIVATE_LABEL, state: 'unknown-before' }]
+  const fields: ChangeField[] = []
   if (doc.is_advance) {
     fields.push({ field: 'start', label: 'Ngày ứng', value: spanText(doc.start, null), state: 'unknown-before' })
     return fields
@@ -115,39 +115,46 @@ function asked(doc: RequestDetail): ChangeField[] {
   return fields
 }
 
+/** Whether the history names who decided last and when. A request carried from Lark may not. */
+const decisionInHistory = (doc: RequestDetail): boolean =>
+  doc.history.some((event) => (event.action === 'approved' || event.action === 'rejected') && event.by === doc.decided_by && Boolean(event.at))
+
 function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: string, isDecision: boolean) => void }) {
   return (
     <Panel label={`Đơn ${doc.name}`}>
       <div className="flex flex-col gap-3 p-3">
         <div>
-          <RequestStatus status={doc.status} waitingOn={doc.waiting_on} approver={doc.approver_name} />
+          {/* The steps below name the step it waits on; a request without them says it here. */}
+          <RequestStatus status={doc.status} {...(doc.steps?.some((step) => step.state === 'current') ? {} : { waitingOn: doc.waiting_on, approver: doc.approver_name })} />
         </div>
         <ChangeBlock title="Đơn" fields={asked(doc)} />
         {doc.over_balance ? (
-          <Notice tone="warn" title={`Vượt phép: còn ${formatNumber(doc.over_balance.balance ?? 0)}, xin ${formatNumber(doc.over_balance.asked)}`}>
-            Đơn dùng nhiều ngày phép năm hơn số còn lại. Bạn vẫn duyệt được.
-          </Notice>
+          doc.over_balance.balance === null ? (
+            <Notice tone="warn" title={`Đơn xin ${formatNumber(doc.over_balance.asked)} ngày phép năm, nhưng ERP chưa mở phép năm của người này`}>
+              Chưa đối chiếu được số phép còn lại. Báo HR mở phép năm; bạn vẫn duyệt được.
+            </Notice>
+          ) : (
+            <Notice tone="warn" title={`Vượt phép: còn ${formatNumber(doc.over_balance.balance)}, xin ${formatNumber(doc.over_balance.asked)}`}>
+              Đơn dùng nhiều ngày phép năm hơn số còn lại. Bạn vẫn duyệt được.
+            </Notice>
+          )
         ) : null}
         {doc.reason ? (
           <FieldRow as="section" aria-label="Lý do" label="Lý do" tone="info" valueClassName="whitespace-pre-line">
             {doc.reason}
           </FieldRow>
         ) : null}
-        <div className="flex flex-col gap-1">
-          <FieldRow label="Người yêu cầu">{doc.employee_name}</FieldRow>
-          <FieldRow label="Lúc yêu cầu">{formatServerDayTime(doc.creation)}</FieldRow>
-          {doc.decided_by ? (
-            <FieldRow label="Người duyệt">
-              {doc.decided_by}
-              {doc.decided_on ? <span className="text-muted"> · {formatServerDayTime(doc.decided_on)}</span> : null}
-            </FieldRow>
-          ) : null}
-          {doc.status === 'Rejected' && doc.decision_note ? (
-            <FieldRow label="Lý do từ chối" valueClassName="whitespace-pre-line">
-              {doc.decision_note}
-            </FieldRow>
-          ) : null}
-        </div>
+        {doc.decided_by && !decisionInHistory(doc) ? (
+          <FieldRow label="Người duyệt">
+            {doc.decided_by}
+            {doc.decided_on ? <span className="text-muted"> · {formatServerDayTime(doc.decided_on)}</span> : null}
+          </FieldRow>
+        ) : null}
+        {doc.status === 'Rejected' && doc.decision_note ? (
+          <FieldRow as="section" aria-label="Lý do từ chối" label="Lý do từ chối" tone="warn" valueClassName="whitespace-pre-line">
+            {doc.decision_note}
+          </FieldRow>
+        ) : null}
         <Actions doc={doc} onDone={onDone} />
       </div>
     </Panel>
@@ -266,6 +273,7 @@ function Steps({ doc }: { doc: RequestDetail }) {
           <li key={step}>
             <FieldRow label={`Bước ${index + 1}`}>
               {stepLabel(step)}
+              {state === 'current' && doc.approver_name ? ` (${doc.approver_name})` : ''}
               <span className="text-muted"> · {doc.status === 'Pending' || state === 'done' ? STEP_STATE[state] : '—'}</span>
             </FieldRow>
           </li>
@@ -275,7 +283,8 @@ function Steps({ doc }: { doc: RequestDetail }) {
   )
 }
 
-function History({ events }: { events: RequestEvent[] }) {
+/** `shownNote` is the reject reason the decision box above already shows: its event does not repeat it. */
+function History({ events, shownNote }: { events: RequestEvent[]; shownNote: string | null }) {
   return (
     <Panel label="Lịch sử">
       <h2 className={HEADING}>Lịch sử</h2>
@@ -288,7 +297,7 @@ function History({ events }: { events: RequestEvent[] }) {
             </span>
             {event.by ? <span>{event.by}</span> : null}
             {event.at ? <span className="text-muted">{formatServerDayTime(event.at)}</span> : null}
-            {event.note ? <span className="basis-full text-fg-2 [overflow-wrap:anywhere]">{event.note}</span> : null}
+            {event.note && !(event.action === 'rejected' && event.note === shownNote) ? <span className="basis-full text-fg-2 [overflow-wrap:anywhere]">{event.note}</span> : null}
           </li>
         ))}
       </ol>

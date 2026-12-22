@@ -69,15 +69,9 @@ def own(monkeypatch):
 	fake.employee = OWN
 	utils = types.ModuleType("frappe.utils")
 	utils.flt = lambda value, *_: float(value or 0)
-	utils.nowdate = lambda: "2026-12-21"
 	fake.utils = utils
 	logged = types.ModuleType("frappe.core.doctype.access_log.access_log")
 	logged.make_access_log = lambda **kwargs: fake.logs.append(kwargs)
-	leave = types.ModuleType("hrms.hr.doctype.leave_application.leave_application")
-	leave.get_leave_details = lambda employee, date: {
-		"leave_allocation": {"Phép năm": {"total_leaves": 12, "leaves_taken": 6.5, "remaining_leaves": 5.5}},
-		"leave_approver": "someone@example.test",
-	}
 	identity = types.ModuleType("vet_hrm.identity")
 	identity.employee_of = lambda user: fake.employee
 	modules = {
@@ -87,11 +81,6 @@ def own(monkeypatch):
 		"frappe.core.doctype": types.ModuleType("frappe.core.doctype"),
 		"frappe.core.doctype.access_log": types.ModuleType("frappe.core.doctype.access_log"),
 		"frappe.core.doctype.access_log.access_log": logged,
-		"hrms": types.ModuleType("hrms"),
-		"hrms.hr": types.ModuleType("hrms.hr"),
-		"hrms.hr.doctype": types.ModuleType("hrms.hr.doctype"),
-		"hrms.hr.doctype.leave_application": types.ModuleType("hrms.hr.doctype.leave_application"),
-		"hrms.hr.doctype.leave_application.leave_application": leave,
 		"vet_hrm.identity": identity,
 	}
 	for name, module in modules.items():
@@ -103,11 +92,7 @@ def own(monkeypatch):
 	sys.modules.pop("vet_hrm.self_2026", None)
 
 
-METHODS = ("workdays", "workday_month", "requests_and_leave", "payslips")
-
-
-def _call(module, name):
-	return getattr(module, name)(*(["2026-03"] if name == "workday_month" else []))
+METHODS = ("workdays", "direct_leaves", "payslips")
 
 
 def test_every_method_reads_and_takes_no_employee(own):
@@ -115,19 +100,19 @@ def test_every_method_reads_and_takes_no_employee(own):
 	for name in METHODS:
 		method = getattr(module, name)
 		assert method.whitelisted_methods == ["GET"]
-		assert set(inspect.signature(method).parameters) <= {"month"}
+		assert not inspect.signature(method).parameters
 
 
 def test_no_answer_is_cached(own):
 	module, fake = own
 	for name in METHODS:
 		fake.local.response_headers.clear()
-		_call(module, name)
+		getattr(module, name)()
 		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
 	fake.employee = None
 	for name in METHODS:  # an answer without an Employee is not cached either
 		fake.local.response_headers.clear()
-		_call(module, name)
+		getattr(module, name)()
 		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
 
 
@@ -140,7 +125,7 @@ def test_a_failure_carries_no_message_and_no_chained_error(own, monkeypatch):
 	monkeypatch.setattr(fake, "_read", fail)
 	for name in METHODS:
 		with pytest.raises(Exception) as caught:
-			_call(module, name)
+			getattr(module, name)()
 		error = caught.value
 		assert "98765" not in str(error), name
 		assert error.__suppress_context__ is True and type(error).__name__ == "VetHrmError", name
@@ -154,9 +139,9 @@ def test_an_account_without_an_employee_reads_nothing(own):
 		"VET Lark Payslip": [{"name": "X", "month": "2026-01-01"}],
 	}
 	for name in METHODS:
-		answer = _call(module, name)
+		answer = getattr(module, name)()
 		assert answer["employee"] is False
-		assert not answer.get("rows") and not answer.get("months") and not answer.get("requests")
+		assert not answer.get("rows") and not answer.get("months") and not answer.get("leaves")
 	assert fake.calls == [] and fake.logs == []
 
 
@@ -180,7 +165,7 @@ def test_every_query_on_a_record_of_a_person_is_filtered_on_the_own_employee(own
 		"Salary Slip": [],
 	}
 	for name in METHODS:
-		_call(module, name)
+		getattr(module, name)()
 	person_records = {
 		"VET Monthly Workday",
 		"VET HR Request",
@@ -197,18 +182,10 @@ def test_every_query_on_a_record_of_a_person_is_filtered_on_the_own_employee(own
 			assert "parent" in kwargs["filters"], doctype
 
 
-def test_the_month_is_one_of_2026(own):
-	module, _ = own
-	for bad in ("", "2027-01", "2026-13", "2026-1", "2026-03-01", "x"):
-		with pytest.raises(_Frappe.ValidationError):
-			module.workday_month(bad)
-	assert module.workday_month("2026-12")["found"] is False
-
-
 def test_no_personal_note_or_approval_field_is_selected(own):
 	module, fake = own
-	for name in ("workdays", "workday_month", "requests_and_leave"):
-		_call(module, name)
+	for name in ("workdays", "direct_leaves"):
+		getattr(module, name)()
 	personal = {field for levels in access_fields.FIELDS.get("Employee", {}).values() for field in levels} | {
 		"reason",
 		"decision_note",
@@ -294,30 +271,10 @@ def test_a_payslip_read_with_nothing_to_show_writes_no_log(own):
 	assert fake.logs == []
 
 
-def test_the_leave_balance_is_the_own_allocation_only(own):
-	module, _ = own
-	answer = module.requests_and_leave()
-	assert answer["balances"] == [
-		{"leave_type": "Phép năm", "total": 12.0, "taken": 6.5, "pending": 0.0, "remaining": 5.5}
-	]
-	assert "someone@example.test" not in str(answer)
-
-
 def test_a_leave_a_request_already_shows_is_not_listed_twice(own):
 	module, fake = own
 	fake.rows = {
-		"VET HR Request": [
-			{
-				"name": "VHR-1",
-				"request_type": "Nghỉ phép",
-				"session": None,
-				"start_at": "2026-05-04 00:00:00",
-				"end_at": "2026-05-04 23:59:59",
-				"status": "Approved",
-				"waiting_on": None,
-				"leave_application": "HR-LAP-1",
-			}
-		],
+		"VET HR Request": [{"leave_application": "HR-LAP-1"}],
 		"Leave Application": [
 			{
 				"name": "HR-LAP-1",
@@ -339,6 +296,5 @@ def test_a_leave_a_request_already_shows_is_not_listed_twice(own):
 			},
 		],
 	}
-	answer = module.requests_and_leave()
-	assert [row["name"] for row in answer["requests"]] == ["VHR-1"]
+	answer = module.direct_leaves()
 	assert [row["from_date"] for row in answer["leaves"]] == ["2026-06-01"]

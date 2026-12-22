@@ -20,13 +20,16 @@ export function HrSettings() {
   return (
     <div className="flex min-w-0 max-w-[560px] flex-col gap-4">
       <PageHeader title="Cài đặt" />
+      <h2 className="m-0 text-[14px] font-medium">Mở trong Desk</h2>
       <Panel label="Mở trong Desk">
         <ul className="m-0 list-none p-0">
           {MASTERS.map(([label, slug]) => (
             <li key={slug} className="border-t border-divider first:border-t-0">
               <a href={`/desk/${slug}`} className="flex items-center justify-between gap-3 px-4 py-3 text-[13.5px] text-fg no-underline hover:bg-selected">
                 {label}
-                <span className="text-[12.5px] text-muted">Mở trong Desk</span>
+                <span aria-hidden className="text-muted">
+                  ↗
+                </span>
               </a>
             </li>
           ))}

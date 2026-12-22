@@ -224,7 +224,6 @@ def board(month: str) -> dict:
 				"employee_name": name,
 				"locked": bool(record["locked"]),
 				"blocked": bool(record["blocked"]),
-				"unverified_checkins": cint(record["unverified_checkins"]),
 				"from_base": record["lark"] == workday.LARK_COPY,
 				"totals": _totals(record, own_days),
 				"days": {row["date"][8:].lstrip("0"): row["chips"] for row in rows if row["chips"]},

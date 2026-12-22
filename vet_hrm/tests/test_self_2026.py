@@ -1,13 +1,14 @@
 """The own-data methods of 2026 (`vet_hrm.self_2026`) on the made-up people of `fake_requests`: a person reads their own
-workdays, requests and payslips and nobody else's, through every method; HR keeps its own access to the records; staff
+workdays, leave and payslips and nobody else's, through every method; HR keeps its own access to the records; staff
 still have no read right on the pay DocTypes; and no amount of another person leaks into an answer. Each test is rolled
 back to a savepoint."""
 
 import frappe
 
-from vet_hrm import payslip_labels, setup
+from vet_hrm import payslip_labels, portal, setup
 from vet_hrm import self_2026 as mine
 from vet_hrm.attendance import workday
+from vet_hrm.requests import self_service
 from vet_hrm.tests.fake_pay import fake_amount
 from vet_hrm.tests.test_requests import BOARD, HR, OTHER, REQUESTER, RequestsCase
 
@@ -75,26 +76,23 @@ class TestSelf2026(RequestsCase):
 	def test_a_person_reads_only_their_own_workdays(self):
 		rows = self.as_user(REQUESTER, mine.workdays)["rows"]
 		self.assertEqual([(row["month"], row["day_total"]) for row in rows], [(MONTH, A_TOTAL)])
-		self.assertTrue(rows[0]["has_days"])
 		self.assertNotIn(str(B_TOTAL), self.text(self.as_user(REQUESTER, mine.workdays)))
-		detail = self.as_user(REQUESTER, mine.workday_month, MONTH)
+		detail = self.as_user(REQUESTER, portal.my_workday, MONTH)
 		self.assertEqual((detail["found"], detail["totals"]["day_total"]), (True, A_TOTAL))
 		self.assertEqual([day["date"] for day in detail["days"]], ["2026-03-02"])
-		other = self.as_user(OTHER, mine.workday_month, MONTH)
+		other = self.as_user(OTHER, portal.my_workday, MONTH)
 		self.assertEqual(other["totals"]["day_total"], B_TOTAL)
 		self.assertNotIn(str(A_TOTAL), self.text(other))
 
-	def test_a_month_without_a_record_is_not_found_and_a_month_outside_2026_is_refused(self):
-		self.assertFalse(self.as_user(REQUESTER, mine.workday_month, "2026-04")["found"])
-		with self.assertRaises(frappe.ValidationError):
-			self.as_user(REQUESTER, mine.workday_month, "2027-01")
+	def test_a_month_without_a_record_is_not_found(self):
+		self.assertFalse(self.as_user(REQUESTER, portal.my_workday, "2026-04")["found"])
 
 	def test_a_person_reads_only_their_own_requests(self):
-		mine_only = self.as_user(REQUESTER, mine.requests_and_leave)
-		self.assertEqual([row["name"] for row in mine_only["requests"]], [self.a_request])
+		mine_only = self.as_user(REQUESTER, self_service.my_requests)
+		self.assertEqual([row["name"] for row in mine_only["rows"]], [self.a_request])
 		self.assertNotIn(self.b_request, self.text(mine_only))
 		self.assertEqual(
-			[row["name"] for row in self.as_user(OTHER, mine.requests_and_leave)["requests"]],
+			[row["name"] for row in self.as_user(OTHER, self_service.my_requests)["rows"]],
 			[self.b_request],
 		)
 
@@ -114,17 +112,17 @@ class TestSelf2026(RequestsCase):
 		self.assertEqual(answer["months"][0]["erp"], [])
 
 	def test_no_method_takes_an_employee(self):
-		for method in (mine.workdays, mine.requests_and_leave, mine.payslips):
+		for method in (mine.workdays, mine.direct_leaves, mine.payslips):
 			with self.assertRaises(TypeError):
 				self.as_user(REQUESTER, method, employee=self.other)
 		with self.assertRaises(TypeError):
-			self.as_user(REQUESTER, mine.workday_month, MONTH, employee=self.other)
+			self.as_user(REQUESTER, portal.my_workday, MONTH, employee=self.other)
 
 	def test_a_login_without_an_employee_reads_nothing(self):
-		for method in (mine.workdays, mine.requests_and_leave, mine.payslips):
+		for method in (mine.workdays, mine.direct_leaves, mine.payslips):
 			answer = self.as_user(BOARD, method)
 			self.assertFalse(answer["employee"])
-		self.assertFalse(self.as_user(BOARD, mine.workday_month, MONTH)["employee"])
+		self.assertFalse(self.as_user(BOARD, portal.my_workday, MONTH)["employee"])
 
 	def test_a_payslip_read_is_logged_once_and_a_read_with_nothing_is_not(self):
 		before = self.logged(self.requester)

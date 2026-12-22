@@ -392,9 +392,9 @@ class TestCards(ConfirmCase):
 
 
 class TestLeaveNotOpened(ConfirmCase):
-	def test_without_an_allocation_both_screens_answer_not_opened_and_not_zero_days(self):
+	def test_without_an_allocation_the_screens_answer_not_opened_and_not_zero_days(self):
 		self.assertFalse(self_service.annual_opened(self.requester))  # the made-up people have no allocation
-		self.assertIsNone(self.as_user(REQUESTER, self_service.my_requests)["annual_leave"])
+		self.assertIsNone(self.as_user(REQUESTER, portal.my_leave)["balance"])
 		self.assertIsNone(self.as_user(REQUESTER, portal.my_home)["cards"]["leave_left"])
 
 	def test_an_allocation_that_covers_today_opens_it(self):

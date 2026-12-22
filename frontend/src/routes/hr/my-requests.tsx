@@ -1,14 +1,25 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, PageHeader, QueryState, formatNumber } from '@vet/ui'
-import { HR_PATH, LEAVE_NOT_OPENED, REQUEST_STATUS_LABEL, requestPath, spanText, statusLabel, useMyRequests } from '../../lib/hr-api'
+import { Button, Field, PageHeader, QueryState, Select } from '@vet/ui'
+import { HR_PATH, REQUEST_STATUS_LABEL, requestPath, spanText, statusLabel, useMyRequests } from '../../lib/hr-api'
 import type { MyRequestRow, MyRequests } from '../../types/hr'
 import { Empty, Panel, RequestStatus } from './table'
 
-/** "Đơn từ của tôi": the person's own requests and advances, newest first, and the annual leave left. */
+/** "Đơn từ của tôi": the person's own requests and advances, newest first, of one year when one is chosen. */
 export function HrMyRequests() {
   // The summary card of the portal opens this list on one status (`?status=Pending`), picked on the server.
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const status = params.get('status')
+  const year = /^\d{4}$/.test(params.get('year') ?? '') ? params.get('year') : null
+  const setYear = (next: string) =>
+    setParams(
+      (previous) => {
+        const merged = new URLSearchParams(previous)
+        if (next) merged.set('year', next)
+        else merged.delete('year')
+        return merged
+      },
+      { replace: true },
+    )
   const query = useMyRequests(status)
   const mayFile = query.data?.employee ?? false
   return (
@@ -23,30 +34,39 @@ export function HrMyRequests() {
           ) : undefined
         }
       />
-      <QueryState query={query}>{(data) => <MyList data={data} status={status} />}</QueryState>
+      <QueryState query={query}>{(data) => <MyList data={data} status={status} year={year} onYear={setYear} />}</QueryState>
     </div>
   )
 }
 
-function MyList({ data, status }: { data: MyRequests; status: string | null }) {
+/** The year a request is of: the one it starts in. */
+const yearOf = (row: MyRequestRow): string => (row.start ?? row.creation).slice(0, 4)
+
+function MyList({ data, status, year, onYear }: { data: MyRequests; status: string | null; year: string | null; onYear: (year: string) => void }) {
   if (!data.employee) return <Panel label="Đơn từ của tôi"><Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên.</Empty></Panel>
-  const rows = data.rows
+  const rows = year ? data.rows.filter((row) => yearOf(row) === year) : data.rows
+  const years = [...new Set([...data.rows.map(yearOf), ...(year ? [year] : [])])].sort().reverse()
   return (
     <>
-      <p className="m-0 text-[13.5px] text-fg-2">
-        Phép năm còn{' '}
-        {data.annual_leave === null ? (
-          <>
-            <strong className="font-semibold text-fg">—</strong> ({LEAVE_NOT_OPENED})
-          </>
-        ) : (
-          <strong className="font-semibold text-fg">{formatNumber(data.annual_leave)} ngày</strong>
-        )}
-      </p>
+      <Link to={HR_PATH.myLeave} className="inline-flex min-h-11 items-center self-start text-[13.5px] text-fg underline underline-offset-2">
+        Xem phép năm còn lại
+      </Link>
+      {years.length ? (
+        <Field label="Năm" className="max-w-[240px]">
+          <Select value={year ?? ''} onChange={(event) => onYear(event.target.value)}>
+            <option value="">Tất cả các năm</option>
+            {years.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
       {status ? (
         <p className="m-0 flex flex-wrap items-center gap-x-3 text-[13.5px] text-fg-2">
           {`Đang xem: ${statusLabel(REQUEST_STATUS_LABEL, status)} (${rows.length} đơn)`}
-          <Link to={HR_PATH.myRequests} className="inline-flex min-h-11 items-center text-fg">
+          <Link to={HR_PATH.myRequests} className="inline-flex min-h-11 items-center text-fg underline underline-offset-2">
             Xem tất cả
           </Link>
         </p>
@@ -59,12 +79,7 @@ function MyList({ data, status }: { data: MyRequests; status: string | null }) {
             ))}
           </ul>
         ) : (
-          <div className="flex flex-col items-start gap-3 px-4 py-4">
-            <p className="m-0 text-[13.5px] text-muted">{status ? 'Không có đơn nào ở trạng thái này.' : 'Chưa có đơn nào.'}</p>
-            <Button variant="primary" size="touch" asChild>
-              <Link to={HR_PATH.newRequest}>Tạo đơn</Link>
-            </Button>
-          </div>
+          <Empty>{status ? 'Không có đơn nào ở trạng thái này.' : year ? `Không có đơn nào trong năm ${year}.` : 'Chưa có đơn nào.'}</Empty>
         )}
       </Panel>
     </>

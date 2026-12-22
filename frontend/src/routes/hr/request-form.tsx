@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Box,
   Button,
@@ -68,7 +68,7 @@ export function HrRequestForm({ onBehalf = false }: { onBehalf?: boolean }) {
   return (
     <div className="flex min-w-0 max-w-[560px] flex-col gap-4">
       <PageHeader title={onBehalf ? 'Tạo đơn thay' : 'Tạo đơn'} />
-      {onBehalf ? <EmployeePicker value={employee} onChange={setEmployee} /> : null}
+      {onBehalf ? <EmployeePicker value={employee} name={data?.employee_name} onChange={setEmployee} /> : null}
       {onBehalf && !employee ? null : (
         <>
           {data && !types.data ? <QueryState query={types}>{() => null}</QueryState> : null}
@@ -79,8 +79,8 @@ export function HrRequestForm({ onBehalf = false }: { onBehalf?: boolean }) {
   )
 }
 
-/** HR's choice of the person a request is filed for: a name to search, then one of the working employees. */
-function EmployeePicker({ value, onChange }: { value: string | null; onChange: (employee: string | null) => void }) {
+/** HR's choice of the person a request is filed for: a name to search, then one of the working employees. The chosen one (`name`) stays in the list whatever is searched next. */
+function EmployeePicker({ value, name, onChange }: { value: string | null; name: string | undefined; onChange: (employee: string | null) => void }) {
   const [search, setSearch] = useState('')
   const employees = useHrEmployees('Active', search.trim())
   return (
@@ -91,6 +91,7 @@ function EmployeePicker({ value, onChange }: { value: string | null; onChange: (
       <Field label="Nhân viên">
         <Select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)} disabled={!employees.data}>
           <option value="">{employees.loading ? 'Đang tải…' : 'Chọn nhân viên'}</option>
+          {value && !employees.data?.rows.some((row) => row.name === value) ? <option value={value}>{name ?? 'Đang tải…'}</option> : null}
           {(employees.data?.rows ?? []).map((row) => (
             <option key={row.name} value={row.name}>
               {row.employee_name}
@@ -112,7 +113,12 @@ function groups(data: RequestTypes): [string, RequestType[]][] {
 
 function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boolean }) {
   const navigate = useNavigate()
-  const [values, setValues] = useState<Values>(EMPTY)
+  // A screen that opens the form for one type names it (`?type=`); a type the person may not file is left out.
+  const [params] = useSearchParams()
+  const [values, setValues] = useState<Values>(() => {
+    const asked = data.types.find((row) => row.name === params.get('type'))
+    return asked ? { ...EMPTY, choice: `${TYPE}${asked.name}` } : EMPTY
+  })
   const [error, setError] = useState<UiError | null>(null)
   const [tried, setTried] = useState(false)
   const fileRequest = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.file)
@@ -234,7 +240,6 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const manager = kind?.steps[0] === 'Quản lý trực tiếp' ? (data.manager_name ?? 'HR (chưa có quản lý trực tiếp)') : null
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-      {onBehalf ? <FieldRow label="Nhân viên">{data.employee_name}</FieldRow> : null}
       <Field label="Loại đơn" error={wrong.choice}>
         <Select value={values.choice} onChange={(event) => choose(event.target.value)}>
           <option value="">Chọn loại đơn</option>

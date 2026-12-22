@@ -24,7 +24,7 @@ from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import work_saturdays
-from vet_hrm.requests.self_service import MAX_ROWS, _annual_leave, annual_opened
+from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_figures
 
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
@@ -72,24 +72,6 @@ def _last_punch_locked(employee: str, day):
 
 def _consented(employee: str) -> bool:
 	return frappe.db.get_value(checkin.CONSENT, employee, "notice_version") == checkin.NOTICE_VERSION
-
-
-def _annual_details(employee: str) -> dict:
-	"""hrms's own figures of the annual leave of the year (the ones of its leave form), {} where none are set up."""
-	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
-
-	details = get_leave_details(employee, nowdate()) or {}
-	return details.get("leave_allocation", {}).get(R.ANNUAL_LEAVE, {})
-
-
-def _left(employee: str, details: dict | None = None) -> float | None:
-	"""Days of annual leave left, as one figure for the home card and the leave screen: what hrms leaves after the leave
-	taken, the leave waiting and the days expired, approved leave of the days to come included; None while ERP has no
-	allocation of the year."""
-	if not annual_opened(employee):
-		return None
-	details = _annual_details(employee) if details is None else details
-	return flt(details["remaining_leaves"], 2) if "remaining_leaves" in details else _annual_leave(employee)
 
 
 def _is_open() -> bool:
@@ -147,7 +129,7 @@ def _refuse_account() -> None:
 @frappe.whitelist(methods=["GET"])
 def my_home() -> dict:
 	"""The home of the session user: the server's clock, the check-in card (consent, the office's fence, today's punches)
-	and the five summary cards, each count the rows of the screen it opens."""
+	and the four summary cards, each count the rows of the screen it opens."""
 	employee = _own()
 	now = now_datetime()
 	if not employee:
@@ -192,9 +174,8 @@ def _home(employee: str, now) -> dict:
 		"now": _stamp(now),
 		"checkin": card,
 		"cards": {
-			"punches": len(punches),
 			"workdays": {"month": month, "total": None if total is None else flt(total)},
-			"leave_left": _left(employee),
+			"leave_left": annual_left(employee),
 			"requests_waiting": _waiting(employee),
 			"payslip": {
 				"count": len(months),
@@ -359,15 +340,28 @@ def _workday(employee: str, month: str) -> dict:
 @frappe.whitelist(methods=["GET"])
 def my_leave() -> dict:
 	"""The session user's annual leave of the year it is: the balance broken down (opening, carried from last year with
-	its last day, seniority, expired, used, pending, left) and the ledger of the year."""
+	its last day, seniority, expired, used, pending, left), the ledger of the year, and the balance of each other leave
+	type allocated today."""
 	employee = _own()
 	if not employee:
-		return {"employee": False, "balance": None, "ledger": []}
+		return {"employee": False, "balance": None, "ledger": [], "others": []}
 	return _safe(_leave, employee)
 
 
 def _leave(employee: str) -> dict:
 	today = getdate(nowdate())
+	figures = leave_figures(employee)
+	others = [
+		{
+			"leave_type": kind,
+			"total": flt(row.get("total_leaves")),
+			"taken": flt(row.get("leaves_taken")),
+			"pending": flt(row.get("leaves_pending_approval")),
+			"remaining": flt(row.get("remaining_leaves")),
+		}
+		for kind, row in sorted(figures.items())
+		if kind != R.ANNUAL_LEAVE
+	]
 	[allocation] = frappe.get_all(
 		ALLOCATION,
 		filters={
@@ -382,8 +376,8 @@ def _leave(employee: str) -> dict:
 		limit_page_length=1,
 	) or [None]
 	if not allocation:
-		return {"employee": True, "balance": None, "ledger": []}
-	used = _annual_details(employee)
+		return {"employee": True, "balance": None, "ledger": [], "others": others}
+	used = figures.get(R.ANNUAL_LEAVE, {})
 	seniority = leave_rules.seniority_days(
 		getdate(joined) if (joined := frappe.db.get_value("Employee", employee, "date_of_joining")) else None,
 		getdate(allocation.from_date).year,
@@ -415,7 +409,7 @@ def _leave(employee: str) -> dict:
 			"expired": flt(used.get("expired_leaves")),
 			"used": flt(used.get("leaves_taken")),
 			"pending": flt(used.get("leaves_pending_approval")),
-			"left": _left(employee, used),
+			"left": annual_left(employee, figures),
 		},
 		"ledger": [
 			{
@@ -426,6 +420,7 @@ def _leave(employee: str) -> dict:
 			}
 			for row in ledger
 		],
+		"others": others,
 	}
 
 

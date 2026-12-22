@@ -56,7 +56,7 @@ const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   employee: true,
   now: '2027-01-04 09:30:00',
   checkin: checkin(),
-  cards: { punches: 0, workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } },
+  cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } },
   ...over,
 })
 const card = (data: PortalHome) => render(<MemoryRouter><CheckinCard home={data} reload={() => {}} /></MemoryRouter>)
@@ -241,17 +241,17 @@ describe('the home', () => {
   it('opens the income screen from the payslip card once the ERP payroll published a slip, else the 2026 history', () => {
     for (const [erp, href] of [[true, '/hr/my/thu-nhap'], [false, '/hr/my/2026?tab=luong']] as const) {
       vi.mocked(api.useMyHome).mockReturnValue(
-        answer(home({ cards: { punches: 0, workdays: { month: '2027-01', total: null }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 2, latest: '2027-01', erp } } })),
+        answer(home({ cards: { workdays: { month: '2027-01', total: null }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 2, latest: '2027-01', erp } } })),
       )
       render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
       const cards = within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
-      expect(cards[4]!.getAttribute('href')).toBe(href)
-      expect(within(cards[1]!).getByText('—')).toBeTruthy()
+      expect(cards[3]!.getAttribute('href')).toBe(href)
+      expect(within(cards[0]!).getByText('—')).toBeTruthy()
       cleanup()
     }
   })
 
-  it('has five cards, each count the rows of the screen it opens', () => {
+  it('has four cards, each count the rows of the screen it opens', () => {
     at(1.0003, 100)
     const punches = [
       { time: '2027-01-04 07:20:00', log_type: 'IN' as const, location_ok: true },
@@ -261,28 +261,26 @@ describe('the home', () => {
       answer(
         home({
           checkin: checkin({ punches }),
-          cards: { punches: 2, workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11', erp: false } },
+          cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11', erp: false } },
         }),
       ),
     )
     render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
     const cards = within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
     expect(cards.map((link) => link.getAttribute('href'))).toEqual([
-      '/hr/my/home#punches-today',
       '/hr/my/cong?month=2027-01',
       '/hr/my/leave',
       '/hr/my/requests?status=Pending',
       '/hr/my/2026?tab=luong',
     ])
-    expect(within(cards[0]!).getByText('2')).toBeTruthy()
     expect(within(screen.getByRole('list', { name: 'Lượt chấm hôm nay' })).getAllByRole('listitem')).toHaveLength(2)
-    expect(within(cards[3]!).getByText('3')).toBeTruthy()
-    expect(within(cards[4]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
+    expect(within(cards[2]!).getByText('3')).toBeTruthy()
+    expect(within(cards[3]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
   })
 
   it('shows a dash and the short text, not 0 days, on the leave card while ERP has no allocation', () => {
     vi.mocked(api.useMyHome).mockReturnValue(
-      answer(home({ cards: { punches: 0, workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } } })),
+      answer(home({ cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } } })),
     )
     render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
     const card = screen.getByRole('link', { name: /Phép năm còn/ })
@@ -301,8 +299,8 @@ describe('the home', () => {
 
   it('opens the requests list on the pending ones only, as many as the card counts', () => {
     const row = (name: string, status: string): MyRequestRow => ({ doctype: 'VET HR Request', name, label: 'Tăng ca', session: null, start: '2027-01-04 18:00:00', end: '2027-01-04 20:00:00', status, waiting_on: null, approver_name: null, creation: '2027-01-04 10:00:00' })
-    // The server picks the status before its limit, so the list holds the pending rows only.
-    const data: MyRequests = { employee: true, annual_leave: 5, rows: [row('A', 'Pending'), row('C', 'Pending')] }
+    // The server picks the status, so the list holds the pending rows only.
+    const data: MyRequests = { employee: true, rows: [row('A', 'Pending'), row('C', 'Pending')] }
     vi.mocked(api.useMyRequests).mockReturnValue(answer(data))
     render(<MemoryRouter initialEntries={['/hr/my/requests?status=Pending']}><HrMyRequests /></MemoryRouter>)
     expect(vi.mocked(api.useMyRequests).mock.lastCall?.[0]).toBe('Pending')
@@ -339,6 +337,29 @@ describe('the annual leave', () => {
       expect(within(balance).getByText(text)).toBeTruthy()
     }
     expect(within(screen.getByRole('list', { name: 'Sổ phép' })).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('shows the balance of each other leave type, also while the annual leave is not opened', () => {
+    for (const balance of [MyLeaveSpec.balance, null]) {
+      vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ ...MyLeaveSpec, balance }))
+      render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+      const [row] = within(screen.getByRole('list', { name: 'Loại phép khác' })).getAllByRole('listitem')
+      expect(row!.textContent).toContain('Còn 2 / 3 ngày')
+      expect(row!.textContent).toContain('Đã dùng 1 ngày · Chờ duyệt 0,5 ngày')
+      cleanup()
+    }
+  })
+
+  it('opens the request form on a leave request, and only for an account with an employee', () => {
+    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>(MyLeaveSpec))
+    render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+    const link = new URL(screen.getByRole('link', { name: 'Xin nghỉ phép' }).getAttribute('href')!, 'http://x')
+    expect(link.pathname).toBe('/hr/my/requests/new')
+    expect(link.searchParams.get('type')).toBe('Nghỉ phép (≤ 3 ngày)')
+    cleanup()
+    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ employee: false, balance: null, ledger: [], others: [] }))
+    render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+    expect(screen.queryByRole('link', { name: 'Xin nghỉ phép' })).toBeNull()
   })
 
   it('shows an expired carry as expired', () => {

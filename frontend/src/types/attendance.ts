@@ -18,7 +18,6 @@ export interface BoardPerson {
   employee_name: string
   locked: boolean
   blocked: boolean
-  unverified_checkins: number
   /** A month of the Lark Base: its total only, no day rows. */
   from_base: boolean
   totals: BoardTotals
