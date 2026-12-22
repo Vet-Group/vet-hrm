@@ -1,10 +1,10 @@
 """Designer overtime: a product bonus paid on the slip as the component `TCTK` (taxable, outside insurance). Pure rules, no
 Frappe.
 
-A request lists items (a rate row of `VET Designer OT Rate` and a quantity). Its pay is the sum of quantity times the
-unit price of each item, times the coefficient of the day the request starts: 1 on a working day (Saturday included),
-2 on a Sunday, 3 on a public holiday (the Base's table 37.5). The unit prices are read here, by the payroll run, and
-nowhere else: the request, its approvers and its notices carry quantities only.
+A request lists items (a row of `VET Designer OT Rate` and a quantity). Its pay is the sum of quantity times the unit
+price of each item (`VET Designer OT Price`), times the coefficient of the day the request starts: 1 on a working day
+(Saturday included), 2 on a Sunday, 3 on a public holiday (the Base's table 37.5). The unit prices are read here, by the
+payroll run, and nowhere else: the request, its approvers and its notices carry quantities only.
 """
 
 from fractions import Fraction
@@ -13,13 +13,15 @@ from vet_hrm.payroll.overtime import half_up
 
 # Day types of `requests.rules.day_type`: a working day, Sunday, a public holiday.
 COEFFICIENT = {"NT": 1, "CN": 2, "NL": 3}
+# The most of one item on a request: a typed quantity times a unit price is money, and no real request lists more.
+MAX_QUANTITY = 1000
 
 
 def items_problem(items: list[tuple[str, int]]) -> str | None:
 	"""Why the items of a request are refused (`empty`, `quantity`, `duplicate`), or None."""
 	if not items:
 		return "empty"
-	if any(quantity < 1 for _item, quantity in items):
+	if any(not 1 <= quantity <= MAX_QUANTITY for _item, quantity in items):
 		return "quantity"
 	if len({item for item, _quantity in items}) != len(items):
 		return "duplicate"

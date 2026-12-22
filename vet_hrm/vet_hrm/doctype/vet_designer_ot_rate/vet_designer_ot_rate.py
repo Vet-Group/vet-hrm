@@ -5,5 +5,5 @@ from frappe.model.document import Document
 
 class VETDesignerOTRate(Document):
 	def on_trash(self):
-		# A deleted record is copied whole, unit price included, into Deleted Document, which HR does not own.
+		# Requests and the price row keep pointing at the item: it is disabled, never deleted.
 		frappe.throw(_("Disable the item instead of deleting it."))

@@ -252,6 +252,9 @@ def test_an_item_without_a_price_is_named_not_paid_as_zero():
 def test_the_items_of_a_request_are_checked():
 	assert design_overtime.items_problem([]) == "empty"
 	assert design_overtime.items_problem([("A", 0)]) == "quantity"
+	assert design_overtime.items_problem([("A", design_overtime.MAX_QUANTITY)]) is None
+	assert design_overtime.items_problem([("A", design_overtime.MAX_QUANTITY + 1)]) == "quantity"
+	assert design_overtime.items_problem([("A", 1), ("B", 10**9)]) == "quantity"
 	assert design_overtime.items_problem([("A", 1), ("A", 2)]) == "duplicate"
 	assert design_overtime.items_problem([("A", 1), ("B", 2)]) is None
 

@@ -18,6 +18,7 @@ REQUESTER = "req-requester@example.test"
 OTHER = "req-other@example.test"
 MANAGER = "req-manager@example.test"
 HR = "req-hr@example.test"
+HR_MANAGER = "req-hr-manager@example.test"
 BOARD = "req-board@example.test"
 LEVEL_0 = "req-level0@example.test"
 LEVEL_0_ROLE = "VET HRM Test Level 0"
@@ -33,6 +34,7 @@ class RequestsCase(IntegrationTestCase):
 		fake.make_user(OTHER, "Employee")
 		fake.make_user(MANAGER, "Employee")
 		fake.make_user(HR, "HR User", "Employee")
+		fake.make_user(HR_MANAGER, "HR Manager", "Employee")
 		fake.make_user(BOARD, rules.VIEWER)
 		fake.make_user(LEVEL_0, fake.ensure_role(LEVEL_0_ROLE))
 		cls.manager = fake.make_employee("Test Manager", MANAGER)
@@ -304,12 +306,13 @@ class TestAdvance(RequestsCase):
 
 
 class TestDesignOvertime(RequestsCase):
-	RATE = "VET Designer OT Rate"
+	RATE, PRICE = "VET Designer OT Rate", "VET Designer OT Price"
 	ITEM = "VET Test Design Item"
 
 	def setUp(self):
 		super().setUp()
-		frappe.get_doc({"doctype": self.RATE, "item": self.ITEM, "unit_price": fake.FAKE_AMOUNT}).insert(
+		frappe.get_doc({"doctype": self.RATE, "item": self.ITEM}).insert(ignore_permissions=True)
+		frappe.get_doc({"doctype": self.PRICE, "item": self.ITEM, "unit_price": fake.FAKE_AMOUNT}).insert(
 			ignore_permissions=True
 		)
 
@@ -336,6 +339,11 @@ class TestDesignOvertime(RequestsCase):
 			with self.assertRaises(frappe.ValidationError):
 				self.design(items)
 
+	def test_a_quantity_has_a_ceiling(self):
+		self.design([{"item": self.ITEM, "quantity": 1000}])
+		with self.assertRaises(frappe.ValidationError):
+			self.design([{"item": self.ITEM, "quantity": 1001}])
+
 	def test_another_type_has_no_items(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.request(design_items=[{"item": self.ITEM, "quantity": 1}])
@@ -356,26 +364,58 @@ class TestDesignOvertime(RequestsCase):
 			self.design([{"item": self.ITEM, "quantity": 1}])
 
 	def test_the_unit_price_is_for_hr_only(self):
-		meta = frappe.get_meta(self.RATE)
-		self.assertEqual(meta.get_field("unit_price").permlevel, 8)
+		self.assertIsNone(frappe.get_meta(self.RATE).get_field("unit_price"))
+		self.assertEqual(frappe.get_meta(self.PRICE).get_field("unit_price").permlevel, 8)
 		doc = self.design([{"item": self.ITEM, "quantity": 1}])
+		for user in (REQUESTER, BOARD, LEVEL_0):
+			frappe.set_user(user)
+			self.assertFalse(frappe.has_permission(self.PRICE, "read"), user)
+			with self.assertRaises(frappe.PermissionError, msg=user):
+				self.read_back(self.PRICE, self.ITEM)
 		frappe.set_user(REQUESTER)
 		self.assertTrue(frappe.has_permission(self.RATE, "read", doc=self.ITEM))  # to pick the item
 		self.assertNotIn(str(fake.FAKE_AMOUNT), self.read_back(self.RATE, self.ITEM))
 		self.assertNotIn(str(fake.FAKE_AMOUNT), self.read_back(REQUEST, doc.name))
 		frappe.set_user(HR)
-		self.assertIn(str(fake.FAKE_AMOUNT), self.read_back(self.RATE, self.ITEM))
+		self.assertIn(str(fake.FAKE_AMOUNT), self.read_back(self.PRICE, self.ITEM))
+		self.assertFalse(frappe.has_permission(self.PRICE, "write", doc=self.ITEM))
+		frappe.set_user(HR_MANAGER)
+		self.assertTrue(frappe.has_permission(self.PRICE, "write", doc=self.ITEM))
 
 	def test_a_rate_row_is_disabled_never_deleted(self):
 		with self.assertRaises(frappe.ValidationError):
 			frappe.delete_doc(self.RATE, self.ITEM, ignore_permissions=True)
 
+	def test_a_price_row_is_deleted_by_nobody_and_never_copied_to_deleted_documents(self):
+		for user in (HR, HR_MANAGER):
+			frappe.set_user(user)
+			self.assertFalse(frappe.has_permission(self.PRICE, "delete", doc=self.ITEM), user)
+		frappe.set_user("Administrator")
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(self.PRICE, self.ITEM, ignore_permissions=True)
+		self.assertTrue(frappe.db.exists(self.PRICE, self.ITEM))
+		self.assertFalse(frappe.db.exists("Deleted Document", {"deleted_doctype": self.PRICE}))
+
 	def test_an_employee_cannot_filter_sort_or_select_the_unit_price(self):
 		frappe.set_user(REQUESTER)
-		for kwargs in ({"filters": [["unit_price", ">", 0]]}, {"order_by": "unit_price asc"}):
+		for kwargs in (
+			{"filters": [["unit_price", ">", 0]]},
+			{"order_by": "unit_price asc"},
+			{"fields": ["name", "unit_price"]},
+			{},
+		):
 			with self.assertRaises(frappe.PermissionError, msg=str(kwargs)):
-				frappe.get_list(self.RATE, **kwargs)
-		# A selected column the user may not read is left out of the rows.
-		rows = frappe.get_list(self.RATE, fields=["name", "unit_price"])
+				frappe.get_list(self.PRICE, **kwargs)
+		# The item list has no price column at all.
+		rows = frappe.get_list(self.RATE, fields=["*"])
 		self.assertTrue(rows)
 		self.assertTrue(all("unit_price" not in row for row in rows))
+		frappe.set_user(HR)
+		self.assertEqual(
+			frappe.get_list(
+				self.PRICE,
+				filters=[["item", "=", self.ITEM], ["unit_price", ">", 0]],
+				fields=["item", "unit_price"],
+			),
+			[{"item": self.ITEM, "unit_price": fake.FAKE_AMOUNT}],
+		)

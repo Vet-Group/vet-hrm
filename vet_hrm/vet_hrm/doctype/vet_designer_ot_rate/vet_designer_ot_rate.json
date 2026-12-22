@@ -2,13 +2,12 @@
  "actions": [],
  "autoname": "field:item",
  "creation": "2026-12-22 03:00:00.000000",
- "description": "Bảng đơn giá tăng ca thiết kế. Mọi nhân viên chọn được hạng mục; đơn giá chỉ HR đọc và sửa.",
+ "description": "Danh sách hạng mục tăng ca thiết kế. Mọi nhân viên chọn được hạng mục; không có đơn giá ở đây: đơn giá nằm ở VET Designer OT Price, chỉ HR đọc.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "item",
-  "disabled",
-  "unit_price"
+  "disabled"
  ],
  "fields": [
   {
@@ -27,14 +26,6 @@
    "fieldtype": "Check",
    "in_list_view": 1,
    "label": "Ngừng dùng"
-  },
-  {
-   "fieldname": "unit_price",
-   "fieldtype": "Currency",
-   "label": "Đơn giá",
-   "non_negative": 1,
-   "permlevel": 8,
-   "reqd": 1
   }
  ],
  "links": [],
@@ -54,21 +45,9 @@
    "write": 1
   },
   {
-   "permlevel": 8,
-   "read": 1,
-   "role": "HR Manager",
-   "write": 1
-  },
-  {
    "create": 1,
    "read": 1,
    "report": 1,
-   "role": "HR User",
-   "write": 1
-  },
-  {
-   "permlevel": 8,
-   "read": 1,
    "role": "HR User",
    "write": 1
   },

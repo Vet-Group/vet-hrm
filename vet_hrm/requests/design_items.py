@@ -1,5 +1,5 @@
 """The save rules of the items of a designer overtime request (`VET Designer OT Item` rows of a `VET HR Request`): only that
-request type has items, at least one, a quantity of 1 or more each, an item once; and the items freeze when the request is
+request type has items, at least one, a quantity of 1 to 1000 each, an item once; and the items freeze when the request is
 sent, like the rest of what the requester typed. No unit price here: only the payroll run reads those."""
 
 import frappe
@@ -25,7 +25,7 @@ def check_save(doc) -> None:
 	if problem == "empty":
 		frappe.throw(_("Add at least one item to a designer overtime request."))
 	if problem == "quantity":
-		frappe.throw(_("The quantity of an item is 1 or more."))
+		frappe.throw(_("The quantity of an item is between 1 and {0}.").format(design_overtime.MAX_QUANTITY))
 	if problem == "duplicate":
 		frappe.throw(_("An item is listed once: add its quantities together."))
 	before = doc.get_doc_before_save()

@@ -1,0 +1,68 @@
+{
+ "actions": [],
+ "autoname": "field:item",
+ "creation": "2026-12-22 08:00:00.000000",
+ "description": "Đơn giá tăng ca thiết kế của từng hạng mục. Chỉ HR đọc; chỉ HR Manager sửa; không ai xóa (ngừng dùng hạng mục ở bảng hạng mục).",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "item",
+  "unit_price"
+ ],
+ "fields": [
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Hạng mục",
+   "options": "VET Designer OT Rate",
+   "reqd": 1,
+   "set_only_once": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "unit_price",
+   "fieldtype": "Currency",
+   "label": "Đơn giá",
+   "non_negative": 1,
+   "permlevel": 8,
+   "reqd": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-22 08:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Designer OT Price",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 8,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "HR User"
+  },
+  {
+   "permlevel": 8,
+   "read": 1,
+   "role": "HR User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "item",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "item",
+ "track_changes": 1
+}
