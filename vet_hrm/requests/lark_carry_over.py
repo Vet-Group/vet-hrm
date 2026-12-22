@@ -54,6 +54,7 @@ from hrms.hr.doctype.leave_application.leave_application import InsufficientLeav
 
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map
+from vet_hrm.attendance.lark_attendance_map import employee_key
 from vet_hrm.lark_import import LEAVE_USED_SETTING, USED_REASON, quiet
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.approval import _CARRY_TOKEN, _DECISION_TOKEN, CARRY_FLAG, DECISION_FLAG, REQUEST
@@ -106,7 +107,7 @@ def _run(dump_dir, report_path, apply, confirm, since, all_states) -> dict:
 	all_states = bool(cint(all_states))
 	records = lark_map.load_dump(dump_dir)["tables"][F.REQUESTS]
 	types = set(frappe.get_all("VET Request Type", pluck="name"))
-	employees = dict(frappe.get_all("Employee", fields=["employee_number", "name"], as_list=True))
+	employees = _employees()
 	existing = frappe.get_all(
 		REQUEST,
 		filters={"lark_legacy_key": ["is", "set"]},
@@ -166,6 +167,19 @@ def _run(dump_dir, report_path, apply, confirm, since, all_states) -> dict:
 	return report
 
 
+def _code(number: str | None):
+	"""A staff code as the attendance import compares it: the Base writes one person as "VET53" and as "VET053"."""
+	return employee_key(number) or number
+
+
+def _employees() -> dict:
+	"""Staff code -> Employee; a code two employees share is left out, so its requests are listed for HR."""
+	names = {}
+	for number, name in frappe.get_all("Employee", fields=["employee_number", "name"], as_list=True):
+		names.setdefault(_code(number), []).append(name)
+	return {code: found[0] for code, found in names.items() if code and len(found) == 1}
+
+
 def _carry(record, first, all_states, types, employees, carried, counts, skipped, overlaps, adjusted) -> None:
 	row = R.lark_request(record)
 	key = row["lark_legacy_key"]
@@ -189,14 +203,14 @@ def _carry(record, first, all_states, types, employees, carried, counts, skipped
 			"unknown_type"
 			if row["request_type"] not in types
 			else "unknown_employee"
-			if row["employee_number"] not in employees
+			if _code(row["employee_number"]) not in employees
 			else None
 		)
 		if reason:
 			skipped.setdefault(reason, []).append(record["record_id"])
 			return
 		values = {key_: row[key_] for key_ in CARRIED if key_ != "employee"} | {
-			"employee": employees[row["employee_number"]],
+			"employee": employees[_code(row["employee_number"])],
 			"status": status,
 			"lark_request_no": row["lark_request_no"],
 			"lark_legacy_key": key,

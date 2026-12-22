@@ -1005,6 +1005,22 @@ class TestCarriedLeave(ApprovalCase):
 		self.assertEqual((again["updated"], again["unchanged"]), (1, 2))
 		self.assertEqual(self.carry(records, since="2026-01")["unchanged"], 3)
 
+	def test_a_request_finds_its_employee_whatever_the_zeros_of_the_staff_code(self):
+		def filed(record_id: str, number: str) -> dict:
+			return fake.lark_request(
+				record_id, number, rules.SHORT_LEAVE, "2027-01-25T07:30", "2027-01-25T16:30", annual=True
+			)
+
+		frappe.db.set_value("Employee", self.requester, "employee_number", "VHRQ9071")
+		report = self.carry([filed("recCodeT01", "VHRQ09071"), filed("recCodeT02", "VHRQ9072")])
+		self.assertEqual((report["created"], report["skipped"]), (1, {"unknown_employee": ["recCodeT02"]}))
+		self.assertEqual(self.carried("recCodeT01").employee, self.requester)
+
+		# Two employees under one code: no guess.
+		frappe.db.set_value("Employee", {"name": ["!=", self.requester]}, "employee_number", "VHRQ009071")
+		report = self.carry([filed("recCodeT03", "VHRQ9071")])
+		self.assertEqual(report["skipped"], {"unknown_employee": ["recCodeT03"]})
+
 	def test_half_days_lark_approved_side_by_side_are_all_carried(self):
 		records = [
 			self.annual("recLeaveT51", "2027-01-25T07:30", "2027-01-25T11:30", kind=rules.HALF_DAY_LEAVE),
