@@ -28,6 +28,8 @@ class VETHRRequest(Document):
 			from vet_hrm.requests.guards import leave_fingerprint, leave_kind
 
 			leave = frappe.get_doc("Leave Application", self.leave_application)
+			# Read again from the database, the leave no longer knows that the carry-over is saving it.
+			leave.flags[approval.CARRY_FLAG] = self.flags.get(approval.CARRY_FLAG)
 			if (
 				leave_kind(leave).name != self.request_type
 				or leave_fingerprint(leave) != self.leave_fingerprint

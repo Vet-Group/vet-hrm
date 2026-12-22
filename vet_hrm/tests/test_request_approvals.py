@@ -1019,7 +1019,7 @@ class TestCarriedLeave(ApprovalCase):
 		# Two employees under one code: no guess.
 		frappe.db.set_value("Employee", {"name": ["!=", self.requester]}, "employee_number", "VHRQ009071")
 		report = self.carry([filed("recCodeT03", "VHRQ9071")])
-		self.assertEqual(report["skipped"], {"unknown_employee": ["recCodeT03"]})
+		self.assertEqual((report["created"], report["skipped"]["unknown_employee"]), (0, ["recCodeT03"]))
 
 	def test_half_days_lark_approved_side_by_side_are_all_carried(self):
 		records = [
