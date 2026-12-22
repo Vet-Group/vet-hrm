@@ -1034,6 +1034,13 @@ class TestCarriedLeave(ApprovalCase):
 		self.assertEqual((report["created"], report["skipped"]), (3, {"leave_refused": ["recLeaveT54"]}))
 		self.assertEqual(self.ledger(), [-0.5, -0.5, -0.5])
 
+	def test_a_later_since_does_not_cut_a_leave_that_spans_it(self):
+		record = self.annual("recLeaveT60", "2027-01-28T07:30", "2027-02-02T16:30", kind=rules.OVER_3_DAYS)
+		self.assertEqual(self.carry([record])["created"], 1)
+		leave, taken = self.carried("recLeaveT60").leave_application, self.ledger()
+		self.assertEqual(self.carry([record], since="2027-02")["unchanged"], 1)
+		self.assertEqual((self.carried("recLeaveT60").leave_application, self.ledger()), (leave, taken))
+
 	def test_a_carried_leave_may_be_longer_than_its_type_covers(self):
 		report = self.carry([self.annual("recLeaveT61", "2027-01-25T07:30", "2027-01-29T16:30")])
 		self.assertEqual((report["created"], report["skipped"]), (1, {}))

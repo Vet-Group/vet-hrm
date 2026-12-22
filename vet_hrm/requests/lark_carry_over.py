@@ -314,6 +314,8 @@ def _posted(doc, first) -> bool:
 		return False
 	wanted = _leave_values(doc, first)
 	made = frappe.db.get_value(R.LEAVE_APPLICATION, doc.leave_application, list(wanted), as_dict=True)
+	if getdate(made.from_date) < first:
+		return True  # made with an earlier `since`: making it again would give back the days before `first`
 	return all(str(made[key] or "") == str(value or "") for key, value in wanted.items())
 
 
