@@ -392,6 +392,24 @@ msgstr "Các ngày mốc theo thứ tự: gửi phiếu công, gửi phiếu lư
 msgid "The dependants of a slip cannot change in the call that submits it: save the slip first."
 msgstr "Số người phụ thuộc của phiếu lương không đổi được trong lần gửi phiếu: hãy lưu phiếu trước."
 
+msgid "Only a designer overtime request has items."
+msgstr "Chỉ đơn tăng ca thiết kế mới có hạng mục."
+
+msgid "Add at least one item to a designer overtime request."
+msgstr "Thêm ít nhất một hạng mục vào đơn tăng ca thiết kế."
+
+msgid "An item is listed once: add its quantities together."
+msgstr "Mỗi hạng mục chỉ ghi một dòng: gộp số lượng vào một dòng."
+
+msgid "The items cannot change after the request was sent."
+msgstr "Đơn đã gửi thì không đổi được hạng mục."
+
+msgid "An item of the request is no longer in use."
+msgstr "Một hạng mục của đơn không còn dùng nữa."
+
+msgid "Designer overtime is filed for one day."
+msgstr "Đơn tăng ca thiết kế chỉ cho một ngày."
+
 #, python-brace-format
 msgid "The quantity of an item is between 1 and {0}."
 msgstr "Số lượng của một hạng mục từ 1 đến {0}."

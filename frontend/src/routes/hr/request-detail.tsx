@@ -103,7 +103,7 @@ function asked(doc: RequestDetail): ChangeField[] {
     const { day, night } = doc.overtime
     fields.push({ field: 'overtime', label: 'Tăng ca', value: `${formatNumber(day)} phút ngày · ${formatNumber(night)} phút đêm`, state: 'unknown-before' })
   }
-  if (doc.items?.length) fields.push({ field: 'items', label: 'Sản phẩm', value: itemsText(doc.items), state: 'unknown-before' })
+  if (doc.items?.length) fields.push({ field: 'items', label: 'Hạng mục', value: itemsText(doc.items), state: 'unknown-before' })
   if (doc.uses_annual_leave) fields.push({ field: 'annual', label: 'Phép năm', value: 'Dùng phép năm', state: 'unknown-before' })
   return fields
 }

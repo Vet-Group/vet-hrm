@@ -410,6 +410,19 @@ class TestDesignerOvertime(ScreensCase):
 		listed = self.as_user(HR, workspace.request_list)
 		self.assertEqual([row["items"] for row in listed if row["name"] == name], [items])
 		self.assert_no_price(listed)
+		# Decided in the portal: the leader, then HR.
+		for user in (MANAGER, HR):
+			self.assert_no_price(self.as_user(user, screens.decide, name, "approve"))
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.APPROVED)
+
+	def test_the_portal_files_one_day(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.file(
+				kind=rules.DESIGN_OVERTIME,
+				items=[{"item": self.ITEM, "quantity": 1}],
+				session=None,
+				end_at="2027-01-06 23:59:59",
+			)
 
 	def test_items_go_through_the_save_rules(self):
 		row = {"item": self.ITEM, "quantity": 1}

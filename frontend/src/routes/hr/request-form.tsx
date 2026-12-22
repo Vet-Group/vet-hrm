@@ -146,7 +146,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     if (leave) return values.from ? null : 'Chọn ngày nghỉ.'
     // The fields of the items say what is wrong with them themselves.
     if (hasItems) {
-      if (!data.design_items.length) return 'Chưa có sản phẩm để chọn.'
+      if (!data.design_items.length) return 'Chưa có hạng mục để chọn.'
       const rowsOk = values.items.every((_, index) => Object.values(rowProblem(values.items, index)).every((why) => !why))
       return values.start && rowsOk ? null : 'Kiểm tra lại các ô báo lỗi.'
     }
@@ -347,25 +347,25 @@ function rowProblem(rows: ItemRow[], index: number): { item: string | null; quan
   const row = rows[index] ?? NEW_ROW
   const quantity = Number(row.quantity)
   return {
-    item: !row.item ? 'Chọn sản phẩm.' : rows.findIndex((other) => other.item === row.item) < index ? 'Sản phẩm này đã chọn. Gộp số lượng vào một dòng.' : null,
+    item: !row.item ? 'Chọn hạng mục.' : rows.findIndex((other) => other.item === row.item) < index ? 'Hạng mục này đã chọn. Gộp số lượng vào một dòng.' : null,
     quantity: Number.isInteger(quantity) && quantity >= 1 && quantity <= MAX_QUANTITY ? null : `Nhập số nguyên từ 1 đến ${formatNumber(MAX_QUANTITY)}.`,
   }
 }
 
 /** The items of designer overtime: what was made and how many. No price is known to this screen. */
 function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; rows: ItemRow[]; tried: boolean; onChange: (rows: ItemRow[]) => void }) {
-  if (!choices.length) return <Box tone="info">Chưa có sản phẩm để chọn. Nhờ HR thêm sản phẩm.</Box>
+  if (!choices.length) return <Box tone="info">Chưa có hạng mục để chọn. Nhờ HR thêm hạng mục.</Box>
   const patch = (index: number, change: Partial<ItemRow>) => onChange(rows.map((row, at) => (at === index ? { ...row, ...change } : row)))
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
-      <legend className="mb-2 p-0 text-[13px] font-medium">Sản phẩm đã làm</legend>
+      <legend className="mb-2 p-0 text-[13px] font-medium">Hạng mục đã làm</legend>
       {rows.map((row, index) => {
         const why = tried ? rowProblem(rows, index) : null
         return (
           <div key={index} className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-start gap-2">
-            <Field label={`Sản phẩm ${index + 1}`} error={why?.item}>
+            <Field label={`Hạng mục ${index + 1}`} error={why?.item}>
               <Select value={row.item} onChange={(event) => patch(index, { item: event.target.value })}>
-                <option value="">Chọn sản phẩm</option>
+                <option value="">Chọn hạng mục</option>
                 {choices.map((name) => (
                   <option key={name} value={name}>
                     {name}
@@ -386,7 +386,7 @@ function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; ro
       })}
       <div>
         <Button type="button" size="touch" disabled={rows.length >= choices.length} onClick={() => onChange([...rows, NEW_ROW])}>
-          Thêm sản phẩm
+          Thêm hạng mục
         </Button>
       </div>
     </fieldset>

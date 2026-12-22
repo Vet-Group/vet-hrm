@@ -261,6 +261,9 @@ def file_request(
 			kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
 		)
 		return {"name": _file_leave(kind, employee, start_at, end_at, session, reason, annual)}
+	# The day the request starts sets the coefficient of the pay: the screen files one day, never a range.
+	if kind.name == R.DESIGN_OVERTIME and getdate(start_at) != getdate(end_at):
+		frappe.throw(_("Designer overtime is filed for one day."))
 	doc = frappe.get_doc(
 		{
 			"doctype": REQUEST,
@@ -290,7 +293,7 @@ def _item_rows(items: list | str | None) -> list[dict]:
 			isinstance(row["item"], str) and type(row["quantity"]) is int for row in rows
 		):
 			raise ValueError
-	except (ValueError, TypeError, KeyError):
+	except (ValueError, TypeError, KeyError, RecursionError):
 		frappe.throw(_("The quantity of an item is between 1 and {0}.").format(design_overtime.MAX_QUANTITY))
 	return [{"item": row["item"], "quantity": row["quantity"]} for row in rows]
 
