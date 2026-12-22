@@ -34,6 +34,15 @@ msgstr "Cần có lý do khi HR cộng thêm công hoặc nhập tổng công."
 msgid "A reason is required to go back to the inputs."
 msgstr "Cần có lý do để quay lại bước đầu vào."
 
+msgid "An employee is required."
+msgstr "Cần chọn nhân viên."
+
+msgid "This month is the Base's total; it is not adjusted here."
+msgstr "Tháng này là tổng công của Base, không chỉnh ở đây."
+
+msgid "A reason is required to lock a month."
+msgstr "Cần có lý do để khoá tháng."
+
 msgid "A reason is required to unlock a month."
 msgstr "Cần có lý do để mở khoá tháng."
 
@@ -106,12 +115,19 @@ msgstr "Loại nghỉ quá ngắn"
 msgid "Locked by {0}."
 msgstr "Đã khoá bởi {0}."
 
+#, python-brace-format
+msgid "Locked by {0}: {1}"
+msgstr "Đã khoá bởi {0}: {1}"
+
 msgid "Locked workdays cannot be deleted."
 msgstr "Không được xoá công đã khoá."
 
 #, python-brace-format
 msgid "Moved to {0} by {1}."
 msgstr "Đã chuyển sang {0} bởi {1}."
+
+msgid "No workday record for this employee and month."
+msgstr "Nhân viên này chưa có bản ghi công của tháng đó."
 
 msgid "No permission to read bank accounts."
 msgstr "Không có quyền xem tài khoản ngân hàng."

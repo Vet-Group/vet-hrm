@@ -30,6 +30,7 @@
   {
    "fieldname": "employee",
    "fieldtype": "Link",
+   "ignore_user_permissions": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Nhân viên",
@@ -130,7 +131,7 @@
    "fieldname": "adjustment_reason",
    "fieldtype": "Small Text",
    "label": "Lý do điều chỉnh",
-   "permlevel": 1
+   "permlevel": 2
   },
   {
    "bold": 1,
@@ -179,7 +180,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-21 15:30:00.000000",
+ "modified": "2026-12-22 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET Monthly Workday",
@@ -216,6 +217,26 @@
    "permlevel": 1,
    "read": 1,
    "role": "HR User"
+  },
+  {
+   "permlevel": 2,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 2,
+   "read": 1,
+   "role": "HR User"
+  },
+  {
+   "read": 1,
+   "role": "VET HR Viewer"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "VET HR Viewer"
   }
  ],
  "row_format": "Dynamic",

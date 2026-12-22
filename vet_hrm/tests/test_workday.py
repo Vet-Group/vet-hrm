@@ -232,10 +232,14 @@ class TestWorkday(IntegrationTestCase):
 
 	def test_only_hr_manager_writes_the_adjustment_fields(self):
 		meta = frappe.get_meta(workday.DOCTYPE)
-		for field in ("manual_extra", "override", "override_total", "adjustment_reason"):
+		for field in ("manual_extra", "override", "override_total"):
 			self.assertEqual(meta.get_field(field).permlevel, 1)
-		writers = {p.role for p in meta.permissions if p.permlevel == 1 and p.write}
-		self.assertEqual(writers, {"HR Manager"})
+		# The reason has a level of its own, so the viewer reads the totals but not HR's free text.
+		self.assertEqual(meta.get_field("adjustment_reason").permlevel, 2)
+		for level in (1, 2):
+			writers = {p.role for p in meta.permissions if p.permlevel == level and p.write}
+			self.assertEqual(writers, {"HR Manager"})
+		self.assertNotIn("VET HR Viewer", {p.role for p in meta.permissions if p.permlevel == 2})
 
 	def test_a_changed_total_clears_the_employee_confirmation(self):
 		workday.recompute(MONTH)
