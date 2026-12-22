@@ -57,6 +57,11 @@ scheduler_events = {
 		"45 12 * * 1-5": ["vet_hrm.notices.remind_afternoon_in"],
 		"30 16 * * 1-5": ["vet_hrm.notices.remind_afternoon_out"],
 		"35 9 25 3 *": ["vet_hrm.notices.remind_leave_payout"],
+		# The monthly cards of the confirmation (41.W1, 41.W2, 41.W8), behind one switch of VET HR Settings.
+		"30 7 1 * *": ["vet_hrm.notices.remind_workday_confirm"],
+		"0 8-12 1 * *": ["vet_hrm.notices.remind_workday_confirm"],  # the retries, until noon
+		"0 9 5 * *": ["vet_hrm.notices.remind_payslip"],
+		"30 9 6 * *": ["vet_hrm.notices.remind_unconfirmed"],
 	},
 }
 # --- workday engine (end) ---
@@ -84,6 +89,7 @@ doc_events = {
 		"validate": [
 			"vet_hrm.patches.payroll_structure.refuse_unverified_payroll",
 			"vet_hrm.payroll.dependants_run.refuse_wrong_dependants",
+			"vet_hrm.guards.refuse_confirmed_slip_change",
 		]
 	},  # payroll structure
 	"Employee Checkin": {

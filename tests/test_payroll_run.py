@@ -248,3 +248,20 @@ def test_the_workbook_keeps_account_numbers_and_holders_as_text():
 	assert account.value.startswith("0")
 	assert (holder.value, holder.data_type) == ("=1+1", "s")
 	assert amount.value == lines[0]["net_pay"]
+
+
+def test_the_workbook_names_the_unconfirmed_employees_on_a_second_sheet_and_only_then():
+	openpyxl = pytest.importorskip("openpyxl")
+	rng = random.Random(10)
+	banks = {"E1": fake.bank(rng, "E1")}
+	rows, _problems = bank_file.rows(slips(rng, "E1"), banks)
+	plain = openpyxl.load_workbook(io.BytesIO(bank_file.workbook_bytes(rows)))
+	assert plain.sheetnames == [bank_file.SHEET]
+	marked = openpyxl.load_workbook(io.BytesIO(bank_file.workbook_bytes(rows, ["E2", "E7"])))
+	assert marked.sheetnames == [bank_file.SHEET, bank_file.UNCONFIRMED_SHEET]
+	assert marked.active.title == bank_file.SHEET  # the bank reads the first sheet, unchanged
+	assert [c.value for row in marked[bank_file.UNCONFIRMED_SHEET].iter_rows() for c in row] == [
+		bank_file.COLUMNS[0],
+		"E2",
+		"E7",
+	]

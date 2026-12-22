@@ -90,6 +90,14 @@ describe('my requests', () => {
     expect(screen.getByRole('link', { name: 'Tạo đơn' }).getAttribute('href')).toBe('/hr/my/requests/new')
   })
 
+  it('shows a dash and the short text, not 0 days, while ERP has no annual leave allocation', () => {
+    vi.mocked(api.useMyRequests).mockReturnValue(answer({ ...data, annual_leave: null }))
+    page(<HrMyRequests />)
+    const line = screen.getByText(/Phép năm còn/)
+    expect(line.textContent).toBe(`Phép năm còn — (${api.LEAVE_NOT_OPENED})`)
+    expect(line.textContent).not.toContain('ngày')
+  })
+
   it('says so when there is none, with the button to file one', () => {
     vi.mocked(api.useMyRequests).mockReturnValue(answer({ ...data, rows: [] }))
     page(<HrMyRequests />)

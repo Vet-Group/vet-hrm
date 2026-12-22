@@ -137,16 +137,23 @@ function ErpSlip({ slip, several }: { slip: ErpPayslip; several: boolean }) {
         <Row label="Tổng thu nhập" value={formatVnd(slip.gross)} />
         <Row label="Tổng khấu trừ" value={formatVnd(slip.deduction)} />
       </dl>
-      <details className="group text-[13.5px]">
-        <summary className={SUMMARY}>
-          <Chevron />
-          Xem từng khoản của phiếu ERP
-        </summary>
-        <Components title="Thu nhập" rows={slip.earnings} />
-        <Components title="Khấu trừ" rows={slip.deductions} />
-        <Components title="Chỉ để xem, không trừ vào lương" rows={slip.memo} />
-      </details>
+      <SlipLines slip={slip} label="Xem từng khoản của phiếu ERP" />
     </div>
+  )
+}
+
+/** Every group of lines of a slip, folded: the earnings, the deductions and the lines shown out of its totals. */
+export function SlipLines({ slip, label = 'Xem từng khoản của phiếu' }: { slip: ErpPayslip; label?: string }) {
+  return (
+    <details className="group text-[13.5px]">
+      <summary className={SUMMARY}>
+        <Chevron />
+        {label}
+      </summary>
+      <Components title="Thu nhập" rows={slip.earnings} />
+      <Components title="Khấu trừ" rows={slip.deductions} />
+      <Components title="Chỉ để xem, không trừ vào lương" rows={slip.memo} />
+    </details>
   )
 }
 
@@ -164,7 +171,7 @@ function Components({ title, rows }: { title: string; rows: ErpPayslip['earnings
   )
 }
 
-function Headline({ label, value }: { label: string; value: number | null }) {
+export function Headline({ label, value }: { label: string; value: number | null }) {
   return (
     <p className="m-0 flex flex-col gap-0.5">
       <span className="text-[12.5px] text-muted">{label}</span>
@@ -173,7 +180,7 @@ function Headline({ label, value }: { label: string; value: number | null }) {
   )
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+export function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-t border-divider py-1.5 first:border-t-0">
       <dt className="min-w-0 text-fg-2 [overflow-wrap:anywhere]">{label}</dt>

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { PageHeader, QueryState, formatNumber } from '@vet/ui'
 import { clockText, parseStamp } from '../../lib/checkin'
-import { HR_PATH, monthLabel, useMyHome } from '../../lib/hr-api'
+import { HR_PATH, LEAVE_NOT_OPENED, monthLabel, useMyHome } from '../../lib/hr-api'
 import type { PortalHome } from '../../types/hr'
 import { CheckinCard } from './checkin-card'
 import { Empty, Panel } from './table'
@@ -64,7 +64,7 @@ function Cards({ home }: { home: PortalHome }) {
       note: `công · ${monthLabel(cards.workdays.month)}`,
       to: { pathname: HR_PATH.myDays, search: `?month=${cards.workdays.month}` },
     },
-    { label: 'Phép năm còn', value: cards.leave_left === null ? '—' : formatNumber(cards.leave_left), note: 'ngày', to: { pathname: HR_PATH.myLeave } },
+    { label: 'Phép năm còn', value: cards.leave_left === null ? '—' : formatNumber(cards.leave_left), note: cards.leave_left === null ? LEAVE_NOT_OPENED : 'ngày', to: { pathname: HR_PATH.myLeave } },
     { label: 'Đơn đang chờ', value: formatNumber(cards.requests_waiting), note: 'đơn', to: { pathname: HR_PATH.myRequests, search: '?status=Pending' } },
     {
       label: 'Phiếu lương',

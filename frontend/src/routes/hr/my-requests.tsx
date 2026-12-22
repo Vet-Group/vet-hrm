@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { Button, PageHeader, QueryState, formatNumber } from '@vet/ui'
-import { HR_PATH, REQUEST_STATUS_LABEL, requestPath, spanText, statusLabel, useMyRequests } from '../../lib/hr-api'
+import { HR_PATH, LEAVE_NOT_OPENED, REQUEST_STATUS_LABEL, requestPath, spanText, statusLabel, useMyRequests } from '../../lib/hr-api'
 import type { MyRequestRow, MyRequests } from '../../types/hr'
 import { Empty, Panel, RequestStatus } from './table'
 
@@ -33,11 +33,16 @@ function MyList({ data, status }: { data: MyRequests; status: string | null }) {
   const rows = data.rows
   return (
     <>
-      {data.annual_leave === null ? null : (
-        <p className="m-0 text-[13.5px] text-fg-2">
-          Phép năm còn <strong className="font-semibold text-fg">{formatNumber(data.annual_leave)} ngày</strong>
-        </p>
-      )}
+      <p className="m-0 text-[13.5px] text-fg-2">
+        Phép năm còn{' '}
+        {data.annual_leave === null ? (
+          <>
+            <strong className="font-semibold text-fg">—</strong> ({LEAVE_NOT_OPENED})
+          </>
+        ) : (
+          <strong className="font-semibold text-fg">{formatNumber(data.annual_leave)} ngày</strong>
+        )}
+      </p>
       {status ? (
         <p className="m-0 flex flex-wrap items-center gap-x-3 text-[13.5px] text-fg-2">
           {`Đang xem: ${statusLabel(REQUEST_STATUS_LABEL, status)} (${rows.length} đơn)`}

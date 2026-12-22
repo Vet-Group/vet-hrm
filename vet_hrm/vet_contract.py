@@ -26,6 +26,7 @@ SAVE_GUARDS = {
 		"validate": (
 			"vet_hrm.patches.payroll_structure.refuse_unverified_payroll",
 			"vet_hrm.payroll.dependants_run.refuse_wrong_dependants",
+			"vet_hrm.guards.refuse_confirmed_slip_change",
 		)
 	},
 	# The rows of a promotion or transfer keep the old and new value of an Employee field at level 0.
