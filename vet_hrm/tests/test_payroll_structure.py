@@ -455,6 +455,15 @@ class TestPayrollStructure(IntegrationTestCase):
 		# The payroll run then sets the slip fields on a draft and saves it: the lines equal the pure rules.
 		pit_withheld = 0
 		for person in people[:DRAFTED]:
+			# The slip carries the number of the dated rows (`dependants_run.refuse_wrong_dependants`): Payroll Entry
+			# made it with none, the rows come now.
+			employee = frappe.get_doc("Employee", person.employee)
+			for n in range(person.dependants):
+				employee.append(
+					"custom_vn_dependant_details",
+					{"full_name": f"Payroll Test Dependant {n}", "registered_from": date(2026, 1, 1)},
+				)
+			employee.save(ignore_permissions=True)
 			slip = frappe.get_doc("Salary Slip", made[person.employee])
 			slip.update(
 				{
@@ -529,11 +538,6 @@ class TestPayrollStructure(IntegrationTestCase):
 				"company": COMPANY,
 				"status": "Active",
 				"custom_vn_dependants": dependants,
-				# The slip carries the number of the dated rows (`dependants_run.refuse_wrong_dependants`).
-				"custom_vn_dependant_details": [
-					{"full_name": f"Payroll Test Dependant {n}", "registered_from": date(2026, 1, 1)}
-					for n in range(dependants)
-				],
 			}
 		).insert(ignore_permissions=True)
 		ssa = fake.assignment(rng)
