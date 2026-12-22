@@ -1034,6 +1034,21 @@ class TestCarriedLeave(ApprovalCase):
 		self.assertEqual((report["created"], report["skipped"]), (3, {"leave_refused": ["recLeaveT54"]}))
 		self.assertEqual(self.ledger(), [-0.5, -0.5, -0.5])
 
+	def test_a_carried_leave_may_be_longer_than_its_type_covers(self):
+		report = self.carry([self.annual("recLeaveT61", "2027-01-25T07:30", "2027-01-29T16:30")])
+		self.assertEqual((report["created"], report["skipped"]), (1, {}))
+		self.assertEqual(self.ledger(), [-5])
+
+	def test_a_carried_range_and_an_afternoon_of_another_date_inside_it_are_not_both_taken(self):
+		afternoon = self.annual(
+			"recLeaveT62", "2027-01-13T13:00", "2027-01-13T16:30", kind=rules.HALF_DAY_LEAVE
+		)
+		afternoon["fields"]["4M_Ca làm việc"] = rules.AFTERNOON
+		# Monday to Saturday: its half day is the Saturday morning, not the Wednesday.
+		week = self.annual("recLeaveT63", "2027-01-11T07:30", "2027-01-16T16:30", kind=rules.OVER_3_DAYS)
+		report = self.carry([afternoon, week])
+		self.assertEqual((report["created"], report["skipped"]), (1, {"leave_refused": ["recLeaveT63"]}))
+
 	def test_a_half_day_of_a_leave_that_began_before_the_month_is_listed_for_hr(self):
 		afternoon = self.annual("recLeaveT13", "2026-12-31T13:30", "2027-01-04T16:30", kind=rules.OVER_3_DAYS)
 		afternoon["fields"]["4M_Ca làm việc"] = rules.AFTERNOON

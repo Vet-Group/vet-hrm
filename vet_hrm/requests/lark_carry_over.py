@@ -14,14 +14,14 @@ its start, no dates) is skipped and listed under `skipped` with its Lark record 
 ERP opens with the closing 2026 leave balance, so the Base deducted none of this leave and ERP deducts it once. A
 carried request of a leave type gets its own Leave Application (from the first day of 2027, same Leave Type, end and
 half day), linked to the carried request as its approval and submitted, so the hrms Leave Ledger deducts it. A
-Saturday is a half workday: a full-day leave takes the first Saturday of its range as the half day of its morning (hrms
-holds one half day per leave, so each further Saturday of a range deducts a whole day). When the Lark dates or type
-change, that Leave Application is cancelled (its ledger entry reverses) and a new one is submitted. The same Lark record
+Saturday is a half workday from 2026-11-01 (a whole one before): a full-day leave takes the first such Saturday of its
+range as the half day of its morning (hrms holds one half day per leave, so each further one deducts a whole day, and
+`leave_ledger` gives half of it back). When the Lark dates or type change, or the leave was made under another day rule, that Leave Application is cancelled (its ledger entry reverses) and a new one is submitted. The same Lark record
 recalled, deleted, rejected or moved wholly before 2027 cancels the Leave Application and the carried request; a carried
 request whose record is not in the dump at all is left as it is and listed under `missing_from_dump`, so a short or
 older dump never cancels leave. A record whose Leave Application hrms refuses is skipped whole: `insufficient_balance`
 for a Leave Type that may not go negative, `leave_refused` for any other refusal (an afternoon half day on a Saturday,
-a half day that falls before 2027, an overlap, a type too short for its days), listed for HR. The carried records that
+a half day that falls before 2027, an overlap), listed for HR. The carried records that
 overlap another Leave Application are listed in `overlaps_native_leave`.
 
 A Lark half-day, short or long leave request whose "use annual leave" cell is No is leave without pay: it is carried

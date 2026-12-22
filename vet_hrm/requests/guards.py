@@ -22,7 +22,7 @@ def work_saturdays(employee: str, leave_type: str, start, end) -> list:
 
 @save_guard
 def saturday_half_day(doc, method=None):
-	"""A Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a
+	"""From 2026-11-01 a Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a
 	whole Saturday alone (hrms would deduct a whole day for it), and a Saturday half day is the morning. hrms deducts
 	a whole day for every other Saturday of a range: name one as the half day to take half of it."""
 	if not (doc.leave_type and doc.from_date and doc.to_date):
@@ -203,12 +203,14 @@ def approved_leave(doc, method=None):
 			"start_at": ["<=", f"{doc.to_date} 23:59:59"],
 			"end_at": [">=", f"{doc.from_date} 00:00:00"],
 		},
-		fields=["name", "request_type", "uses_annual_leave", "session"],
+		fields=["name", "request_type", "uses_annual_leave", "session", "start_at", "end_at"],
 	):
 		if (
 			_is_carried(doc)
 			and doc.half_day
 			and {doc.custom_session, carried.session} == {R.MORNING, R.AFTERNOON}
+			# Both are that one day: a range beside a half day of another date still takes the day twice.
+			and len({getdate(d) for d in (doc.from_date, doc.to_date, carried.start_at, carried.end_at)}) == 1
 		):
 			continue
 		if carried.name != approval and (carried.uses_annual_leave or carried.request_type in leave_kinds):
