@@ -176,6 +176,9 @@ export const useHrEmployees = (status: string, search: string): Query<EmployeeLi
 /** Whether the person works HR's actions (`hr.ops`): file on behalf, post leave, the Desk masters. */
 export const useHrOps = (): boolean => hasFeature(useBoot().data, HR_OPS_FEATURE)
 
+/** Whether the person opens HR's own screens (`hr.page`), the attendance board among them. */
+export const useHrPage = (): boolean => hasFeature(useBoot().data, HR_FEATURE)
+
 /** `status` picks one status on the server, before the limit of the list. */
 export const useMyRequests = (status: string | null = null): Query<MyRequests> =>
   useQuery(REQUEST_METHOD.mine, status ? { status } : undefined)

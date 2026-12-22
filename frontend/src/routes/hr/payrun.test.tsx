@@ -15,6 +15,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
   usePayrollMonths: vi.fn(),
   useHrOps: vi.fn(() => true),
+  useHrPage: vi.fn(() => true),
 }))
 vi.mock('../../lib/payrun', async (original) => ({
   ...(await original<typeof import('../../lib/payrun')>()),
@@ -32,6 +33,7 @@ const phone = (matches: boolean) =>
 
 beforeEach(() => {
   phone(false)
+  vi.mocked(api.useHrPage).mockReturnValue(true)
   run.mockReset()
   run.mockResolvedValue({})
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
@@ -52,6 +54,29 @@ describe('Kỳ lương', () => {
     const blocker = screen.getByText(/Phiếu lương chưa ghi sổ/).closest('details') as HTMLElement
     expect(within(blocker).getByText('2')).toBeTruthy()
     expect(within(blocker).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('links the people without a bank account to the pay sheet, still as a warning that stops no step', () => {
+    const people = [{ id: 'HR-EMP-1', name: 'Người A' }]
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ warnings: [{ code: 'no_bank_account', count: 1, rows: people }] })))
+    page(<HrPayroll />)
+    expect(screen.getByText(/Thiếu tài khoản ngân hàng/).parentElement!.textContent).toContain('1')
+    expect(screen.getByRole('link', { name: 'Xem trong Bảng lương' }).getAttribute('href')).toBe('/hr/pay-sheet?month=2027-01&flag=no_bank')
+    expect(screen.queryByText('Người A')).toBeNull()
+    expect((screen.getByRole('button', { name: 'Ghi sổ phiếu lương' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('links the blocked workdays to the board of the month, and keeps the names for who may not open the board', () => {
+    const people = [{ id: 'HR-EMP-1', name: 'Người A' }]
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ warnings: [{ code: 'workday_blocked', count: 1, rows: people }] })))
+    page(<HrPayroll />)
+    expect(screen.getByRole('link', { name: 'Xem trong Bảng công' }).getAttribute('href')).toBe('/hr/attendance?month=2027-01')
+    expect(screen.queryByText(/Người A/)).toBeNull()
+    cleanup()
+    vi.mocked(api.useHrPage).mockReturnValue(false)
+    page(<HrPayroll />)
+    expect(screen.queryByRole('link', { name: 'Xem trong Bảng công' })).toBeNull()
+    expect(screen.getByText(/Người A/)).toBeTruthy()
   })
 
   it('offers the steps the server allows, and runs one with the month', async () => {
@@ -150,14 +175,14 @@ describe('Bảng lương', () => {
     page(<HrPayrollSheet />)
     const table = screen.getByRole('table', { name: 'Bảng lương' })
     expect(within(table).getByText('Nguyen Van Mau')).toBeTruthy()
-    expect(within(table).getByText('Thiếu ngân hàng')).toBeTruthy()
+    expect(within(table).getByText('Thiếu tài khoản ngân hàng')).toBeTruthy()
     expect(within(table).getByText('Cộng: 2 phiếu')).toBeTruthy()
   })
 
   it('adds up only the slips it lists when a flag filters the table', () => {
     vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row({ flags: ['no_bank'] }), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau' })])))
     page(<HrPayrollSheet />)
-    fireEvent.click(screen.getByRole('button', { name: /Thiếu ngân hàng/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Thiếu tài khoản ngân hàng/ }))
     expect(within(screen.getByRole('table', { name: 'Bảng lương' })).getByText('Cộng: 1 phiếu')).toBeTruthy()
   })
 
@@ -173,7 +198,7 @@ describe('Bảng lương', () => {
     const rows = [row({ flags: ['no_bank'] }), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau', flags: ['no_bank'] }), row({ slip: 'SAL-3', employee: 'HR-EMP-3', employee_name: 'Le Van Mau' })]
     vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(rows)))
     page(<HrPayrollSheet />)
-    const chip = screen.getByRole('button', { name: /Thiếu ngân hàng/ })
+    const chip = screen.getByRole('button', { name: /Thiếu tài khoản ngân hàng/ })
     expect(chip.textContent).toContain('2')
     fireEvent.click(chip)
     const table = screen.getByRole('table', { name: 'Bảng lương' })

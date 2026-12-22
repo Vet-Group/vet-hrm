@@ -841,7 +841,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 
 - "Kỳ lương" (`month_steps`, GET, the pay roles): the eight steps of a month (the existing statuses of
   `VET Payroll Month`, `payroll/stepper.py`), what blocks the open step and what the last step only reported, each as a
-  count with the employees it opens (no amount), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
+  count with the employees it opens (no amount; blocked workdays link to the attendance board for who may open it, and
+  missing bank accounts to "Bảng lương"), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.

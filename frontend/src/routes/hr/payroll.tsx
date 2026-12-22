@@ -19,7 +19,8 @@ import {
   type Query,
   type UiError,
 } from '@vet/ui'
-import { PAYROLL_STATUS_LABEL, monthInText, monthLabel, statusLabel, useHrOps, usePayrollMonths } from '../../lib/hr-api'
+import { ATTENDANCE_PATH } from '../../lib/attendance-api'
+import { PAYROLL_STATUS_LABEL, monthInText, monthLabel, statusLabel, useHrOps, useHrPage, usePayrollMonths } from '../../lib/hr-api'
 import { MILESTONE_LABEL, PAYRUN_METHOD, PAYRUN_PATH, PROBLEM_LABEL, RUN_ACTION, RUN_CONSEQUENCE, newMonthOptions, usePayrunMonth } from '../../lib/payrun'
 import type { PayrunMilestone, PayrunMonth, PayrunProblem, PayrunStep } from '../../types/payrun'
 import { ConfirmDialog } from './confirm-dialog'
@@ -147,7 +148,7 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
           <span className="mt-1 block">Chưa có phiếu nào được lập. Sửa theo lỗi trên rồi bấm “Lập phiếu lương” lại; nếu vẫn lỗi, báo người quản trị.</span>
         </Notice>
       ) : null}
-      <Problems steps={data.steps} warnings={data.warnings} />
+      <Problems month={data.month} steps={data.steps} warnings={data.warnings} />
       {phone ? stepper : actions}
       <Milestones data={data} onSaved={query.reload} />
       {phone ? create : null}
@@ -179,8 +180,28 @@ function Stepper({ steps, lark }: { steps: PayrunStep[]; lark: boolean }) {
   )
 }
 
-/** A problem with its count; opening it lists exactly the rows the count is made of. */
-function Problem({ problem }: { problem: PayrunProblem }) {
+/** A problem with its count: a link where another screen lists the same people, else it opens to the rows it counts. */
+function Problem({ month, problem }: { month: string; problem: PayrunProblem }) {
+  const hrPage = useHrPage()
+  const place =
+    problem.code === 'no_bank_account'
+      ? { to: `${PAYRUN_PATH.sheet}?month=${month}&flag=no_bank`, label: 'Xem trong Bảng lương' }
+      : // The accounting payroll readers may not open the board: they keep the names here.
+        problem.code === 'workday_blocked' && hrPage
+        ? { to: `${ATTENDANCE_PATH}?month=${month}`, label: 'Xem trong Bảng công' }
+        : null
+  if (place)
+    return (
+      <p className="m-0 flex flex-wrap items-center gap-x-3 rounded-control border border-line px-3 py-2 text-[13.5px]">
+        <span>
+          {`${PROBLEM_LABEL[problem.code]}: `}
+          <strong>{formatNumber(problem.count)}</strong>
+        </span>
+        <Link to={place.to} className="inline-flex items-center text-fg mobile:min-h-11">
+          {place.label}
+        </Link>
+      </p>
+    )
   return (
     <details className="rounded-control border border-line px-3 py-2">
       <summary className="cursor-pointer text-[13.5px] mobile:py-3">
@@ -196,7 +217,7 @@ function Problem({ problem }: { problem: PayrunProblem }) {
   )
 }
 
-function Problems({ steps, warnings }: { steps: PayrunStep[]; warnings: PayrunProblem[] }) {
+function Problems({ month, steps, warnings }: { month: string; steps: PayrunStep[]; warnings: PayrunProblem[] }) {
   const blockers = steps.flatMap((step) => step.blockers)
   if (!blockers.length && !warnings.length) return null
   return (
@@ -205,7 +226,7 @@ function Problems({ steps, warnings }: { steps: PayrunStep[]; warnings: PayrunPr
         <section aria-label="Việc chặn bước này" className="flex flex-col gap-2">
           <h2 className="m-0 text-[14px] font-semibold">Chặn bước này</h2>
           {blockers.map((problem) => (
-            <Problem key={problem.code} problem={problem} />
+            <Problem key={problem.code} month={month} problem={problem} />
           ))}
         </section>
       ) : null}
@@ -213,7 +234,7 @@ function Problems({ steps, warnings }: { steps: PayrunStep[]; warnings: PayrunPr
         <section aria-label="Việc bước vừa chạy báo lại" className="flex flex-col gap-2">
           <h2 className="m-0 text-[14px] font-semibold">Bước vừa chạy báo lại</h2>
           {warnings.map((problem) => (
-            <Problem key={problem.code} problem={problem} />
+            <Problem key={problem.code} month={month} problem={problem} />
           ))}
         </section>
       ) : null}
