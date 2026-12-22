@@ -507,6 +507,7 @@ describe('leave to submit', () => {
 describe('the settings', () => {
   it('links each master to its Desk list', () => {
     page(<HrSettings />)
+    expect(screen.getAllByText('Mở trong Desk')).toHaveLength(1)
     expect(screen.getByRole('link', { name: /Loại đơn/ }).getAttribute('href')).toBe('/desk/vet-request-type')
     expect(screen.getByRole('link', { name: /Cài đặt công/ }).getAttribute('href')).toBe('/desk/vet-hr-settings')
   })
