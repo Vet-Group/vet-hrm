@@ -221,7 +221,7 @@ def _carry(record, first, all_states, types, employees, carried, counts, skipped
 		if is_leave and _adjusted(adjusted, values, first):
 			skipped.setdefault("used_days_adjusted", []).append(record["record_id"])
 			return
-		if existing is not None and _same(existing, values) and (not is_leave or _submitted(own_leave)):
+		if existing is not None and _same(existing, values) and (not is_leave or _posted(existing, first)):
 			counts["unchanged"] += 1
 			return
 		if existing is not None:
@@ -250,9 +250,8 @@ def _adjusted(adjusted: list, values: dict, first) -> bool:
 	)
 
 
-def _submit_leave(doc, first) -> None:
-	"""The Leave Application of a carried leave: its days from `first` on, submitted with the carried request as its
-	approval (the submit guard finds it by fingerprint)."""
+def _leave_values(doc, first) -> dict:
+	"""What the Leave Application of a carried leave holds: its days from `first` on."""
 	kind = frappe.get_cached_doc("VET Request Type", doc.request_type)
 	lark_start, end = getdate(doc.start_at), getdate(doc.end_at)
 	start = max(lark_start, first)  # days before the month were deducted in the Base
@@ -264,24 +263,44 @@ def _submit_leave(doc, first) -> None:
 		session, half_date = doc.session, start
 	elif saturdays := work_saturdays(doc.employee, kind.leave_type, start, end):
 		session, half_date = R.MORNING, saturdays[0]  # a Saturday is a half workday
+	return {
+		"employee": doc.employee,
+		"leave_type": kind.leave_type,
+		"custom_request_type": kind.name,
+		"from_date": start,
+		"to_date": end,
+		"half_day": int(bool(half_date)),
+		"half_day_date": half_date,
+		"custom_session": session,
+	}
+
+
+def _submit_leave(doc, first) -> None:
+	"""The Leave Application of a carried leave, submitted with the carried request as its approval (the submit guard
+	finds it by fingerprint)."""
 	leave = frappe.get_doc(
-		{
+		_leave_values(doc, first)
+		| {
 			"doctype": R.LEAVE_APPLICATION,
-			"employee": doc.employee,
 			"company": frappe.db.get_value("Employee", doc.employee, "company"),
-			"leave_type": kind.leave_type,
-			"custom_request_type": kind.name,
-			"from_date": start,
-			"to_date": end,
-			"half_day": int(bool(half_date)),
-			"half_day_date": half_date,
-			"custom_session": session,
 			"status": "Approved",
 			"follow_via_email": 0,
 		}
-	).insert(ignore_permissions=True)
+	)
+	leave.flags[CARRY_FLAG] = _CARRY_TOKEN
+	leave.insert(ignore_permissions=True)
 	_save(doc, {"leave_application": leave.name, "leave_fingerprint": leave_fingerprint(leave)})
 	leave.submit()
+
+
+def _posted(doc, first) -> bool:
+	"""Whether the leave of a carried request is submitted with the days this run would give it: one made under an older
+	rule is made again."""
+	if not _submitted(doc.leave_application):
+		return False
+	wanted = _leave_values(doc, first)
+	made = frappe.db.get_value(R.LEAVE_APPLICATION, doc.leave_application, list(wanted), as_dict=True)
+	return all(str(made[key] or "") == str(value or "") for key, value in wanted.items())
 
 
 def _submitted(leave: str | None) -> bool:

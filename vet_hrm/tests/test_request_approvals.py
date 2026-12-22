@@ -985,6 +985,39 @@ class TestCarriedLeave(ApprovalCase):
 			)
 		self.assertEqual(sorted(self.ledger()), [-5.5, -0.5])
 
+	def test_a_saturday_before_november_2026_is_carried_as_the_whole_workday_it_was(self):
+		records = [
+			self.annual("recLeaveT41", "2026-09-07T07:30", "2026-09-12T16:30", kind=rules.OVER_3_DAYS),
+			self.annual("recLeaveT42", "2026-09-19T07:30", "2026-09-19T16:30"),
+			self.annual("recLeaveT43", "2026-09-26T13:00", "2026-09-26T16:30", kind=rules.HALF_DAY_LEAVE),
+		]
+		records[2]["fields"]["4M_Ca làm việc"] = rules.AFTERNOON
+		report = self.carry(records, since="2026-01")
+		self.assertEqual((report["created"], report["skipped"]), (3, {}))
+		self.assertEqual(sorted(self.ledger()), [-6, -1, -0.5])
+		cong = {row["date"].day: row["cong"] for row in api.month_requests(self.requester, "2026-09")}
+		self.assertEqual((cong[12], cong[19], cong[26]), (1, 1, 0.5))
+
+		# A leave made under another day rule is made again; the next run changes nothing.
+		leave = self.carried("recLeaveT41").leave_application
+		frappe.db.set_value("Leave Application", leave, {"half_day": 1, "half_day_date": "2026-09-12"})
+		again = self.carry(records, since="2026-01")
+		self.assertEqual((again["updated"], again["unchanged"]), (1, 2))
+		self.assertEqual(self.carry(records, since="2026-01")["unchanged"], 3)
+
+	def test_half_days_lark_approved_side_by_side_are_all_carried(self):
+		records = [
+			self.annual("recLeaveT51", "2027-01-25T07:30", "2027-01-25T11:30", kind=rules.HALF_DAY_LEAVE),
+			self.annual("recLeaveT52", "2027-01-25T13:00", "2027-01-25T16:30", kind=rules.HALF_DAY_LEAVE),
+			self.annual("recLeaveT53", "2027-01-26T07:30", "2027-01-26T11:30", kind=rules.HALF_DAY_LEAVE),
+			self.annual("recLeaveT54", "2027-01-26T07:30", "2027-01-26T11:30", kind=rules.HALF_DAY_LEAVE),
+		]
+		for record, session in zip(records, ("MORNING", "AFTERNOON", "MORNING", "MORNING"), strict=True):
+			record["fields"]["4M_Ca làm việc"] = getattr(rules, session)
+		report = self.carry(records)
+		self.assertEqual((report["created"], report["skipped"]), (3, {"leave_refused": ["recLeaveT54"]}))
+		self.assertEqual(self.ledger(), [-0.5, -0.5, -0.5])
+
 	def test_a_half_day_of_a_leave_that_began_before_the_month_is_listed_for_hr(self):
 		afternoon = self.annual("recLeaveT13", "2026-12-31T13:30", "2027-01-04T16:30", kind=rules.OVER_3_DAYS)
 		afternoon["fields"]["4M_Ca làm việc"] = rules.AFTERNOON

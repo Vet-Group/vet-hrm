@@ -9,6 +9,7 @@ from datetime import date, datetime, time, timedelta
 
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map
+from vet_hrm.attendance.calendar import SATURDAY_HALF_FROM
 from vet_hrm.attendance.engine import LATE_EARLY_TYPES
 
 # Statuses of `VET HR Request` and `VET Salary Advance`.
@@ -228,11 +229,12 @@ def days(start: date, end: date) -> list[date]:
 
 def session_cong(session: str | None, cong_per_shift: float | None, day: date) -> float:
 	"""Workday credit of one day of a request: the type's credit of a session, else half a day for a morning or an
-	afternoon and a whole day otherwise; a Saturday is a half day."""
-	if day.weekday() == SATURDAY and session == AFTERNOON:
+	afternoon and a whole day otherwise; a Saturday is a half day from SATURDAY_HALF_FROM and a whole one before."""
+	half_saturday = day.weekday() == SATURDAY and day >= SATURDAY_HALF_FROM
+	if half_saturday and session == AFTERNOON:
 		return 0.0
 	credit = cong_per_shift or (HALF if session in (MORNING, AFTERNOON) else 1.0)
-	return min(credit, HALF) if day.weekday() == SATURDAY else credit
+	return min(credit, HALF) if half_saturday else credit
 
 
 def earns_cong(request_type: str, counts_as_workday: bool, uses_annual_leave: bool) -> bool:
@@ -289,8 +291,13 @@ def day_type(day: date, holidays: set[date]) -> str:
 
 
 def saturdays(start: date, end: date, holidays=()) -> list[date]:
-	"""The Saturdays of a leave range that are working days (a Saturday is a half workday: only its morning)."""
-	return [d for d in days(start, end) if d.weekday() == SATURDAY and d not in holidays]
+	"""The Saturdays of a leave range that are half workdays (only the morning): none before SATURDAY_HALF_FROM, when a
+	Saturday was a whole one."""
+	return [
+		d
+		for d in days(start, end)
+		if d.weekday() == SATURDAY and d >= SATURDAY_HALF_FROM and d not in holidays
+	]
 
 
 # ---------------------------------------------------------------- Lark requests of table 37

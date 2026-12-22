@@ -176,6 +176,13 @@ def test_table_37_carries_no_money_or_reason_field():
 	assert set(F.ALLOW[F.REQUESTS]).isdisjoint(F.EXCLUDED[F.REQUESTS])
 
 
+def test_a_saturday_is_a_whole_workday_before_november_2026():
+	last_whole, first_half = D(2026, 10, 31), D(2026, 11, 7)
+	assert [R.session_cong(s, None, last_whole) for s in (R.FULL_DAY, R.MORNING, R.AFTERNOON)] == [1, 0.5, 0.5]
+	assert [R.session_cong(s, None, first_half) for s in (R.FULL_DAY, R.MORNING, R.AFTERNOON)] == [0.5, 0.5, 0]
+	assert R.saturdays(D(2026, 10, 24), first_half) == [first_half]
+
+
 def test_a_saturday_afternoon_earns_no_credit():
 	saturday = D(2027, 1, 2)
 	assert R.session_cong(R.AFTERNOON, None, saturday) == 0.0
