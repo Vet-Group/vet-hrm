@@ -16,7 +16,7 @@ assignments. `run` makes the structures (`make_structures`) and, per active empl
 A dry run (the default) only counts. An apply needs `apply` equal to the whole number 1, `confirm` equal to the site
 name, the site config of the pay import set to 1, the access inventory of the day and the company in the payroll scope.
 It is one transaction: a failed write rolls all of it back and is reported by its class and employee only. Just before a
-write the "slip since" decision is made again, so a slip made meanwhile keeps its assignment. A second run changes
+cancel the "slip since" decision is made again with a locking read, so a slip made meanwhile keeps its assignment. A second run changes
 nothing. The report holds counts and employee ids, never an amount.
 """
 
@@ -120,9 +120,9 @@ def _run(company: str, start, apply: bool, confirm: str | None, region: int) -> 
 
 
 def _write(company: str, start, region: int, plan: list[tuple]) -> list[tuple]:
-	"""Make the structures and the assignments of `plan` in one transaction, all or nothing; returns the plan with the rows a new slip holds back
-	marked `slip_since_start`. A failure
-	is reported by its class, DocType and employee only (a message can quote a value, and `from None` drops it)."""
+	"""Make the structures and the assignments of `plan` in one transaction, all or nothing; returns the plan with the
+	rows a new slip holds back marked `slip_since_start`. A failure is reported by its class, DocType and employee only
+	(a message can quote a value, and `from None` drops it)."""
 	frappe.db.savepoint(SAVEPOINT)
 	where = ("Salary Structure", None)
 	written = []
@@ -133,7 +133,7 @@ def _write(company: str, start, region: int, plan: list[tuple]) -> list[tuple]:
 			action, employee, old, source, structure = step
 			where = (SSA, employee)
 			# A slip made since the plan was read keeps its assignment: decided again right before the write.
-			if action in WRITES and old and lark_pay_import._slip_since(employee, old.from_date):
+			if action in WRITES and old and _slip_locked(employee, old.from_date):
 				step = ("slip_since_start", employee, None, None, None)
 			elif action in WRITES:
 				key = old[KEY] if action == "repointed" else f"{CARRY_PREFIX}{start}:{employee}"
@@ -150,10 +150,26 @@ def _write(company: str, start, region: int, plan: list[tuple]) -> list[tuple]:
 			written.append(step)
 		lark_import._commit()  # inside the lock, as the imports commit
 	except Exception as error:
-		frappe.db.rollback(save_point=SAVEPOINT)
+		try:
+			frappe.db.rollback(save_point=SAVEPOINT)
+		except Exception:  # the database ended the transaction itself (a deadlock): nothing is left to keep
+			frappe.db.rollback()
 		frappe.local.message_log = []
 		raise safe_error(error, *where) from None
 	return written
+
+
+def _slip_locked(employee: str, from_date) -> bool:
+	"""`lark_pay_import._slip_since` as a locking read: a plain read of a transaction sees the snapshot of its first read, so
+	it would never find a slip another session committed since the plan was made."""
+	return bool(
+		frappe.db.get_value(
+			"Salary Slip",
+			{"employee": employee, "docstatus": ["<", 2], "start_date": [">=", from_date]},
+			"name",
+			for_update=True,
+		)
+	)
 
 
 def _centers(name: str) -> list[dict]:
@@ -248,7 +264,7 @@ def _cancel(old) -> None:
 		frappe.db.set_value(SSA, old.name, KEY, None, update_modified=False)
 		doc.add_comment(
 			"Info",
-			f"Lark key {old[KEY]} cleared by the period rollover: it moved to the assignment made in its place.",
+			f"Key {old[KEY]} cleared by the period rollover: it moved to the assignment made in its place.",
 		)
 
 

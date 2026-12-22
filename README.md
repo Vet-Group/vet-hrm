@@ -356,6 +356,9 @@ holds counts and employee ids, never an amount. An apply is one transaction: a f
 reported by its class and employee only. A cancelled assignment that gave its Lark key away carries a comment saying so.
 A second apply changes nothing.
 
+The site config flag must be the number 1 (`bench --site <site> set-config -p vet_hrm_pay_import_allowed 1`; without `-p`
+it is the string "1" and the rollover refuses it).
+
 ```
 bench --site <site> execute vet_hrm.period_rollover.run --kwargs '{"company": "<company>", "period_start": "2027-02-01"}'
 bench --site <site> execute vet_hrm.period_rollover.run --kwargs '{"company": "<company>", "period_start": "2027-02-01", "apply": 1, "confirm": "<site>"}'

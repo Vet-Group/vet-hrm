@@ -1,7 +1,6 @@
 """Rolling payroll to a later verified rule period (`period_rollover`) on a made-up company and made-up people, and the
 guard that refuses a slip computed on another period's structure."""
 
-import collections
 import json
 import random
 from datetime import date
@@ -268,7 +267,7 @@ class TestPeriodRollover(IntegrationTestCase):
 			{"reference_doctype": SSA, "reference_name": cancelled.name, "comment_type": "Info"},
 			pluck="content",
 		)
-		self.assertIn("Lark key test:rollover:row cleared", comment)
+		self.assertIn("Key test:rollover:row cleared", comment)
 		again = self._roll(apply=1, confirm=frappe.local.site)
 		self.assertEqual((again["carried_over"], again["repointed"]), (0, 0))
 
@@ -288,14 +287,11 @@ class TestPeriodRollover(IntegrationTestCase):
 		january = self._rows(refreshed.employee, docstatus=1)[0]
 		frappe.db.set_value(SSA, january.name, "base", january.base + 1000)
 		repointed = self._person(rows=((date(2027, 2, 15), "test:rollover:late"),))
-		seen = collections.Counter()
-
-		def late(employee, from_date):
-			"""No slip when the plan is made, one by the time of the write."""
-			seen[employee] += 1
-			return employee in (repointed.employee, refreshed.employee) and seen[employee] > 1
-
-		with patch.object(lark_pay_import, "_slip_since", late):
+		held = {
+			repointed.employee,
+			refreshed.employee,
+		}  # no slip when the plan is made, one by the time of the write
+		with patch.object(period_rollover, "_slip_locked", lambda employee, from_date: employee in held):
 			report = self._roll(apply=1, confirm=frappe.local.site)
 		for person in (repointed, refreshed):
 			self.assertIn(person.employee, report["skipped"]["slip_since_start"])
@@ -319,6 +315,9 @@ class TestPeriodRollover(IntegrationTestCase):
 		message = str(raised.exception)
 		self.assertEqual(message, f"ValueError on {SSA} {made[1]}")
 		self.assertIsNone(raised.exception.__cause__)
+		self.assertTrue(
+			raised.exception.__suppress_context__
+		)  # `from None`: the traceback does not print the original
 		self.assertEqual(frappe.local.message_log, [])
 		self.assertEqual(frappe.db.count(SSA), before)  # what the first write made went with it
 		self.assertEqual(self._roll()["carried_over"], self.baseline["carried_over"] + 2)
