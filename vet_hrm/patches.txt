@@ -68,3 +68,6 @@ vet_hrm.patches.design_overtime_setup
 # --- dependants from dated rows (begin) ---
 vet_hrm.patches.dependants_setup
 # --- dependants from dated rows (end) ---
+# --- designer overtime prices apart (begin) ---
+vet_hrm.patches.designer_ot_prices_split
+# --- designer overtime prices apart (end) ---

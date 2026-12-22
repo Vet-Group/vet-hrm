@@ -236,6 +236,8 @@ RESTRICTED_HISTORY = {
 	# month report, which lists the employees whose net pay is negative or whose bank account is missing.
 	"VET Salary Advance": ("amount",),
 	"VET Designer OT Price": ("unit_price",),
+	# The price column of the item list, retired: its older Version rows still hold a price (`patches.designer_ot_prices_split`).
+	"VET Designer OT Rate": ("unit_price",),
 	"VET Lark Payslip Line": ("value",),
 	"VET Payroll Rehearsal Line": ("lark_value", "erp_value", "difference"),
 	"VET Payroll Month": ("report",),
