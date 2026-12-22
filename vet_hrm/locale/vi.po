@@ -53,6 +53,9 @@ msgstr "Một đơn kéo dài tối đa {0} ngày."
 msgid "A request type filed as a Leave Application needs its Leave Type."
 msgstr "Loại đơn từ nộp bằng Leave Application cần có Leave Type."
 
+msgid "A slip needs its employee and its start date."
+msgstr "Phiếu lương cần có nhân viên và ngày bắt đầu."
+
 msgid "Approval chain at submission"
 msgstr "Luồng phê duyệt lúc gửi"
 
@@ -73,6 +76,9 @@ msgstr "Hãy huỷ bản ghi thay vì xoá."
 
 msgid "Cancel the submitted Leave Application before cancelling its approval."
 msgstr "Hãy huỷ Leave Application đã gửi trước khi huỷ phê duyệt."
+
+msgid "Disable the item instead of deleting it."
+msgstr "Hãy ngừng dùng hạng mục thay vì xóa."
 
 msgid "Choose a request type before saving leave."
 msgstr "Hãy chọn loại đơn từ trước khi lưu đơn nghỉ phép."
@@ -382,3 +388,10 @@ msgstr "Cho biết công ty của tháng này."
 msgid "The milestone dates follow the order: workday notice, payslip notice, cut-off, pay date."
 msgstr "Các ngày mốc theo thứ tự: gửi phiếu công, gửi phiếu lương, chốt, trả lương."
 
+
+msgid "The dependants of a slip cannot change in the call that submits it: save the slip first."
+msgstr "Số người phụ thuộc của phiếu lương không đổi được trong lần gửi phiếu: hãy lưu phiếu trước."
+
+#, python-brace-format
+msgid "The quantity of an item is between 1 and {0}."
+msgstr "Số lượng của một hạng mục từ 1 đến {0}."

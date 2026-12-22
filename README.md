@@ -180,7 +180,7 @@ A slip is taxed on the dependants of its own month: `payroll.dependants.count` c
 (table `custom_vn_dependant_details` of the Employee) from the month of `registered_from` to the month of `registered_to`
 (no end: still counted; no start: counted in no month), and the run writes it to the slip's `custom_vn_dependants`
 (read before the Employee's value by the formulas). A draft slip of an employee who has dated rows must carry that
-number (a save guard of `dependants_run` refuses a slip made by hand with another, naming the number it needs); the 2026
+number (a save guard of `dependants_run` refuses a slip made by hand, or one being submitted, with another, naming the number it needs: 0 for an employee without rows; the number cannot change in the call that submits); the 2026
 parallel run and the rehearsal read the rows too. `Employee.custom_vn_dependants` is read only: the Base's count, kept
 for `payroll.dependants_run.convert`, which gives each employee employed since the start month (2026-01 unless
 `month` is passed, written YYYY-MM) a row per counted dependant registered from that month (HR types the name and the
@@ -245,7 +245,9 @@ plan; the requirements above are not. Automatic mid-month splitting is below.
   over the 14-day rule in both directions; Version history keeps the changes.
 - Designer overtime is a request type of its own (leader, then HR, the common approval engine;
   not overtime by the hour). The requester lists items and quantities (`VET Designer OT Item`). The unit prices live in
-  `VET Designer OT Rate` and are readable by HR only (field level 8, kept out of history); every employee can pick an
+  `VET Designer OT Price` (one row per item), a DocType that HR roles alone read (HR Manager writes; field level 8, kept
+  out of history; nobody deletes a row, and no copy goes to Deleted Document). The item list `VET Designer OT Rate` holds no
+  price and every employee can pick an item; an item is disabled there, never deleted. A request lists at most 1000 of one
   item. At `prepare_inputs` the run pays each approved request as items times the current unit price times 1, 2 or 3
   (a weekday, a weekly rest day, a public holiday by the day the request starts), summed over the month and rounded
   once, into the taxable `TCTK` earning, which never enters the insurance salary. An item with no unit price is

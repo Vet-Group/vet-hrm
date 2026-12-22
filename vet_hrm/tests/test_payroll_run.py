@@ -46,7 +46,7 @@ TC, TCVG, TU = "Tang ca", "Tang ca vuot gioi han", "Tam ung luong"
 OLD_SALARY, OLD_LUNCH, DESIGN = "Luong theo cong LS cu", "Phu cap an trua LS cu", "Tang ca thiet ke"
 SUNDAY_TRIP = "Cong tac chu nhat"
 JOB = "vet_hrm.payroll.run.draft_slips_job"
-RATE = "VET Designer OT Rate"
+RATE, PRICE = "VET Designer OT Rate", "VET Designer OT Price"
 _enqueue = frappe.enqueue
 
 
@@ -364,20 +364,64 @@ class TestPayrollRun(IntegrationTestCase):
 		employee.append("custom_vn_dependant_details", {"full_name": "Run Test C", "registered_from": START})
 		employee.save(ignore_permissions=True)
 		slip = frappe._dict(
-			docstatus=0, employee=employee.name, start_date=START, company=COMPANY, custom_vn_dependants=0
+			docstatus=0,
+			employee=employee.name,
+			start_date=START,
+			company=COMPANY,
+			custom_vn_dependants=0,
+			get_doc_before_save=lambda: None,
 		)
 		with self.assertRaises(frappe.ValidationError) as caught:
 			dependants_run.refuse_wrong_dependants(slip)
 		self.assertIn("must be 1", str(caught.exception))
 		slip.custom_vn_dependants = 1
 		dependants_run.refuse_wrong_dependants(slip)
-		# An employee without rows is not checked, and neither is a slip already submitted.
-		dependants_run.refuse_wrong_dependants(
-			frappe._dict({**slip, "employee": self.part_time.employee, "custom_vn_dependants": 9})
+
+	def test_an_employee_without_rows_needs_no_dependants_and_a_slip_without_a_start_is_refused(self):
+		slip = frappe._dict(
+			docstatus=0,
+			employee=self.part_time.employee,
+			start_date=START,
+			company=COMPANY,
+			custom_vn_dependants=9,
+			get_doc_before_save=lambda: None,
 		)
-		dependants_run.refuse_wrong_dependants(
-			frappe._dict({**slip, "docstatus": 1, "custom_vn_dependants": 9})
+		with self.assertRaises(frappe.ValidationError) as caught:
+			dependants_run.refuse_wrong_dependants(slip)
+		self.assertIn("must be 0", str(caught.exception))
+		slip.custom_vn_dependants = 0
+		dependants_run.refuse_wrong_dependants(slip)
+		for missing in ("employee", "start_date"):
+			with self.assertRaises(frappe.ValidationError):
+				dependants_run.refuse_wrong_dependants(frappe._dict({**slip, missing: None}))
+
+	def test_a_slip_is_checked_as_it_is_submitted_and_its_number_does_not_change_in_that_call(self):
+		employee = frappe.get_doc("Employee", self.official.employee)
+		employee.append("custom_vn_dependant_details", {"full_name": "Run Test D", "registered_from": START})
+		employee.save(ignore_permissions=True)
+		draft = frappe._dict(custom_vn_dependants=1)
+		submitting = frappe._dict(
+			docstatus=1,
+			employee=employee.name,
+			start_date=START,
+			company=COMPANY,
+			custom_vn_dependants=1,
+			get_doc_before_save=lambda: draft,
 		)
+		dependants_run.refuse_wrong_dependants(submitting)
+		# The wrong number at submit, even when the stored draft already carried it.
+		submitting.custom_vn_dependants = 9
+		draft.custom_vn_dependants = 9
+		with self.assertRaises(frappe.ValidationError) as caught:
+			dependants_run.refuse_wrong_dependants(submitting)
+		self.assertIn("must be 1", str(caught.exception))
+		# The right number, but changed in the call that submits.
+		submitting.custom_vn_dependants = 1
+		with self.assertRaises(frappe.ValidationError) as caught:
+			dependants_run.refuse_wrong_dependants(submitting)
+		self.assertIn("cannot change", str(caught.exception))
+		# A cancelled slip is not saved through `validate`.
+		dependants_run.refuse_wrong_dependants(frappe._dict({**submitting, "docstatus": 2}))
 
 	def test_the_conversion_turns_the_base_count_into_rows_once(self):
 		employee = frappe.get_doc("Employee", self.part_time.employee)
@@ -582,15 +626,19 @@ class TestPayrollRun(IntegrationTestCase):
 
 	def _design_item(self, name: str, price: int | None) -> None:
 		if frappe.db.exists(RATE, name):
-			frappe.db.set_value(RATE, name, {"unit_price": price or 0, "disabled": 0})
+			frappe.db.set_value(RATE, name, "disabled", 0)
 		else:
-			frappe.get_doc({"doctype": RATE, "item": name, "unit_price": price or 0}).insert(
+			frappe.get_doc({"doctype": RATE, "item": name}).insert(ignore_permissions=True)
+		if frappe.db.exists(PRICE, name):
+			frappe.db.set_value(PRICE, name, "unit_price", price or 0)
+		else:
+			frappe.get_doc({"doctype": PRICE, "item": name, "unit_price": price or 0}).insert(
 				ignore_permissions=True
 			)
 
 	def test_approved_designer_overtime_is_paid_as_the_taxable_bonus_line(self):
 		self._design_item("VET HRM Run Test Item A", fake.amount(self.rng))
-		prices = {row.name: row.unit_price for row in frappe.get_all(RATE, fields=["name", "unit_price"])}
+		prices = {row.item: row.unit_price for row in frappe.get_all(PRICE, fields=["item", "unit_price"])}
 		asked = [("NT", [("VET HRM Run Test Item A", 3)]), ("CN", [("VET HRM Run Test Item A", 1)])]
 		self.design = [
 			{

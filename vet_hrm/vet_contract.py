@@ -235,10 +235,14 @@ RESTRICTED_HISTORY = {
 	# vet_hrm's own pay records: advances, imported Lark payslip lines, the lines of the payroll rehearsal, and the payroll
 	# month report, which lists the employees whose net pay is negative or whose bank account is missing.
 	"VET Salary Advance": ("amount",),
+	"VET Designer OT Price": ("unit_price",),
+	# The price column of the item list, retired: its older Version rows still hold a price (`patches.designer_ot_prices_split`).
 	"VET Designer OT Rate": ("unit_price",),
 	"VET Lark Payslip Line": ("value",),
 	"VET Payroll Rehearsal Line": ("lark_value", "erp_value", "difference"),
 	"VET Payroll Month": ("report",),
+	# The free-text reason HR gives for forcing a month's insurance on or off (a child table of VET Payroll Month).
+	"VET Insurance Override": ("reason",),
 }
 
 # The Workspace bell (`notices.notify_record` from `requests.approval.bell`): the feature that hears of a request or an

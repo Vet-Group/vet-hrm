@@ -56,18 +56,25 @@ def slip_counts(employees: list[str], month: str) -> dict[str, int]:
 
 @save_guard
 def refuse_wrong_dependants(doc, method=None):
-	"""A draft slip of a payroll company whose employee has dated dependant rows carries the number those rows give for the
-	month it starts in. The run sets it; a slip made by hand is refused with the number it needs. An employee without
-	rows (the command not run yet) is not checked: the guard only reads, it cannot set the field."""
-	if cint(doc.get("docstatus")) or not (doc.get("employee") and doc.get("start_date")):
+	"""A slip of a payroll company, saved as a draft or being submitted (a submit runs `validate` too), carries the number
+	the dated dependant rows of its employee give for the month it starts in: 0 for an employee without rows. The run sets
+	it; a slip made by hand is refused with the number it needs. The number is never changed in the call that submits the
+	slip: it is saved, and so checked, as a draft first."""
+	if cint(doc.get("docstatus")) > 1 or doc.get("company") not in covered_companies():
 		return
-	if doc.get("company") not in covered_companies():
-		return
-	rows = _rows([doc.employee])[doc.employee]
-	if not rows:
-		return
+	if not (doc.get("employee") and doc.get("start_date")):
+		frappe.throw(_("A slip needs its employee and its start date."))
+	before = doc.get_doc_before_save()
+	if (
+		cint(doc.get("docstatus"))
+		and before is not None
+		and cint(before.get("custom_vn_dependants")) != cint(doc.get("custom_vn_dependants"))
+	):
+		frappe.throw(
+			_("The dependants of a slip cannot change in the call that submits it: save the slip first.")
+		)
 	month = calendar.month_of(getdate(doc.start_date))
-	needed = dependants.count(rows, month)
+	needed = dependants.count(_rows([doc.employee])[doc.employee], month)
 	if cint(doc.get("custom_vn_dependants")) != needed:
 		frappe.throw(
 			_("The dependants of this slip must be {0}, the number of the dated rows for {1}.").format(

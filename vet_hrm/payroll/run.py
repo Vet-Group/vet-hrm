@@ -45,7 +45,7 @@ STRUCTURE_PREFIXES = tuple(f"{label} " for label, _deductions in vn_payroll.STRU
 BANK_DOCTYPE = "VET Employee Bank"
 BANK_FIELDS = {"bank": "bank", "account": "bank_account_no", "holder": "account_holder"}
 # The unit prices of designer overtime: read here only (level 8), never by the request or its approvers.
-RATE = "VET Designer OT Rate"
+PRICE = "VET Designer OT Price"
 
 
 # ---------------------------------------------------------------- shared
@@ -374,7 +374,7 @@ def _design_overtime(month: str, by_employee: dict, add) -> dict[str, list[str]]
 		requests.setdefault(request["employee"], []).append((request["day_type"], request["items"]))
 	if not requests:
 		return {}
-	prices = {row.name: row.unit_price for row in frappe.get_all(RATE, fields=["name", "unit_price"])}
+	prices = {row.item: row.unit_price for row in frappe.get_all(PRICE, fields=["item", "unit_price"])}
 	without_slip, without_price = [], []
 	for employee, asked in sorted(requests.items()):
 		if employee not in by_employee:
