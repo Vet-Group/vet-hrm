@@ -356,14 +356,14 @@ def history(dump: dict) -> tuple[dict[str, list[dict]], dict[str, str]]:
 def _kept(rows: list[dict], column: str) -> str | None:
 	"""`column` of the latest of `rows` (oldest first). HR leaves the title and the branch empty on a row that only changes
 	the pay: the last one written still holds then, unless a later row names another department."""
-	department = None
-	for row in reversed(rows):
-		if department and row.get("department") and row["department"] != department:
-			return None
-		if row.get(column):
-			return row[column]
-		department = department or row.get("department")
-	return None
+	value = department = None
+	for row in rows:
+		named = row.get("department")
+		if named and department and named != department:
+			value = None
+		department = named or department
+		value = row.get(column) or value
+	return value
 
 
 def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = None) -> tuple[dict, list[str]]:

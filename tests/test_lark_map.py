@@ -672,6 +672,10 @@ def test_a_pay_row_without_a_title_keeps_the_last_one_until_the_department_chang
 	assert current(hired, row("2026-10-01", department="A", designation="Lead")) == ("Lead", "B1", "Staff")
 	assert current(hired, row("2026-10-01", department="C")) == (None, None, None)
 	assert current(hired, row("2026-07-01", department="C"), row("2026-10-01")) == (None, None, None)
+	back = row("2026-08-01", department="A")
+	assert current(hired, row("2026-07-01", department="C"), back) == (None, None, None)
+	untitled, titled = row("2025-01-01", department="A"), row("2026-01-01", designation="Tester")
+	assert current(untitled, titled, row("2026-10-01", department="C")) == (None, None, None)
 	assert current(hired, row("2027-01-01", department="C")) == ("Tester", "B1", "Staff")  # not in force yet
 
 
