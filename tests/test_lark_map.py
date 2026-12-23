@@ -659,7 +659,7 @@ def test_future_history_does_not_set_current_position_or_confirmation():
 
 def test_a_pay_row_without_a_title_keeps_the_last_one_until_the_department_changes():
 	def row(on: str, **cells) -> dict:
-		return {"date": date.fromisoformat(on), **cells}
+		return {"date": date.fromisoformat(on), "signed": None, **cells}
 
 	def current(*rows) -> tuple:
 		record = {"record_id": "recMadeUp", "fields": {}}
