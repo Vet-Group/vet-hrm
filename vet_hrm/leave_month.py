@@ -8,7 +8,8 @@ every month elapsed since the official contract, the contract month only when 14
 month once it has 14 workdays, nobody earning after the relieving day). The run creates the allocation of an employee who
 has none (nothing carried, or just made official) and sets the days of one the opening or an earlier run made: the
 opening's allocations share its description, so its carried days stay the opening's and the days new here are this
-run's. An allocation of anyone else (HR's) is left alone and listed. A second run changes nothing; a dry-run
+run's. An allocation of anyone else (HR's) is left alone and listed. An employee HR marked as having no annual leave
+(`custom_no_annual_leave`) gets none and is listed; an allocation already made stays as it is. A second run changes nothing; a dry-run
 (`apply` 0) only counts. The report holds counts and Employee ids, never a day count of a person.
 
 The daily job (`nightly`) queues one run a day on the queue of `infra/worker-queues.json`, deduplicated by day; it reads
@@ -39,6 +40,7 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 		"unchanged": [],
 		"allocation_of_hr": [],
 		"not_official": [],
+		"no_annual_leave": [],
 		"errors": [],
 	}
 	if today < lark_map.CUTOVER:
@@ -61,11 +63,22 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 	of_hr = {employee for employee, rows in held.items() if len(rows) > 1}
 	for e in frappe.get_all(
 		"Employee",
-		fields=["name", "company", "status", "date_of_joining", "final_confirmation_date", "relieving_date"],
+		fields=[
+			"name",
+			"company",
+			"status",
+			"date_of_joining",
+			"final_confirmation_date",
+			"relieving_date",
+			"custom_no_annual_leave",
+		],
 		filters={"status": ["in", ["Active", "Left"]]},
 	):
 		relieved = getdate(e.relieving_date) if e.relieving_date else None
 		if e.status == "Left" and not (relieved and relieved >= getdate(start)):
+			continue
+		if e.custom_no_annual_leave:
+			counts["no_annual_leave"].append(e.name)
 			continue
 		if not e.final_confirmation_date:
 			counts["not_official"].append(e.name)

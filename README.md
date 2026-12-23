@@ -689,6 +689,9 @@ and lists, per size class of the gap, the Employee ids whose ERP and Base closin
 have no Base balance or no ERP allocation and counts of equal, higher and lower; no day count, no name.
 The report lists Employee ids and Lark record ids only: negative balances zeroed, employees without a row of the year
 before, `nothing_to_open`, HR's own allocations of the year (left alone), and errors by type.
+An employee whose record has the "no annual leave" box ticked (`custom_no_annual_leave`, set by HR) gets nothing from the
+opening or from the monthly accrual (`leave_month`); both list the Employee id under `no_annual_leave`. Ticking it does
+not change an allocation already made.
 
 ## Check-in and location data
 

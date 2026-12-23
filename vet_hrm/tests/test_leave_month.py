@@ -126,6 +126,23 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.assertIn(self.by_hr, report["allocation_of_hr"])
 		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
 
+	def test_an_employee_without_annual_leave_gets_none_until_the_box_is_cleared(self):
+		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 1)
+		report = self.run_month()
+		self.assertIn(self.long_official, report["no_annual_leave"])
+		self.assertNotIn(self.long_official, report["create"])
+		self.assertIsNone(self.allocation(self.long_official))
+		self.assertIsNotNone(self.allocation(self.new_official))  # the others still get theirs
+		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 0)
+		self.assertIn(self.long_official, self.run_month()["create"])
+
+	def test_ticking_the_box_later_leaves_the_days_already_given(self):
+		self.run_month(as_of="2027-02-10")
+		before = flt(self.allocation(self.long_official).new_leaves_allocated)
+		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 1)
+		self.run_month()
+		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), before)
+
 	def test_a_leaver_earns_to_the_month_of_the_relieving_day_and_not_after(self):
 		# Relieved on 2027-02-20 with 14 workdays in February: January and February.
 		self.run_month(as_of="2027-06-01")

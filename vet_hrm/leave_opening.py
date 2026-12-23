@@ -82,7 +82,9 @@ def run(
 		raise frappe.ValidationError("Leave opening refused: " + "; ".join(problems))
 
 	employees = frappe.get_all(
-		"Employee", filters={"status": "Active"}, fields=["name", "date_of_joining", "company", KEY]
+		"Employee",
+		filters={"status": "Active"},
+		fields=["name", "date_of_joining", "company", "custom_no_annual_leave", KEY],
 	)
 	if source == ERP:
 		lark_of = {e.name: e.name for e in employees}  # the plan looks a row up by this id
@@ -100,6 +102,7 @@ def run(
 				"lark_id": lark_of[e.name],
 			}
 			for e in employees
+			if not e.custom_no_annual_leave
 		],
 		rows_of,
 		add_back,
@@ -111,6 +114,8 @@ def run(
 	expired = _expired_carry(list(ours.values()))
 	until = L.carry_until(year)
 	skipped = {reason: list(ids) for reason, ids in plan["skipped"].items()}
+	if exempt := [e.name for e in employees if e.custom_no_annual_leave]:
+		skipped["no_annual_leave"] = exempt
 	create, update, unchanged = [], [], []
 	for row in plan["open"]:
 		employee = row["employee"]

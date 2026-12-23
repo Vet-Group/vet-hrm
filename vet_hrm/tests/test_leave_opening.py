@@ -141,6 +141,18 @@ class TestLeaveOpening(IntegrationTestCase):
 			if name not in employee:
 				self.assertNotIn(name, text)
 
+	def test_an_employee_without_annual_leave_is_not_opened(self):
+		frappe.db.set_value(
+			"Employee", {"name": ["in", [self.senior, self.negative]]}, "custom_no_annual_leave", 1
+		)
+		report = self.run_opening(self.dump(), apply=True)
+		for employee in (self.senior, self.negative):
+			self.assertIn(employee, report["skipped"]["no_annual_leave"])
+			self.assertIsNone(self.allocation(employee))
+			self.assertNotIn(employee, leave_ledger.negative_employees(YEAR))
+		self.assertNotIn("recOpenLvSenior", report["lark_rows_not_opened"])
+		self.assertIsNotNone(self.allocation(self.veteran))
+
 	def test_an_apply_needs_the_site_name(self):
 		with self.assertRaises(frappe.ValidationError):
 			leave_opening.run(year=YEAR, dump_dir=self.dump(), apply=1, confirm="another-site")
