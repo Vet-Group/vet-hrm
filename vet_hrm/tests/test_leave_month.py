@@ -7,6 +7,7 @@ from frappe.utils import flt
 
 from vet_hrm import leave_month, leave_opening
 from vet_hrm.requests import leave_types as masters
+from vet_hrm.requests.guards import refuse_annual_leave
 from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.tests import fake_requests as fake
 
@@ -144,6 +145,18 @@ class TestLeaveMonth(IntegrationTestCase):
 		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 0)
 		self.made(self.by_hr, 9, "HR's own")
 		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
+
+	def test_every_day_from_2027_needs_an_allocation_when_the_box_is_ticked(self):
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+		refuse_annual_leave(self.by_hr, "2026-12-28", "2026-12-31")  # 2026 follows Lark
+		with self.assertRaises(frappe.ValidationError):
+			refuse_annual_leave(self.by_hr, "2026-12-30", "2027-01-05")
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 0)
+		self.made(self.by_hr, 9, "HR's own")  # 2027-01-01 to 2027-12-31, before the mark
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+		refuse_annual_leave(self.by_hr, "2026-12-30", "2027-01-05")
+		with self.assertRaises(frappe.ValidationError):
+			refuse_annual_leave(self.by_hr, "2027-12-30", "2028-01-04")
 
 	def test_ticking_the_box_later_leaves_the_days_already_given(self):
 		self.run_month(as_of="2027-02-10")

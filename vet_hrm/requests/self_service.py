@@ -91,10 +91,10 @@ def _target_employee(employee: str | None) -> str:
 	return own
 
 
-def annual_opened(employee: str, day=None) -> bool:
-	"""Whether ERP holds an annual leave allocation of the employee that covers `day` (today by default). Without one the balance is not 0 days:
+def annual_opened(employee: str) -> bool:
+	"""Whether ERP holds an annual leave allocation of the employee that covers today. Without one the balance is not 0 days:
 	it is not opened yet, and every screen says so the same way."""
-	day = day or nowdate()
+	today = nowdate()
 	return bool(
 		frappe.db.exists(
 			"Leave Allocation",
@@ -102,8 +102,8 @@ def annual_opened(employee: str, day=None) -> bool:
 				"employee": employee,
 				"leave_type": R.ANNUAL_LEAVE,
 				"docstatus": 1,
-				"from_date": ["<=", day],
-				"to_date": [">=", day],
+				"from_date": ["<=", today],
+				"to_date": [">=", today],
 			},
 		)
 	)

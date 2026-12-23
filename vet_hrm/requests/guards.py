@@ -53,12 +53,27 @@ def _marked_without(employee: str, day) -> bool:
 	)
 
 
-def refuse_annual_leave(employee: str, day) -> None:
+def refuse_annual_leave(employee: str, start, end) -> None:
 	"""The annual Leave Type may go below zero, so without this a marked employee could still be paid for days nobody gave.
-	An allocation made before the mark can still be used up."""
-	from vet_hrm.requests.self_service import annual_opened  # it reaches this module on import
-
-	if _marked_without(employee, day) and not annual_opened(employee, day):
+	Every day from the cutover on must lie in an allocation: one made before the mark can still be used up."""
+	start, end = max(getdate(start), lark_map.CUTOVER), getdate(end)
+	if start > end or not _marked_without(employee, end):
+		return
+	for held in frappe.get_all(
+		"Leave Allocation",
+		{
+			"employee": employee,
+			"leave_type": R.ANNUAL_LEAVE,
+			"docstatus": 1,
+			"from_date": ["<=", end],
+			"to_date": [">=", start],
+		},
+		["from_date", "to_date"],
+		order_by="from_date asc",
+	):
+		if getdate(held.from_date) <= start:
+			start = getdate(add_days(held.to_date, 1))  # the first day still without an allocation
+	if start <= end:
 		frappe.throw(
 			_("Nhân viên này không có phép năm: chọn không sử dụng phép năm để nghỉ không lương."),
 			title=_("Không có phép năm"),
@@ -67,14 +82,19 @@ def refuse_annual_leave(employee: str, day) -> None:
 
 @save_guard
 def annual_leave_held(doc, method=None):
-	if doc.leave_type == R.ANNUAL_LEAVE and doc.from_date and doc.status not in (R.REJECTED, R.CANCELLED):
-		refuse_annual_leave(doc.employee, doc.from_date)
+	if (
+		doc.leave_type == R.ANNUAL_LEAVE
+		and doc.from_date
+		and doc.to_date
+		and doc.status not in (R.REJECTED, R.CANCELLED)
+	):
+		refuse_annual_leave(doc.employee, doc.from_date, doc.to_date)
 
 
 @save_guard
 def no_annual_allocation(doc, method=None):
 	"""By hand, in bulk or by import: HR clears the mark before giving annual leave to a marked employee."""
-	if doc.leave_type == R.ANNUAL_LEAVE and doc.from_date and _marked_without(doc.employee, doc.from_date):
+	if doc.leave_type == R.ANNUAL_LEAVE and doc.to_date and _marked_without(doc.employee, doc.to_date):
 		frappe.throw(
 			_("Hồ sơ nhân viên đang đánh dấu Không cấp phép năm: bỏ đánh dấu trước khi cấp phép."),
 			title=_("Không cấp phép năm"),

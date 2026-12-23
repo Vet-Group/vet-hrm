@@ -40,7 +40,7 @@ class VETHRRequest(Document):
 		if self.uses_annual_leave and self.status not in (rules.CANCELLED, rules.REJECTED):
 			from vet_hrm.requests.guards import refuse_annual_leave
 
-			refuse_annual_leave(self.employee, self.start_at)
+			refuse_annual_leave(self.employee, self.start_at, self.end_at)
 		if kind.is_health and self.reason:
 			frappe.throw(_("A health request carries no reason: leave the reason empty."))
 		if get_datetime(self.end_at) < get_datetime(self.start_at):
