@@ -328,10 +328,13 @@ absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no G
    The config is the profile import's plus `payslips_through`. An apply needs everything the profile import needs, site
    config `vet_hrm_pay_import_allowed`, an access inventory of the same day (`vet_hrm.access.inventory` clean), the
    structures of the company for the first verified period, and two dumps less than 6 hours apart.
-   After the cutover only December can still be copied, until 2027-01-31 and with site config
-   `vet_hrm_december_load_allowed`: `lark_2026.run` with `"months": ["2026-12"]`, then this import with
-   `"payslips_through": "2026-12", "december_only": true`, which writes the Lark payslips of that month and leaves
-   banks, employee banks and salary assignments alone. Remove the site config after the run.
+   After the cutover these two imports still take December, until 2027-01-31 and with site config
+   `vet_hrm_december_load_allowed` (`set-config -p`, removed after the run): `lark_2026.run` with
+   `"months": ["2026-12"]`, then this import with `"payslips_through": "2026-12", "december_only": true`, which writes
+   the Lark payslips of that month and leaves banks, employee banks and salary assignments alone.
+   Run it only once HR has closed December in the Base: a payslip that exists is never rewritten. Do not run the
+   attendance copy if HR voided a December punch from Lark on ERP: the copy makes it again. The summary counts the
+   skipped payslips; `employee_not_imported` names someone whose ERP record lacks the Lark key.
 3. Re-runs change nothing; a changed row amends its assignment (cancel and make again); a row deleted in Lark cancels
    it, unless a Salary Slip exists since its date. Two rows of one employee and day are reported and none is written
    (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never

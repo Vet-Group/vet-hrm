@@ -345,7 +345,7 @@ def dump_problems(dump: dict, december: bool = False) -> list[str]:
 		dump["dumped_at"],
 		_now(),
 		bool(frappe.conf.get(lark_map.CUTOVER_FLAG)),
-		december and bool(frappe.conf.get(lark_map.DECEMBER_FLAG)),
+		december and cint(frappe.conf.get(lark_map.DECEMBER_FLAG)) == 1,  # "0" typed as text is off
 	)
 
 

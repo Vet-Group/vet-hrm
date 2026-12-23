@@ -132,8 +132,10 @@ class TestLark2026(IntegrationTestCase):
 			patch.object(lark_import, "_now", return_value=now),
 			patch.object(M, "MAX_DUMP_AGE", timedelta(days=60)),
 		):
-			with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
-				self.run_import(PUNCHES)
+			for off in ({}, {M.DECEMBER_FLAG: "0"}):
+				with patch.dict(frappe.local.conf, off):
+					with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
+						self.run_import(PUNCHES)
 			with patch.dict(frappe.local.conf, {M.DECEMBER_FLAG: 1}):
 				for months in (("2026-11",), ("2026-11", "2026-12")):
 					with self.assertRaisesRegex(frappe.ValidationError, "cutover"):

@@ -376,8 +376,16 @@ class TestApply(PayImportCase):
 		employee = frappe.db.get_value("Employee", {"employee_number": "NV-T001"})
 		frappe.db.set_value(A.EMPLOYEE_BANK, employee, "bank_account_no", "000111")  # changed by HR on ERP
 		salaries, slips = self.ssas(), frappe.get_all(A.PAYSLIP, pluck="name")
+		self.without_row("recHistTA1")  # gone from both dumps: a full import would cancel its assignment
 		tables = copy.deepcopy(fake_pay.TABLES)
-		tables[F.HISTORY].pop(0)  # a salary row gone from the Base would cancel its assignment
+		tables[F.HISTORY] = [r for r in tables[F.HISTORY] if r["record_id"] != "recHistTA1"]
+		tables[F.PAY_MONTH].append(
+			{
+				"record_id": "recMonthNew1226",
+				"fields": {**tables[F.PAY_MONTH][0]["fields"], "NV-ID": fake_pay._link("recEmpNew")}
+				| {"4M_Year-Month": "2026-12"},
+			}
+		)
 		pay = fake_pay.write_pay_dump(self.dump.parent / "december", tables)
 		december = {"company": COMPANY, "payslips_through": M.DECEMBER, "december_only": True}
 		site = frappe.local.site
@@ -397,6 +405,7 @@ class TestApply(PayImportCase):
 					)
 				summary = self.run_pay(december, pay, apply=1, confirm=site)
 		self.assertEqual(list(summary["steps"]), ["payslips"])
+		self.assertEqual(summary["skipped"].get("payslips"), 1)  # made on ERP, without the Lark key
 		self.assertGreater(summary["steps"]["payslips"]["created"], 0)
 		made = frappe.get_all(A.PAYSLIP, filters={"name": ["not in", slips]}, pluck="month")
 		self.assertEqual({str(month) for month in made}, {"2026-12-01"})

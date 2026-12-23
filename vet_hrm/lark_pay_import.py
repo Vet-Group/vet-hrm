@@ -21,8 +21,9 @@ never an amount, a name or an account number.
   date (then it is only counted for HR). Two rows of one employee and day are reported and none is written. A closed
   month is frozen: a payslip that exists is never rewritten, a difference is counted as drift.
 - Config `december_only` runs the payslip step alone, for the month 2026-12 alone: banks, employee banks and salary
-  assignments are ERP's from the cutover, and a copy of the Base would undo what HR changed there since. It is the only
-  pay import allowed after the cutover: until 2027-01-31, with the site config `vet_hrm_december_load_allowed`.
+  assignments are ERP's from the cutover, and a copy of the Base would undo what HR changed there since. Unless
+  `vet_hrm_import_after_cutover` is set, it is the only pay import allowed after the cutover: until 2027-01-31, with the
+  site config `vet_hrm_december_load_allowed`.
 - A record that fails is rolled back alone and reported by record key and error type. Anything else that fails is raised
   as `VetHrmError` (error class and step only, `from None`): a database error quotes the row it refused.
 - Left out: the OT piece rates of table 37.6, the exchange rates, and the amounts of tables 37, 37.5 and 38.
@@ -99,6 +100,8 @@ def _pay_problems(
 			f"{len(gone)} of {len(known)} imported salary rows are in neither dump: the dump looks cut or wrong "
 			"(config allow_mass_cancel confirms a real deletion)"
 		)
+	if december:
+		return problems  # writes no assignment: the structures do not matter
 	if conf["company"] and (abbr := frappe.db.get_value("Company", conf["company"], "abbr")):
 		for regime in vn_payroll.STRUCTURES:
 			name = vn_payroll.structure_name(regime, _structure_day(), abbr, vn_payroll.PAYROLL_REGION)
@@ -443,4 +446,9 @@ def _run(
 				raise
 	if not apply:
 		frappe.db.rollback()
-	return {"mode": report["mode"], "steps": report["steps"], "errors": len(report["errors"])}
+	return {
+		"mode": report["mode"],
+		"steps": report["steps"],
+		"skipped": {step: len(records) for step, records in report["skipped"].items()},
+		"errors": len(report["errors"]),
+	}
