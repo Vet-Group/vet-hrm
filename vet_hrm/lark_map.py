@@ -23,6 +23,9 @@ MAX_DUMP_AGE = timedelta(hours=48)
 # ERP becomes the master of HR data: Lark imports stop, unless this site config flag says otherwise.
 CUTOVER = date(2027, 1, 1)
 CUTOVER_FLAG = "vet_hrm_import_after_cutover"
+# The Base closes the payroll of December in January: only that month's attendance and payslips may still be copied.
+DECEMBER, DECEMBER_UNTIL = "2026-12", date(2027, 1, 31)
+DECEMBER_FLAG = "vet_hrm_december_load_allowed"
 
 # Form of address (table 1.3) or the gender lookup → ERPNext Gender. "Bác" is used for both, so it falls back on the
 # gender lookup.
@@ -158,12 +161,16 @@ def write_private(path, text: str) -> None:
 	os.chmod(path, 0o600)  # a file that existed keeps its old mode through os.open
 
 
-def dump_problems(dumped_at: datetime, now: datetime, after_cutover_allowed: bool) -> list[str]:
-	"""Why an apply must not use this dump now: too old, or past the cutover."""
+def dump_problems(
+	dumped_at: datetime, now: datetime, after_cutover_allowed: bool, december_allowed: bool = False
+) -> list[str]:
+	"""Why an apply must not use this dump now: too old, or past the cutover (`december_allowed` moves that to the end of
+	`DECEMBER_UNTIL`, for a run that writes nothing but the month `DECEMBER`)."""
 	problems = []
+	today = now.astimezone(TZ).date()
 	if now - dumped_at > MAX_DUMP_AGE:
 		problems.append("the dump is older than 48 hours, dump again")
-	if now.astimezone(TZ).date() >= CUTOVER and not after_cutover_allowed:
+	if today >= CUTOVER and not after_cutover_allowed and not (december_allowed and today <= DECEMBER_UNTIL):
 		problems.append(
 			f"Lark imports stopped at the cutover on {CUTOVER}: ERP is the master (site config {CUTOVER_FLAG})"
 		)

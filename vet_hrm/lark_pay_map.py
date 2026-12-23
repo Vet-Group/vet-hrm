@@ -158,8 +158,8 @@ def line_value(name: str, cell) -> float | str | None:
 	return 1.0 if name in F.PAY_MARKERS else "text"
 
 
-def payslips(pay: dict, through: str | None) -> dict:
-	"""The closed months from `PAYSLIPS_FROM` to `through` (`YYYY-MM`), one payslip per employee and month with every
+def payslips(pay: dict, through: str | None, first: str = PAYSLIPS_FROM) -> dict:
+	"""The closed months from `first` to `through` (`YYYY-MM`), one payslip per employee and month with every
 	line of tables 40, 41 and 39.5 as a final value. A month row that repeats is skipped with its twins."""
 	report = {"out_of_range": 0, "no_month_or_employee": 0, "text_cells": {}, "months": {}}
 	if not through:
@@ -171,7 +171,7 @@ def payslips(pay: dict, through: str | None) -> dict:
 			ids, month = M.link_ids(cells.get("NV-ID")), month_of(cells.get("4M_Year-Month"))
 			if not ids or not month:
 				report["no_month_or_employee"] += 1
-			elif not PAYSLIPS_FROM <= month <= through:
+			elif not first <= month <= through:
 				report["out_of_range"] += 1
 			else:
 				grouped.setdefault((ids[0], month), {}).setdefault(table_id, []).append(
@@ -215,12 +215,12 @@ def payslips(pay: dict, through: str | None) -> dict:
 	return {"rows": rows, "skipped": skipped, "report": report}
 
 
-def plan(profile: dict, pay: dict, through: str | None) -> dict:
+def plan(profile: dict, pay: dict, through: str | None, first: str = PAYSLIPS_FROM) -> dict:
 	"""Everything the pay import writes, as plain values, with the skipped records and their reasons."""
 	assigned = assignments(profile, pay)
 	bank_rows = banks(pay)
 	employee_rows = employee_banks(profile, pay)
-	slips = payslips(pay, through)
+	slips = payslips(pay, through, first)
 	skipped = {
 		step: found
 		for step, found in (

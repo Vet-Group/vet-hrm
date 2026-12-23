@@ -338,14 +338,20 @@ def _now() -> datetime:
 	return datetime.now(lark_map.TZ)
 
 
-def dump_problems(dump: dict) -> list[str]:
-	"""Why an apply must not use `dump` now (too old, or past the cutover); shared with `vet_hrm.identity`."""
-	return lark_map.dump_problems(dump["dumped_at"], _now(), bool(frappe.conf.get(lark_map.CUTOVER_FLAG)))
+def dump_problems(dump: dict, december: bool = False) -> list[str]:
+	"""Why an apply must not use `dump` now (too old, or past the cutover); shared with `vet_hrm.identity`. `december` is
+	set by a run that writes only the month `lark_map.DECEMBER`, which has a site config of its own after the cutover."""
+	return lark_map.dump_problems(
+		dump["dumped_at"],
+		_now(),
+		bool(frappe.conf.get(lark_map.CUTOVER_FLAG)),
+		december and bool(frappe.conf.get(lark_map.DECEMBER_FLAG)),
+	)
 
 
-def _problems(conf: dict, confirm: str | None, dump: dict) -> list[str]:
+def _problems(conf: dict, confirm: str | None, dump: dict, december: bool = False) -> list[str]:
 	"""What an apply needs; a dry-run reports them and goes on."""
-	problems = dump_problems(dump)
+	problems = dump_problems(dump, december)
 	if dump["ignored_fields"]:
 		# A field Lark no longer knows would empty its ERP field on every record: fix the allow-list and dump again.
 		problems.append("the dump lacks allow-listed fields (ignored_fields)")
