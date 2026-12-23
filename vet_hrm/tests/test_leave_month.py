@@ -136,6 +136,15 @@ class TestLeaveMonth(IntegrationTestCase):
 		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 0)
 		self.assertIn(self.long_official, self.run_month()["create"])
 
+	def test_annual_leave_by_hand_is_refused_until_the_box_is_cleared(self):
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+		with self.assertRaises(frappe.ValidationError):
+			self.made(self.by_hr, 9, "HR's own")
+		self.assertIsNone(self.allocation(self.by_hr))
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 0)
+		self.made(self.by_hr, 9, "HR's own")
+		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
+
 	def test_ticking_the_box_later_leaves_the_days_already_given(self):
 		self.run_month(as_of="2027-02-10")
 		before = flt(self.allocation(self.long_official).new_leaves_allocated)

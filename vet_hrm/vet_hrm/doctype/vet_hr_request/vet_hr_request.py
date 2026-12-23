@@ -37,6 +37,10 @@ class VETHRRequest(Document):
 				frappe.throw(_("Leave details changed; request approval again."))
 		if self.uses_annual_leave and not kind.may_use_annual_leave:
 			frappe.throw(_("{0} cannot use annual leave.").format(self.request_type))
+		if self.uses_annual_leave and self.status not in (rules.CANCELLED, rules.REJECTED):
+			from vet_hrm.requests.guards import refuse_annual_leave
+
+			refuse_annual_leave(self.employee, self.start_at)
 		if kind.is_health and self.reason:
 			frappe.throw(_("A health request carries no reason: leave the reason empty."))
 		if get_datetime(self.end_at) < get_datetime(self.start_at):

@@ -6,6 +6,7 @@ from frappe.utils import add_days, flt, getdate
 from hrms.utils.holiday_list import get_holiday_dates_between_range
 from vet_erp.contract.guards import locked_read, save_guard
 
+from vet_hrm import lark_map
 from vet_hrm.requests import rules as R
 
 
@@ -42,6 +43,41 @@ def saturday_half_day(doc, method=None):
 		frappe.throw(
 			_("Chiều thứ Bảy không phải giờ làm: nghỉ nửa ngày thứ Bảy là buổi sáng."),
 			title=_("Nghỉ chiều thứ Bảy"),
+		)
+
+
+def _marked_without(employee: str, day) -> bool:
+	"""Whether HR marked the employee as having no annual leave, for a day ERP is the master of."""
+	return getdate(day) >= lark_map.CUTOVER and bool(
+		frappe.db.get_value("Employee", employee, "custom_no_annual_leave")
+	)
+
+
+def refuse_annual_leave(employee: str, day) -> None:
+	"""The annual Leave Type may go below zero, so without this a marked employee could still be paid for days nobody gave.
+	An allocation made before the mark can still be used up."""
+	from vet_hrm.requests.self_service import annual_opened  # it reaches this module on import
+
+	if _marked_without(employee, day) and not annual_opened(employee, day):
+		frappe.throw(
+			_("Nhân viên này không có phép năm: chọn không sử dụng phép năm để nghỉ không lương."),
+			title=_("Không có phép năm"),
+		)
+
+
+@save_guard
+def annual_leave_held(doc, method=None):
+	if doc.leave_type == R.ANNUAL_LEAVE and doc.from_date and doc.status not in (R.REJECTED, R.CANCELLED):
+		refuse_annual_leave(doc.employee, doc.from_date)
+
+
+@save_guard
+def no_annual_allocation(doc, method=None):
+	"""By hand, in bulk or by import: HR clears the mark before giving annual leave to a marked employee."""
+	if doc.leave_type == R.ANNUAL_LEAVE and doc.from_date and _marked_without(doc.employee, doc.from_date):
+		frappe.throw(
+			_("Hồ sơ nhân viên đang đánh dấu Không cấp phép năm: bỏ đánh dấu trước khi cấp phép."),
+			title=_("Không cấp phép năm"),
 		)
 
 

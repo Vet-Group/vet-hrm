@@ -18,8 +18,13 @@ SAVE_GUARDS = {
 			"vet_hrm.guards.refuse_personal_values_from_import",
 		)
 	},
+	"Leave Allocation": {"validate": ("vet_hrm.requests.guards.no_annual_allocation",)},
 	"Leave Application": {
-		"validate": ("vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"),
+		"validate": (
+			"vet_hrm.requests.guards.saturday_half_day",
+			"vet_hrm.requests.guards.leave_privacy",
+			"vet_hrm.requests.guards.annual_leave_held",
+		),
 		"before_submit": ("vet_hrm.requests.guards.approved_leave",),
 	},
 	"Salary Slip": {
