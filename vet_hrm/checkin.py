@@ -207,13 +207,8 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	with_account = frappe.get_all(
 		"Employee", filters={"status": "Active", "user_id": ["is", "set"]}, pluck="name"
 	)
+	# Not a problem: `refuse_punch_for_others` refuses each of them, and only them, until they agree.
 	waiting = sorted(set(with_account) - agreed)
-	if waiting:
-		problems.append(
-			_("{0} nhân viên có tài khoản chưa đồng ý thông báo vị trí: {1}").format(
-				len(waiting), ", ".join(waiting)
-			)
-		)
 	unassigned = len(set(active) - assigned)
 	if unassigned:
 		problems.append(_("{0} nhân viên đang làm việc chưa được xếp ca {1}").format(unassigned, SHIFT))
@@ -222,6 +217,7 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 		"problems": problems,
 		"settings": {MOBILE: 1, GEOLOCATION: int(bool(geolocation))},
 		"active_without_assignment": unassigned,
+		"waiting_for_consent": waiting,
 	}
 	if apply:
 		if problems:

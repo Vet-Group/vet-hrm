@@ -704,9 +704,9 @@ as a fallback and nothing links to it. Notes for the data-protection impact asse
 - The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
   button, or says the notice was already accepted and links to the portal's check-in card). The PWA itself is not patched.
 - No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
-  message gives the page's address, and only real check-ins by the employee earn công. `go_live` refuses while any
-  Active employee with a user has not agreed to the current notice version, so geolocation is enabled only after
-  everyone has.
+  message gives the page's address, and only real check-ins by the employee earn công. `go_live` does not
+  wait for everyone: it lists who has an account and has not agreed (`waiting_for_consent`), and each of them stays
+  refused until they agree.
 - HR onboarding checklist: a new joiner agrees on that page before they get the PWA login.
 - Coordinates are never stored. vet_erp certifies each new check-in in its save (child-app contract 1.21, this app's
   `CHECKIN_LOCATION` in `vet_contract.py`): it measures the position against office DD01, writes

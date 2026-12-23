@@ -184,12 +184,14 @@ class TestCheckin(IntegrationTestCase):
 			checkin_office_position.execute()  # the not-registered marker is never written
 		self.assertEqual(frappe.db.get_value("Shift Location", checkin.LOCATION, "latitude"), 0)
 
-	def test_go_live_refuses_while_an_employee_with_an_account_has_not_agreed(self):
+	def test_go_live_lists_who_has_not_agreed_and_does_not_wait_for_them(self):
 		user = make_user("checkin.waiting@example.com", "Employee")
 		bind_user(self.people[0], user)
 
-		def waiting() -> list:
-			return [p for p in checkin.go_live()["problems"] if self.people[0] in p and "chưa đồng ý" in p]
+		def waiting() -> bool:
+			report = checkin.go_live()
+			self.assertFalse([p for p in report["problems"] if self.people[0] in p])
+			return self.people[0] in report["waiting_for_consent"]
 
 		self.assertTrue(waiting())
 		frappe.set_user(user)
