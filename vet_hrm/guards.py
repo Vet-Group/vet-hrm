@@ -7,7 +7,7 @@ from frappe.utils import flt
 from vet_erp.contract.guards import save_guard
 
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
-from vet_hrm.errors import VetHrmError
+from vet_hrm.errors import PayrollCurrencyError, VetHrmError
 from vet_hrm.vet_contract import RESTRICTED_HISTORY
 
 
@@ -159,3 +159,24 @@ def refuse_confirmed_slip_change(doc, method=None):
 		and _amounts(before) != _amounts(doc)
 	):
 		frappe.throw(_("The employee confirmed this slip: go back to the inputs to change it."))
+
+
+@save_guard
+def refuse_dong_posted_as_company_currency(doc, method=None):
+	"""Submit guard of a Salary Slip: pay is whole VND, and submitting the slips of a Payroll Entry posts the accrual entry
+	in the company's currency. In a company with another currency the entry needs VND and a real rate, or the ledger takes
+	each dong as one dollar. A slip without an entry (2026) posts nothing."""
+	if not doc.get("payroll_entry"):
+		return
+	entry = frappe.db.get_value(
+		"Payroll Entry", doc.payroll_entry, ["company", "currency", "exchange_rate"], as_dict=True
+	)
+	company_currency = frappe.get_cached_value("Company", entry.company, "default_currency")
+	if entry.currency == "VND" and (company_currency == "VND" or 0 < flt(entry.exchange_rate) < 1):
+		return
+	frappe.throw(
+		_(
+			"The currency or exchange rate of Payroll Entry {0} is wrong for pay in VND, so nothing was posted. Ask the administrator to fix it."
+		).format(doc.payroll_entry),
+		PayrollCurrencyError,
+	)

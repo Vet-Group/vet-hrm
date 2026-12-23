@@ -11,12 +11,13 @@ from unittest.mock import patch
 import frappe
 from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from frappe.tests import IntegrationTestCase
+from hrms.payroll.doctype.payroll_entry.payroll_entry import submit_salary_slips_for_employees
 from openpyxl import load_workbook
 
-from vet_hrm import vn_payroll
+from vet_hrm import guards, vn_payroll
 from vet_hrm.access_fields import PAYER
 from vet_hrm.attendance import calendar, workday
-from vet_hrm.errors import VetHrmError
+from vet_hrm.errors import PayrollCurrencyError, VetHrmError
 from vet_hrm.patches import payroll_structure
 from vet_hrm.payroll import (
 	bank_file,
@@ -690,6 +691,42 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(VetHrmError):
 			run.back_to_inputs(MONTH, "Too late.")
 		self.assertEqual(self._status(), rules.CONFIRMED)
+
+	def test_dong_amounts_are_never_posted_as_dollars(self):
+		"""The company keeps its books in USD and pays in VND: an entry in USD at rate 1 is refused before any slip or
+		ledger entry, and so is each slip on its own."""
+		self._month()
+		self._go(rules.CONFIRMED)
+		entry = frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")
+		slip = frappe.get_doc("Salary Slip", {"payroll_entry": entry})
+		cached = frappe.get_cached_value
+
+		def in_dollars(doctype, name, fieldname="name", *args, **kwargs):
+			if (doctype, fieldname) == ("Company", "default_currency"):
+				return "USD"
+			return cached(doctype, name, fieldname, *args, **kwargs)
+
+		guard = guards.refuse_dong_posted_as_company_currency
+		with patch.object(frappe, "get_cached_value", in_dollars):
+			for currency, rate in (("USD", 1), ("VND", 1), ("VND", 0), ("VND", 26000)):
+				frappe.db.set_value("Payroll Entry", entry, {"currency": currency, "exchange_rate": rate})
+				with self.subTest(currency=currency, rate=rate):
+					with self.assertRaises(PayrollCurrencyError):
+						run.submit_slips(MONTH)
+					with self.assertRaises(PayrollCurrencyError):
+						slip.run_method("before_submit")
+			# the Desk button with more than 30 slips: hrms runs this job on an entry it has marked Queued
+			doc = frappe.get_doc("Payroll Entry", entry)
+			doc.db_set("status", "Queued")
+			submit_salary_slips_for_employees(doc, doc.get_sal_slip_list(ss_status=0), publish_progress=False)
+			self.assertEqual(frappe.db.get_value("Payroll Entry", entry, "status"), "Failed")
+			self.assertFalse(frappe.db.exists("Salary Slip", {"payroll_entry": entry, "docstatus": 1}))
+			self.assertFalse(
+				frappe.db.exists("Journal Entry Account", {"reference_name": entry, "docstatus": 1})
+			)
+			frappe.db.set_value("Payroll Entry", entry, {"currency": "VND", "exchange_rate": 0.00004})
+			guard(slip)  # VND with a real rate
+			guard(frappe._dict(payroll_entry=None))  # a slip of 2026 posts nothing
 
 	def test_steps_run_only_in_their_status(self):
 		self._month()
