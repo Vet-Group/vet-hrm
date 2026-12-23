@@ -495,7 +495,7 @@ class TestStaffPunch(IntegrationTestCase):
 			for user, employee in ((self.staff, self.me), (self.hr_manager, self.boss)):
 				frappe.set_user(user)
 				before = frappe.db.count("Employee Checkin")
-				with self.assertRaisesRegex(frappe.PermissionError, "Chưa đồng ý.*dong-y-cham-cong"):
+				with self.assertRaisesRegex(frappe.PermissionError, "Bạn cần đồng ý.*dong-y-cham-cong"):
 					self.punch(employee)
 				self.assertEqual(frappe.db.count("Employee Checkin"), before)
 		self.assertTrue(
@@ -530,7 +530,7 @@ class TestStaffPunch(IntegrationTestCase):
 		frappe.set_user(self.hr_manager)
 		notice = checkin.consent_notice()
 		self.assertFalse(notice["given"])
-		self.assertIn("Google", notice["text"])
+		self.assertIn("không lưu tọa độ", notice["text"])
 		self.assertIn("VET ERP", notice["text"])
 		with self.assertRaises(frappe.ValidationError):
 			checkin.give_consent("an old version")
@@ -550,6 +550,21 @@ class TestStaffPunch(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			checkin.give_consent(notice["version"])
 
+	def test_a_new_notice_version_asks_again_and_keeps_the_earlier_agreement(self):
+		frappe.set_user(self.hr_manager)
+		checkin.give_consent(checkin.NOTICE_VERSION)
+		frappe.db.set_value(checkin.CONSENT, self.boss, "notice_version", "an earlier version")
+		self.assertFalse(checkin.consent_notice()["given"])
+		with self.assertRaisesRegex(frappe.PermissionError, "Bạn cần đồng ý"):
+			self.punch(self.boss)
+		checkin.give_consent(checkin.NOTICE_VERSION)
+		self.assertTrue(checkin.consent_notice()["given"])
+		self.assertEqual(frappe.db.count(checkin.CONSENT, {"employee": self.boss}), 1)
+		history = frappe.get_all(
+			"Version", {"ref_doctype": checkin.CONSENT, "docname": self.boss}, pluck="data"
+		)
+		self.assertTrue(any("an earlier version" in data for data in history))
+
 	def consent_page(self) -> frappe._dict:
 		context = frappe._dict()
 		importlib.import_module("vet_hrm.www.dong_y_cham_cong").get_context(context)
@@ -566,7 +581,7 @@ class TestStaffPunch(IntegrationTestCase):
 		frappe.set_user(self.hr_manager)
 		page = self.consent_page()
 		self.assertEqual((page.employee, page.given), (self.boss, False))
-		self.assertIn("Google", page.notice)
+		self.assertIn("không lưu tọa độ", page.notice)
 		checkin.give_consent(page.version)  # what its button posts
 		checkin.give_consent(page.version)
 		self.assertEqual(frappe.db.count(checkin.CONSENT, {"employee": self.boss}), 1)

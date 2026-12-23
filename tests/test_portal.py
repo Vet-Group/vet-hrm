@@ -394,9 +394,10 @@ def test_the_month_is_year_month(portal):
 			module.my_workday(bad)
 
 
-def test_the_punch_is_refused_without_consent_before_anything_is_written(portal):
+@pytest.mark.parametrize("consent", [None, "v0"], ids=["never agreed", "agreed to an earlier notice"])
+def test_the_punch_is_refused_without_consent_before_anything_is_written(portal, consent):
 	module, fake = portal
-	fake.consent = None
+	fake.consent = consent
 	with pytest.raises(fake.PermissionError):
 		module.my_punch(10.0, 100.0)
 	assert fake.inserted == []

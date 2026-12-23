@@ -19,7 +19,7 @@
 			body: JSON.stringify({version: "{{ version }}"}),
 		});
 		if (reply.ok) location.reload();
-		else document.getElementById("agree-message").textContent = "{{ _('Chưa ghi nhận được, hãy thử lại.') }}";
+		else document.getElementById("agree-message").textContent = "{{ _('Chưa ghi nhận được, hãy tải lại trang rồi thử lại.') }}";
 	});
 </script>
 {% endif %}
