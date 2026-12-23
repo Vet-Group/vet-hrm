@@ -51,9 +51,10 @@ PUNCH_PAGE = "/workspace/hr/my/home"  # hooks.py repeats it as a literal; /hr/..
 # Bump the version when the notice changes: everyone is asked again.
 NOTICE_VERSION = "2026-12-23"
 NOTICE = (
-	"Khi bạn mở trang chấm công, bấm đọc lại vị trí hoặc bấm chấm công, điện thoại đọc vị trí của bạn. Vị trí chỉ "
-	"được gửi đến VET ERP khi bạn bấm chấm công, để kiểm tra bạn đang ở nơi chấm công. Về vị trí, VET ERP chỉ lưu "
-	"khoảng cách và kết quả kiểm tra, không lưu tọa độ. Nếu không đồng ý, bạn không chấm công được và không có công."
+	"Chấm công trên VET ERP cần vị trí để xác nhận bạn đang ở nơi làm việc. Điện thoại chỉ đọc vị trí khi bạn mở "
+	"trang chấm công, đọc lại vị trí hoặc chấm công, và chỉ gửi đi khi bạn chấm công. Về vị trí, VET ERP chỉ lưu "
+	"khoảng cách và kết quả kiểm tra, không lưu tọa độ. Nếu bạn không dùng vị trí, hãy nộp đơn Giải trình công để "
+	"quản lý và HR duyệt công cho ngày đó."
 )
 INGRESS_BLOCKED = "Chưa có đường nhận chấm công đáng tin cậy: chưa mở chấm công và chưa tính công tháng được."
 POSITION = ("latitude", "longitude", "geolocation")
@@ -347,7 +348,7 @@ def refuse_punch_for_others(doc, method=None):
 	# punches as HR, not as an employee, and a hand-set user_id of any other account is no identity at all.
 	if own and frappe.db.get_value(CONSENT, doc.employee, "notice_version") != NOTICE_VERSION:
 		frappe.throw(
-			_("Chưa đồng ý thông báo về vị trí: không chấm công được. Hãy đồng ý tại {0}.").format(
+			_("Bạn cần đồng ý thông báo về vị trí trước khi chấm công. Hãy đồng ý tại {0}.").format(
 				get_url(CONSENT_PAGE)
 			),
 			frappe.PermissionError,

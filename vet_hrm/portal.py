@@ -238,7 +238,7 @@ def my_punch(latitude: float, longitude: float) -> dict:
 		_refuse_account()
 	if not _consented(employee):
 		frappe.throw(
-			_("Chưa đồng ý thông báo về vị trí: không chấm công được. Hãy tải lại trang."),
+			_("Bạn cần đồng ý thông báo về vị trí trước khi chấm công. Hãy tải lại trang."),
 			frappe.PermissionError,
 		)
 	if not _is_open():

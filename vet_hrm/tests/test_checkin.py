@@ -495,7 +495,7 @@ class TestStaffPunch(IntegrationTestCase):
 			for user, employee in ((self.staff, self.me), (self.hr_manager, self.boss)):
 				frappe.set_user(user)
 				before = frappe.db.count("Employee Checkin")
-				with self.assertRaisesRegex(frappe.PermissionError, "Chưa đồng ý.*dong-y-cham-cong"):
+				with self.assertRaisesRegex(frappe.PermissionError, "Bạn cần đồng ý.*dong-y-cham-cong"):
 					self.punch(employee)
 				self.assertEqual(frappe.db.count("Employee Checkin"), before)
 		self.assertTrue(
