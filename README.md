@@ -704,12 +704,13 @@ files a range that crosses into 2027 again in two parts.
 Staff check in on the check-in card of the employee portal (`/workspace/hr/my/home`, see "Employee portal"); `/hrms`, the hrms PWA,
 redirects there (`website_redirects`): it reads the position before the consent and shows it on a Google map. Notes for the data-protection impact assessment (Decree 13/2023):
 
-- Location data is read from the employee's phone only for a check-in and is sent to the VET ERP to check the geofence.
-  The portal card shows no map and loads none, so Google receives no position. The card reads the position when it opens, to show the
-  distance, and sends it only with a check-in; `vet_erp` keeps the distance and the verdict, never the coordinates.
+- Location data is read on the check-in card only, after the agreement, and is sent to the VET ERP only with a check-in.
+  The portal card shows no map and loads none, so Google receives no position;
+  `vet_erp` keeps the distance and the verdict, never the coordinates.
 - Before the first location read the employee sees the notice `vet_hrm.checkin.consent_notice` (Vietnamese, version
-  `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement is stored once per employee and
-  notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
+  `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement (who, when, version) is stored in
+  `VET Checkin Consent`, one row per employee, which HR Manager reads; a new notice version asks again, and the earlier
+  agreements stay in the row's Version history.
 - The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
   button, or says the notice was already accepted and links to the portal's check-in card).
 - No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its

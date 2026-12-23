@@ -550,6 +550,19 @@ class TestStaffPunch(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			checkin.give_consent(notice["version"])
 
+	def test_a_new_notice_version_asks_again_and_keeps_the_earlier_agreement(self):
+		frappe.set_user(self.hr_manager)
+		checkin.give_consent(checkin.NOTICE_VERSION)
+		frappe.db.set_value(checkin.CONSENT, self.boss, "notice_version", "an earlier version")
+		self.assertFalse(checkin.consent_notice()["given"])
+		checkin.give_consent(checkin.NOTICE_VERSION)
+		self.assertTrue(checkin.consent_notice()["given"])
+		self.assertEqual(frappe.db.count(checkin.CONSENT, {"employee": self.boss}), 1)
+		history = frappe.get_all(
+			"Version", {"ref_doctype": checkin.CONSENT, "docname": self.boss}, pluck="data"
+		)
+		self.assertTrue(any("an earlier version" in data for data in history))
+
 	def consent_page(self) -> frappe._dict:
 		context = frappe._dict()
 		importlib.import_module("vet_hrm.www.dong_y_cham_cong").get_context(context)
