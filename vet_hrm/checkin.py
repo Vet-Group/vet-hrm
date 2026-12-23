@@ -207,7 +207,8 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	with_account = frappe.get_all(
 		"Employee", filters={"status": "Active", "user_id": ["is", "set"]}, pluck="name"
 	)
-	# Not a problem: `refuse_punch_for_others` refuses each of them, and only them, until they agree.
+	# Not a problem: `refuse_punch_for_others` refuses each of them, and only them, until they agree, and the portal
+	# card, the only check-in page (hooks.py redirects the /hrms app), reads no position before that.
 	waiting = sorted(set(with_account) - agreed)
 	unassigned = len(set(active) - assigned)
 	if unassigned:

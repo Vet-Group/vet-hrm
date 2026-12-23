@@ -692,22 +692,22 @@ before, `nothing_to_open`, HR's own allocations of the year (left alone), and er
 
 ## Check-in and location data
 
-Staff check in on the check-in card of the employee portal (`/hr/my/home`, see "Employee portal"); the hrms PWA stays only
-as a fallback and nothing links to it. Notes for the data-protection impact assessment (Decree 13/2023):
+Staff check in on the check-in card of the employee portal (`/hr/my/home`, see "Employee portal"); `/hrms`, the hrms PWA,
+redirects there (`website_redirects`): it reads the position before the consent and shows it on a Google map. Notes for the data-protection impact assessment (Decree 13/2023):
 
 - Location data is read from the employee's phone only for a check-in and is sent to the VET ERP to check the geofence.
-  The portal card shows no map and loads none; the hrms PWA's map is shown by Google (Google Maps), so **Google is a
-  recipient of the position** while that map loads, and the notice keeps saying so.
+  The portal card shows no map and loads none, so Google receives no position; the notice still names Google until its
+  next version.
 - Before the first location read the employee sees the notice `vet_hrm.checkin.consent_notice` (Vietnamese, version
   `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement is stored once per employee and
   notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
 - The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
-  button, or says the notice was already accepted and links to the portal's check-in card). The PWA itself is not patched.
+  button, or says the notice was already accepted and links to the portal's check-in card).
 - No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
   message gives the page's address, and only real check-ins by the employee earn công. `go_live` does not
   wait for everyone: it lists who has an account and has not agreed (`waiting_for_consent`), and each of them stays
   refused until they agree.
-- HR onboarding checklist: a new joiner agrees on that page before they get the PWA login.
+- HR onboarding checklist: a new joiner agrees on that page before their first check-in.
 - Coordinates are never stored. vet_erp certifies each new check-in in its save (child-app contract 1.21, this app's
   `CHECKIN_LOCATION` in `vet_contract.py`): it measures the position against office DD01, writes
   `custom_vet_distance_m`, `custom_vet_location_ok` and `custom_vet_source`, clears the position, takes the server's time

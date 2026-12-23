@@ -11,6 +11,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import get_datetime, now_datetime
+from frappe.website.path_resolver import resolve_redirect
 from hrms.hr.doctype.shift_type.shift_type import process_auto_attendance_for_all_shifts
 
 from vet_hrm import checkin, lark_import, vet_contract
@@ -489,6 +490,15 @@ class TestStaffPunch(IntegrationTestCase):
 		theirs = self.punch(self.colleague)
 		frappe.set_user("Administrator")
 		self.assertEqual(stored(theirs.name).custom_vet_source, "hr")
+
+	def test_the_hrms_app_sends_everyone_to_the_portal(self):
+		"""It would read the position, and show it on a Google map, before the person agreed."""
+		for path in ("hrms", "hrms/home", "hrms/employee-checkins"):
+			frappe.flags.redirect_location = None
+			with self.assertRaises(frappe.Redirect):
+				resolve_redirect(path)
+			self.assertEqual(frappe.flags.redirect_location, "/hr/my/home")
+		resolve_redirect("hrms-guide")  # another page of that prefix is left alone
 
 	def test_consent_is_recorded_once_and_readable_by_hr_manager_only(self):
 		frappe.set_user(self.hr_manager)
