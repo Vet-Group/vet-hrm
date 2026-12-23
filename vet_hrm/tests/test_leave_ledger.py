@@ -12,6 +12,7 @@ from hrms.hr.doctype.leave_application.leave_application import get_leave_balanc
 from vet_hrm import leave_ledger, leave_opening, leave_payout
 from vet_hrm.requests import approval, rules, self_service
 from vet_hrm.requests import leave_types as masters
+from vet_hrm.requests.guards import NoAnnualLeave, refuse_annual_leave
 from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.tests import fake_requests as fake
 
@@ -265,6 +266,26 @@ class TestLeaveLedger(IntegrationTestCase):
 			self.assertEqual(len(self.late_rows()), 1)
 			self.assertAlmostEqual(self.balance_after_expiry(), 0.0, places=3)
 			self.assertEqual(self.late_rows()[0].transaction_name.split(":")[-1], first)
+
+	def test_a_marked_employee_covers_the_days_after_31_march_with_new_days_only(self):
+		self.carried(3, 1)
+		frappe.db.set_value("Employee", self.employee, "custom_no_annual_leave", 1)
+
+		def refused(start: str, end: str) -> None:
+			with self.assertRaises(NoAnnualLeave):
+				refuse_annual_leave(self.employee, start, end)
+
+		for today in ("2027-03-01", "2027-04-10"):  # filed before the carried days expire, or late
+			with self.subTest(today), patch("vet_hrm.leave_ledger.nowdate", return_value=today):
+				refuse_annual_leave(self.employee, "2027-03-29", "2027-03-31")  # inside the window
+				refuse_annual_leave(
+					self.employee, "2027-03-29", "2027-04-01"
+				)  # 3 carried days and the new one
+				refused("2027-03-31", "2027-04-02")  # 3 of the 4 days left, but 2 of them after 31 March
+				refused("2027-03-26", "2027-04-01")  # one day after 31 March, but more than 4 in all
+				refused("2027-04-01", "2027-04-02")
+		self.request("2027-04-01")  # a quarter of the new day
+		refused("2027-03-30", "2027-04-01")
 
 	def post_leave_over_two_saturdays(self) -> str:
 		leave = frappe.get_doc(

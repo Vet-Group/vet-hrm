@@ -70,7 +70,7 @@ def refuse_annual_leave(employee: str, start, end, half=None, take: float | None
 	"""The annual Leave Type may go below zero, so without this a marked employee could still be paid for days nobody gave.
 	Every day from the cutover on must lie in an allocation that still has the days: what was given before the mark can be
 	used up. `take` is what a request takes when it is not the days of its range."""
-	from vet_hrm.leave_ledger import _balance  # it reaches this module on import
+	from vet_hrm.leave_ledger import _balance, _carry  # it reaches this module on import
 
 	start, end = max(getdate(start), lark_map.CUTOVER), getdate(end)
 	if start > end or not _marked_without(employee, end):
@@ -90,8 +90,15 @@ def refuse_annual_leave(employee: str, start, end, half=None, take: float | None
 		if getdate(held.from_date) > start:
 			break
 		last = min(end, getdate(held.to_date))
-		needed = _days_taken(employee, start, last, half) if take is None else take
-		if needed and _balance(employee, start, taken_to=held.to_date) < needed:
+		firsts = [start]
+		expiry = _carry(employee, held)[1]
+		if expiry and start <= expiry < last:
+			# the carried days have expired by then: only the new days cover the rest of the range
+			firsts.append(getdate(add_days(expiry, 1)))
+		needed = {day: _days_taken(employee, day, last, half) if take is None else take for day in firsts}
+		if any(
+			days and _balance(employee, day, taken_to=held.to_date) < days for day, days in needed.items()
+		):
 			break
 		start = getdate(add_days(last, 1))  # the first day still without an allocation
 	if start <= end:
