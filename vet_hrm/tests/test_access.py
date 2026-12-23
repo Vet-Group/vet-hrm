@@ -1449,7 +1449,9 @@ class TestAccess(IntegrationTestCase):
 			else:
 				with self.assertRaises(frappe.PermissionError, msg=report):
 					get_report_doc(report)
-		filters = {"company": COMPANY, "from_date": nowdate(), "to_date": nowdate(), "docstatus": "Submitted"}
+		# the slip's own date: today may have changed since setUpClass made it
+		day = frappe.db.get_value("Salary Slip", self.records["Salary Slip"][0], "start_date")
+		filters = {"company": COMPANY, "from_date": day, "to_date": day, "docstatus": "Submitted"}
 		result = run("Salary Register", filters=filters)
 		self.assertIn(str(self.amount), plain(json.dumps(result["result"], default=str)))
 
