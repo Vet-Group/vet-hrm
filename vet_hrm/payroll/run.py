@@ -127,7 +127,11 @@ def _day_finals(workdays: dict, month: str) -> dict[str, dict]:
 		start, end = calendar.month_bounds(month)
 		half_from = workday.settings().saturday_cap_from
 		for name, person in workdays.items():
-			for day in workday._holidays(person.employee, start, end):
+			holidays = workday._holidays(person.employee, start, end)
+			unpaid = workday.unpaid_holidays(person.employee, holidays)
+			for day in holidays:
+				if day in unpaid:
+					continue
 				if day.weekday() == 6 or day < person.joined or (person.relieving and day > person.relieving):
 					continue
 				credit = 0.5 if day.weekday() == 5 and day >= half_from else 1.0

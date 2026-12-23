@@ -323,11 +323,12 @@ def compute(
 	settings: Settings,
 	employed_from: date | None = None,
 	employed_to: date | None = None,
+	unpaid_holidays: frozenset[date] = frozenset(),
 ) -> Month:
 	"""Score the punches of one employee-month and total each day and the month.
 
 	`requests` are the approved request days of the month, `holidays` the public holiday dates of the month (weekly
-	offs excluded). Only the first valid punch of a session carries the session's score.
+	offs excluded), `unpaid_holidays` those of them the company does not pay. Only the first valid punch of a session carries the session's score.
 	"""
 	validate_settings(settings)
 	holiday_set = set(holidays)
@@ -471,7 +472,7 @@ def compute(
 	holiday_credit = sum(
 		0.5 if day.weekday() == SATURDAY and day >= settings.saturday_cap_from else 1.0
 		for day in holiday_set
-		if day.weekday() != SUNDAY and employed(day)
+		if day.weekday() != SUNDAY and employed(day) and day not in unpaid_holidays
 	)
 	return Month(
 		punches=tuple(ScoredPunch(**{k: v for k, v in r.items() if k != "hour"}) for r in rows),

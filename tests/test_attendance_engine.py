@@ -428,6 +428,13 @@ def test_holidays():
 	assert run([], holidays=[V1_SAT]).holiday_credit == 1.0
 
 
+def test_a_holiday_the_company_does_not_pay_earns_nothing_and_the_others_stay():
+	tuesday = MON + timedelta(days=1)
+	month = run([], holidays=[MON, tuesday], unpaid_holidays=frozenset({MON}))
+	assert month.holiday_credit == 1.0
+	assert [d.holiday for d in month.days] == [True, True]  # still a holiday on the board
+
+
 def test_month_totals():
 	month = run([at(MON, "07:20"), at(MON, "11:35"), at(MON, "13:00"), at(SAT, "07:20"), at(SAT, "11:35")])
 	assert (month.punch_total, month.day_total) == (1.4, 1.4)

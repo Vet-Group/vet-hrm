@@ -112,6 +112,8 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 
 - Payroll Settings: turn off "Include holidays in Total no. of Working Days", so the hourly rate for overtime divides by
   working days (Decree 145/2020 Article 55).
+- From 2027 a public holiday inside an approved mother's maternity leave earns no workday (social insurance pays the leave). While the profile
+  says maternity leave and no leave is filed, no holiday is paid either, and the pay run lists the person before the workdays are locked.
 - Holiday List: Sundays as weekly offs (`weekly_off`), public holidays without it, and a Holiday List Assignment for the
   company; the overtime multiplier depends on that flag.
 - The account "Payroll Payable" must have the account type Payable, or Payroll Entry refuses it.
