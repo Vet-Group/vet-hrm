@@ -713,8 +713,9 @@ redirects there (`website_redirects`): it reads the position before the consent 
   agreements stay in the row's Version history.
 - The employee agrees on the page `/dong-y-cham-cong` of this app (login required; it shows the notice and one
   button, or says the notice was already accepted and links to the portal's check-in card).
-- No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
-  message gives the page's address, and only real check-ins by the employee earn công. `go_live` does not
+- No agreement means no check-in: the save guard refuses a punch of an employee without it and its message gives the
+  page's address. A day without a check-in counts only through an approved request, such as the workday request
+  ("Giải trình công") that the manager and HR approve. `go_live` does not
   wait for everyone: it lists who has an account and has not agreed (`waiting_for_consent`), and each of them stays
   refused until they agree. `account_not_confirmed` lists the accounts HR must confirm first: they can neither agree nor
   punch. It also shows the position fields of the Desk form to HR only, since that form asks for no consent.

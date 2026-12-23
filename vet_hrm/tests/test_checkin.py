@@ -555,6 +555,8 @@ class TestStaffPunch(IntegrationTestCase):
 		checkin.give_consent(checkin.NOTICE_VERSION)
 		frappe.db.set_value(checkin.CONSENT, self.boss, "notice_version", "an earlier version")
 		self.assertFalse(checkin.consent_notice()["given"])
+		with self.assertRaisesRegex(frappe.PermissionError, "Bạn cần đồng ý"):
+			self.punch(self.boss)
 		checkin.give_consent(checkin.NOTICE_VERSION)
 		self.assertTrue(checkin.consent_notice()["given"])
 		self.assertEqual(frappe.db.count(checkin.CONSENT, {"employee": self.boss}), 1)
