@@ -23,7 +23,7 @@ from vet_hrm.errors import safe_error
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
-from vet_hrm.requests.guards import work_saturdays
+from vet_hrm.requests.guards import refuse_annual_leave, work_saturdays
 from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_figures
 
 PUNCH = "Employee Checkin"
@@ -498,6 +498,10 @@ def my_request_preview(
 		frappe.throw(_("Loại đơn này không trừ vào phép năm."))
 	# A leave type that takes annual leave does so unless the switch is off, as filing does.
 	annual = kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
+	if annual:  # outside `_safe`, which hides the reason
+		half = start.date() if session in (R.MORNING, R.AFTERNOON) else None
+		take = LATE_EARLY_LEAVE_DAY if kind.name in engine.LATE_EARLY_TYPES else None
+		refuse_annual_leave(employee, start.date(), end.date(), half, take)
 	return _safe(_preview, employee, kind, start.date(), end.date(), session, annual)
 
 

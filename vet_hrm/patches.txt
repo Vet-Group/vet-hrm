@@ -71,3 +71,6 @@ vet_hrm.patches.dependants_setup
 # --- designer overtime prices apart (begin) ---
 vet_hrm.patches.designer_ot_prices_split
 # --- designer overtime prices apart (end) ---
+# --- employees without annual leave (begin) ---
+vet_hrm.patches.no_annual_leave_field
+# --- employees without annual leave (end) ---

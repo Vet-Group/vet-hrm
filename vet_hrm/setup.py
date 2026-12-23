@@ -31,6 +31,13 @@ EMPLOYEE_FIELDS = {
 			"fieldtype": "Check",
 			"insert_after": "custom_vn_dependants",
 		},
+		{
+			"fieldname": "custom_no_annual_leave",
+			"label": "Không cấp phép năm",
+			"fieldtype": "Check",
+			"insert_after": "holiday_list",
+			"description": "Từ năm 2027, ERP không tự mở và không cộng phép năm cho nhân viên này.",
+		},
 	]
 }
 

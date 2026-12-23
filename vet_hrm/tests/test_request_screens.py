@@ -118,6 +118,15 @@ class TestAnnualLeaveSwitch(ScreensCase):
 				end_at="2027-01-22 23:59:59",
 			)
 
+	def test_an_employee_marked_without_annual_leave_files_only_unpaid(self):
+		frappe.db.set_value("Employee", self.requester, "custom_no_annual_leave", 1)
+		with self.assertRaises(frappe.ValidationError):
+			self.file_leave()  # the annual Leave Type may go below zero, so hrms alone would pay it
+		with self.assertRaises(frappe.ValidationError):
+			self.file(kind="Đi trễ", uses_annual_leave=1)
+		self.assertEqual(self.leave_type(self.file_leave(uses_annual_leave=0)), rules.UNPAID)
+		self.assertTrue(self.file(kind="Đi trễ", uses_annual_leave=0))
+
 	def test_the_form_lists_the_switch_and_hides_the_unpaid_type(self):
 		types = {row.name: row for row in self.as_user(REQUESTER, screens.request_types)["types"]}
 		self.assertNotIn(rules.UNPAID_LEAVE, types)

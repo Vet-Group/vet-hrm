@@ -4,6 +4,8 @@ from frappe.model.document import Document
 from frappe.utils import get_datetime
 
 from vet_hrm import leave_ledger
+from vet_hrm.attendance.engine import LATE_EARLY_TYPES
+from vet_hrm.leave_rules import QUARTER_DAY
 from vet_hrm.requests import approval, design_items, rules
 
 
@@ -37,6 +39,15 @@ class VETHRRequest(Document):
 				frappe.throw(_("Leave details changed; request approval again."))
 		if self.uses_annual_leave and not kind.may_use_annual_leave:
 			frappe.throw(_("{0} cannot use annual leave.").format(self.request_type))
+		if self.uses_annual_leave and self.status not in (rules.CANCELLED, rules.REJECTED):
+			from vet_hrm.requests.guards import refuse_annual_leave
+
+			# A leave's days are checked on its Leave Application; an approved late or early request has taken its own.
+			before = self.get_doc_before_save()
+			quarter = self.request_type in LATE_EARLY_TYPES and not (
+				before and before.status == rules.APPROVED
+			)
+			refuse_annual_leave(self.employee, self.start_at, self.end_at, take=QUARTER_DAY if quarter else 0)
 		if kind.is_health and self.reason:
 			frappe.throw(_("A health request carries no reason: leave the reason empty."))
 		if get_datetime(self.end_at) < get_datetime(self.start_at):

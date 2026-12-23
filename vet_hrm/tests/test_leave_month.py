@@ -7,6 +7,7 @@ from frappe.utils import flt
 
 from vet_hrm import leave_month, leave_opening
 from vet_hrm.requests import leave_types as masters
+from vet_hrm.requests.guards import NoAnnualLeave, annual_leave_held, refuse_annual_leave
 from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.tests import fake_requests as fake
 
@@ -125,6 +126,96 @@ class TestLeaveMonth(IntegrationTestCase):
 		report = self.run_month()
 		self.assertIn(self.by_hr, report["allocation_of_hr"])
 		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
+
+	def test_an_employee_without_annual_leave_gets_none_until_the_box_is_cleared(self):
+		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 1)
+		report = self.run_month()
+		self.assertIn(self.long_official, report["no_annual_leave"])
+		self.assertNotIn(self.long_official, report["create"])
+		self.assertIsNone(self.allocation(self.long_official))
+		self.assertIsNotNone(self.allocation(self.new_official))  # the others still get theirs
+		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 0)
+		self.assertIn(self.long_official, self.run_month()["create"])
+
+	def test_annual_leave_by_hand_is_refused_until_the_box_is_cleared(self):
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+		with self.assertRaises(frappe.ValidationError):
+			self.made(self.by_hr, 9, "HR's own")
+		self.assertIsNone(self.allocation(self.by_hr))
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 0)
+		self.made(self.by_hr, 9, "HR's own")
+		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
+
+	def test_every_day_from_2027_needs_an_allocation_when_the_box_is_ticked(self):
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+		refuse_annual_leave(self.by_hr, "2026-12-28", "2026-12-31")  # 2026 follows Lark
+		with self.assertRaises(frappe.ValidationError):
+			refuse_annual_leave(self.by_hr, "2026-12-30", "2027-01-05")
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 0)
+		self.made(self.by_hr, 9, "HR's own")  # 2027-01-01 to 2027-12-31, before the mark
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+		refuse_annual_leave(self.by_hr, "2026-12-30", "2027-01-05")
+		with self.assertRaises(frappe.ValidationError):
+			refuse_annual_leave(self.by_hr, "2027-12-30", "2028-01-04")
+
+	def test_a_marked_employee_can_use_up_the_days_given_and_no_more(self):
+		self.made(self.by_hr, 2.5, "HR's own")
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+		refuse_annual_leave(self.by_hr, "2027-02-02", "2027-02-03")
+		with self.assertRaises(NoAnnualLeave):
+			refuse_annual_leave(self.by_hr, "2027-02-02", "2027-02-04")
+		refuse_annual_leave(self.by_hr, "2027-02-02", "2027-02-02", take=0.25)
+		leave = frappe._dict(
+			employee=self.by_hr, leave_type=ANNUAL_LEAVE, from_date="2027-02-02", to_date="2027-02-04"
+		)
+		with self.assertRaises(NoAnnualLeave):
+			annual_leave_held(leave)
+		annual_leave_held(frappe._dict(leave, half_day=1))
+		annual_leave_held(frappe._dict(leave, status="Rejected"))  # an approver can still turn it down
+
+	def test_no_days_are_added_to_the_allocation_of_a_marked_employee(self):
+		self.made(self.by_hr, 5, "HR's own")
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+
+		def refused(write) -> None:
+			frappe.db.savepoint("add_days")
+			with self.assertRaises(NoAnnualLeave):
+				write()
+			frappe.db.rollback(save_point="add_days")
+
+		def more() -> None:
+			allocation = self.allocation(self.by_hr)
+			allocation.new_leaves_allocated = 7
+			allocation.save(ignore_permissions=True)
+
+		def adjust(kind: str) -> None:
+			allocation = self.allocation(self.by_hr)
+			frappe.get_doc(
+				{
+					"doctype": "Leave Adjustment",
+					"employee": self.by_hr,
+					"leave_type": ANNUAL_LEAVE,
+					"leave_allocation": allocation.name,
+					"from_date": allocation.from_date,
+					"to_date": allocation.to_date,
+					"allocated_leaves": allocation.total_leaves_allocated,
+					"posting_date": allocation.from_date,
+					"adjustment_type": kind,
+					"leaves_to_adjust": 2,
+					"docstatus": 1,
+				}
+			).insert(ignore_permissions=True)
+
+		refused(more)
+		refused(lambda: adjust("Allocate"))
+		adjust("Reduce")  # taking days away stays possible
+
+	def test_ticking_the_box_later_leaves_the_days_already_given(self):
+		self.run_month(as_of="2027-02-10")
+		before = flt(self.allocation(self.long_official).new_leaves_allocated)
+		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 1)
+		self.run_month()
+		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), before)
 
 	def test_a_leaver_earns_to_the_month_of_the_relieving_day_and_not_after(self):
 		# Relieved on 2027-02-20 with 14 workdays in February: January and February.

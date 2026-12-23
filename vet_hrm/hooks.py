@@ -85,8 +85,14 @@ doc_events = {
 	},  # access and secrecy
 	"Employee Promotion": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
 	"Employee Transfer": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
+	"Leave Allocation": {"validate": "vet_hrm.requests.guards.no_annual_allocation"},  # requests
+	"Leave Ledger Entry": {"validate": "vet_hrm.requests.guards.no_annual_days_added"},  # requests
 	"Leave Application": {
-		"validate": ["vet_hrm.requests.guards.saturday_half_day", "vet_hrm.requests.guards.leave_privacy"],
+		"validate": [
+			"vet_hrm.requests.guards.saturday_half_day",
+			"vet_hrm.requests.guards.leave_privacy",
+			"vet_hrm.requests.guards.annual_leave_held",
+		],
 		"before_submit": "vet_hrm.requests.guards.approved_leave",
 	},  # requests
 	# Payroll policy: check and refuse only; no writes during another app's save.
