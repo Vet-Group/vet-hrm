@@ -213,7 +213,7 @@ export interface LeaveToSubmit {
   days: number
 }
 
-/** "Dữ liệu 2026 của tôi" (`vet_hrm/self_2026.py`): a person's own HR data of 2026. `employee` false: no Employee behind the login. */
+/** A person's 2026 history (`vet_hrm/self_2026.py`): a person's own HR data of 2026. `employee` false: no Employee behind the login. */
 export interface WorkdayMonth {
   month: string
   month_total: number
@@ -429,6 +429,9 @@ export interface MyLeaveEntry {
 
 export interface MyLeave {
   employee: boolean
+  year: number
+  /** The years with an annual allocation, and the one shown. */
+  years: number[]
   balance: MyLeaveBalance | null
   ledger: MyLeaveEntry[]
   /** The other leave types allocated today. */

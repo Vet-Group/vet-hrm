@@ -1,7 +1,8 @@
-import { Link } from 'react-router-dom'
-import { Button, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Button, Field, PageHeader, Select, QueryState, formatDate, formatNumber } from '@vet/ui'
 import { newLeavePath, useMyLeave } from '../../lib/hr-api'
 import type { LeaveBalance, MyLeave, MyLeaveBalance, MyLeaveEntry } from '../../types/hr'
+import { periodOf } from './period-filter'
 import { Empty, Panel } from './table'
 
 const KIND_LABEL: Record<MyLeaveEntry['kind'], string> = {
@@ -16,7 +17,9 @@ const days = (value: number): string => `${formatNumber(value)} ngày`
 
 /** "Phép năm": the balance of the year broken down, the balance of each other leave type, and the ledger of the year. */
 export function HrMyLeave() {
-  const query = useMyLeave()
+  const [params, setParams] = useSearchParams()
+  const { year } = periodOf(params)
+  const query = useMyLeave(year)
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
@@ -29,7 +32,24 @@ export function HrMyLeave() {
           ) : undefined
         }
       />
-      <QueryState query={query}>{(data) => <Leave data={data} />}</QueryState>
+      <QueryState query={query}>
+        {(data) => (
+          <>
+            {data.employee ? (
+              <Field label="Năm" className="max-w-[240px]">
+                <Select value={String(data.year)} onChange={(event) => setParams({ year: event.target.value }, { replace: true })}>
+                  {data.years.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            <Leave data={data} />
+          </>
+        )}
+      </QueryState>
     </div>
   )
 }
@@ -45,7 +65,7 @@ function Leave({ data }: { data: MyLeave }) {
     return (
       <>
         <Panel label="Phép năm">
-          <Empty>ERP chưa có phép năm của bạn cho năm nay. Báo HR để mở phép năm.</Empty>
+          <Empty>{`ERP chưa có phép năm ${data.year} của bạn. Báo HR để mở phép năm.`}</Empty>
         </Panel>
         <OtherLeave balances={data.others} />
       </>
@@ -75,7 +95,7 @@ function Leave({ data }: { data: MyLeave }) {
               ))}
             </ul>
           ) : (
-            <Empty>Năm nay chưa có dòng nào trong sổ phép.</Empty>
+            <Empty>{`Năm ${data.year} chưa có dòng nào trong sổ phép.`}</Empty>
           )}
         </Panel>
       </section>

@@ -69,8 +69,7 @@ function Cards({ home }: { home: PortalHome }) {
       label: 'Phiếu lương',
       value: formatNumber(cards.payslip.count),
       note: cards.payslip.latest ? `mới nhất: ${monthLabel(cards.payslip.latest)}` : 'chưa có phiếu',
-      // Payslips of the ERP payroll (2027 on) open the income screen; until there is one, the 2026 history.
-      to: cards.payslip.erp ? { pathname: HR_PATH.myIncome } : { pathname: HR_PATH.my2026, search: '?tab=luong' },
+      to: { pathname: HR_PATH.myIncome },
     },
   ]
   return (

@@ -100,7 +100,7 @@ def test_every_method_reads_and_takes_no_employee(own):
 	for name in METHODS:
 		method = getattr(module, name)
 		assert method.whitelisted_methods == ["GET"]
-		assert not inspect.signature(method).parameters
+		assert set(inspect.signature(method).parameters) <= {"year"}  # a period, never a person
 
 
 def test_no_answer_is_cached(own):

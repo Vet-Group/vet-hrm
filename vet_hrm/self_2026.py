@@ -1,4 +1,4 @@
-"""A person's own HR data of 2026, for the screen "Dữ liệu 2026 của tôi" of the HR space: the monthly workdays, the
+"""A person's own HR data of 2026, for the personal screens of the HR space: the monthly workdays, the
 leave posted without a request, and the payslips of 2026 twice: the Lark payslip that was paid, and ERP's trial computation.
 
 None of these methods takes an Employee: each reads the Employee whose confirmed identity is the session user
@@ -79,8 +79,8 @@ def _month_row(row: dict) -> dict:
 	}
 
 
-def _workday_rows(employee: str, month: str | None = None) -> list[dict]:
-	filters = {"employee": employee, "month": month or ["like", f"{YEAR}-%"]}
+def _workday_rows(employee: str, month: str | None = None, year: int = YEAR) -> list[dict]:
+	filters = {"employee": employee, "month": month or ["like", f"{int(year)}-%"]}
 	rows = frappe.get_list(
 		WORKDAY, filters=filters, fields=list(WORKDAY_FIELDS), order_by="month desc", limit_page_length=12
 	)
@@ -88,12 +88,12 @@ def _workday_rows(employee: str, month: str | None = None) -> list[dict]:
 
 
 @frappe.whitelist(methods=["GET"])
-def workdays() -> dict:
-	"""The session user's own workday totals of each month of 2026, newest first."""
+def workdays(year: int = YEAR) -> dict:
+	"""The session user's own workday totals of each month of `year`, newest first."""
 	employee = _own()
 	if not employee:
-		return {"employee": False, "year": YEAR, "rows": []}
-	return {"employee": True, "year": YEAR, "rows": _safe(_workday_rows, employee)}
+		return {"employee": False, "year": year, "rows": []}
+	return {"employee": True, "year": year, "rows": _safe(_workday_rows, employee, None, year)}
 
 
 def _workday_month(employee: str, month: str) -> dict:

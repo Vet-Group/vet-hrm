@@ -1,5 +1,5 @@
 import { Badge, Notice, QueryState, formatDate, formatNumber, formatVnd } from '@vet/ui'
-import { monthLabel, useMyPayslips } from '../../lib/hr-api'
+import { monthInText, monthLabel, useMyPayslips } from '../../lib/hr-api'
 import type { ErpPayslip, LarkPayslip, MyPayslips, PayslipLine, PayslipMonth } from '../../types/hr'
 import { Empty, Panel } from './table'
 
@@ -17,13 +17,14 @@ export function lineValue(line: PayslipLine): string {
   }
 }
 
-/** "Lương": each month of 2026 with the Lark payslip that was paid beside ERP's trial computation, each labelled as what it is. */
-export function MyPayslips2026() {
+/** The 2026 part of "Thu nhập": each month, or the one chosen, with the Lark payslip that was paid beside ERP's trial computation, each labelled as what it is. */
+export function MyPayslips2026({ month }: { month: string | null }) {
   const query = useMyPayslips()
-  return <QueryState query={query}>{(data) => <PayslipMonths data={data} />}</QueryState>
+  return <QueryState query={query}>{(data) => <PayslipMonths data={data} only={month} />}</QueryState>
 }
 
-function PayslipMonths({ data }: { data: MyPayslips }) {
+function PayslipMonths({ data, only }: { data: MyPayslips; only: string | null }) {
+  const months = only ? data.months.filter((month) => month.month === only) : data.months
   if (!data.employee)
     return (
       <Panel label="Lương 2026">
@@ -35,12 +36,12 @@ function PayslipMonths({ data }: { data: MyPayslips }) {
       <Notice tone="info" title="Mỗi tháng có hai phiếu">
         Phiếu lương Lark là số đã trả cho bạn. Phiếu ERP là bản ERP tính thử, có thể khác phiếu Lark và không phải số đã trả.
       </Notice>
-      {data.months.length ? (
-        data.months.map((month) => <MonthBlock key={month.month} month={month} erpReady={data.erp_ready} />)
+      {months.length ? (
+        months.map((month) => <MonthBlock key={month.month} month={month} erpReady={data.erp_ready} />)
       ) : (
         <Panel label="Lương 2026">
           <Empty>
-            ERP chưa có phiếu lương 2026 nào của bạn. Phiếu Lark của một tháng được nhập sau khi tháng đó chốt; nếu tháng đã chốt mà chưa thấy, báo HR kèm tên tháng.
+            {`ERP chưa có phiếu lương ${only ? monthInText(only) : '2026 nào'} của bạn. Phiếu Lark của một tháng được nhập sau khi tháng đó chốt; nếu tháng đã chốt mà chưa thấy, báo HR kèm tên tháng.`}
           </Empty>
         </Panel>
       )}

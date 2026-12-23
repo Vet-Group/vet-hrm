@@ -8,7 +8,7 @@ import importlib
 import inspect
 import sys
 import types
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -143,7 +143,13 @@ def portal(monkeypatch):
 	utils.cint = lambda value: int(value or 0)
 	utils.nowdate = lambda: str(NOW.date())
 	utils.now_datetime = lambda: NOW
-	utils.getdate = lambda value: value.date() if isinstance(value, datetime) else value
+	utils.getdate = lambda value: (
+		value.date()
+		if isinstance(value, datetime)
+		else date.fromisoformat(value)
+		if isinstance(value, str)
+		else value
+	)
 	utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(value)
 	fake.utils = utils
 	logged = types.ModuleType("frappe.core.doctype.access_log.access_log")
@@ -163,7 +169,7 @@ def portal(monkeypatch):
 	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
 	service = types.ModuleType("vet_hrm.requests.self_service")
 	service.MAX_ROWS = 200
-	service.leave_figures = lambda employee: {
+	service.leave_figures = lambda employee, day=None: {
 		"Phép năm": {"remaining_leaves": 5.5},
 		"Nghỉ bù": {
 			"total_leaves": 3,
@@ -305,6 +311,21 @@ def test_the_other_leave_types_are_listed_also_without_an_annual_allocation(port
 	assert answer["others"] == [
 		{"leave_type": "Nghỉ bù", "total": 3.0, "taken": 1.0, "pending": 0.5, "remaining": 2.0}
 	]
+
+
+def test_a_past_year_of_leave_is_read_as_of_its_last_day(portal, monkeypatch):
+	module, fake = portal
+	fake.rows = {"Leave Allocation": []}
+	asked = []
+	monkeypatch.setattr(
+		module, "leave_figures", lambda employee, day=None: asked.append((employee, day)) or {}
+	)
+	answer = module.my_leave(year=2026)
+	assert asked == [(OWN, "2026-12-31")]
+	assert (answer["year"], answer["years"]) == (2026, [2026])
+	allocations = [kwargs["filters"] for doctype, kwargs in fake.calls if doctype == "Leave Allocation"]
+	assert allocations[-1]["to_date"] == [">=", date(2026, 12, 31)]
+	assert module.my_leave()["year"] == NOW.year and asked[-1] == (OWN, str(NOW.date()))
 
 
 def test_every_read_of_a_person_is_filtered_on_the_own_employee(portal):

@@ -1,9 +1,8 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
 import { HrAttendanceBoard } from './routes/hr/attendance-board'
 import { HrEmployees } from './routes/hr/employees'
 import { HrLeaveToSubmit } from './routes/hr/leave-to-submit'
-import { HrMy2026 } from './routes/hr/my-2026'
 import { HrMyDays } from './routes/hr/my-days'
 import { HrMyIncome } from './routes/hr/my-income'
 import { HrMyLeave } from './routes/hr/my-leave'
@@ -38,7 +37,7 @@ export default function HrSpace() {
         <Route path="requests/new" element={<HrRequestForm />} />
         <Route path="requests/:name" element={<HrRequestDetail />} />
         <Route path="thu-nhap" element={<HrMyIncome />} />
-        <Route path="2026" element={<HrMy2026 />} />
+        <Route path="2026" element={<Old2026 />} />
       </Route>
       <Route path="overview" element={<HrOverview />} />
       <Route path="requests" element={<HrRequests />} />
@@ -55,4 +54,11 @@ export default function HrSpace() {
       <Route path="*" element={<NotFound />} />
     </Routes>
   )
+}
+
+/** `/hr/my/2026` was a page of its own; an old link opens the same data where it lives now. */
+function Old2026() {
+  const tab = useSearchParams()[0].get('tab')
+  const screen = tab === 'cong' ? 'cong' : tab === 'don' ? 'requests' : 'thu-nhap'
+  return <Navigate to={`../${screen}?year=2026`} replace />
 }

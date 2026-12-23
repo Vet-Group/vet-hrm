@@ -15,6 +15,7 @@ import { HrSettings } from './settings'
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
   useMyRequests: vi.fn(),
+  useMyDirectLeaves: vi.fn(() => ({ data: { employee: true, year: 2026, leaves: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useRequestTypes: vi.fn(),
   useRequestDetail: vi.fn(),
   useLeaveToSubmit: vi.fn(),
