@@ -56,14 +56,15 @@ def test_the_registration_names_the_three_fields_the_app_creates_and_one_office(
 	assert 'LOCATION = "DD01"' in text and "RADIUS_M = 200" in text
 
 
-def test_the_consent_notice_names_the_recipients_and_the_consequence_of_refusing():
+def test_the_consent_notice_says_who_gets_the_position_what_is_kept_and_what_refusing_means():
 	module = ast.parse(SOURCE.read_text(encoding="utf-8"))
 	notice = next(
 		ast.literal_eval(node.value)
 		for node in module.body
 		if isinstance(node, ast.Assign) and node.targets[0].id == "NOTICE"
 	)
-	assert "VET ERP" in notice and "Google" in notice and "không chấm công được" in notice
+	assert "VET ERP" in notice and "không lưu tọa độ" in notice and "không chấm công được" in notice
+	assert "Google" not in notice  # the check-in card shows no map
 
 
 def test_the_consent_page_posts_the_agreement_and_links_on_to_the_app():

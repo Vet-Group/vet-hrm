@@ -237,9 +237,7 @@ def my_punch(latitude: float, longitude: float) -> dict:
 	if not employee or frappe.db.get_value("Employee", employee, "status", for_update=True) != "Active":
 		_refuse_account()
 	if not _consented(employee):
-		frappe.throw(
-			_("Chưa đồng ý thông báo về vị trí và Google: không chấm công được."), frappe.PermissionError
-		)
+		frappe.throw(_("Chưa đồng ý thông báo về vị trí: không chấm công được."), frappe.PermissionError)
 	if not _is_open():
 		frappe.throw(_("Chưa mở chấm công."), frappe.PermissionError)
 	lat, lng = flt(latitude), flt(longitude)

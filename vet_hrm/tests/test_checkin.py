@@ -530,7 +530,7 @@ class TestStaffPunch(IntegrationTestCase):
 		frappe.set_user(self.hr_manager)
 		notice = checkin.consent_notice()
 		self.assertFalse(notice["given"])
-		self.assertIn("Google", notice["text"])
+		self.assertIn("không lưu tọa độ", notice["text"])
 		self.assertIn("VET ERP", notice["text"])
 		with self.assertRaises(frappe.ValidationError):
 			checkin.give_consent("an old version")
@@ -566,7 +566,7 @@ class TestStaffPunch(IntegrationTestCase):
 		frappe.set_user(self.hr_manager)
 		page = self.consent_page()
 		self.assertEqual((page.employee, page.given), (self.boss, False))
-		self.assertIn("Google", page.notice)
+		self.assertIn("không lưu tọa độ", page.notice)
 		checkin.give_consent(page.version)  # what its button posts
 		checkin.give_consent(page.version)
 		self.assertEqual(frappe.db.count(checkin.CONSENT, {"employee": self.boss}), 1)

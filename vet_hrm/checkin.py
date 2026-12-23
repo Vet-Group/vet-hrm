@@ -49,11 +49,11 @@ CONSENT = "VET Checkin Consent"
 CONSENT_PAGE = "/dong-y-cham-cong"  # vet_hrm/www: where an employee agrees to the notice
 PUNCH_PAGE = "/workspace/hr/my/home"  # hooks.py repeats it as a literal; /hr/... is the hrms Roster app
 # Bump the version when the notice changes: everyone is asked again.
-NOTICE_VERSION = "2026-12-19"
+NOTICE_VERSION = "2026-12-23"
 NOTICE = (
-	"Khi chấm công, ứng dụng đọc vị trí điện thoại của bạn và gửi vị trí đó đến VET ERP để kiểm tra bạn đang ở "
-	"nơi chấm công. Bản đồ trong ứng dụng do Google hiển thị, nên Google cũng nhận được vị trí của bạn trong lúc "
-	"bản đồ tải. Nếu không đồng ý, bạn không chấm công được và không có công."
+	"Khi mở trang chấm công, điện thoại đọc vị trí của bạn để cho biết bạn cách nơi chấm công bao xa. Khi bạn bấm "
+	"chấm công, vị trí được gửi đến VET ERP để kiểm tra bạn đang ở nơi chấm công. VET ERP chỉ lưu khoảng cách và kết "
+	"quả kiểm tra, không lưu tọa độ. Nếu không đồng ý, bạn không chấm công được và không có công."
 )
 INGRESS_BLOCKED = "Chưa có đường nhận chấm công đáng tin cậy: chưa mở chấm công và chưa tính công tháng được."
 POSITION = ("latitude", "longitude", "geolocation")
@@ -347,7 +347,7 @@ def refuse_punch_for_others(doc, method=None):
 	# punches as HR, not as an employee, and a hand-set user_id of any other account is no identity at all.
 	if own and frappe.db.get_value(CONSENT, doc.employee, "notice_version") != NOTICE_VERSION:
 		frappe.throw(
-			_("Chưa đồng ý thông báo về vị trí và Google: không chấm công được. Hãy đồng ý tại {0}.").format(
+			_("Chưa đồng ý thông báo về vị trí: không chấm công được. Hãy đồng ý tại {0}.").format(
 				get_url(CONSENT_PAGE)
 			),
 			frappe.PermissionError,

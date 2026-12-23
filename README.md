@@ -705,8 +705,8 @@ Staff check in on the check-in card of the employee portal (`/workspace/hr/my/ho
 redirects there (`website_redirects`): it reads the position before the consent and shows it on a Google map. Notes for the data-protection impact assessment (Decree 13/2023):
 
 - Location data is read from the employee's phone only for a check-in and is sent to the VET ERP to check the geofence.
-  The portal card shows no map and loads none, so Google receives no position; the notice still names Google until its
-  next version.
+  The portal card shows no map and loads none, so Google receives no position. The card reads the position when it opens, to show the
+  distance, and sends it only with a check-in; `vet_erp` keeps the distance and the verdict, never the coordinates.
 - Before the first location read the employee sees the notice `vet_hrm.checkin.consent_notice` (Vietnamese, version
   `NOTICE_VERSION`) and agrees with `vet_hrm.checkin.give_consent`. The agreement is stored once per employee and
   notice version (who, when, version) in `VET Checkin Consent`, which HR Manager reads; a new notice version asks again.
