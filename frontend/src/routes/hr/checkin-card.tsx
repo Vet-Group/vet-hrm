@@ -123,7 +123,6 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
               <span role="timer" aria-label="Giờ máy chủ" className="text-[48px] font-semibold leading-none tabular-nums">
                 {clockText(now)}
               </span>
-              <span className="text-[12.5px] text-muted">Giờ của máy chủ VET ERP, không phải giờ điện thoại</span>
             </div>
             {checkin && !checkin.consent && checkin.notice ? (
               <Box tone="info">
