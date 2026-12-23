@@ -16,7 +16,7 @@ SETTINGS = "VET HR Settings"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
 # The viewer reads every record, like HR; the permission rules of the DocType leave it read-only.
 READER_ROLES = HR_ROLES | {"VET HR Viewer"}
-DAY_FLOATS = ("morning", "afternoon", "punch_total", "request_cong", "day_cap", "day_final")
+DAY_FLOATS = ("morning", "afternoon", "punch_total", "request_cong", "day_cap", "day_final", "holiday_credit")
 DAY_FLAGS = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
 TOTALS = ("punch_total", "day_total", "holiday_credit")
 # A month with check-ins of unknown provenance is blocked for that employee, with the count of those rows.
@@ -160,7 +160,9 @@ def unpaid_holidays(employee: str, holidays) -> frozenset:
 	days = [getdate(day) for day in holidays if getdate(day) >= CUTOVER]
 	if not days:
 		return frozenset()
-	leaves = _maternity_leaves(employee, min(days))
+	leaves = _maternity_leaves(
+		employee, min(days).replace(day=1)
+	)  # a leave that ended this month still decides
 	if not leaves and frappe.db.get_value("Employee", employee, WORK_STATUS) == ON_MATERNITY:
 		return frozenset(days)
 	return frozenset(
@@ -174,12 +176,12 @@ def unpaid_holidays(employee: str, holidays) -> frozenset:
 	)
 
 
-def maternity_without_leave(month: str) -> list[str]:
-	"""The employees whose profile says maternity leave but who have no such leave filed for the month (from 2027)."""
+def maternity_without_leave(month: str, company: str) -> list[str]:
+	"""The employees of the company whose profile says maternity leave with no such leave filed for the month (from 2027)."""
 	start, end = calendar.month_bounds(month)
 	if start < CUTOVER:
 		return []
-	on_leave = set(frappe.get_all("Employee", {WORK_STATUS: ON_MATERNITY}, pluck="name"))
+	on_leave = set(frappe.get_all("Employee", {WORK_STATUS: ON_MATERNITY, "company": company}, pluck="name"))
 	return [
 		e.name for e in _employees(start, end) if e.name in on_leave and not _maternity_leaves(e.name, start)
 	]
@@ -309,6 +311,7 @@ def _values(result: engine.Month) -> tuple[dict, list[dict]]:
 			"request_cong": day.request_cong,
 			"day_cap": day.cap,
 			"day_final": day.final,
+			"holiday_credit": day.holiday_credit,
 			**{flag: int(getattr(day, flag)) for flag in DAY_FLAGS},
 		}
 		for day in result.days

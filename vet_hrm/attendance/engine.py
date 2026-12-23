@@ -154,6 +154,7 @@ class Day:
 	wrong_location: bool
 	no_credit: bool
 	holiday: bool
+	holiday_credit: float
 
 
 @dataclass(frozen=True)
@@ -448,6 +449,9 @@ def compute(
 			request_cong = _round(sum(r.cong for r in by_day.get(day, ()) if r.counts_as_workday))
 		saturday_cap = day.weekday() == SATURDAY and day >= settings.saturday_cap_from
 		cap = settings.saturday_day_cap if saturday_cap else DAY_CAP
+		paid_holiday = (
+			day in holiday_set and day.weekday() != SUNDAY and employed(day) and day not in unpaid_holidays
+		)
 		day_facts = [f for (d, _s), f in facts.items() if d == day]
 		days.append(
 			Day(
@@ -466,20 +470,16 @@ def compute(
 				wrong_location=any(r["klass"] == 0 for r in on_day),
 				no_credit=any(r["no_credit"] or r["kind"] == KTC for r in on_day),
 				holiday=day in holiday_set,
+				holiday_credit=(0.5 if saturday_cap else 1.0) if paid_holiday else 0.0,
 			)
 		)
 
-	holiday_credit = sum(
-		0.5 if day.weekday() == SATURDAY and day >= settings.saturday_cap_from else 1.0
-		for day in holiday_set
-		if day.weekday() != SUNDAY and employed(day) and day not in unpaid_holidays
-	)
 	return Month(
 		punches=tuple(ScoredPunch(**{k: v for k, v in r.items() if k != "hour"}) for r in rows),
 		days=tuple(days),
 		punch_total=_round(sum(d.punch_total for d in days)),
 		day_total=_round(sum(d.final for d in days)),
-		holiday_credit=_round(holiday_credit),
+		holiday_credit=_round(sum(d.holiday_credit for d in days)),
 	)
 
 

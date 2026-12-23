@@ -109,7 +109,9 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 		blocked = frappe.get_all(run.WORKDAY, {"month": doc.month, "blocked": 1}, pluck="employee")
 		blockers += _problems({"workday_blocked": blocked})
 		# Before the workdays are locked: their holidays are not paid until HR files the leave with its dates.
-		warnings["maternity_without_leave"] = workday.maternity_without_leave(doc.month)
+		# The profile's status is HR's to read, not the other readers' of pay.
+		if workday.HR_ROLES & set(frappe.get_roles()):
+			warnings["maternity_without_leave"] = workday.maternity_without_leave(doc.month, doc.company)
 	if status in (rules.LOCKED, rules.INPUTS):
 		staff, found = run._staff(doc)
 		warnings |= found

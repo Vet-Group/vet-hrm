@@ -108,34 +108,21 @@ def _slip_counts(entry: str | None) -> dict:
 	}
 
 
-def _day_finals(workdays: dict, month: str) -> dict[str, dict]:
-	"""workday record -> {date: the day's credit}, for the records whose days a part of the month is counted from (`workdays`
-	maps a record to its person). A paid holiday carries its credit on its own date: the engine keeps it apart from the
-	days, so the part of the month it falls in must count it."""
+def _day_finals(workdays) -> dict[str, dict]:
+	"""workday record -> {date: the day's credit}, for the records whose days a part of the month is counted from. A paid
+	holiday carries its credit on its own date, as the locked record holds it: a leave or profile changed since the lock
+	moves nothing."""
 	finals = {name: {} for name in workdays}
 	for row in (
 		frappe.get_all(
 			WORKDAY_DAY,
 			{"parent": ["in", list(workdays)], "parenttype": WORKDAY},
-			["parent", "date", "day_final"],
+			["parent", "date", "day_final", "holiday_credit"],
 		)
 		if workdays
 		else []
 	):
-		finals[row.parent][getdate(row.date)] = row.day_final or 0
-	if workdays:
-		start, end = calendar.month_bounds(month)
-		half_from = workday.settings().saturday_cap_from
-		for name, person in workdays.items():
-			holidays = workday._holidays(person.employee, start, end)
-			unpaid = workday.unpaid_holidays(person.employee, holidays)
-			for day in holidays:
-				if day in unpaid:
-					continue
-				if day.weekday() == 6 or day < person.joined or (person.relieving and day > person.relieving):
-					continue
-				credit = 0.5 if day.weekday() == 5 and day >= half_from else 1.0
-				finals[name][day] = finals[name].get(day, 0) + credit
+		finals[row.parent][getdate(row.date)] = (row.day_final or 0) + (row.holiday_credit or 0)
 	return finals
 
 
@@ -253,9 +240,7 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 				workday=workdays.get(person.name),
 			)
 		)
-	finals = _day_finals(
-		{p.workday.name: p for p in staff if p.workday and (len(p.parts) > 1 or p.joiner)}, doc.month
-	)
+	finals = _day_finals([p.workday.name for p in staff if p.workday and (len(p.parts) > 1 or p.joiner)])
 	early = _dated_before_new_row(doc, [p for p in staff if len(p.parts) > 1], start)
 	kept = []
 	for person in staff:

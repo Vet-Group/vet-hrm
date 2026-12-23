@@ -233,22 +233,31 @@ class TestWorkday(IntegrationTestCase):
 		frappe.db.set_value("Employee", self.own, workday.WORK_STATUS, workday.ON_MATERNITY)
 		self.assertEqual(self.credit(), 1.0)
 
+	def test_a_holiday_after_the_leave_ended_in_the_month_is_paid_though_the_profile_was_not_changed(self):
+		self.maternity("2026-10-01", "2027-01-10")
+		frappe.db.set_value("Employee", self.own, workday.WORK_STATUS, workday.ON_MATERNITY)
+		self.assertEqual(workday.unpaid_holidays(self.own, [date(2027, 1, 20)]), frozenset())
+		self.assertNotIn(self.own, workday.maternity_without_leave(MONTH, COMPANY))
+		# The month after, the leave no longer decides: no credit, and HR is told.
+		self.assertEqual(workday.unpaid_holidays(self.own, [date(2027, 2, 8)]), {date(2027, 2, 8)})
+		self.assertIn(self.own, workday.maternity_without_leave("2027-02", COMPANY))
+
 	def test_a_fathers_leave_changes_no_holiday(self):
 		self.maternity("2026-12-30", "2027-01-05", kind="Nghỉ Thai sản (Lao động nam)")
 		self.assertEqual(self.credit(), 1.0)
 
 	def test_a_profile_on_maternity_without_a_leave_earns_no_holiday_and_is_listed_for_hr(self):
-		self.assertNotIn(self.own, workday.maternity_without_leave(MONTH))
+		self.assertNotIn(self.own, workday.maternity_without_leave(MONTH, COMPANY))
 		frappe.db.set_value("Employee", self.own, workday.WORK_STATUS, workday.ON_MATERNITY)
 		self.assertEqual(self.credit(), 0)
-		self.assertIn(self.own, workday.maternity_without_leave(MONTH))
+		self.assertIn(self.own, workday.maternity_without_leave(MONTH, COMPANY))
 		self.maternity("2026-12-15", "2027-01-10")
-		self.assertNotIn(self.own, workday.maternity_without_leave(MONTH))
+		self.assertNotIn(self.own, workday.maternity_without_leave(MONTH, COMPANY))
 
 	def test_the_holidays_of_2026_stay_as_they_were_paid(self):
 		self.maternity("2026-08-01", "2027-01-31")
 		self.assertEqual(workday.unpaid_holidays(self.own, [date(2026, 9, 2), NEW_YEAR]), {NEW_YEAR})
-		self.assertEqual(workday.maternity_without_leave("2026-11"), [])
+		self.assertEqual(workday.maternity_without_leave("2026-11", COMPANY), [])
 
 	def test_hr_extra_and_override_survive_a_recompute(self):
 		workday.recompute(MONTH)
