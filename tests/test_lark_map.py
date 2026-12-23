@@ -657,6 +657,28 @@ def test_future_history_does_not_set_current_position_or_confirmation():
 	assert len(values["internal_work_history"]) == 2
 
 
+def test_a_pay_row_without_a_title_keeps_the_last_one_until_the_department_changes():
+	def row(on: str, **cells) -> dict:
+		return {"date": date.fromisoformat(on), "signed": None, **cells}
+
+	def current(*rows) -> tuple:
+		record = {"record_id": "recMadeUp", "fields": {}}
+		values, _ = M.employee(record, list(rows), M.config({}, date(2026, 12, 18)), date(2026, 12, 18))
+		return values["designation"], values["branch"], values["custom_vn_position"]
+
+	hired = row("2025-01-01", department="A", designation="Tester", branch="B1", position="Staff")
+	assert current(hired, row("2026-10-01")) == ("Tester", "B1", "Staff")
+	assert current(hired, row("2026-10-01", department="A", designation="")) == ("Tester", "B1", "Staff")
+	assert current(hired, row("2026-10-01", department="A", designation="Lead")) == ("Lead", "B1", "Staff")
+	assert current(hired, row("2026-10-01", department="C")) == (None, None, None)
+	assert current(hired, row("2026-07-01", department="C"), row("2026-10-01")) == (None, None, None)
+	back = row("2026-08-01", department="A")
+	assert current(hired, row("2026-07-01", department="C"), back) == (None, None, None)
+	untitled, titled = row("2025-01-01", department="A"), row("2026-01-01", designation="Tester")
+	assert current(untitled, titled, row("2026-10-01", department="C")) == (None, None, None)
+	assert current(hired, row("2027-01-01", department="C")) == ("Tester", "B1", "Staff")  # not in force yet
+
+
 def test_same_day_history_conflict_does_not_emit_reversed_intervals():
 	record = copy.deepcopy(fake.TABLES[F.EMPLOYEES][0])
 	rows = [{"date": date(2026, 1, 1), "signed": None}, {"date": date(2026, 1, 1), "signed": None}]

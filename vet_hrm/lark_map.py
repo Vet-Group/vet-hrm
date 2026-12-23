@@ -353,9 +353,22 @@ def history(dump: dict) -> tuple[dict[str, list[dict]], dict[str, str]]:
 	return by_employee, employee_of
 
 
+def _kept(rows: list[dict], column: str) -> str | None:
+	"""`column` of the latest of `rows` (oldest first). HR leaves the title and the branch empty on a row that only changes
+	the pay: the last one written still holds then, unless a later row names another department."""
+	value = department = None
+	for row in rows:
+		named = row.get("department")
+		if named and department and named != department:
+			value = None
+		department = named or department
+		value = row.get(column) or value
+	return value
+
+
 def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = None) -> tuple[dict, list[str]]:
-	"""Employee values of a table 20 record, its current position from the latest table 21 row, and its problems:
-	`plan` skips the record on any of them but `NOT_BLOCKING`."""
+	"""Employee values of a table 20 record, its current position from the latest table 21 row (`_kept` for the title,
+	the branch and the position it leaves empty), and its problems: `plan` skips the record on any but `NOT_BLOCKING`."""
 	f = record["fields"]
 	effective = [row for row in rows if not as_of or (row.get("date") and row["date"] <= as_of)]
 	last = effective[-1] if effective else {}
@@ -382,8 +395,8 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 		"status": status,
 		"relieving_date": iso(relieved),
 		"department_name": last.get("department") or text(f.get("4M_Phòng ban (NS nhập)")),
-		"designation": last.get("designation") or None,
-		"branch": last.get("branch") or None,
+		"designation": _kept(effective, "designation"),
+		"branch": _kept(effective, "branch"),
 		"employment_type": last.get("stage") or None,
 		"marital_status": MARITAL.get(
 			text(f.get("4M_CN-Tình trạng hôn nhân 2 (manual)")) or last.get("marital", "")
@@ -393,7 +406,7 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 		"cell_number": text(f.get("4M_Số điện thoại 2 (manual)")) or None,
 		"custom_vn_dependants": int(last.get("dependants") or 0),
 		"custom_vn_work_status": status_text or None,
-		"custom_vn_position": last.get("position") or None,
+		"custom_vn_position": _kept(effective, "position"),
 		# Formula fields of the Base are recomputed from their inputs, never copied.
 		"final_confirmation_date": iso(official),
 		"custom_probation_start": iso(day(f.get("2M_TV-Bắt đầu thử việc (manual)"))),
