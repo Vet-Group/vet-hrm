@@ -307,6 +307,15 @@ class TestLeaveLedger(IntegrationTestCase):
 		frappe.get_doc("Leave Application", leave.name).create_leave_ledger_entry()
 		return leave.name
 
+	def test_the_saturdays_given_back_for_a_later_leave_count_in_what_a_marked_employee_has_left(self):
+		self.allocate(14)
+		self.post_leave_over_two_saturdays()  # hrms deducts 13.5 days, half a day of the 13th comes back
+		leave_ledger.sync(self.employee)
+		frappe.db.set_value("Employee", self.employee, "custom_no_annual_leave", 1)
+		refuse_annual_leave(self.employee, "2027-01-05", "2027-01-05")
+		with self.assertRaises(NoAnnualLeave):
+			refuse_annual_leave(self.employee, "2027-01-05", "2027-01-06")
+
 	def window_row(self, kind: str, allocation: str):
 		return frappe.db.get_value(
 			"Leave Ledger Entry",

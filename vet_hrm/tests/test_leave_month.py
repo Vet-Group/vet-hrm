@@ -159,7 +159,7 @@ class TestLeaveMonth(IntegrationTestCase):
 			refuse_annual_leave(self.by_hr, "2027-12-30", "2028-01-04")
 
 	def test_a_marked_employee_can_use_up_the_days_given_and_no_more(self):
-		self.made(self.by_hr, 2, "HR's own")
+		self.made(self.by_hr, 2.5, "HR's own")
 		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
 		refuse_annual_leave(self.by_hr, "2027-02-02", "2027-02-03")
 		with self.assertRaises(NoAnnualLeave):
@@ -170,7 +170,7 @@ class TestLeaveMonth(IntegrationTestCase):
 		)
 		with self.assertRaises(NoAnnualLeave):
 			annual_leave_held(leave)
-		annual_leave_held(frappe._dict(leave, half_day=1, to_date="2027-02-03"))
+		annual_leave_held(frappe._dict(leave, half_day=1))
 		annual_leave_held(frappe._dict(leave, status="Rejected"))  # an approver can still turn it down
 
 	def test_no_days_are_added_to_the_allocation_of_a_marked_employee(self):

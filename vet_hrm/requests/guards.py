@@ -7,6 +7,7 @@ from hrms.utils.holiday_list import get_holiday_dates_between_range
 from vet_erp.contract.guards import locked_read, save_guard
 
 from vet_hrm import lark_map
+from vet_hrm import leave_rules as L
 from vet_hrm.requests import rules as R
 
 
@@ -97,7 +98,8 @@ def refuse_annual_leave(employee: str, start, end, half=None, take: float | None
 			firsts.append(getdate(add_days(expiry, 1)))
 		needed = {day: _days_taken(employee, day, last, half) if take is None else take for day in firsts}
 		if any(
-			days and _balance(employee, day, taken_to=held.to_date) < days for day, days in needed.items()
+			days and round(_balance(employee, day, taken_to=held.to_date), L.P) < days
+			for day, days in needed.items()
 		):
 			break
 		start = getdate(add_days(last, 1))  # the first day still without an allocation

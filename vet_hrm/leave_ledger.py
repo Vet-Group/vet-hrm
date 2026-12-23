@@ -144,7 +144,13 @@ def _balance(employee: str, on, taken_to=None) -> float:
 	# The carry expiry is looked up as far as today or `on`, so a request dated after 31 March is judged without the
 	# carried days even when it is approved before.
 	to_date = max(getdate(nowdate()), on)
-	return flt(
+	# hrms sums the given days that have started by `on`: the Saturdays given back for a leave after it are not among them
+	given_back = sum(
+		leaves
+		for _, (leaves, start, _) in _rows(employee, _key(SATURDAY, "")).values()
+		if on < start <= taken_to
+	)
+	return given_back + flt(
 		hrms_leave.get_remaining_leaves(
 			allocation,
 			hrms_leave.get_leaves_for_period(employee, R.ANNUAL_LEAVE, allocation.from_date, taken_to),
