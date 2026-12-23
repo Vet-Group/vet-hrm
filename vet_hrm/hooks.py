@@ -101,7 +101,8 @@ doc_events = {
 			"vet_hrm.patches.payroll_structure.refuse_unverified_payroll",
 			"vet_hrm.payroll.dependants_run.refuse_wrong_dependants",
 			"vet_hrm.guards.refuse_confirmed_slip_change",
-		]
+		],
+		"before_submit": "vet_hrm.guards.refuse_dong_posted_as_company_currency",
 	},  # payroll structure
 	"Employee Checkin": {
 		"before_insert": "vet_hrm.checkin.refuse_punch_for_others",

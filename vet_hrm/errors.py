@@ -8,6 +8,13 @@ class VetHrmError(frappe.ValidationError):
 	"""An error whose message holds DocTypes, record ids and field names only."""
 
 
+class PayrollCurrencyError(Exception):
+	"""Pay in VND would reach the ledger as another currency. Not a ValidationError on purpose: hrms skips a slip that
+	raises one and leaves a queued Payroll Entry "Queued" with no reason; any other error marks the entry "Failed"."""
+
+	http_status_code = 417
+
+
 def safe_error(error: BaseException, doctype: str | None = None, name: str | None = None) -> VetHrmError:
 	"""`error` without its message, which can quote a value (a database error quotes the row): its class and the record
 	it hit. Raise it `from None`, so the original is not chained into the traceback."""

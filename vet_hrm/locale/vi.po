@@ -458,3 +458,6 @@ msgstr "Tháng {0} không còn ở bước của nút này. Tải lại trang r�
 
 msgid "The month {0} has no draft slip. Go back to the inputs and draft the slips again."
 msgstr "Tháng {0} chưa có phiếu lương nháp. Quay lại đầu vào rồi lập phiếu lại."
+
+msgid "The currency or exchange rate of Payroll Entry {0} is wrong for pay in VND, so nothing was posted. Ask the administrator to fix it."
+msgstr "Tiền tệ hoặc tỷ giá của Payroll Entry {0} không đúng với lương VND nên chưa ghi sổ gì. Báo người quản trị sửa."

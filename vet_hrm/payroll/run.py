@@ -25,6 +25,7 @@ from vet_hrm import vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
+from vet_hrm.guards import refuse_dong_posted_as_company_currency
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
 from vet_hrm.payroll import bank_file, dependants_run, design_overtime, overtime, rehearsal_rules, split
 from vet_hrm.payroll import month as rules
@@ -867,6 +868,8 @@ def submit_slips(month: str) -> dict:
 				_month_text(doc.name)
 			)
 		)
+	# hrms only marks the entry failed when a slip is refused: check first, so the person reads the reason here
+	refuse_dong_posted_as_company_currency(frappe._dict(payroll_entry=entry.name))
 	try:
 		entry.submit_salary_slips()
 	except Exception as error:
