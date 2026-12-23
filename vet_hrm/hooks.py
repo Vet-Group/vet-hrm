@@ -29,7 +29,7 @@ after_migrate = "vet_hrm.access.apply"
 # --- access and secrecy (end) ---
 # --- check-in: one page, the portal's; the hrms app reads the position before the consent and shows it to Google (begin) ---
 website_redirects = [
-	{"source": r"/hrms(/.*)?", "target": "/hr/my/home", "redirect_http_status": 302},
+	{"source": r"/hrms(/.*)?", "target": "/workspace/hr/my/home", "redirect_http_status": 302},
 ]
 # --- check-in (end) ---
 # --- record read rules: requests and the workday engine share these two hooks (begin) ---

@@ -627,7 +627,7 @@ def checkin_today() -> dict:
 	"""The home card "Chấm công" of the session user: whether they agreed to the location notice, and their punches
 	of today (count and the last time). Their own Employee only; no position is read."""
 	employee = _own_employee()
-	pages = {"punch_page": "/hr/my/home", "consent_page": checkin.CONSENT_PAGE}
+	pages = {"punch_page": checkin.PUNCH_PAGE, "consent_page": checkin.CONSENT_PAGE}
 	if not employee:
 		return {"employee": False, "consent": False, "punches": 0, "last_punch": None, **pages}
 	consent = frappe.db.get_value(checkin.CONSENT, employee, "notice_version") == checkin.NOTICE_VERSION

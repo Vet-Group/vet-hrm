@@ -692,7 +692,7 @@ before, `nothing_to_open`, HR's own allocations of the year (left alone), and er
 
 ## Check-in and location data
 
-Staff check in on the check-in card of the employee portal (`/hr/my/home`, see "Employee portal"); `/hrms`, the hrms PWA,
+Staff check in on the check-in card of the employee portal (`/workspace/hr/my/home`, see "Employee portal"); `/hrms`, the hrms PWA,
 redirects there (`website_redirects`): it reads the position before the consent and shows it on a Google map. Notes for the data-protection impact assessment (Decree 13/2023):
 
 - Location data is read from the employee's phone only for a check-in and is sent to the VET ERP to check the geofence.
@@ -706,7 +706,8 @@ redirects there (`website_redirects`): it reads the position before the consent 
 - No agreement means no check-in and no workday: the save guard refuses a punch of an employee without it and its
   message gives the page's address, and only real check-ins by the employee earn công. `go_live` does not
   wait for everyone: it lists who has an account and has not agreed (`waiting_for_consent`), and each of them stays
-  refused until they agree.
+  refused until they agree. `account_not_confirmed` lists the accounts HR must confirm first: they can neither agree nor
+  punch. It also shows the position fields of the Desk form to HR only, since that form asks for no consent.
 - HR onboarding checklist: a new joiner agrees on that page before their first check-in.
 - Coordinates are never stored. vet_erp certifies each new check-in in its save (child-app contract 1.21, this app's
   `CHECKIN_LOCATION` in `vet_contract.py`): it measures the position against office DD01, writes

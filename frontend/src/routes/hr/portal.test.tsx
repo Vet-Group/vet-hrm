@@ -201,9 +201,11 @@ describe('the check-in card', () => {
   })
 
   it('is disabled with the reason on screen while the person has not agreed, and records the agreement', async () => {
-    at(1.0003, 100)
+    const read = vi.fn()
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: read } })
     run.mockResolvedValue({ given: true })
     card(home({ checkin: checkin({ consent: false, notice: { version: 'v1', text: 'Thông báo vị trí' } }) }))
+    expect(read).not.toHaveBeenCalled()
     expect((button() as HTMLButtonElement).disabled).toBe(true)
     expect(reason()).toContain('đồng ý thông báo về vị trí')
     expect(screen.getByText('Thông báo vị trí')).toBeTruthy()
