@@ -238,7 +238,8 @@ def my_punch(latitude: float, longitude: float) -> dict:
 		_refuse_account()
 	if not _consented(employee):
 		frappe.throw(
-			_("Chưa đồng ý thông báo về vị trí và Google: không chấm công được."), frappe.PermissionError
+			_("Bạn cần đồng ý thông báo về vị trí trước khi chấm công. Hãy tải lại trang."),
+			frappe.PermissionError,
 		)
 	if not _is_open():
 		frappe.throw(_("Chưa mở chấm công."), frappe.PermissionError)
