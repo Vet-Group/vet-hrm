@@ -512,7 +512,7 @@ class TestPayrollRun(IntegrationTestCase):
 	def _credit_of_working_days(self):
 		"""A day credit of 1 for every day of the month but Sundays, as the workday records of the people would hold."""
 		days = {day: 1 for day in (date(2027, 1, n) for n in range(1, 32)) if day.weekday() != 6}
-		return patch.object(run, "_day_finals", lambda names, month: {name: days for name in names}), days
+		return patch.object(run, "_day_finals", lambda names: {name: days for name in names}), days
 
 	def test_a_raise_inside_the_month_is_paid_in_parts_on_the_two_rows(self):
 		rows = self._raise_on(self.official, date(2027, 1, 20))
@@ -538,10 +538,24 @@ class TestPayrollRun(IntegrationTestCase):
 		# Whoever had no raise is paid as before.
 		self.assertNotIn(OLD_SALARY, self._rows(self.part_time))
 
+	def test_the_days_of_a_split_month_hold_the_holidays_as_they_were_locked(self):
+		employee = self.official.employee
+
+		def holiday() -> float:
+			record = frappe.db.get_value(run.WORKDAY, {"employee": employee, "month": MONTH})
+			return run._day_finals([record])[record][START]
+
+		workday.recompute(MONTH)
+		self.assertEqual(holiday(), 1.0)
+		frappe.db.set_value("Employee", employee, workday.WORK_STATUS, workday.ON_MATERNITY)
+		self.assertEqual(holiday(), 1.0)  # the record, not the profile of today
+		workday.recompute(MONTH)
+		self.assertEqual(holiday(), 0)
+
 	def test_a_raise_without_day_rows_gets_no_slip(self):
 		self._raise_on(self.official, date(2027, 1, 20))
 		self._month()
-		with patch.object(run, "_day_finals", lambda names, month: {name: {} for name in names}):
+		with patch.object(run, "_day_finals", lambda names: {name: {} for name in names}):
 			self._go(rules.DRAFTED)
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
 		self.assertEqual(report["problems"], {"mid_month_without_day_rows": [self.official.employee]})
@@ -845,6 +859,21 @@ class TestPayrollRun(IntegrationTestCase):
 		after = payrun.month_steps(MONTH)
 		self.assertEqual([b for step in after["steps"] for b in step["blockers"]], [])
 		self.assertEqual({w["code"] for w in after["warnings"]}, {"no_bank_account"})
+
+	def test_only_hr_is_told_whose_profile_says_maternity_leave(self):
+		self._month()
+		frappe.db.set_value("Employee", self.official.employee, workday.WORK_STATUS, workday.ON_MATERNITY)
+
+		def told() -> list:
+			return [
+				w for w in payrun.month_steps(MONTH)["warnings"] if w["code"] == "maternity_without_leave"
+			]
+
+		self._as("payroll-run-maternity-hr@example.test", "HR User")
+		self.assertEqual([row["id"] for row in told()[0]["rows"]], [self.official.employee])
+		for number, role in enumerate(("VET HR Viewer", "VET Payroll Reader")):
+			self._as(f"payroll-run-maternity-{number}@example.test", role)
+			self.assertEqual(told(), [])
 
 	def test_the_stepper_is_read_by_the_hr_roles_and_started_by_the_hr_manager_only(self):
 		self._month()

@@ -17,7 +17,7 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.utils import getdate, nowdate
 
 from vet_hrm import vn_payroll
-from vet_hrm.attendance import calendar
+from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
@@ -108,6 +108,10 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 	if status == rules.DRAFT:
 		blocked = frappe.get_all(run.WORKDAY, {"month": doc.month, "blocked": 1}, pluck="employee")
 		blockers += _problems({"workday_blocked": blocked})
+		# Before the workdays are locked: their holidays are not paid until HR files the leave with its dates.
+		# The profile's status is HR's to read, not the other readers' of pay.
+		if workday.HR_ROLES & set(frappe.get_roles()):
+			warnings["maternity_without_leave"] = workday.maternity_without_leave(doc.month, doc.company)
 	if status in (rules.LOCKED, rules.INPUTS):
 		staff, found = run._staff(doc)
 		warnings |= found

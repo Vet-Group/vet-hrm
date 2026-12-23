@@ -16,7 +16,8 @@
   "forgot_out",
   "wrong_location",
   "no_credit",
-  "holiday"
+  "holiday",
+  "holiday_credit"
  ],
  "fields": [
   {
@@ -111,11 +112,18 @@
    "in_list_view": 1,
    "label": "Ngày lễ",
    "read_only": 1
+  },
+  {
+   "fieldname": "holiday_credit",
+   "fieldtype": "Float",
+   "label": "Công lễ",
+   "precision": "3",
+   "read_only": 1
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-18 20:00:00.000000",
+ "modified": "2026-12-23 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET Workday Day",

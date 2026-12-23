@@ -41,6 +41,7 @@ HR_REQUEST, LEAVE_APPLICATION = "VET HR Request", "Leave Application"
 ANNUAL_LEAVE = "Phép năm"
 PAID_PERSONAL = "Việc riêng có lương"
 SICK, CHILD_SICK, MATERNITY, UNPAID, SUSPENSION = "Ốm đau", "Con ốm", "Thai sản", "Không lương", "Tạm hoãn HĐ"
+MOTHERS_LEAVE = "Nghỉ Thai sản (Lao động nữ)"
 LEAVE_TYPES = {
 	ANNUAL_LEAVE: {"allow_negative": 1, "is_carry_forward": 1},
 	PAID_PERSONAL: {"allow_negative": 1},
@@ -138,7 +139,7 @@ REQUEST_TYPES = (
 	_type(UNPAID_LEAVE, GROUP_4, QLTT, leave_type=UNPAID, **_LEAVE),
 	_type("Nghỉ Ốm đau (Bản thân)", GROUP_3, _QH, is_health=1, leave_type=SICK, **_LEAVE),
 	_type("Nghỉ Chăm sóc con ốm", GROUP_3, _QH, is_health=1, leave_type=CHILD_SICK, **_LEAVE),
-	_type("Nghỉ Thai sản (Lao động nữ)", GROUP_3, _HC, is_health=1, leave_type=MATERNITY, **_LEAVE),
+	_type(MOTHERS_LEAVE, GROUP_3, _HC, is_health=1, leave_type=MATERNITY, **_LEAVE),
 	_type("Nghỉ Thai sản (Lao động nam)", GROUP_3, _HC, is_health=1, leave_type=MATERNITY, **_LEAVE),
 	_type("Tạm hoãn Hợp đồng lao động", GROUP_4, _HC, leave_type=SUSPENSION, **_LEAVE),
 )
