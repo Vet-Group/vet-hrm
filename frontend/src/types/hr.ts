@@ -213,7 +213,7 @@ export interface LeaveToSubmit {
   days: number
 }
 
-/** "Dữ liệu 2026 của tôi" (`vet_hrm/self_2026.py`): a person's own HR data of 2026. `employee` false: no Employee behind the login. */
+/** A person's 2026 history (`vet_hrm/self_2026.py`): a person's own HR data of 2026. `employee` false: no Employee behind the login. */
 export interface WorkdayMonth {
   month: string
   month_total: number
@@ -368,8 +368,7 @@ export interface PortalHome {
     workdays: { month: string; total: number | null }
     leave_left: number | null
     requests_waiting: number
-    /** `erp`: the months are payslips the ERP payroll published (the income screen), else those of 2026. */
-    payslip: { count: number; latest: string | null; erp: boolean }
+    payslip: { count: number; latest: string | null }
   }
 }
 
@@ -424,14 +423,17 @@ export interface MyLeaveEntry {
   from: string
   to: string
   days: number
-  kind: 'allocation' | 'carry' | 'leave' | 'expired' | 'adjustment'
+  kind: 'allocation' | 'carry' | 'leave' | 'expired' | 'closed' | 'adjustment'
 }
 
 export interface MyLeave {
   employee: boolean
+  year: number
+  /** The years with an annual allocation, and the one shown. */
+  years: number[]
   balance: MyLeaveBalance | null
   ledger: MyLeaveEntry[]
-  /** The other leave types allocated today. */
+  /** The other leave types allocated then. */
   others: LeaveBalance[]
 }
 

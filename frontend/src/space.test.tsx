@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseAppSpace } from '@vet/ui'
 import { HR_FEATURE, HR_OPS_FEATURE, HR_PAY_FEATURE, HR_SELF_FEATURE } from './lib/hr-api'
@@ -15,7 +15,6 @@ vi.mock('./routes/hr/payroll-rules', () => ({ HrPayrollRules: () => <h1>screen p
 vi.mock('./routes/hr/attendance-board', () => ({ HrAttendanceBoard: () => <h1>screen attendance</h1> }))
 vi.mock('./routes/hr/employees', () => ({ HrEmployees: () => <h1>screen employees</h1> }))
 vi.mock('./routes/hr/my-requests', () => ({ HrMyRequests: () => <h1>screen my-requests</h1> }))
-vi.mock('./routes/hr/my-2026', () => ({ HrMy2026: () => <h1>screen my-2026</h1> }))
 vi.mock('./routes/hr/portal-home', () => ({ HrPortalHome: () => <h1>screen my-home</h1> }))
 vi.mock('./routes/hr/my-days', () => ({ HrMyDays: () => <h1>screen my-days</h1> }))
 vi.mock('./routes/hr/my-income', () => ({ HrMyIncome: () => <h1>screen my-income</h1> }))
@@ -74,10 +73,10 @@ describe('the data of the space', () => {
   })
 
   it('shows a person their own entries first and keeps the HR entries to the HR keys', () => {
-    const own = SPACE.sub.slice(0, 6)
-    expect(own.map((screen) => screen.path)).toEqual(['/hr/my/home', '/hr/my/cong', '/hr/my/requests', '/hr/my/leave', '/hr/my/thu-nhap', '/hr/my/2026'])
+    const own = SPACE.sub.slice(0, 5)
+    expect(own.map((screen) => screen.path)).toEqual(['/hr/my/home', '/hr/my/cong', '/hr/my/requests', '/hr/my/leave', '/hr/my/thu-nhap'])
     for (const screen of own) expect(screen.features).toEqual([HR_SELF_FEATURE])
-    for (const screen of SPACE.sub.slice(6)) expect([[HR_FEATURE], [HR_OPS_FEATURE], [HR_PAY_FEATURE, HR_FEATURE]]).toContainEqual(screen.features)
+    for (const screen of SPACE.sub.slice(5)) expect([[HR_FEATURE], [HR_OPS_FEATURE], [HR_PAY_FEATURE, HR_FEATURE]]).toContainEqual(screen.features)
   })
 })
 
@@ -113,5 +112,29 @@ describe('the routes of the space', () => {
     cleanup()
     open('/hr/unknown')
     expect(screen.getByRole('heading', { name: 'Không tìm thấy màn này' })).toBeTruthy()
+  })
+})
+
+describe('an old link to the page of 2026', () => {
+  function Address() {
+    const { pathname, search } = useLocation()
+    return <output>{pathname + search}</output>
+  }
+
+  it.each([
+    ['?tab=cong', '/hr/my/cong?year=2026'],
+    ['?tab=don', '/hr/my/requests?year=2026'],
+    ['?tab=luong', '/hr/my/thu-nhap?year=2026'],
+    ['', '/hr/my/thu-nhap?year=2026'],
+  ])('opens the screen that holds the data now: %s', async (search, target) => {
+    render(
+      <MemoryRouter initialEntries={[`/hr/my/2026${search}`]}>
+        <Address />
+        <Routes>
+          <Route path="/hr/*" element={<HrSpace />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText(target)).toBeTruthy()
   })
 })

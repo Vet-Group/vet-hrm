@@ -17,6 +17,8 @@ export const MyDaysSpec: MyWorkdayMonth = {
 
 export const MyLeaveSpec: MyLeave = {
   employee: true,
+  year: 2027,
+  years: [2027],
   others: [{ leave_type: 'Nghỉ bù', total: 3, taken: 1, pending: 0.5, remaining: 2 }],
   balance: { from: '2027-01-01', to: '2027-12-31', opening: 7, carried: 5, carry_until: '2027-03-31', carry_expired: false, seniority: 2, accrued: 3, expired: 0, used: 2, pending: 0.5, left: 4.5 },
   ledger: [

@@ -861,9 +861,9 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
 holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
-punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, any month),
-"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
-(`/hr/my/leave`, the annual leave and the balance of each other leave type) and "Lịch sử 2026" (`/hr/my/2026`). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
+punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
+"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
+(`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
 filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).
 
@@ -880,12 +880,13 @@ itself from the office's fence (`my_home` returns it only to a person who agreed
 moment the card must ask again: when the way changes, or at midnight) to say why the button is disabled, and the
 server decides again. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
 
-### "Lịch sử 2026" (`/hr/my/2026`)
+### The 2026 history in the same screens
 
-For 2026 every employee reads their own data of the year on one screen: the Lark payslip that was paid
+2026 has no page of its own: the period filter (`frontend/src/routes/hr/period-filter.tsx`, `?year=` or `?month=`) opens it on
+each screen, and an old `/hr/my/2026` link redirects there. "Thu nhập" shows the Lark payslip that was paid
 (`VET Lark Payslip`) beside ERP's trial computation (the submitted slips of the 2026 parallel run, flag
-`custom_vn_paid_via_lark`), the monthly workdays, each with a link to its days in "Công của tôi", and the leave posted without
-a request; the requests and the leave balance are on "Đơn từ của tôi" and "Phép năm". It reads through `vet_hrm/self_2026.py`: GET only, no method takes an Employee, each reads the Employee whose
+`custom_vn_paid_via_lark`); "Công của tôi" the monthly workdays; "Đơn từ của tôi" lists the leave posted without a request among the
+requests. It reads through `vet_hrm/self_2026.py`: GET only, no method takes an Employee, each reads the Employee whose
 confirmed identity is the session user and filters every query on it (the Employee role still has no read right on the
 pay DocTypes), and each read of pay writes an Access Log row. The Lark column ids are shown with the readable Vietnamese
 labels of `vet_hrm/payslip_labels.py`; a test fails when a column of the Base has none. Where the site has no flagged

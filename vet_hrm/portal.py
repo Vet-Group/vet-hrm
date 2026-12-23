@@ -10,7 +10,7 @@ punch of the day, and where and by whom is certified in the save (vet_erp, child
 
 import math
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import frappe
 from frappe import _
@@ -180,7 +180,6 @@ def _home(employee: str, now) -> dict:
 			"payslip": {
 				"count": len(months),
 				"latest": max(months) if months else None,
-				"erp": bool(published),
 			},
 		},
 	}
@@ -195,7 +194,7 @@ def _waiting(employee: str) -> int:
 
 
 def _payslip_months(employee: str) -> set[str]:
-	"""The months of 2026 with a payslip, as "Lương" of "Lịch sử 2026" lists them. Months only: no amount is read, so no
+	"""The months of 2026 with a payslip, as "Thu nhập" lists them. Months only: no amount is read, so no
 	Access Log row is written."""
 	months = {
 		str(month)[:7]
@@ -338,20 +337,35 @@ def _workday(employee: str, month: str) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def my_leave() -> dict:
-	"""The session user's annual leave of the year it is: the balance broken down (opening, carried from last year with
+def my_leave(year: int | None = None) -> dict:
+	"""The session user's annual leave of `year` (the current one by default; another year as of its last day) and the
+	years that have an allocation: the balance broken down (opening, carried from last year with
 	its last day, seniority, expired, used, pending, left), the ledger of the year, and the balance of each other leave
-	type allocated today."""
+	type allocated then."""
 	employee = _own()
+	year = year or getdate(nowdate()).year
+	if not 2000 <= year <= 2100:
+		frappe.throw(_("The year is written YYYY."), frappe.ValidationError)
 	if not employee:
-		return {"employee": False, "balance": None, "ledger": [], "others": []}
-	return _safe(_leave, employee)
+		return {"employee": False, "year": year, "years": [], "balance": None, "ledger": [], "others": []}
+	return _safe(_leave, employee, year)
 
 
-def _leave(employee: str) -> dict:
+def _leave(employee: str, year: int) -> dict:
 	today = getdate(nowdate())
-	figures = leave_figures(employee)
-	others = [
+	this_year = year == today.year
+	day = today if this_year else date(year, 12, 31)
+	figures = leave_figures(employee, str(day))
+	years = {
+		getdate(start).year
+		for start in frappe.get_all(
+			ALLOCATION,
+			filters={"employee": employee, "leave_type": R.ANNUAL_LEAVE, "docstatus": 1},
+			pluck="from_date",
+		)
+	}
+	answer = {"employee": True, "year": year, "years": sorted({*years, year}, reverse=True)}
+	answer["others"] = [
 		{
 			"leave_type": kind,
 			"total": flt(row.get("total_leaves")),
@@ -368,15 +382,15 @@ def _leave(employee: str) -> dict:
 			"employee": employee,
 			"leave_type": R.ANNUAL_LEAVE,
 			"docstatus": 1,
-			"from_date": ["<=", today],
-			"to_date": [">=", today],
+			"from_date": ["<=", day],
+			"to_date": [">=", day],
 		},
 		fields=["from_date", "to_date", "unused_leaves", "new_leaves_allocated", "total_leaves_allocated"],
 		order_by="from_date desc",
 		limit_page_length=1,
 	) or [None]
 	if not allocation:
-		return {"employee": True, "balance": None, "ledger": [], "others": others}
+		return {**answer, "balance": None, "ledger": []}
 	used = figures.get(R.ANNUAL_LEAVE, {})
 	seniority = leave_rules.seniority_days(
 		getdate(joined) if (joined := frappe.db.get_value("Employee", employee, "date_of_joining")) else None,
@@ -396,7 +410,7 @@ def _leave(employee: str) -> dict:
 		limit_page_length=MAX_ROWS,
 	)
 	return {
-		"employee": True,
+		**answer,
 		"balance": {
 			"from": str(getdate(allocation.from_date)),
 			"to": str(getdate(allocation.to_date)),
@@ -409,7 +423,7 @@ def _leave(employee: str) -> dict:
 			"expired": flt(used.get("expired_leaves")),
 			"used": flt(used.get("leaves_taken")),
 			"pending": flt(used.get("leaves_pending_approval")),
-			"left": annual_left(employee, figures),
+			"left": annual_left(employee, figures) if this_year else flt(used.get("remaining_leaves"), 2),
 		},
 		"ledger": [
 			{
@@ -420,13 +434,13 @@ def _leave(employee: str) -> dict:
 			}
 			for row in ledger
 		],
-		"others": others,
 	}
 
 
 def _ledger_kind(row) -> str:
 	if row.is_expired:
-		return "expired"
+		# hrms ends an allocation with one row on its last day: those days moved to the next year or lapsed there.
+		return "expired" if row.is_carry_forward else "closed"
 	if row.transaction_type == "Leave Application":
 		return "leave"
 	if row.transaction_type == "Leave Allocation":

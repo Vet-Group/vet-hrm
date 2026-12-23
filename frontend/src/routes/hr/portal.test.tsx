@@ -21,6 +21,8 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useMyDays: vi.fn(),
   useMyIncome: vi.fn(),
   useMyLeave: vi.fn(),
+  useMyDirectLeaves: vi.fn(() => ({ data: { employee: true, year: 2026, leaves: [] }, loading: false, error: null, offline: false, reload: () => {} })),
+  useMyPayslips: vi.fn(() => ({ data: { employee: true, year: 2026, erp_ready: true, months: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useMyRequests: vi.fn(),
 }))
 
@@ -56,7 +58,7 @@ const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   employee: true,
   now: '2027-01-04 09:30:00',
   checkin: checkin(),
-  cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } },
+  cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null } },
   ...over,
 })
 const card = (data: PortalHome) => render(<MemoryRouter><CheckinCard home={data} reload={() => {}} /></MemoryRouter>)
@@ -88,20 +90,19 @@ describe('the frame of the portal', () => {
     ['/hr/my/requests/new', 'Đơn từ của tôi'],
     ['/hr/my/leave', 'Phép năm'],
     ['/hr/my/thu-nhap', 'Thu nhập'],
-    ['/hr/my/2026', 'Lịch sử 2026'],
   ])('marks the tab of %s', (path, tab) => {
     open(path)
     const tabs = within(screen.getByRole('navigation', { name: 'Cổng nhân viên' })).getAllByRole('link')
-    expect(tabs.map((link) => link.textContent)).toEqual(['Chấm công', 'Công của tôi', 'Đơn từ của tôi', 'Phép năm', 'Thu nhập', 'Lịch sử 2026'])
+    expect(tabs.map((link) => link.textContent)).toEqual(['Chấm công', 'Công của tôi', 'Đơn từ của tôi', 'Phép năm', 'Thu nhập'])
     expect(tabs.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([tab])
   })
 
   it('brings the active tab into view and fades the edge that has more tabs beyond it', () => {
     vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(600)
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
-    open('/hr/my/2026')
+    open('/hr/my/thu-nhap')
     expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'center', block: 'nearest' })
-    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('link', { name: 'Lịch sử 2026' }))
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('link', { name: 'Thu nhập' }))
     const strip = screen.getByRole('navigation', { name: 'Cổng nhân viên' })
     expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['false', 'true'])
     Object.defineProperty(strip, 'scrollLeft', { configurable: true, value: 210 })
@@ -238,17 +239,14 @@ describe('the check-in card', () => {
 })
 
 describe('the home', () => {
-  it('opens the income screen from the payslip card once the ERP payroll published a slip, else the 2026 history', () => {
-    for (const [erp, href] of [[true, '/hr/my/thu-nhap'], [false, '/hr/my/2026?tab=luong']] as const) {
-      vi.mocked(api.useMyHome).mockReturnValue(
-        answer(home({ cards: { workdays: { month: '2027-01', total: null }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 2, latest: '2027-01', erp } } })),
-      )
-      render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
-      const cards = within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
-      expect(cards[3]!.getAttribute('href')).toBe(href)
-      expect(within(cards[0]!).getByText('—')).toBeTruthy()
-      cleanup()
-    }
+  it('opens the income screen from the payslip card', () => {
+    vi.mocked(api.useMyHome).mockReturnValue(
+      answer(home({ cards: { workdays: { month: '2027-01', total: null }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 2, latest: '2027-01' } } })),
+    )
+    render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    const cards = within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
+    expect(cards[3]!.getAttribute('href')).toBe('/hr/my/thu-nhap')
+    expect(within(cards[0]!).getByText('—')).toBeTruthy()
   })
 
   it('has four cards, each count the rows of the screen it opens', () => {
@@ -261,7 +259,7 @@ describe('the home', () => {
       answer(
         home({
           checkin: checkin({ punches }),
-          cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11', erp: false } },
+          cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11' } },
         }),
       ),
     )
@@ -271,7 +269,7 @@ describe('the home', () => {
       '/hr/my/cong?month=2027-01',
       '/hr/my/leave',
       '/hr/my/requests?status=Pending',
-      '/hr/my/2026?tab=luong',
+      '/hr/my/thu-nhap',
     ])
     expect(within(screen.getByRole('list', { name: 'Lượt chấm hôm nay' })).getAllByRole('listitem')).toHaveLength(2)
     expect(within(cards[2]!).getByText('3')).toBeTruthy()
@@ -280,7 +278,7 @@ describe('the home', () => {
 
   it('shows a dash and the short text, not 0 days, on the leave card while ERP has no allocation', () => {
     vi.mocked(api.useMyHome).mockReturnValue(
-      answer(home({ cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } } })),
+      answer(home({ cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null } } })),
     )
     render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
     const card = screen.getByRole('link', { name: /Phép năm còn/ })
@@ -357,7 +355,7 @@ describe('the annual leave', () => {
     expect(link.pathname).toBe('/hr/my/requests/new')
     expect(link.searchParams.get('type')).toBe('Nghỉ phép (≤ 3 ngày)')
     cleanup()
-    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ employee: false, balance: null, ledger: [], others: [] }))
+    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ employee: false, year: 2027, years: [], balance: null, ledger: [], others: [] }))
     render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
     expect(screen.queryByRole('link', { name: 'Xin nghỉ phép' })).toBeNull()
   })
@@ -441,7 +439,7 @@ describe('the payslips of 2027', () => {
 
   it('says there is nothing while no month is published, and no confirm button for a confirmed slip', () => {
     vi.mocked(api.useMyIncome).mockReturnValue(answer<MyIncome>({ employee: true, slips: [] }))
-    render(<MemoryRouter><HrMyIncome /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/hr/my/thu-nhap?year=2027']}><HrMyIncome /></MemoryRouter>)
     expect(screen.getByText(/Chưa có phiếu lương nào được công bố/)).toBeTruthy()
     cleanup()
     vi.mocked(api.useMyIncome).mockReturnValue(answer<MyIncome>({ employee: true, slips: [{ ...SLIP, confirmed_on: '2027-02-03 08:00:00', can_confirm: false, can_complain: false }] }))

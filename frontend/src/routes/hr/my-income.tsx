@@ -1,18 +1,42 @@
-import { Link } from 'react-router-dom'
-import { Badge, Button, PageHeader, QueryState, formatDate, formatNumber, formatVnd } from '@vet/ui'
-import { HR_PATH, monthLabel, useMyIncome } from '../../lib/hr-api'
+import { useSearchParams } from 'react-router-dom'
+import { Badge, PageHeader, QueryState, formatDate, formatNumber, formatVnd } from '@vet/ui'
+import { monthInText, monthLabel, useMyIncome } from '../../lib/hr-api'
 import type { ConfirmState, IncomePayslip, MyIncome } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
-import { Headline, Row, SlipLines } from './my-2026-pay'
+import { Headline, MyPayslips2026, Row, SlipLines } from './my-2026-pay'
+import { PeriodFilter, periodOf, withPeriod } from './period-filter'
 import { Empty, Panel } from './table'
 
-/** "Thu nhập": the person's own payslips from 2027 on, once HR has published the month; confirm, or complain first. */
+/** The year ERP ran beside Lark: its months show the Lark payslip that was paid and ERP's trial slip. */
+const LARK_YEAR = '2026'
+
+/** "Thu nhập": the person's own payslips by year and month. From 2027 on, once HR has published the month; confirm, or
+ *  complain first. */
 export function HrMyIncome() {
+  const [params, setParams] = useSearchParams()
+  const { year, month } = periodOf(params)
   const query = useMyIncome()
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader title="Thu nhập" />
-      <QueryState query={query}>{(data) => <Months data={data} reload={query.reload} />}</QueryState>
+      <QueryState query={query}>
+        {(data) => {
+          if (!data.employee) return <NoEmployee />
+          const years = [...new Set([...data.slips.map((slip) => slip.month.slice(0, 4)), LARK_YEAR])].sort().reverse()
+          const shown = year ?? years[0] ?? LARK_YEAR
+          return (
+            <>
+              <PeriodFilter
+                year={shown}
+                month={month}
+                years={years}
+                onChange={(nextYear, nextMonth) => setParams((previous) => withPeriod(previous, nextYear, nextMonth), { replace: true })}
+              />
+              {shown === LARK_YEAR ? <MyPayslips2026 month={month} /> : <Months data={data} year={shown} month={month} reload={query.reload} />}
+            </>
+          )
+        }}
+      </QueryState>
     </div>
   )
 }
@@ -27,25 +51,22 @@ function monthState(slips: IncomePayslip[]): ConfirmState {
   }
 }
 
-function Months({ data, reload }: { data: MyIncome; reload: () => void }) {
-  if (!data.employee)
+function NoEmployee() {
+  return (
+    <Panel label="Thu nhập">
+      <Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên. Báo HR để gắn tài khoản trước khi xem lương.</Empty>
+    </Panel>
+  )
+}
+
+function Months({ data, year, month: only, reload }: { data: MyIncome; year: string; month: string | null; reload: () => void }) {
+  const months = [...new Set(data.slips.map((slip) => slip.month))].filter((month) => month.startsWith(only ?? year))
+  if (!months.length)
     return (
       <Panel label="Thu nhập">
-        <Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên. Báo HR để gắn tài khoản trước khi xem lương.</Empty>
+        <Empty>{`Chưa có phiếu lương nào được công bố cho ${only ? monthInText(only) : `năm ${year}`}. Phiếu hiện ở đây khi HR công bố tháng lương, kèm thông báo nếu HR đã bật.`}</Empty>
       </Panel>
     )
-  if (!data.slips.length)
-    return (
-      <Panel label="Thu nhập">
-        <Empty>Chưa có phiếu lương nào được công bố. Phiếu hiện ở đây khi HR công bố tháng lương, kèm thông báo nếu HR đã bật. Phiếu của năm 2026 nằm ở Lịch sử 2026.</Empty>
-        <div className="px-4 pb-4">
-          <Button size="touch" asChild>
-            <Link to={{ pathname: HR_PATH.my2026, search: '?tab=luong' }}>Xem phiếu lương 2026</Link>
-          </Button>
-        </div>
-      </Panel>
-    )
-  const months = [...new Set(data.slips.map((slip) => slip.month))]
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {months.map((month) => {

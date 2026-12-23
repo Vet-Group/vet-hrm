@@ -109,11 +109,12 @@ def annual_opened(employee: str) -> bool:
 	)
 
 
-def leave_figures(employee: str) -> dict:
-	"""hrms's own figures of each leave type allocated today (the ones of its leave form), by leave type."""
+def leave_figures(employee: str, day: str | None = None) -> dict:
+	"""hrms's own figures of each leave type allocated on `day`, today by default (the ones of its leave form), by leave
+	type."""
 	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
 
-	return (get_leave_details(employee, nowdate()) or {}).get("leave_allocation") or {}
+	return (get_leave_details(employee, day or nowdate()) or {}).get("leave_allocation") or {}
 
 
 def annual_left(employee: str, figures: dict | None = None) -> float | None:

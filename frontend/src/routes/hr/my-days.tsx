@@ -1,18 +1,19 @@
-import { useSearchParams } from 'react-router-dom'
-import { Badge, Field, PageHeader, QueryState, Select, formatNumber } from '@vet/ui'
-import { monthInText, monthLabel, useMyDays } from '../../lib/hr-api'
-import type { MyWorkdayMonth } from '../../types/hr'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Badge, PageHeader, QueryState, formatNumber } from '@vet/ui'
+import { HR_PATH, monthInText, monthLabel, useMyDays, useMyWorkdays } from '../../lib/hr-api'
+import type { MyWorkdayMonth, WorkdayMonth } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
 import { DayRows } from './day-table'
+import { PeriodFilter, periodOf, withPeriod } from './period-filter'
 import { Empty, Panel } from './table'
 
 const ASK_HR = 'Nếu bạn nghĩ dữ liệu bị thiếu, báo HR kèm tháng cần kiểm tra.'
 
-/** "Công của tôi": the day rows and the total of one month, any month the person has a record of. */
+/** "Công của tôi": the day rows and the total of one month, or the totals of every month of a year. */
 export function HrMyDays() {
   const [params, setParams] = useSearchParams()
-  const asked = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month') ?? '') ? params.get('month') : null
-  const query = useMyDays(asked)
+  const { year, month } = periodOf(params)
+  const query = useMyDays(month)
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader title="Công của tôi" />
@@ -20,16 +21,13 @@ export function HrMyDays() {
         {(data) =>
           data.employee ? (
             <>
-              <Field label="Tháng">
-                <Select value={data.month} onChange={(event) => setParams({ month: event.target.value }, { replace: true })}>
-                  {monthOptions(data).map((month) => (
-                    <option key={month} value={month}>
-                      {monthLabel(month)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Month data={data} reload={query.reload} />
+              <PeriodFilter
+                year={year ?? data.month.slice(0, 4)}
+                month={month ?? (year ? null : data.month)}
+                years={data.months.map((listed) => listed.slice(0, 4))}
+                onChange={(nextYear, nextMonth) => setParams((previous) => withPeriod(previous, nextYear, nextMonth), { replace: true })}
+              />
+              {year && !month ? <Year year={year} /> : <Month data={data} reload={query.reload} />}
             </>
           ) : (
             <Panel label="Công của tôi">
@@ -42,9 +40,51 @@ export function HrMyDays() {
   )
 }
 
-/** The months with a record, and the month on screen when it has none (this month before its first night's calculation). */
-function monthOptions(data: MyWorkdayMonth): string[] {
-  return data.months.includes(data.month) ? data.months : [data.month, ...data.months].sort().reverse()
+/** The totals of each month of `year`, each opening its days. */
+function Year({ year }: { year: string }) {
+  const query = useMyWorkdays(year)
+  return (
+    <QueryState query={query}>
+      {(data) =>
+        data.rows.length ? (
+          <ul aria-label={`Công từng tháng năm ${year}`} className="m-0 flex list-none flex-col gap-3 p-0">
+            {data.rows.map((row) => (
+              <YearRow key={row.month} row={row} />
+            ))}
+          </ul>
+        ) : (
+          <Panel label={`Công năm ${year}`}>
+            <Empty>{`ERP chưa có công năm ${year} của bạn. ${ASK_HR}`}</Empty>
+          </Panel>
+        )
+      }
+    </QueryState>
+  )
+}
+
+function YearRow({ row }: { row: WorkdayMonth }) {
+  return (
+    <li className="min-w-0">
+      <Link
+        to={`${HR_PATH.myDays}?month=${row.month}`}
+        className="flex flex-col gap-1 rounded-card border border-line bg-surface px-4 py-3 text-fg no-underline hover:bg-selected"
+      >
+        <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <span className="text-[14px] font-medium">{monthLabel(row.month)}</span>
+          <strong className="text-[16px] font-semibold tabular-nums">{`${formatNumber(row.month_total)} công`}</strong>
+        </span>
+        <span className="text-[12.5px] text-muted">
+          {`Công chấm ${formatNumber(row.punch_total)} · Công theo ngày ${formatNumber(row.day_total)} · Công lễ ${formatNumber(row.holiday_credit)}`}
+        </span>
+        {row.locked ? (
+          <span>
+            <Badge tone="neutral">Đã chốt</Badge>
+          </span>
+        ) : null}
+        {row.blocked ? <span className="text-[13px] text-warn">{`Đang chờ vì còn ${row.unverified_checkins} lần chấm công chưa xác thực. Báo HR để xác thực.`}</span> : null}
+      </Link>
+    </li>
+  )
 }
 
 function Month({ data, reload }: { data: MyWorkdayMonth; reload: () => void }) {

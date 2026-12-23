@@ -61,7 +61,7 @@ export const REQUEST_METHOD = {
 
 const SELF_2026 = 'vet_hrm.self_2026'
 
-/** Server methods of "Dữ liệu 2026 của tôi" (`vet_hrm/self_2026.py`): each reads the session user's own Employee only. */
+/** Server methods of a person's 2026 history (`vet_hrm/self_2026.py`): each reads the session user's own Employee only. */
 export const SELF_2026_METHOD = {
   workdays: `${SELF_2026}.workdays`,
   directLeaves: `${SELF_2026}.direct_leaves`,
@@ -102,7 +102,6 @@ export const HR_PATH = {
   myDays: '/hr/my/cong',
   myLeave: '/hr/my/leave',
   myRequests: '/hr/my/requests',
-  my2026: '/hr/my/2026',
   myIncome: '/hr/my/thu-nhap',
   newRequest: '/hr/my/requests/new',
   fileOnBehalf: '/hr/requests/new',
@@ -184,7 +183,7 @@ export const useHrPage = (): boolean => hasFeature(useBoot().data, HR_FEATURE)
 export const useMyRequests = (status: string | null = null): Query<MyRequests> =>
   useQuery(REQUEST_METHOD.mine, status ? { status } : undefined)
 
-export const useMyWorkdays = (): Query<MyWorkdays> => useQuery(SELF_2026_METHOD.workdays, undefined)
+export const useMyWorkdays = (year: string): Query<MyWorkdays> => useQuery(SELF_2026_METHOD.workdays, { year })
 
 export const useMyDirectLeaves = (): Query<MyDirectLeaves> => useQuery(SELF_2026_METHOD.directLeaves, undefined)
 
@@ -193,7 +192,8 @@ export const useMyHome = (): Query<PortalHome> => useQuery(PORTAL_METHOD.home, u
 export const useMyDays = (month: string | null): Query<MyWorkdayMonth> =>
   useQuery(PORTAL_METHOD.workday, month ? { month } : undefined, true, { keepPrevious: true })
 
-export const useMyLeave = (): Query<MyLeave> => useQuery(PORTAL_METHOD.leave, undefined)
+export const useMyLeave = (year: string | null): Query<MyLeave> =>
+  useQuery(PORTAL_METHOD.leave, year ? { year } : undefined, true, { keepPrevious: true })
 
 /** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). */
 export const useRequestPreview = (params: Record<string, unknown> | null): Query<RequestPreview> =>
