@@ -23,7 +23,7 @@ export function HrMyDays() {
             <>
               <PeriodFilter
                 year={year ?? data.month.slice(0, 4)}
-                month={year && !month ? null : data.month}
+                month={month ?? (year ? null : data.month)}
                 years={data.months.map((listed) => listed.slice(0, 4))}
                 onChange={(nextYear, nextMonth) => setParams((previous) => withPeriod(previous, nextYear, nextMonth), { replace: true })}
               />

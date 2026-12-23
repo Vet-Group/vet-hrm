@@ -180,7 +180,6 @@ def _home(employee: str, now) -> dict:
 			"payslip": {
 				"count": len(months),
 				"latest": max(months) if months else None,
-				"erp": bool(published),
 			},
 		},
 	}
@@ -440,7 +439,8 @@ def _leave(employee: str, year: int) -> dict:
 
 def _ledger_kind(row) -> str:
 	if row.is_expired:
-		return "expired"
+		# hrms ends an allocation with one row on its last day: those days moved to the next year or lapsed there.
+		return "expired" if row.is_carry_forward else "closed"
 	if row.transaction_type == "Leave Application":
 		return "leave"
 	if row.transaction_type == "Leave Allocation":

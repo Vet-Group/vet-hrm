@@ -4,8 +4,8 @@ const MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11'
 
 /** The year and the month in the address (`?year=2026&month=2026-03`): a month names its own year. */
 export function periodOf(params: URLSearchParams): { year: string | null; month: string | null } {
-  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month') ?? '') ? params.get('month') : null
-  const year = /^\d{4}$/.test(params.get('year') ?? '') ? params.get('year') : null
+  const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(params.get('month') ?? '') ? params.get('month') : null
+  const year = /^20\d{2}$/.test(params.get('year') ?? '') ? params.get('year') : null
   return { year: month?.slice(0, 4) ?? year, month }
 }
 

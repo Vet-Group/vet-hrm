@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseAppSpace } from '@vet/ui'
 import { HR_FEATURE, HR_OPS_FEATURE, HR_PAY_FEATURE, HR_SELF_FEATURE } from './lib/hr-api'
@@ -112,5 +112,29 @@ describe('the routes of the space', () => {
     cleanup()
     open('/hr/unknown')
     expect(screen.getByRole('heading', { name: 'Không tìm thấy màn này' })).toBeTruthy()
+  })
+})
+
+describe('an old link to the page of 2026', () => {
+  function Address() {
+    const { pathname, search } = useLocation()
+    return <output>{pathname + search}</output>
+  }
+
+  it.each([
+    ['?tab=cong', '/hr/my/cong?year=2026'],
+    ['?tab=don', '/hr/my/requests?year=2026'],
+    ['?tab=luong', '/hr/my/thu-nhap?year=2026'],
+    ['', '/hr/my/thu-nhap?year=2026'],
+  ])('opens the screen that holds the data now: %s', async (search, target) => {
+    render(
+      <MemoryRouter initialEntries={[`/hr/my/2026${search}`]}>
+        <Address />
+        <Routes>
+          <Route path="/hr/*" element={<HrSpace />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText(target)).toBeTruthy()
   })
 })

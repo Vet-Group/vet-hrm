@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
 import type { IncomePayslip, MyDirectLeaves, MyIncome, MyLeave, MyPayslips, MyRequestRow, MyRequests, MyWorkdayMonth, MyWorkdays } from '../../types/hr'
+import { periodOf } from './period-filter'
 import { HrMyDays } from './my-days'
 import { HrMyIncome } from './my-income'
 import { HrMyLeave } from './my-leave'
@@ -202,6 +203,14 @@ describe('the request screen', () => {
     expect(screen.getByText('Không có đơn nào trong tháng 07/2026.')).toBeTruthy()
   })
 
+  it('does not say there is nothing while the direct leave is still loading', () => {
+    vi.mocked(api.useMyRequests).mockReturnValue(answer({ employee: true, rows: [] }))
+    vi.mocked(api.useMyDirectLeaves).mockReturnValue({ ...answer(null), loading: true })
+    at(<HrMyRequests />)
+    expect(screen.getByText('Đang tải…')).toBeTruthy()
+    expect(screen.queryByText('Chưa có đơn nào.')).toBeNull()
+  })
+
   it('leaves the direct leave out of a list of one status', () => {
     vi.mocked(api.useMyRequests).mockReturnValue(answer({ ...rows, rows: rows.rows.slice(0, 1) }))
     vi.mocked(api.useMyDirectLeaves).mockReturnValue(answer(direct))
@@ -218,5 +227,16 @@ describe('the leave screen', () => {
     expect(vi.mocked(api.useMyLeave).mock.lastCall?.[0]).toBeNull()
     choose('Năm', '2026')
     expect(vi.mocked(api.useMyLeave).mock.lastCall?.[0]).toBe('2026')
+  })
+})
+
+describe('the period in the address', () => {
+  it('takes a month or a year of this century and nothing else', () => {
+    const of = (search: string) => periodOf(new URLSearchParams(search))
+    expect(of('month=2026-03&year=2025')).toEqual({ year: '2026', month: '2026-03' })
+    expect(of('year=2025')).toEqual({ year: '2025', month: null })
+    for (const wrong of ['year=1999', 'year=2101', 'year=abc', 'month=2026-13', 'month=1999-01', '']) {
+      expect(of(wrong)).toEqual({ year: null, month: null })
+    }
   })
 })

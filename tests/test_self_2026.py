@@ -298,3 +298,11 @@ def test_a_leave_a_request_already_shows_is_not_listed_twice(own):
 	}
 	answer = module.direct_leaves()
 	assert [row["from_date"] for row in answer["leaves"]] == ["2026-06-01"]
+
+
+def test_the_workday_totals_are_those_of_the_year_asked(own):
+	module, fake = own
+	for asked, wanted in (({"year": 2025}, "2025-%"), ({}, "2026-%")):
+		fake.calls.clear()
+		module.workdays(**asked)
+		assert wanted in repr([kwargs["filters"] for _, kwargs in fake.calls])

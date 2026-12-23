@@ -83,7 +83,7 @@ function MyList({
             )}
           </ul>
         ) : (
-          <Empty>{status ? 'Không có đơn nào ở trạng thái này.' : month ? `Không có đơn nào trong ${monthInText(month)}.` : year ? `Không có đơn nào trong năm ${year}.` : 'Chưa có đơn nào.'}</Empty>
+          <Empty>{direct.loading && !status ? 'Đang tải…' : status ? 'Không có đơn nào ở trạng thái này.' : month ? `Không có đơn nào trong ${monthInText(month)}.` : year ? `Không có đơn nào trong năm ${year}.` : 'Chưa có đơn nào.'}</Empty>
         )}
       </Panel>
     </>

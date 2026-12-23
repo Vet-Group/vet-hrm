@@ -328,6 +328,40 @@ def test_a_past_year_of_leave_is_read_as_of_its_last_day(portal, monkeypatch):
 	assert module.my_leave()["year"] == NOW.year and asked[-1] == (OWN, str(NOW.date()))
 
 
+def test_a_past_year_shows_its_own_balance_and_how_its_ledger_ended(portal, monkeypatch):
+	module, fake = portal
+	fake.status = "2020-01-01"  # the one Employee value the double returns: here the joining date
+	row = {"from_date": "2026-12-31", "to_date": "2026-12-31", "transaction_type": "Leave Allocation"}
+	fake.rows = {
+		"Leave Allocation": [
+			{
+				"from_date": "2026-01-01",
+				"to_date": "2026-12-31",
+				"unused_leaves": 2,
+				"new_leaves_allocated": 12,
+				"total_leaves_allocated": 14,
+			}
+		],
+		"Leave Ledger Entry": [
+			{**row, "leaves": -3, "is_expired": 1, "is_carry_forward": 0},
+			{**row, "leaves": -1, "is_expired": 1, "is_carry_forward": 1},
+		],
+	}
+	monkeypatch.setattr(
+		module, "leave_figures", lambda employee, day=None: {"Phép năm": {"remaining_leaves": 3}}
+	)
+	answer = module.my_leave(year=2026)
+	assert answer["balance"]["left"] == 3  # not today's 5.5
+	assert [entry["kind"] for entry in answer["ledger"]] == ["closed", "expired"]
+
+
+def test_a_year_out_of_range_is_refused(portal):
+	module, fake = portal
+	for year in (1999, 2101):
+		with pytest.raises(fake.ValidationError):
+			module.my_leave(year=year)
+
+
 def test_every_read_of_a_person_is_filtered_on_the_own_employee(portal):
 	module, fake = portal
 	fake.rows = {
@@ -557,11 +591,11 @@ def test_the_payslip_card_keeps_the_2026_history_until_the_erp_payroll_publishes
 	module, fake = portal
 	fake.rows = {"VET Lark Payslip": [{"month": "2026-11-01"}]}
 	cards = module.my_home()["cards"]
-	assert cards["payslip"] == {"count": 1, "latest": "2026-11", "erp": False}
+	assert cards["payslip"] == {"count": 1, "latest": "2026-11"}
 	assert cards["workdays"]["total"] is None  # no record yet, which is not 0 workdays
-	# A slip of a month that is not published changes nothing.
-	fake.rows["Salary Slip"] = [{"custom_vn_payroll_month": "2027-01", "start_date": "2027-01-01"}]
-	assert module.my_home()["cards"]["payslip"]["erp"] is False
+	# A slip of a month that is not published changes nothing (the double applies no filter, so it starts in 2026).
+	fake.rows["Salary Slip"] = [{"custom_vn_payroll_month": "2027-01", "start_date": "2026-11-01"}]
+	assert module.my_home()["cards"]["payslip"] == {"count": 1, "latest": "2026-11"}
 
 
 def test_the_payslip_card_counts_the_published_erp_slips(portal):
@@ -571,7 +605,7 @@ def test_the_payslip_card_counts_the_published_erp_slips(portal):
 		"Salary Slip": [{"custom_vn_payroll_month": "2027-01", "start_date": "2027-01-01"}],
 	}
 	fake.rows["VET Payroll Month"] = [{"name": "2027-01", "status": "Published"}]
-	assert module.my_home()["cards"]["payslip"] == {"count": 1, "latest": "2027-01", "erp": True}
+	assert module.my_home()["cards"]["payslip"] == {"count": 1, "latest": "2027-01"}
 	slips = [kwargs for doctype, kwargs in fake.calls if doctype == "Salary Slip" and "fields" in kwargs]
 	# Months only: the card reads no amount.
 	assert all(kwargs["fields"] == ["custom_vn_payroll_month"] for kwargs in slips)

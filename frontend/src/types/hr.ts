@@ -368,8 +368,7 @@ export interface PortalHome {
     workdays: { month: string; total: number | null }
     leave_left: number | null
     requests_waiting: number
-    /** `erp`: the months are payslips the ERP payroll published (the income screen), else those of 2026. */
-    payslip: { count: number; latest: string | null; erp: boolean }
+    payslip: { count: number; latest: string | null }
   }
 }
 
@@ -424,7 +423,7 @@ export interface MyLeaveEntry {
   from: string
   to: string
   days: number
-  kind: 'allocation' | 'carry' | 'leave' | 'expired' | 'adjustment'
+  kind: 'allocation' | 'carry' | 'leave' | 'expired' | 'closed' | 'adjustment'
 }
 
 export interface MyLeave {
@@ -434,7 +433,7 @@ export interface MyLeave {
   years: number[]
   balance: MyLeaveBalance | null
   ledger: MyLeaveEntry[]
-  /** The other leave types allocated today. */
+  /** The other leave types allocated then. */
   others: LeaveBalance[]
 }
 

@@ -58,7 +58,7 @@ const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   employee: true,
   now: '2027-01-04 09:30:00',
   checkin: checkin(),
-  cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } },
+  cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null } },
   ...over,
 })
 const card = (data: PortalHome) => render(<MemoryRouter><CheckinCard home={data} reload={() => {}} /></MemoryRouter>)
@@ -239,17 +239,14 @@ describe('the check-in card', () => {
 })
 
 describe('the home', () => {
-  it('opens the income screen from the payslip card with or without a slip of the ERP payroll', () => {
-    for (const [erp, href] of [[true, '/hr/my/thu-nhap'], [false, '/hr/my/thu-nhap']] as const) {
-      vi.mocked(api.useMyHome).mockReturnValue(
-        answer(home({ cards: { workdays: { month: '2027-01', total: null }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 2, latest: '2027-01', erp } } })),
-      )
-      render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
-      const cards = within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
-      expect(cards[3]!.getAttribute('href')).toBe(href)
-      expect(within(cards[0]!).getByText('—')).toBeTruthy()
-      cleanup()
-    }
+  it('opens the income screen from the payslip card', () => {
+    vi.mocked(api.useMyHome).mockReturnValue(
+      answer(home({ cards: { workdays: { month: '2027-01', total: null }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 2, latest: '2027-01' } } })),
+    )
+    render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    const cards = within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
+    expect(cards[3]!.getAttribute('href')).toBe('/hr/my/thu-nhap')
+    expect(within(cards[0]!).getByText('—')).toBeTruthy()
   })
 
   it('has four cards, each count the rows of the screen it opens', () => {
@@ -262,7 +259,7 @@ describe('the home', () => {
       answer(
         home({
           checkin: checkin({ punches }),
-          cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11', erp: false } },
+          cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 3, payslip: { count: 4, latest: '2026-11' } },
         }),
       ),
     )
@@ -281,7 +278,7 @@ describe('the home', () => {
 
   it('shows a dash and the short text, not 0 days, on the leave card while ERP has no allocation', () => {
     vi.mocked(api.useMyHome).mockReturnValue(
-      answer(home({ cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null, erp: false } } })),
+      answer(home({ cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null } } })),
     )
     render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
     const card = screen.getByRole('link', { name: /Phép năm còn/ })
