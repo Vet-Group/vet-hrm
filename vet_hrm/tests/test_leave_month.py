@@ -7,7 +7,7 @@ from frappe.utils import flt
 
 from vet_hrm import leave_month, leave_opening
 from vet_hrm.requests import leave_types as masters
-from vet_hrm.requests.guards import refuse_annual_leave
+from vet_hrm.requests.guards import NoAnnualLeave, annual_leave_held, refuse_annual_leave
 from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.tests import fake_requests as fake
 
@@ -157,6 +157,58 @@ class TestLeaveMonth(IntegrationTestCase):
 		refuse_annual_leave(self.by_hr, "2026-12-30", "2027-01-05")
 		with self.assertRaises(frappe.ValidationError):
 			refuse_annual_leave(self.by_hr, "2027-12-30", "2028-01-04")
+
+	def test_a_marked_employee_can_use_up_the_days_given_and_no_more(self):
+		self.made(self.by_hr, 2, "HR's own")
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+		refuse_annual_leave(self.by_hr, "2027-02-02", "2027-02-03")
+		with self.assertRaises(NoAnnualLeave):
+			refuse_annual_leave(self.by_hr, "2027-02-02", "2027-02-04")
+		refuse_annual_leave(self.by_hr, "2027-02-02", "2027-02-02", take=0.25)
+		leave = frappe._dict(
+			employee=self.by_hr, leave_type=ANNUAL_LEAVE, from_date="2027-02-02", to_date="2027-02-04"
+		)
+		with self.assertRaises(NoAnnualLeave):
+			annual_leave_held(leave)
+		annual_leave_held(frappe._dict(leave, half_day=1, to_date="2027-02-03"))
+		annual_leave_held(frappe._dict(leave, status="Rejected"))  # an approver can still turn it down
+
+	def test_no_days_are_added_to_the_allocation_of_a_marked_employee(self):
+		self.made(self.by_hr, 5, "HR's own")
+		frappe.db.set_value("Employee", self.by_hr, "custom_no_annual_leave", 1)
+
+		def refused(write) -> None:
+			frappe.db.savepoint("add_days")
+			with self.assertRaises(NoAnnualLeave):
+				write()
+			frappe.db.rollback(save_point="add_days")
+
+		def more() -> None:
+			allocation = self.allocation(self.by_hr)
+			allocation.new_leaves_allocated = 7
+			allocation.save(ignore_permissions=True)
+
+		def adjust(kind: str) -> None:
+			allocation = self.allocation(self.by_hr)
+			frappe.get_doc(
+				{
+					"doctype": "Leave Adjustment",
+					"employee": self.by_hr,
+					"leave_type": ANNUAL_LEAVE,
+					"leave_allocation": allocation.name,
+					"from_date": allocation.from_date,
+					"to_date": allocation.to_date,
+					"allocated_leaves": allocation.total_leaves_allocated,
+					"posting_date": allocation.from_date,
+					"adjustment_type": kind,
+					"leaves_to_adjust": 2,
+					"docstatus": 1,
+				}
+			).insert(ignore_permissions=True)
+
+		refused(more)
+		refused(lambda: adjust("Allocate"))
+		adjust("Reduce")  # taking days away stays possible
 
 	def test_ticking_the_box_later_leaves_the_days_already_given(self):
 		self.run_month(as_of="2027-02-10")

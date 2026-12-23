@@ -193,6 +193,7 @@ def portal(monkeypatch):
 	limiter.rate_limit = rate_limit
 	guards = types.ModuleType("vet_hrm.requests.guards")
 	guards.work_saturdays = lambda employee, leave_type, start, end: fake.saturdays(start, end)
+	guards.refuse_annual_leave = lambda *args, **kwargs: None  # tested on a bench
 	late = types.ModuleType("vet_hrm.late_early_leave")
 	late.DAY = 0.25
 	stubs = {

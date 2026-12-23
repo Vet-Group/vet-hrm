@@ -58,7 +58,7 @@ from vet_hrm.attendance.lark_attendance_map import employee_key
 from vet_hrm.lark_import import LEAVE_USED_SETTING, USED_REASON, quiet
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.approval import _CARRY_TOKEN, _DECISION_TOKEN, CARRY_FLAG, DECISION_FLAG, REQUEST
-from vet_hrm.requests.guards import leave_fingerprint, work_saturdays
+from vet_hrm.requests.guards import NoAnnualLeave, leave_fingerprint, work_saturdays
 
 FIRST_MONTH = "2027-01"
 CARRIED = (
@@ -251,6 +251,8 @@ def _carry(record, first, all_states, types, employees, carried, counts, skipped
 		frappe.clear_messages()
 		if isinstance(error, InsufficientLeaveBalanceError):
 			refusal = "insufficient_balance"
+		elif isinstance(error, NoAnnualLeave):
+			refusal = "no_annual_leave"
 		skipped.setdefault(refusal, []).append(record["record_id"])
 
 

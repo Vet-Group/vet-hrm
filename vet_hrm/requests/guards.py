@@ -53,9 +53,25 @@ def _marked_without(employee: str, day) -> bool:
 	)
 
 
-def refuse_annual_leave(employee: str, start, end) -> None:
+class NoAnnualLeave(frappe.ValidationError):
+	"""The employee is marked as having no annual leave, and no days given before the mark cover this."""
+
+
+def _days_taken(employee: str, start, end, half) -> float:
+	"""The annual leave days of a range from 2027 on, as the Base counts them: half a day for a Saturday and for the half
+	day, none for a day off."""
+	off = {getdate(d) for d in get_holiday_dates_between_range(employee, start, end)}
+	return sum(
+		0.5 if day == half or day.weekday() == 5 else 1.0 for day in R.days(start, end) if day not in off
+	)
+
+
+def refuse_annual_leave(employee: str, start, end, half=None, take: float | None = None) -> None:
 	"""The annual Leave Type may go below zero, so without this a marked employee could still be paid for days nobody gave.
-	Every day from the cutover on must lie in an allocation: one made before the mark can still be used up."""
+	Every day from the cutover on must lie in an allocation that still has the days: what was given before the mark can be
+	used up. `take` is what a request takes when it is not the days of its range."""
+	from vet_hrm.leave_ledger import _balance  # it reaches this module on import
+
 	start, end = max(getdate(start), lark_map.CUTOVER), getdate(end)
 	if start > end or not _marked_without(employee, end):
 		return
@@ -71,11 +87,19 @@ def refuse_annual_leave(employee: str, start, end) -> None:
 		["from_date", "to_date"],
 		order_by="from_date asc",
 	):
-		if getdate(held.from_date) <= start:
-			start = getdate(add_days(held.to_date, 1))  # the first day still without an allocation
+		if getdate(held.from_date) > start:
+			break
+		last = min(end, getdate(held.to_date))
+		needed = _days_taken(employee, start, last, half) if take is None else take
+		if needed and _balance(employee, start, taken_to=held.to_date) < needed:
+			break
+		start = getdate(add_days(last, 1))  # the first day still without an allocation
 	if start <= end:
 		frappe.throw(
-			_("Nhân viên này không có phép năm: chọn không sử dụng phép năm để nghỉ không lương."),
+			_(
+				"Nhân viên này không được cấp phép năm hoặc đã dùng hết: chọn không sử dụng phép năm để nghỉ không lương."
+			),
+			NoAnnualLeave,
 			title=_("Không có phép năm"),
 		)
 
@@ -88,17 +112,36 @@ def annual_leave_held(doc, method=None):
 		and doc.to_date
 		and doc.status not in (R.REJECTED, R.CANCELLED)
 	):
-		refuse_annual_leave(doc.employee, doc.from_date, doc.to_date)
+		half = getdate(doc.half_day_date or doc.from_date) if doc.half_day else None
+		refuse_annual_leave(doc.employee, doc.from_date, doc.to_date, half)
+
+
+def _refuse_given(doc) -> None:
+	if doc.leave_type == R.ANNUAL_LEAVE and doc.to_date and _marked_without(doc.employee, doc.to_date):
+		frappe.throw(
+			_("Hồ sơ nhân viên đang đánh dấu Không cấp phép năm: bỏ đánh dấu trước khi cấp phép."),
+			NoAnnualLeave,
+			title=_("Không cấp phép năm"),
+		)
 
 
 @save_guard
 def no_annual_allocation(doc, method=None):
 	"""By hand, in bulk or by import: HR clears the mark before giving annual leave to a marked employee."""
-	if doc.leave_type == R.ANNUAL_LEAVE and doc.to_date and _marked_without(doc.employee, doc.to_date):
-		frappe.throw(
-			_("Hồ sơ nhân viên đang đánh dấu Không cấp phép năm: bỏ đánh dấu trước khi cấp phép."),
-			title=_("Không cấp phép năm"),
-		)
+	_refuse_given(doc)
+
+
+@save_guard
+def no_annual_days_added(doc, method=None):
+	"""Every way hrms adds days ends in a ledger row, also those that do not validate the allocation: more days on a
+	submitted allocation, or a Leave Adjustment. The app's own rows (half Saturdays given back) are not new days."""
+	if (
+		flt(doc.leaves) > 0
+		and not doc.is_expired
+		and doc.transaction_type in ("Leave Allocation", "Leave Adjustment")
+		and not (doc.transaction_name or "").startswith("VETHRM:")
+	):
+		_refuse_given(doc)
 
 
 def _is_carried(doc) -> bool:

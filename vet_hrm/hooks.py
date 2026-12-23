@@ -86,6 +86,7 @@ doc_events = {
 	"Employee Promotion": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
 	"Employee Transfer": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
 	"Leave Allocation": {"validate": "vet_hrm.requests.guards.no_annual_allocation"},  # requests
+	"Leave Ledger Entry": {"validate": "vet_hrm.requests.guards.no_annual_days_added"},  # requests
 	"Leave Application": {
 		"validate": [
 			"vet_hrm.requests.guards.saturday_half_day",

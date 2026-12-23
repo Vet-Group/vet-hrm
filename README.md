@@ -691,9 +691,11 @@ The report lists Employee ids and Lark record ids only: negative balances zeroed
 before, `nothing_to_open`, HR's own allocations of the year (left alone), and errors by type.
 An employee whose record has the "no annual leave" box ticked (`custom_no_annual_leave`, set by HR) gets nothing from the
 opening or from the monthly accrual (`leave_month`); both list the Employee id under `no_annual_leave`. Ticking it does
-not change an allocation already made. From 2027 ERP also refuses, for a ticked employee, an annual Leave Allocation made
-by hand or in bulk, and a request that takes annual leave on a day no allocation covers (the annual Leave Type may go
-below zero, so hrms alone would accept it): the person files leave without pay instead.
+not change an allocation already made. From 2027 ERP also refuses, for a ticked employee, annual leave given by hand or in
+bulk, days added to an allocation or by a Leave Adjustment, and a request that takes annual leave on a day no allocation
+covers or beyond the days left (the annual Leave Type may go below zero, so hrms alone would accept it): the person files
+leave without pay instead. The Lark carry-over lists such a request under `no_annual_leave` and carries no part of it: HR
+files a range that crosses into 2027 again in two parts.
 
 ## Check-in and location data
 

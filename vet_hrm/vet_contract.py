@@ -19,6 +19,7 @@ SAVE_GUARDS = {
 		)
 	},
 	"Leave Allocation": {"validate": ("vet_hrm.requests.guards.no_annual_allocation",)},
+	"Leave Ledger Entry": {"validate": ("vet_hrm.requests.guards.no_annual_days_added",)},
 	"Leave Application": {
 		"validate": (
 			"vet_hrm.requests.guards.saturday_half_day",

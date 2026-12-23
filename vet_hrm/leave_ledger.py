@@ -133,10 +133,11 @@ def _insert(employee: str, key: str, leaves: float, start, end, leave_type: str 
 	return doc.insert(ignore_permissions=True).name
 
 
-def _balance(employee: str, on) -> float:
+def _balance(employee: str, on, taken_to=None) -> float:
 	"""The hrms balance on `on`: the body of `get_leave_balance_on` without its read check, which an approver's session
-	may fail (the caller has checked what the session may do)."""
+	may fail (the caller has checked what the session may do). `taken_to`: the leaves taken up to that later day count too."""
 	on = getdate(on)
+	taken_to = getdate(taken_to or on)
 	allocation = hrms_leave.get_leave_allocation_records(employee, on, R.ANNUAL_LEAVE).get(
 		R.ANNUAL_LEAVE, frappe._dict()
 	)
@@ -146,12 +147,12 @@ def _balance(employee: str, on) -> float:
 	return flt(
 		hrms_leave.get_remaining_leaves(
 			allocation,
-			hrms_leave.get_leaves_for_period(employee, R.ANNUAL_LEAVE, allocation.from_date, on),
+			hrms_leave.get_leaves_for_period(employee, R.ANNUAL_LEAVE, allocation.from_date, taken_to),
 			on,
 			hrms_leave.get_allocation_expiry_for_cf_leaves(
 				employee, R.ANNUAL_LEAVE, to_date, allocation.from_date
 			),
-			hrms_leave.get_manually_expired_leaves(employee, R.ANNUAL_LEAVE, allocation.from_date, on),
+			hrms_leave.get_manually_expired_leaves(employee, R.ANNUAL_LEAVE, allocation.from_date, taken_to),
 		).leave_balance
 	)
 
