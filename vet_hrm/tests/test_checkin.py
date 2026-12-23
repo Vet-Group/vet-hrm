@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import get_datetime, now_datetime, set_request
+from frappe.website.path_resolver import resolve_path, resolve_redirect
 from hrms.hr.doctype.shift_type.shift_type import process_auto_attendance_for_all_shifts
 
 from vet_hrm import checkin, lark_import, vet_contract
@@ -184,12 +185,14 @@ class TestCheckin(IntegrationTestCase):
 			checkin_office_position.execute()  # the not-registered marker is never written
 		self.assertEqual(frappe.db.get_value("Shift Location", checkin.LOCATION, "latitude"), 0)
 
-	def test_go_live_refuses_while_an_employee_with_an_account_has_not_agreed(self):
+	def test_go_live_lists_who_has_not_agreed_and_does_not_wait_for_them(self):
 		user = make_user("checkin.waiting@example.com", "Employee")
 		bind_user(self.people[0], user)
 
-		def waiting() -> list:
-			return [p for p in checkin.go_live()["problems"] if self.people[0] in p and "chưa đồng ý" in p]
+		def waiting() -> bool:
+			report = checkin.go_live()
+			self.assertFalse([p for p in report["problems"] if self.people[0] in p])
+			return self.people[0] in report["waiting_for_consent"]
 
 		self.assertTrue(waiting())
 		frappe.set_user(user)
@@ -462,6 +465,29 @@ class TestStaffPunch(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.count("Employee Checkin", {"employee": person}), 0)
 
+	def test_an_hr_account_nobody_confirmed_does_not_punch_for_its_own_employee(self):
+		person = make_employee("15")
+		frappe.db.set_value("Employee", person, "user_id", self.hr)  # set by hand, never confirmed
+		open_ingress(self)
+		frappe.set_user(self.hr)
+		with self.assertRaisesRegex(frappe.PermissionError, "HR đã xác nhận"):
+			self.punch(person)
+		self.assertTrue(self.punch(self.colleague))  # still HR for everyone else
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.count("Employee Checkin", {"employee": person}), 0)
+		report = checkin.go_live()
+		self.assertIn(person, report["account_not_confirmed"])
+		self.assertNotIn(person, report["waiting_for_consent"])
+
+	def test_the_desk_form_offers_the_position_to_hr_only(self):
+		checkin._desk_position_for_hr_only()
+		frappe.clear_cache(doctype="Employee Checkin")
+		for field in ("fetch_geolocation", "geolocation"):
+			shown = frappe.get_meta("Employee Checkin").get_field(field).depends_on
+			self.assertEqual(
+				shown, "eval:frappe.user.has_role('HR Manager') || frappe.user.has_role('HR User')"
+			)
+
 	def test_no_consent_means_no_punch_for_my_own_employee(self):
 		for opened in (False, True):
 			if opened:
@@ -487,6 +513,18 @@ class TestStaffPunch(IntegrationTestCase):
 		theirs = self.punch(self.colleague)
 		frappe.set_user("Administrator")
 		self.assertEqual(stored(theirs.name).custom_vet_source, "hr")
+
+	def test_the_hrms_app_sends_everyone_to_the_portal(self):
+		"""It would read the position, and show it on a Google map, before the person agreed."""
+		for path in ("hrms", "hrms/home", "hrms/employee-checkins"):
+			frappe.flags.redirect_location = None
+			with self.assertRaises(frappe.Redirect):
+				resolve_redirect(path)
+			self.assertEqual(frappe.flags.redirect_location, checkin.PUNCH_PAGE)
+		set_request(path=checkin.PUNCH_PAGE)
+		self.addCleanup(delattr, frappe.local, "request")
+		self.assertEqual(resolve_path(checkin.PUNCH_PAGE.strip("/")), "workspace")  # not the hrms Roster app
+		resolve_redirect("hrms-guide")  # another page of that prefix is left alone
 
 	def test_consent_is_recorded_once_and_readable_by_hr_manager_only(self):
 		frappe.set_user(self.hr_manager)

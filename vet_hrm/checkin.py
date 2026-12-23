@@ -18,6 +18,7 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.utils import get_datetime, get_url, getdate, now_datetime
 from vet_erp.contract.checkin import IngressMissing, assert_location_ingress
 from vet_erp.contract.guards import save_guard
@@ -46,6 +47,7 @@ GEOLOCATION = "allow_geolocation_tracking"
 HR_ROLES = frozenset({"HR Manager", "HR User"})
 CONSENT = "VET Checkin Consent"
 CONSENT_PAGE = "/dong-y-cham-cong"  # vet_hrm/www: where an employee agrees to the notice
+PUNCH_PAGE = "/workspace/hr/my/home"  # hooks.py repeats it as a literal; /hr/... is the hrms Roster app
 # Bump the version when the notice changes: everyone is asked again.
 NOTICE_VERSION = "2026-12-19"
 NOTICE = (
@@ -205,15 +207,15 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 	active = frappe.get_all("Employee", filters={"status": "Active"}, pluck="name")
 	agreed = set(frappe.get_all(CONSENT, filters={"notice_version": NOTICE_VERSION}, pluck="employee"))
 	with_account = frappe.get_all(
-		"Employee", filters={"status": "Active", "user_id": ["is", "set"]}, pluck="name"
+		"Employee", filters={"status": "Active", "user_id": ["is", "set"]}, fields=["name", "user_id"]
 	)
-	waiting = sorted(set(with_account) - agreed)
-	if waiting:
-		problems.append(
-			_("{0} nhân viên có tài khoản chưa đồng ý thông báo vị trí: {1}").format(
-				len(waiting), ", ".join(waiting)
-			)
-		)
+	from vet_hrm import identity  # here: see `own_employee`
+
+	confirmed = {row.name for row in with_account if identity.employee_of(row.user_id) == row.name}
+	# Not a problem: `refuse_punch_for_others` refuses each of them, and only them, until they agree (or until HR
+	# confirms the account, which must come first), and no page reads a position before that: the portal card waits for
+	# the consent, hooks.py redirects the /hrms app, and the Desk form shows its position fields to HR only.
+	waiting = sorted(confirmed - agreed)
 	unassigned = len(set(active) - assigned)
 	if unassigned:
 		problems.append(_("{0} nhân viên đang làm việc chưa được xếp ca {1}").format(unassigned, SHIFT))
@@ -222,12 +224,24 @@ def go_live(apply: int = 0, geolocation: int = 1) -> dict:
 		"problems": problems,
 		"settings": {MOBILE: 1, GEOLOCATION: int(bool(geolocation))},
 		"active_without_assignment": unassigned,
+		"waiting_for_consent": waiting,
+		"account_not_confirmed": sorted({row.name for row in with_account} - confirmed),
 	}
 	if apply:
 		if problems:
 			frappe.throw("; ".join(problems), title=_("Chưa sẵn sàng chấm công"))
+		_desk_position_for_hr_only()
 		frappe.db.set_single_value("HR Settings", report["settings"])
 	return report
+
+
+def _desk_position_for_hr_only():
+	"""The Desk form reads the device's position from its button and from its map, without asking for the consent."""
+	shown = "eval:" + " || ".join(f"frappe.user.has_role('{role}')" for role in sorted(HR_ROLES))
+	for field in ("fetch_geolocation", "geolocation"):
+		make_property_setter(
+			"Employee Checkin", field, "depends_on", shown, "Data", validate_fields_for_doctype=False
+		)
 
 
 def ingress_problems() -> list[str]:
@@ -346,8 +360,14 @@ def refuse_punch_for_others(doc, method=None):
 				_("Chưa mở chấm công: chỉ HR Manager được thêm lần chấm công."), frappe.PermissionError
 			)
 		return
-	if not own and not _is_hr():
-		frappe.throw(_("Chỉ được chấm công cho chính mình."), frappe.PermissionError)
+	# vet_erp credits a punch as the person's own by the bare user_id, so an HR account whose link nobody confirmed (it
+	# cannot agree) must not punch for that employee.
+	linked = frappe.db.get_value("Employee", doc.employee, "user_id") == frappe.session.user
+	if not own and (linked or not _is_hr()):
+		frappe.throw(
+			_("Chỉ được chấm công cho chính mình, bằng tài khoản HR đã xác nhận."),
+			frappe.PermissionError,
+		)
 
 
 @save_guard
