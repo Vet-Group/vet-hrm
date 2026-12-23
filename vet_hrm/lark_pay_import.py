@@ -92,6 +92,8 @@ def _pay_problems(
 		for field in fields
 		if not frappe.get_meta(doctype).has_field(field)
 	]
+	if december:
+		return problems  # neither makes nor cancels an assignment: the checks below do not matter
 	known = [key for key in lark_import._known(SSA) if key.startswith(f"{F.HISTORY}:")]
 	gone = [key for key in known if key not in plan["present"]]
 	if len(gone) > max(MAX_GONE_MIN, len(known) // 10) and not allow_mass_cancel:
@@ -100,8 +102,6 @@ def _pay_problems(
 			f"{len(gone)} of {len(known)} imported salary rows are in neither dump: the dump looks cut or wrong "
 			"(config allow_mass_cancel confirms a real deletion)"
 		)
-	if december:
-		return problems  # writes no assignment: the structures do not matter
 	if conf["company"] and (abbr := frappe.db.get_value("Company", conf["company"], "abbr")):
 		for regime in vn_payroll.STRUCTURES:
 			name = vn_payroll.structure_name(regime, _structure_day(), abbr, vn_payroll.PAYROLL_REGION)
