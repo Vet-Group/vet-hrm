@@ -8,8 +8,9 @@ ERP copies it, read from a dump on disk (never from Lark):
 - The dump is made by `scripts/dump_lark_hrm.py`; `vet_hrm.attendance.lark_attendance_map` reads it in pure code.
 - A dry-run is the default and rolls everything back. `apply=1` needs `confirm` equal to the site name, a dump younger
   than 48 hours, the site config `vet_hrm_import_allowed` and the fields of `checkin.FIELDS` (`bench migrate`). From
-  2027-01-01 (ERP is the master) it needs the same site config as the profile import. The report holds counts and Lark
-  record ids or employee ids only: no name, time or position.
+  2027-01-01 (ERP is the master) it needs the same site config as the profile import; until 2027-01-31 a run of
+  `["2026-12"]` alone takes `vet_hrm_december_load_allowed` instead. The report holds counts and Lark record ids or
+  employee ids only: no name, time or position.
 - From `PUNCH_FROM` the Base holds the punches. Each one is stored once, found again by `custom_lark_legacy_key`, with
   the Base's own verdict: the source "lark" (the engine counts it like the employee's own punch), whether the place is
   valid (the Base's 200 m rule), the distance in metres and its "no credit" tick. No position is read or kept. The
@@ -110,7 +111,7 @@ def _run(dump_dir: str, months: list[str], report_path: str | None, apply: bool,
 	copy_months = [m for m in months if m < A.PUNCH_FROM]
 	punches = [A.punch(record) for record in dump["tables"][F.ATTENDANCE]]
 	held = {calendar.month_of(p["time"].date()) for p in punches if p["time"]}
-	problems = lark_import.dump_problems(dump)
+	problems = lark_import.dump_problems(dump, december=months == [lark_map.DECEMBER])
 	if dump["ignored_fields"]:
 		problems.append("the dump lacks allow-listed fields (ignored_fields)")
 	if confirm != frappe.local.site:

@@ -20,6 +20,10 @@ never an amount, a name or an account number.
   values changed is amended (cancelled and made again); a row in neither dump is cancelled, unless a slip exists since its
   date (then it is only counted for HR). Two rows of one employee and day are reported and none is written. A closed
   month is frozen: a payslip that exists is never rewritten, a difference is counted as drift.
+- Config `december_only` runs the payslip step alone, for the month 2026-12 alone: banks, employee banks and salary
+  assignments are ERP's from the cutover, and a copy of the Base would undo what HR changed there since. Unless
+  `vet_hrm_import_after_cutover` is set, it is the only pay import allowed after the cutover: until 2027-01-31, with the
+  site config `vet_hrm_december_load_allowed`.
 - A record that fails is rolled back alone and reported by record key and error type. Anything else that fails is raised
   as `VetHrmError` (error class and step only, `from None`): a database error quotes the row it refused.
 - Left out: the OT piece rates of table 37.6, the exchange rates, and the amounts of tables 37, 37.5 and 38.
@@ -66,9 +70,11 @@ def _structure_day(from_date=None):
 	return next((policy["from"] for policy in periods if policy["from"] <= day <= policy["through"]), None)
 
 
-def _pay_problems(conf: dict, dump: dict, pay: dict, plan: dict, allow_mass_cancel: bool) -> list[str]:
+def _pay_problems(
+	conf: dict, dump: dict, pay: dict, plan: dict, allow_mass_cancel: bool, december: bool
+) -> list[str]:
 	"""What an apply of the pay import needs besides the profile import's own conditions."""
-	problems = [f"pay dump: {problem}" for problem in lark_import.dump_problems(pay)]
+	problems = [f"pay dump: {problem}" for problem in lark_import.dump_problems(pay, december)]
 	if pay["ignored_fields"]:
 		problems.append("the pay dump lacks allow-listed fields (ignored_fields)")
 	if abs(dump["dumped_at"] - pay["dumped_at"]) > DUMPS_APART:
@@ -86,6 +92,8 @@ def _pay_problems(conf: dict, dump: dict, pay: dict, plan: dict, allow_mass_canc
 		for field in fields
 		if not frappe.get_meta(doctype).has_field(field)
 	]
+	if december:
+		return problems  # neither makes nor cancels an assignment: the checks below do not matter
 	known = [key for key in lark_import._known(SSA) if key.startswith(f"{F.HISTORY}:")]
 	gone = [key for key in known if key not in plan["present"]]
 	if len(gone) > max(MAX_GONE_MIN, len(known) // 10) and not allow_mass_cancel:
@@ -374,11 +382,18 @@ def _run(
 	through = data.get("payslips_through") or None
 	if through is not None and not lark_pay_map.THROUGH.fullmatch(str(through)):
 		raise ValueError("config.payslips_through must be a month as YYYY-MM")
+	december = data.get("december_only", False)
+	if not isinstance(december, bool):
+		raise ValueError("config.december_only must be true or false")
+	if december and through != lark_map.DECEMBER:
+		raise ValueError(f"config.december_only needs payslips_through {lark_map.DECEMBER}")
 	conf = lark_map.config(data, dump["dumped_at"].astimezone(lark_map.TZ).date())
-	plan = lark_pay_map.plan(dump, pay, through)
+	plan = lark_pay_map.plan(
+		dump, pay, through, lark_map.DECEMBER if december else lark_pay_map.PAYSLIPS_FROM
+	)
 	problems = [
-		*lark_import._problems(conf, confirm, dump),
-		*_pay_problems(conf, dump, pay, plan, bool(data.get("allow_mass_cancel"))),
+		*lark_import._problems(conf, confirm, dump, december),
+		*_pay_problems(conf, dump, pay, plan, bool(data.get("allow_mass_cancel")), december),
 	]
 	if apply and problems:
 		raise frappe.ValidationError("Lark pay import refused: " + "; ".join(problems))
@@ -401,7 +416,7 @@ def _run(
 	)
 	step, done, failure = None, {}, None
 	try:
-		for step in STEPS:
+		for step in (payslips,) if december else STEPS:
 			done = json.loads(json.dumps(report["steps"]))
 			step(ctx)
 			frappe.local.message_log = []
@@ -431,4 +446,9 @@ def _run(
 				raise
 	if not apply:
 		frappe.db.rollback()
-	return {"mode": report["mode"], "steps": report["steps"], "errors": len(report["errors"])}
+	return {
+		"mode": report["mode"],
+		"steps": report["steps"],
+		"skipped": {step: len(records) for step, records in report["skipped"].items()},
+		"errors": len(report["errors"]),
+	}

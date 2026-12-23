@@ -122,6 +122,31 @@ class TestLark2026(IntegrationTestCase):
 	def stored(self, **filters):
 		return frappe.get_all(CHECKIN, filters={KEY: ["like", f"{F.ATTENDANCE}:%"], **filters}, fields=["*"])
 
+	def test_after_the_cutover_only_december_is_copied_and_only_with_its_own_site_config(self):
+		now = M.moment(fake.DUMPED_AT).replace(year=2027, month=1, day=8)
+		own = frappe.get_doc(
+			{"doctype": CHECKIN, "employee": self.a, "time": "2026-12-07 07:30:00", "log_type": "IN"}
+		)
+		own.db_insert()
+		with (
+			patch.object(lark_import, "_now", return_value=now),
+			patch.object(M, "MAX_DUMP_AGE", timedelta(days=60)),
+		):
+			for off in ({}, {M.DECEMBER_FLAG: "0"}):
+				with patch.dict(frappe.local.conf, off):
+					with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
+						self.run_import(PUNCHES)
+			with patch.dict(frappe.local.conf, {M.DECEMBER_FLAG: 1}):
+				for months in (("2026-11",), ("2026-11", "2026-12")):
+					with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
+						self.run_import(PUNCHES, wanted=months)
+				self.assertEqual(self.stored(), [])
+				self.assertEqual(self.run_import(PUNCHES)["punches"]["created"], 5)
+				self.assertEqual(self.run_import(PUNCHES[1:])["punches"]["deleted"], 1)
+		self.assertTrue(
+			frappe.db.exists(CHECKIN, own.name)
+		)  # a punch made on ERP is not the Base's to remove
+
 	def test_a_dry_run_reports_and_writes_nothing(self):
 		report = self.run_import(PUNCHES, apply=0)
 		self.assertEqual(report["mode"], "dry-run")

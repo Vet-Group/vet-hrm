@@ -2,7 +2,7 @@
 
 import copy
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +12,7 @@ from frappe.utils import nowdate
 from vet_hrm import access, lark_import, lark_pay_import, vn_payroll
 from vet_hrm import access_fields as A
 from vet_hrm import lark_fields as F
+from vet_hrm import lark_map as M
 from vet_hrm.errors import VetHrmError
 from vet_hrm.tests import fake_lark_dump as fake
 from vet_hrm.tests import fake_lark_pay_dump as fake_pay
@@ -369,6 +370,52 @@ class TestApply(PayImportCase):
 		self.assertEqual(again["steps"]["payslips"], {"drift": 1, "unchanged": 2})
 		self.assertEqual(json.loads(self.report_text())["drift"], {"payslips": ["payslip:recEmpTA/2026-10"]})
 		self.assertIn(float(gross), [line.value for line in frappe.get_doc(A.PAYSLIP, slip.name).lines])
+
+	def test_the_december_load_after_the_cutover_writes_the_payslips_of_december_and_nothing_else(self):
+		self.apply()
+		employee = frappe.db.get_value("Employee", {"employee_number": "NV-T001"})
+		frappe.db.set_value(A.EMPLOYEE_BANK, employee, "bank_account_no", "000111")  # changed by HR on ERP
+		salaries, slips = self.ssas(), frappe.get_all(A.PAYSLIP, pluck="name")
+		self.without_row("recHistTA1")  # gone from both dumps: a full import would cancel its assignment
+		tables = copy.deepcopy(fake_pay.TABLES)
+		tables[F.HISTORY] = [r for r in tables[F.HISTORY] if r["record_id"] != "recHistTA1"]
+		tables[F.PAY_MONTH].append(
+			{
+				"record_id": "recMonthNew1226",
+				"fields": {**tables[F.PAY_MONTH][0]["fields"], "NV-ID": fake_pay._link("recEmpNew")}
+				| {"4M_Year-Month": "2026-12"},
+			}
+		)
+		pay = fake_pay.write_pay_dump(self.dump.parent / "december", tables)
+		december = {"company": COMPANY, "payslips_through": M.DECEMBER, "december_only": True}
+		site = frappe.local.site
+		now = M.moment(fake.DUMPED_AT).replace(year=2027, month=1, day=8)
+		with (
+			patch.object(lark_import, "_now", return_value=now),
+			patch.object(M, "MAX_DUMP_AGE", timedelta(days=60)),
+		):
+			with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
+				self.run_pay(december, pay, apply=1, confirm=site)
+			with patch.dict(frappe.local.conf, {M.DECEMBER_FLAG: 1}):
+				with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
+					self.run_pay({**december, "december_only": False}, pay, apply=1, confirm=site)
+				with self.assertRaisesRegex(frappe.ValidationError, "cutover"):
+					lark_import.run(
+						str(self.dump), {"company": COMPANY}, str(self.report), apply=1, confirm=site
+					)
+				summary = self.run_pay(december, pay, apply=1, confirm=site)
+		self.assertEqual(list(summary["steps"]), ["payslips"])
+		self.assertEqual(summary["skipped"].get("payslips"), 1)  # made on ERP, without the Lark key
+		self.assertGreater(summary["steps"]["payslips"]["created"], 0)
+		made = frappe.get_all(A.PAYSLIP, filters={"name": ["not in", slips]}, pluck="month")
+		self.assertEqual({str(month) for month in made}, {"2026-12-01"})
+		self.assertEqual(self.ssas(), salaries)
+		self.assertEqual(frappe.db.get_value(A.EMPLOYEE_BANK, employee, "bank_account_no"), "000111")
+
+	def test_the_december_load_takes_no_other_month(self):
+		for through in (None, "2026-11", "2027-01"):
+			with self.assertRaisesRegex(ValueError, "december_only"):
+				self.run_pay({"company": COMPANY, "payslips_through": through, "december_only": True})
 
 	def test_without_a_closed_month_no_payslip_is_made(self):
 		summary = self.run_pay({"company": COMPANY}, apply=1, confirm=frappe.local.site)

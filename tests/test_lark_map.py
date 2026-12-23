@@ -718,6 +718,15 @@ def test_a_dump_is_refused_when_stale_or_past_the_cutover():
 	assert M.dump_problems(fresh, after, True) == []
 
 
+def test_the_december_load_ends_with_january_and_still_needs_a_fresh_dump():
+	last = M.moment("2027-01-31T23:59:00+07:00")
+	dumped = last - timedelta(hours=1)
+	assert M.dump_problems(dumped, last, False, True) == []
+	assert "cutover" in M.dump_problems(dumped, last, False)[0]
+	assert "cutover" in M.dump_problems(dumped, M.moment("2027-02-01T00:00:00+07:00"), False, True)[0]
+	assert "older than 48 hours" in M.dump_problems(last - timedelta(hours=49), last, False, True)[0]
+
+
 def _plan_with(tmp_path, fields: dict, mode: str = "lark_adjustment", drop: tuple = ()) -> dict:
 	tables = copy.deepcopy(fake.TABLES)
 	leave_a = next(r for r in tables[F.LEAVE] if r["record_id"] == "recLeaveTA")
