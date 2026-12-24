@@ -218,16 +218,17 @@ def assignments(ctx: frappe._dict) -> None:
 				"Employee", employee, ["company", "date_of_joining", "relieving_date"]
 			)
 			structure = _structure(ctx, company, row["regime"], row["from_date"])
-			# One assignment per day: the one on this date, unless it is this row's own (known) or can be replaced.
-			held = (
-				None
-				if row[KEY] in known
-				else frappe.db.get_value(
-					SSA,
-					{"employee": employee, "from_date": row["from_date"], "docstatus": 1},
-					["name", KEY],
-					as_dict=True,
-				)
+			# One assignment per day: another one on this date blocks the row, unless it can be replaced.
+			held = frappe.db.get_value(
+				SSA,
+				{
+					"employee": employee,
+					"from_date": row["from_date"],
+					"docstatus": 1,
+					"name": ["!=", known.get(row[KEY], "")],
+				},
+				["name", KEY],
+				as_dict=True,
 			)
 			replaceable = bool(held) and (held[KEY] or "").startswith(CARRY_PREFIX)
 			# hrms refuses a start before the joining day or after the relieving day: counted for HR, not an error.
@@ -253,15 +254,12 @@ def assignments(ctx: frappe._dict) -> None:
 				"from_date": row["from_date"],
 				**{field: row[field] for field in SSA_VALUES},
 			}
-			if replaceable:
-				# A generated carry-over gives way to the real salary row, unless a slip was made on it.
-				if _slip_since(employee, row["from_date"]):
-					ctx.report["skipped"].setdefault("assignments", []).append(
-						{"record": row[KEY], "reasons": ["slip_since_start"]}
-					)
-					return "blocked"
-				frappe.get_doc(SSA, held.name).cancel()
-				frappe.db.set_value(SSA, held.name, KEY, None, update_modified=False)
+			# A generated carry-over gives way to the real salary row, unless a slip was made on it.
+			if replaceable and _slip_since(employee, row["from_date"]):
+				ctx.report["skipped"].setdefault("assignments", []).append(
+					{"record": row[KEY], "reasons": ["slip_since_start"]}
+				)
+				return "blocked"
 			name = known.get(row[KEY])
 			if name:
 				doc = frappe.get_doc(SSA, name)
@@ -274,6 +272,10 @@ def assignments(ctx: frappe._dict) -> None:
 					return "blocked"
 				doc.cancel()
 				lark_import._changed(ctx, "assignments", row[KEY], changed)
+			# Only now that nothing blocks the row: a "blocked" return keeps what was cancelled before it.
+			if replaceable:
+				frappe.get_doc(SSA, held.name).cancel()
+				frappe.db.set_value(SSA, held.name, KEY, None, update_modified=False)
 			# The key is unique: a cancelled assignment gives it up to the new one.
 			for cancelled in frappe.get_all(SSA, {KEY: row[KEY], "docstatus": 2}, pluck="name"):
 				frappe.db.set_value(SSA, cancelled, KEY, None, update_modified=False)
