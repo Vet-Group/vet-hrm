@@ -160,7 +160,14 @@ def _away(slot: str, day) -> set[str]:
 		pluck="leave_application",
 	):
 		leaves += frappe.get_all(
-			"Leave Application", filters={"name": ["in", approved], "docstatus": 0, **covers}, fields=fields
+			"Leave Application",
+			filters={
+				"name": ["in", approved],
+				"status": ["in", ["Open", "Approved"]],
+				"docstatus": 0,
+				**covers,
+			},
+			fields=fields,
 		)
 	trips = frappe.get_all(
 		"VET HR Request",
