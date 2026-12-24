@@ -286,3 +286,24 @@ def test_salary_slip_totals_count_a_missing_employer_insurance_and_nothing_is_pr
 	assert {group for group, row in rows.items() if row["computed"]} == {R.EMPLOYER_INSURANCE, R.UNION}
 	assert not any(row["provisional"] for row in rows.values())
 	assert result["missing"] == [{"month": "2027-01", "department": DEPARTMENT, "employees": 1}]
+
+
+def test_the_insurance_by_fund_stays_with_its_month_and_department():
+	keys = [
+		(month, department)
+		for month in ("2027-01", "2027-02")
+		for department in (DEPARTMENT, "Design - TEST")
+	]
+	slips = {key: salary_slip() for key in keys}
+	result = R.slip_totals([(*key, R.slip_amounts(lines, net), lines) for key, (lines, net) in slips.items()])
+	split = {
+		(row["month"], row["department"], row["line_group"]): row["components"]
+		for row in result["rows"]
+		if "components" in row
+	}
+	assert split == {
+		(*key, group): {abbr: dict(lines)[abbr] for abbr in R.SLIP_GROUPS[group]}
+		for key, (lines, _net) in slips.items()
+		for group in (R.EMPLOYEE_INSURANCE, R.EMPLOYER_INSURANCE)
+	}
+	assert len({tuple(funds.values()) for funds in split.values()}) == len(split)  # the made-up slips differ

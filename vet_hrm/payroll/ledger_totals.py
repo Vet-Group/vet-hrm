@@ -37,7 +37,9 @@ def monthly_totals(month: str, through: str | None = None) -> dict:
 
 	From 2027, from the submitted Salary Slips of a confirmed, paid or closed payroll month: the department is the one on
 	the slip; every amount is a line of a slip, the employer's union levy apart as `union_levy`; `pit_base` is the tax
-	withheld; an insurance row also has `components`, its amount by fund. A month whose figures may still change, or that does not add up, is refused, never partly answered."""
+	withheld; the rows of `employee_insurance` and `employer_insurance`, and
+	only these from 2027 on, also have `components`, {component abbreviation: amount}: their amount by fund. A month whose
+	figures may still change, or that does not add up, is refused, never partly answered."""
 	frappe.only_for(ROLES)
 	try:
 		wanted = R.months(month, through)
