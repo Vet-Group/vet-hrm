@@ -459,6 +459,15 @@ describe('one request', () => {
     expect(screen.queryByText(/Vượt phép/)).toBeNull()
   })
 
+  it('says the workdays follow tonight only when the server says so', () => {
+    const approved = { ...pending, status: 'Approved', can_decide: false, waiting_on: null, approver_name: null }
+    open({ ...approved, workday_tonight: true })
+    expect(screen.getByText('Công sẽ cập nhật sau lượt tính đêm nay')).toBeTruthy()
+    cleanup()
+    open({ ...approved, workday_tonight: false })
+    expect(screen.queryByText(/lượt tính đêm nay/)).toBeNull()
+  })
+
   it('names the step it waits on and its approver in the steps, once', () => {
     open(pending)
     expect(screen.getAllByText(/Le Van Quan/)).toHaveLength(1)

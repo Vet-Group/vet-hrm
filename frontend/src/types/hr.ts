@@ -194,6 +194,8 @@ export interface RequestDetail {
   decided_by?: string | null
   decided_on?: string | null
   steps?: RequestStep[]
+  /** Approved today: its công reaches the board with tonight's recompute. */
+  workday_tonight?: boolean
   leave_application?: string | null
   /** Minutes of an overtime request, by day and night. */
   overtime?: { day: number; night: number } | null

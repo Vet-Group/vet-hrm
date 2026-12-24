@@ -403,6 +403,15 @@ class TestWorkday(IntegrationTestCase):
 			workday.nightly()
 			self.assertEqual(queued, ["2027-02"])
 
+	def test_tonight_is_the_run_of_the_next_day(self):
+		workday.recompute(MONTH)
+		for today, tonight in (("2027-01-31", True), ("2027-02-27", True), ("2027-02-28", False)):
+			with patch.object(workday, "nowdate", lambda today=today: today):
+				self.assertEqual(workday.is_recomputed_tonight(MONTH), tonight, today)
+		workday.lock(MONTH)
+		with patch.object(workday, "nowdate", lambda: "2027-01-31"):
+			self.assertFalse(workday.is_recomputed_tonight(MONTH))
+
 	def test_punch_times_reach_the_engine_by_time_and_creation(self):
 		punch(self.own, "2027-01-04 11:35:00")
 		punch(self.own, "2027-01-04 07:20:00")

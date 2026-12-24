@@ -408,14 +408,23 @@ def enqueue_recompute(month: str) -> None:
 	)
 
 
-def nightly() -> None:
-	"""Queue the recompute of the current month, and of the previous one while it has records and is not locked."""
-	today = getdate(nowdate())
+def _open_months(today) -> list[str]:
+	"""What the nightly run of `today` recomputes: the current month, and the previous one while it has records; never
+	a locked month."""
 	current, previous = calendar.month_of(today), calendar.month_of(getdate(add_months(today, -1)))
-	if frappe.db.exists(DOCTYPE, {"month": previous}) and not is_locked(previous):
-		enqueue_recompute(previous)
-	if not is_locked(current):
-		enqueue_recompute(current)
+	months = [previous] if frappe.db.exists(DOCTYPE, {"month": previous}) else []
+	return [month for month in [*months, current] if not is_locked(month)]
+
+
+def nightly() -> None:
+	"""Queue the recompute of the open months."""
+	for month in _open_months(getdate(nowdate())):
+		enqueue_recompute(month)
+
+
+def is_recomputed_tonight(month: str) -> bool:
+	"""Whether the coming nightly run, just after midnight, recomputes `month`."""
+	return month in _open_months(getdate(add_days(nowdate(), 1)))
 
 
 def _month(month: str) -> str:

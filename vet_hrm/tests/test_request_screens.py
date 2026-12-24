@@ -4,8 +4,10 @@ decider of the current step decides, a health type and its reason stay with HR a
 ever answered. Each test is rolled back to a savepoint."""
 
 import json
+from unittest.mock import patch
 
 import frappe
+from frappe.utils import add_days, nowdate
 
 from vet_hrm import checkin, workspace
 from vet_hrm.requests import approval, rules
@@ -202,6 +204,23 @@ class TestDecisions(ScreensCase):
 		self.assertEqual(self.todos(name), set())
 		history = self.as_user(REQUESTER, screens.request_detail, name)["history"]
 		self.assertEqual([event["action"] for event in history], ["created", "sent", "approved", "approved"])
+
+	def test_an_approved_explanation_says_whether_tonight_brings_its_workday(self):
+		name = self.file()
+
+		def tonight(open_month=True) -> bool:
+			with patch.object(
+				screens.workday, "is_recomputed_tonight", lambda month: open_month and month == "2027-01"
+			):
+				return self.as_user(REQUESTER, screens.request_detail, name)["workday_tonight"]
+
+		self.assertFalse(tonight())  # still waiting
+		self.as_user(MANAGER, screens.decide, name, "approve")
+		self.assertEqual(self.as_user(HR, screens.decide, name, "approve")["status"], rules.APPROVED)
+		self.assertTrue(tonight())
+		self.assertFalse(tonight(open_month=False))  # locked, or too old for the nightly run
+		frappe.db.set_value(REQUEST, name, "decided_on", add_days(nowdate(), -1))
+		self.assertFalse(tonight())  # last night's run has brought it
 
 	def test_a_rejection_needs_a_reason(self):
 		name = self.file()
