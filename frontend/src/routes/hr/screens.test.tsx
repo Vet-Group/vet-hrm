@@ -40,7 +40,7 @@ const summary: HrRequestSummary = {
   oldest_pending_days: 6,
 }
 const noAbsences: Absences = { today: [], upcoming: [] }
-const noUpcoming: Upcoming = { probation: [], contract: [], joiners: [] }
+const noUpcoming: Upcoming = { probation: [], contract: [], joiners: [], holiday_year: null }
 
 describe('the overview', () => {
   const data: HrOverviewData = {
@@ -141,6 +141,7 @@ describe('the overview, upcoming dates', () => {
         probation: [due('Nguyen Van A', '2026-12-19', 0), due('Tran Thi B', '2027-01-10', 22)],
         contract: [],
         joiners: [due('Le Van C', '2026-12-01', -18), due('Pham Thi D', '2026-12-28', 9)],
+        holiday_year: null,
       }),
     )
     page(<HrOverview />)
@@ -155,6 +156,14 @@ describe('the overview, upcoming dates', () => {
       'Pham Thi D · Kho - VET28/12 · sắp vào · còn 9 ngày',
     ])
     expect(within(panel).getByRole('link', { name: 'Nguyen Van A' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-Nguyen%20Van%20A')
+  })
+
+  it('names the year that has no holiday list yet and opens the assignments', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, holiday_year: 2027 }))
+    page(<HrOverview />)
+    const panel = within(screen.getByRole('region', { name: 'Hạn sắp tới' }))
+    expect(within(panel.getByRole('list', { name: 'Lịch nghỉ lễ' })).getByRole('link', { name: 'Chưa gán lịch nghỉ lễ năm 2027' }).getAttribute('href')).toBe('/desk/holiday-list-assignment')
+    expect(panel.queryByText('Không có hạn nào trong 45 ngày tới.')).toBeNull()
   })
 
   it('says so when no date is coming up', () => {

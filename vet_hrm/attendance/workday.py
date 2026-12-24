@@ -148,6 +148,28 @@ def _holidays(employee: str, start, end) -> list:
 	]
 
 
+def holiday_gaps(people: dict[str, str | None], start, end) -> list[str]:
+	"""Those of `people` (employee -> company, or a company -> None) with a day of `start`..`end` outside the dates of the
+	Holiday List in force for them. hrms keeps the last list assigned in force for the years after it, where it silently
+	means no holiday at all; the list's own dates tell, not how many holidays it holds."""
+	from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees
+
+	ranges = get_holiday_list_ranges_for_employees(people, start, end)
+	names = {row["holiday_list"] for rows in ranges.values() for row in rows}
+	dates = {
+		row.name: (row.from_date, row.to_date)
+		for row in frappe.get_all(
+			"Holiday List", {"name": ["in", list(names) or [""]]}, ["name", "from_date", "to_date"]
+		)
+	}
+
+	def covered(row) -> bool:
+		first, last = dates[row["holiday_list"]]
+		return first <= getdate(row["from_date"]) and getdate(row["to_date"]) <= last
+
+	return [who for who in people if not ranges.get(who) or not all(map(covered, ranges[who]))]
+
+
 def _maternity_leaves(employee: str, day) -> list:
 	"""The approved maternity leaves of the employee that end on `day` or later."""
 	return frappe.get_all(

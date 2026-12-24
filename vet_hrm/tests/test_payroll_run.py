@@ -1199,6 +1199,53 @@ class TestPayrollRun(IntegrationTestCase):
 			self._as(f"payroll-run-maternity-{number}@example.test", role)
 			self.assertEqual(told(), [])
 
+	def _holiday_blockers(self) -> dict:
+		steps = payrun.month_steps(MONTH)["steps"]
+		found = {b["code"]: b["rows"] for step in steps for b in step["blockers"]}
+		return {code: rows for code, rows in found.items() if "holiday" in code}
+
+	def test_a_month_outside_the_holiday_list_in_force_is_blocked(self):
+		self._month()
+		self.assertEqual(self._holiday_blockers(), {})
+		# hrms keeps a list in force after its last day: the month then has no holiday, and nothing says so.
+		frappe.db.set_value(
+			"Holiday List", HOLIDAYS, {"from_date": date(2026, 1, 1), "to_date": date(2026, 12, 31)}
+		)
+		month = [{"id": MONTH, "name": MONTH}]
+		self.assertEqual(self._holiday_blockers(), {"holiday_list_missing": month})
+		# By the dates of the list, not by the holidays in it.
+		frappe.db.set_value("Holiday List", HOLIDAYS, "to_date", date(2027, 1, 30))
+		self.assertEqual(self._holiday_blockers(), {"holiday_list_missing": month})
+		frappe.db.set_value("Holiday List", HOLIDAYS, "to_date", date(2027, 1, 31))
+		self.assertEqual(self._holiday_blockers(), {})
+
+	def test_an_employee_whose_own_holiday_list_has_ended_blocks_the_month_by_name(self):
+		self._month()
+		old = frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": "VET HRM Run Test Own 2026",
+				"from_date": date(2026, 1, 1),
+				"to_date": date(2026, 12, 31),
+				"holidays": [{"holiday_date": date(2026, 1, 1), "description": "Tết Dương lịch"}],
+			}
+		).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List Assignment",
+				"applicable_for": "Employee",
+				"assigned_to": self.official.employee,
+				"holiday_list": old.name,
+				"from_date": date(2026, 1, 1),
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		blockers = self._holiday_blockers()
+		self.assertEqual(set(blockers), {"employee_holiday_list_missing"})
+		self.assertEqual(
+			[row["id"] for row in blockers["employee_holiday_list_missing"]], [self.official.employee]
+		)
+
 	def test_the_stepper_is_read_by_the_hr_roles_and_started_by_the_hr_manager_only(self):
 		self._month()
 		self._as("payroll-run-steps-hr@example.test", "HR User")

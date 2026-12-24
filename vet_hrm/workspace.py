@@ -7,7 +7,7 @@ a payroll month but its name, month, status and counts. Pay DocTypes and the hea
 the lists apart from `vet_hrm.access_fields.FIELDS`.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 import frappe
 from frappe import _
@@ -278,9 +278,29 @@ def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict]:
 	return rows
 
 
+def _holiday_year(today) -> int | None:
+	"""The year to make a Holiday List for: this one, or from 1 December the next, when the list in force for a company
+	with active staff ends before the year does."""
+	from vet_hrm.attendance import workday
+
+	rows = frappe.get_list(
+		EMPLOYEE,
+		filters=[["status", "=", "Active"]],
+		fields=["company"],
+		group_by="company",
+		limit_page_length=UPCOMING_LIMIT,
+	)
+	companies = {row["company"]: None for row in rows}
+	for year in (today.year, today.year + 1) if today.month == 12 else (today.year,):
+		if workday.holiday_gaps(companies, max(today, date(year, 1, 1)), date(year, 12, 31)):
+			return year
+	return None
+
+
 @frappe.whitelist(methods=["GET"])
 def upcoming() -> dict:
-	"""Probation reviews and contract ends that fall in the next days, and the joiners of this month and the next days."""
+	"""Probation reviews and contract ends that fall in the next days, the joiners of this month and the next days, and
+	the year that still needs a Holiday List."""
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().date()
 
@@ -300,4 +320,5 @@ def upcoming() -> dict:
 		"joiners": _upcoming(
 			JOINER_FIELDS, between("date_of_joining", today.replace(day=1), JOINER_DAYS), today
 		),
+		"holiday_year": _holiday_year(today),
 	}

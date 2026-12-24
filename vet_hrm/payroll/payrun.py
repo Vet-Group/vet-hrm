@@ -97,11 +97,26 @@ def _policy_problem(doc) -> list[dict]:
 	return []
 
 
+def _holiday_problems(doc) -> list[dict]:
+	"""The month when the company has no Holiday List for it, and the employees whose own list does not cover it: their
+	holidays would count as working days."""
+	start, end = calendar.month_bounds(doc.month)
+	problems = []
+	if workday.holiday_gaps({doc.company: None}, start, end):
+		problems.append(stepper.item("holiday_list_missing", [{"id": doc.name, "name": doc.month}]))
+	assigned = frappe.get_all(
+		"Holiday List Assignment", {"applicable_for": "Employee", "docstatus": 1}, pluck="assigned_to"
+	)
+	own = frappe.get_all("Employee", {"name": ["in", assigned or [""]], "company": doc.company}, pluck="name")
+	people = {e.name: doc.company for e in workday._employees(start, end) if e.name in own}
+	return problems + _problems({"employee_holiday_list_missing": workday.holiday_gaps(people, start, end)})
+
+
 def _blockers(doc) -> tuple[list[dict], list[dict]]:
 	"""(what stops the next step of the month, what the run only lists) for the month's status."""
 	status, blockers, warnings = doc.status, [], _reported(doc)
 	if status in (rules.DRAFT, rules.LOCKED, rules.INPUTS):
-		blockers += _policy_problem(doc)
+		blockers += _policy_problem(doc) + _holiday_problems(doc)
 	if status == rules.DRAFT:
 		blocked = frappe.get_all(run.WORKDAY, {"month": doc.month, "blocked": 1}, pluck="employee")
 		blockers += _problems({"workday_blocked": blocked})

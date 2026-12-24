@@ -122,18 +122,30 @@ function AbsenceGroup({ title, rows, empty }: { title: string; rows: AbsenceRow[
 /** "hôm nay", "còn 12 ngày"; a joiner of earlier this month is already in, so no count. */
 const daysLabel = (days: number): string => (days === 0 ? 'hôm nay' : days > 0 ? `còn ${days} ngày` : '')
 
-const UPCOMING_GROUPS: { key: keyof Upcoming; title: string; note?: string }[] = [
+const UPCOMING_GROUPS: { key: Exclude<keyof Upcoming, 'holiday_year'>; title: string; note?: string }[] = [
   { key: 'probation', title: 'Hết thử việc' },
   { key: 'contract', title: 'Hết hợp đồng' },
   { key: 'joiners', title: 'Người mới', note: 'sắp vào' },
 ]
 
-/** The groups of "Hạn sắp tới" that have rows, or one line when none has. */
+/** The year without a holiday list and the groups of "Hạn sắp tới" that have rows, or one line when there is none. */
 function UpcomingGroups({ data }: { data: Upcoming }) {
   const groups = UPCOMING_GROUPS.filter(({ key }) => data[key].length)
-  if (!groups.length) return <Empty>Không có hạn nào trong 45 ngày tới.</Empty>
+  if (!groups.length && !data.holiday_year) return <Empty>Không có hạn nào trong 45 ngày tới.</Empty>
   return (
     <>
+      {data.holiday_year ? (
+        <>
+          <GroupTitle>Lịch nghỉ lễ</GroupTitle>
+          <ul aria-label="Lịch nghỉ lễ" className="m-0 flex list-none flex-col p-0 text-[13.5px]">
+            <li className="border-t border-divider px-4 py-2">
+              <a href="/desk/holiday-list-assignment" className="font-medium text-fg underline-offset-2 hover:underline">
+                {`Chưa gán lịch nghỉ lễ năm ${data.holiday_year}`}
+              </a>
+            </li>
+          </ul>
+        </>
+      ) : null}
       {groups.map(({ key, title, note }) => (
         <div key={key}>
           <GroupTitle>{title}</GroupTitle>

@@ -21,6 +21,7 @@ from hrms.utils.holiday_list import get_holiday_list_for_employee
 
 from vet_hrm import identity, lark_import, late_early_leave, leave_opening, leave_rules
 from vet_hrm import lark_map as M
+from vet_hrm.attendance import calendar, workday
 from vet_hrm.requests import approval, rules
 from vet_hrm.requests import leave_types as masters
 from vet_hrm.tests import fake_lark_dump as fake
@@ -300,6 +301,14 @@ class TestApply(LarkImportCase):
 		# hrms resolves the employee's holidays through the company assignment, next year's list from 1 January.
 		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2026-07-01"), "VET 2026")
 		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2027-01-02"), "VET 2027")
+		# The imported lists run from 1 January to 31 December: no month of the two years is taken for one without a list.
+		company = frappe.db.get_value("Employee", "NV-T001", "company")
+		for month in [f"{year}-{number:02d}" for year in (2026, 2027) for number in range(1, 13)]:
+			for people in ({company: None}, {"NV-T001": company}):
+				self.assertEqual(workday.holiday_gaps(people, *calendar.month_bounds(month)), [], month)
+		# hrms still answers the list of 2027 for 2028.
+		self.assertEqual(get_holiday_list_for_employee("NV-T001", as_on="2028-01-02"), "VET 2027")
+		self.assertEqual(workday.holiday_gaps({company: None}, *calendar.month_bounds("2028-01")), [company])
 
 		allocation = frappe.get_doc("Leave Allocation", {lark_import.KEY: f"{F.LEAVE}:recLeaveTA"})
 		self.assertEqual((allocation.docstatus, allocation.new_leaves_allocated), (1, 15))

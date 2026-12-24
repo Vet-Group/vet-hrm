@@ -79,6 +79,17 @@ describe('Kỳ lương', () => {
     expect(screen.getByText(/Người A/)).toBeTruthy()
   })
 
+  it('names the month that has no holiday list, in words', () => {
+    const steps = month().steps.map((step) =>
+      step.state === 'current' ? { ...step, blockers: [{ code: 'holiday_list_missing', count: 1, rows: [{ id: '2027-01', name: '2027-01' }] }] } : step,
+    )
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ steps })))
+    page(<HrPayroll />)
+    const blocked = within(screen.getByRole('region', { name: 'Việc chặn bước này' }))
+    expect(blocked.getByText(/Chưa gán lịch nghỉ lễ cho tháng/)).toBeTruthy()
+    expect(blocked.getByText('Tháng 01/2027')).toBeTruthy()
+  })
+
   it('offers the steps the server allows, and runs one with the month', async () => {
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
     page(<HrPayroll />)

@@ -48,6 +48,8 @@ export interface Upcoming {
   contract: UpcomingRow[]
   /** Joined this month, or joining in the next 14 days. */
   joiners: UpcomingRow[]
+  /** The year a company still needs a holiday list for: this one, or from December the next; null when none does. */
+  holiday_year: number | null
 }
 
 export interface HrRequestSummary {

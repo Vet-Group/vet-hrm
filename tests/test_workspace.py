@@ -32,6 +32,7 @@ class _Frappe(types.ModuleType):
 		self.gated = []
 		self.roles = ["HR User"]
 		self.utils = types.SimpleNamespace(now_datetime=lambda: NOW)
+		self.list_ends = {}  # company -> the last day of its Holiday List; one not named here has a list for ever
 
 	def whitelist(self, **kwargs):
 		def decorate(function):
@@ -68,6 +69,10 @@ def workspace(monkeypatch):
 	monkeypatch.setitem(sys.modules, "frappe", fake)
 	monkeypatch.delitem(sys.modules, "vet_hrm.workspace", raising=False)
 	module = importlib.import_module("vet_hrm.workspace")
+	workday = types.SimpleNamespace(
+		holiday_gaps=lambda people, start, end: [who for who in people if fake.list_ends.get(who, end) < end]
+	)
+	monkeypatch.setattr(importlib.import_module("vet_hrm.attendance"), "workday", workday, raising=False)
 	module.frappe = fake
 	yield module
 	sys.modules.pop("vet_hrm.workspace", None)
@@ -393,8 +398,10 @@ def _upcoming(workspace, employees):
 	"""The answer of `upcoming` over `employees`, with `get_list` applying the filters it was given."""
 	workspace.frappe.rows = lambda kwargs: [
 		{field: row.get(field) for field in kwargs["fields"]}
-		for row in sorted(employees, key=lambda r: r.get(kwargs["order_by"].split()[0]) or date.max)
-		if _matches(row, kwargs["filters"])
+		for row in sorted(
+			employees, key=lambda r: r.get(kwargs.get("order_by", "name").split()[0]) or date.max
+		)
+		if "order_by" in kwargs and _matches(row, kwargs["filters"])
 	]
 	return workspace.upcoming()
 
@@ -437,6 +444,24 @@ def test_the_contract_window_is_today_to_forty_five_days(workspace):
 	assert [(row["name"], row["days"]) for row in answer["contract"]] == [("a", 0), ("b", 45)]
 
 
+@pytest.mark.parametrize(
+	("today", "last_day", "year"),
+	[
+		(date(2026, 11, 30), date(2026, 12, 31), None),
+		(date(2026, 12, 1), date(2026, 12, 31), 2027),
+		(date(2026, 12, 1), date(2027, 12, 31), None),
+		(date(2027, 1, 2), date(2026, 12, 31), 2027),
+		(date(2027, 1, 2), date(2027, 12, 31), None),
+	],
+	ids=["November", "December", "December with a list", "still none in January", "January with a list"],
+)
+def test_from_december_the_next_year_without_a_holiday_list_is_named(workspace, today, last_day, year):
+	workspace.frappe.list_ends["VET"] = last_day
+	workspace.frappe.utils.now_datetime = lambda: datetime(today.year, today.month, today.day, 9)
+	workspace.frappe.rows = lambda kwargs: [{"company": "VET"}] if kwargs["fields"] == ["company"] else []
+	assert workspace.upcoming()["holiday_year"] == year
+
+
 def test_the_joiners_are_this_month_and_the_next_fourteen_days(workspace):
 	answer = _upcoming(
 		workspace,
@@ -452,8 +477,8 @@ def test_the_joiners_are_this_month_and_the_next_fourteen_days(workspace):
 
 def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 	workspace.frappe.rows = []
-	assert workspace.upcoming() == {"probation": [], "contract": [], "joiners": []}
-	assert len(workspace.frappe.calls) == 3
+	assert workspace.upcoming() == {"probation": [], "contract": [], "joiners": [], "holiday_year": None}
+	assert len(workspace.frappe.calls) == 4
 	for doctype, kwargs in workspace.frappe.calls:
 		assert doctype == "Employee"
 		assert ["status", "=", "Active"] in kwargs["filters"]
@@ -462,6 +487,7 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 		list(workspace.PROBATION_FIELDS),
 		list(workspace.CONTRACT_FIELDS),
 		list(workspace.JOINER_FIELDS),
+		["company"],
 	]
 	assert not {"date_of_birth", "birthday"} & _listed(workspace)
 
