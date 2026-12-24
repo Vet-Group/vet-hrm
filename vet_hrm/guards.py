@@ -149,14 +149,13 @@ def _amounts(slip) -> tuple:
 	)
 
 
-def _cancelled_inputs(slip) -> int:
-	"""How many Additional Salary records on the slip are cancelled."""
-	names = [
-		row.additional_salary
-		for row in [*slip.get("earnings"), *slip.get("deductions")]
-		if row.additional_salary
-	]
-	return frappe.db.count("Additional Salary", {"name": ["in", names], "docstatus": 2}) if names else 0
+def slip_changed(employee: str) -> VetHrmError:
+	"""What HR reads when a slip cannot be submitted as it was drafted."""
+	return VetHrmError(
+		_(
+			"The inputs or amounts of the slip of employee {0} changed since it was drafted, so it was not submitted. Go back to the inputs and draft the slips again."
+		).format(employee)
+	)
 
 
 @save_guard
@@ -164,20 +163,12 @@ def refuse_confirmed_slip_change(doc, method=None):
 	"""Save guard of a Salary Slip: HR does not edit the figures of a draft slip the employee has confirmed (they would
 	stay "accepted"); going back to the inputs discards the drafts, which makes new, unconfirmed ones. The submit is held
 	to the same figures for every slip of a payroll month, confirmed or not: hrms computes the slip again there, and an
-	Additional Salary added since the draft would change what the employee was shown. One cancelled since then changes
-	nothing (hrms keeps its row on the slip) and would still be paid, so it stops the submit too."""
+	Additional Salary added since the draft would change what the employee was shown."""
 	before = doc.get_doc_before_save()
-	if not before:
+	if not before or _amounts(before) == _amounts(doc):
 		return
-	submitting = doc.docstatus == 1 and doc.get("custom_vn_payroll_month")
-	if _amounts(before) == _amounts(doc) and not (submitting and _cancelled_inputs(doc)):
-		return
-	if submitting:
-		raise VetHrmError(
-			_(
-				"The inputs or amounts of the slip of employee {0} changed since it was drafted, so it was not submitted. Go back to the inputs and draft the slips again."
-			).format(doc.employee)
-		)
+	if doc.docstatus and doc.get("custom_vn_payroll_month"):
+		raise slip_changed(doc.employee)
 	if before.get("custom_vn_confirmed_on"):
 		frappe.throw(_("The employee confirmed this slip: go back to the inputs to change it."))
 

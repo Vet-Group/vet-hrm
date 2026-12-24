@@ -770,6 +770,7 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(VetHrmError) as caught:
 			run.submit_slips(MONTH)
 		self.assertIn(self.part_time.employee, str(caught.exception))
+		self.assertIn("draft the slips again", str(caught.exception))
 		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
 
 	def test_a_negative_net_pay_stops_every_submit(self):

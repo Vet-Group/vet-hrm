@@ -64,6 +64,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   inputs_entered_outside_the_run: 'Đầu vào nhập ngoài kỳ lương, cần huỷ trước',
   maternity_without_leave: 'Hồ sơ ghi nghỉ thai sản nhưng chưa có đơn, công lễ đang tính 0',
   workday_not_locked: 'Chưa có bảng công đã khoá',
+  withheld: 'Đang giữ lương, không có trong file chuyển khoản',
   no_draft_slips: 'Chưa có phiếu lương nháp',
   slips_not_submitted: 'Phiếu lương chưa chốt',
   no_bank_account: 'Thiếu tài khoản ngân hàng',

@@ -1619,3 +1619,11 @@ class TestSafeError(IntegrationTestCase):
 		self.assertIsInstance(error, frappe.ValidationError)
 		self.assertEqual(str(error), "ValueError on Salary Slip SAL-T-1")
 		self.assertEqual(str(safe_error(KeyError("x"))), "KeyError")
+
+	def test_an_error_that_is_safe_stays_without_the_frames_it_came_through(self):
+		try:
+			raise VetHrmError("Go back to the inputs")
+		except VetHrmError as error:
+			safe = safe_error(error, "Salary Slip", "SAL-T-1")
+		self.assertEqual(str(safe), "Go back to the inputs")
+		self.assertIsNone(safe.__traceback__)

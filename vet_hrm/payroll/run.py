@@ -26,6 +26,7 @@ from vet_hrm import vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
+from vet_hrm.guards import slip_changed
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
 from vet_hrm.payroll import (
 	bank_file,
@@ -869,6 +870,10 @@ def submit_slips(month: str) -> dict:
 			_submit_quietly(frappe.get_doc(SLIP, draft.name))
 		except Exception as error:
 			frappe.db.rollback(save_point="vet_hrm_submit_slips")
+			if isinstance(
+				error, frappe.CancelledLinkError
+			):  # an input cancelled since the draft: Frappe refuses it
+				error = slip_changed(draft.employee)
 			raise safe_error(error, SLIP, draft.employee) from None
 	return _slip_counts(doc)
 
