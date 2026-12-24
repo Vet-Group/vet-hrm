@@ -37,7 +37,7 @@ def monthly_totals(month: str, through: str | None = None) -> dict:
 
 	From 2027, from the submitted Salary Slips of a confirmed, paid or closed payroll month: the department is the one on
 	the slip; every amount is a line of a slip, the employer's union levy apart as `union_levy`; `pit_base` is the tax
-	withheld. A month whose figures may still change, or that does not add up, is refused, never partly answered."""
+	withheld; an insurance row also has `components`, its amount by fund. A month whose figures may still change, or that does not add up, is refused, never partly answered."""
 	frappe.only_for(ROLES)
 	try:
 		wanted = R.months(month, through)
@@ -102,8 +102,8 @@ def _month(month: str) -> list[tuple[str, str, dict[tuple[str, str], float]]]:
 	return [(month, departments.get(p.employee) or "", lines[p.name]) for p in payslips]
 
 
-def _slip_month(month: str) -> list[tuple[str, str, dict[str, int]]]:
-	"""(month, department, amounts by group) of every submitted Salary Slip of the payroll month `month`, 2027 on. Read
+def _slip_month(month: str) -> list[tuple[str, str, dict[str, int], list[tuple[str, float]]]]:
+	"""(month, department, amounts by group, lines) of every submitted Salary Slip of the payroll month `month`, 2027 on. Read
 	like `_month`. No message names a slip: its name holds the Employee id."""
 	shown = f"{month[5:]}/{month[:4]}"
 	run = frappe.db.get_value("VET Payroll Month", month, ["company", "status"], as_dict=True)
@@ -163,7 +163,13 @@ def _slip_month(month: str) -> list[tuple[str, str, dict[str, int]]]:
 		lines[row.parent].append((row.abbr, row.amount))
 	try:
 		return [
-			(month, slip.department or "", R.slip_amounts(lines[slip.name], slip.net_pay)) for slip in slips
+			(
+				month,
+				slip.department or "",
+				R.slip_amounts(lines[slip.name], slip.net_pay),
+				lines[slip.name],
+			)
+			for slip in slips
 		]
 	except ValueError as error:
 		reason, abbr = error.args

@@ -84,6 +84,9 @@ SLIP_GROUPS = {
 	OTHER_DEDUCTION: ("TT",),
 }
 SLIP_GROUP_OF = {abbr: group for group, abbrs in SLIP_GROUPS.items() for abbr in abbrs}
+# The groups also given per component: each fund has its own account. The others stay whole, as one component of a small
+# department can be one person's bonus.
+SPLIT = (EMPLOYEE_INSURANCE, EMPLOYER_INSURANCE)
 SLIP_MEMO = frozenset({"TNTT"})  # the taxable income: shown on the slip, never an amount of the books
 
 
@@ -168,9 +171,20 @@ def totals(slips: list[tuple[str, str, dict[tuple[str, str], float]]]) -> dict:
 	return _add_up(found_slips, PROVISIONAL)
 
 
-def slip_totals(slips: list[tuple[str, str, dict[str, int]]]) -> dict:
-	"""The totals (see `_add_up`) of Salary Slips, each (month, department, group amounts of `slip_amounts`)."""
-	return _add_up(slips, frozenset())
+def slip_totals(slips: list[tuple[str, str, dict[str, int], list[tuple[str, float]]]]) -> dict:
+	"""The totals (see `_add_up`) of Salary Slips, each (month, department, group amounts of `slip_amounts`, its lines). A
+	row of a group of `SPLIT` also has `components`: its amount by abbreviation."""
+	sums: dict[tuple[str, str, str], int] = defaultdict(int)
+	for month, department, _found, lines in slips:
+		for abbr, amount in lines:
+			sums[month, department, abbr] += int(amount or 0)  # whole dong: `slip_amounts` checked it
+	result = _add_up([slip[:3] for slip in slips], frozenset())
+	for row in result["rows"]:
+		if row["line_group"] in SPLIT:
+			row["components"] = {
+				abbr: sums[row["month"], row["department"], abbr] for abbr in SLIP_GROUPS[row["line_group"]]
+			}
+	return result
 
 
 def _add_up(slips: list[tuple[str, str, dict[str, int]]], provisional: frozenset) -> dict:

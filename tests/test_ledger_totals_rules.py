@@ -270,7 +270,15 @@ def test_salary_slip_totals_count_a_missing_employer_insurance_and_nothing_is_pr
 	lines, net = salary_slip()
 	full = R.slip_amounts(lines, net)
 	bare = {group: amount for group, amount in full.items() if group != R.EMPLOYER_INSURANCE}
-	result = R.slip_totals([("2027-01", DEPARTMENT, full), ("2027-01", DEPARTMENT, bare)])
+	other = [(abbr, amount) for abbr, amount in lines if abbr not in R.SLIP_GROUPS[R.EMPLOYER_INSURANCE]]
+	result = R.slip_totals([("2027-01", DEPARTMENT, full, lines), ("2027-01", DEPARTMENT, bare, other)])
+	found, times = dict(lines), {R.EMPLOYEE_INSURANCE: 2, R.EMPLOYER_INSURANCE: 1}
+	assert {row["line_group"]: row["components"] for row in result["rows"] if "components" in row} == {
+		group: {abbr: found[abbr] * count for abbr in R.SLIP_GROUPS[group]} for group, count in times.items()
+	}
+	assert all(
+		sum(row["components"].values()) == row["amount"] for row in result["rows"] if "components" in row
+	)
 	rows = by_group(result, "2027-01")
 	assert tuple(rows) == R.GROUPS
 	assert (rows[R.GROSS]["amount"], rows[R.GROSS]["rows"]) == (2 * full[R.GROSS], 2)

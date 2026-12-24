@@ -473,7 +473,8 @@ A month from 2027 on, from the submitted Salary Slips of the payroll month:
 - The groups are `SLIP_GROUPS` of `payroll/ledger_totals_rules.py`, by the abbreviations of the salary components; the
   taxable income (`TNTT`) is a memo line and is left out. `employer_insurance` and `union_levy` (`computed`) are the
   employer's own costs, outside that sum; `union_levy` has no rows before 2027. `pit_base` is the tax withheld on the
-  slip, not `provisional`.
+  slip, not `provisional`. The two insurance rows also have `components`, their amount by fund (`BHXH`, `BHYT`, `BHTN`;
+  `BHXH_DN`, `BHTNLD_DN`, `BHYT_DN`, `BHTN_DN`); no other group is split.
 - The department is the one stored on the slip, so a later transfer does not move a booked month.
 - A change after the journal was posted is not flagged: compare the totals with the posted journal before correcting.
 

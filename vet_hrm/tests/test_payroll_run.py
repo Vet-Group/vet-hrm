@@ -718,6 +718,8 @@ class TestPayrollRun(IntegrationTestCase):
 		for row in result["rows"]:
 			totals[row["line_group"]] += row["amount"]
 			departments.add(row["department"])
+			if row["line_group"] in R.SPLIT:
+				self.assertEqual(sum(row["components"].values()), row["amount"])
 		self.assertEqual(departments, {"Ledger - TEST", slips[1].department or ""})
 		self.assertEqual(result["missing"], [])
 		self.assertEqual(totals[R.NET], sum(slip.net_pay for slip in slips))
