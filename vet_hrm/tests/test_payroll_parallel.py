@@ -26,7 +26,7 @@ from vet_hrm.payroll import rehearsal_rules as R
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
-from vet_hrm.tests.fake_requests import ensure_role, make_user
+from vet_hrm.tests.fake_requests import ensure_role, give_holiday_lists, make_user
 from vet_hrm.tests.test_access import raw_insert
 from vet_hrm.tests.test_payroll_run import employment_type
 from vet_hrm.tests.test_workday import ensure_checkin_fields
@@ -107,6 +107,7 @@ class TestPayrollParallel(IntegrationTestCase):
 		ensure_company()
 		ensure_checkin_fields()
 		workday.install()
+		give_holiday_lists(2026)
 		cls.scope_patch = patch.dict(frappe.conf, {"vet_hrm_payroll_companies": [COMPANY]})
 		cls.scope_patch.start()
 		cls.addClassCleanup(cls.scope_patch.stop)

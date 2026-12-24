@@ -148,10 +148,14 @@ def _holidays(employee: str, start, end) -> list:
 	]
 
 
-def holiday_gaps(people: dict[str, str | None], start, end) -> list[str]:
+def holiday_gaps(
+	people: dict[str, str | None], start, end, employed: dict[str, tuple] | None = None
+) -> list[str]:
 	"""Those of `people` (employee -> company, or a company -> None) with a day of `start`..`end` outside the dates of the
-	Holiday List in force for them. hrms keeps the last list assigned in force for the years after it, where it silently
-	means no holiday at all; the list's own dates tell, not how many holidays it holds."""
+	Holiday List in force for them; `employed` (employee -> joining and relieving date, either may be empty) leaves out the
+	days they do not work here. hrms keeps the last list assigned in force for the years after it, and uses the first one
+	for the days before it, where it silently means no holiday at all; the list's own dates tell, not how many holidays it
+	holds."""
 	from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees
 
 	ranges = get_holiday_list_ranges_for_employees(people, start, end)
@@ -163,11 +167,39 @@ def holiday_gaps(people: dict[str, str | None], start, end) -> list[str]:
 		)
 	}
 
-	def covered(row) -> bool:
+	def covered(who: str, row) -> bool:
 		first, last = dates[row["holiday_list"]]
-		return first <= getdate(row["from_date"]) and getdate(row["to_date"]) <= last
+		joined, left = (employed or {}).get(who, (None, None))
+		since = max(getdate(row["from_date"]), getdate(joined or start))
+		until = min(getdate(row["to_date"]), getdate(left or end))
+		return since > until or first <= since <= until <= last
 
-	return [who for who in people if not ranges.get(who) or not all(map(covered, ranges[who]))]
+	return [who for who in people if not ranges.get(who) or not all(covered(who, row) for row in ranges[who])]
+
+
+def holiday_problems(month: str) -> dict[str, list[str]]:
+	"""What `lock` refuses the month for: the companies whose Holiday List does not cover it for somebody who has no list
+	of their own, and the employees whose own list does not. Their holidays would not be paid, and a list assigned later
+	recomputes nothing. Empty once the month is locked."""
+	if is_locked(month):
+		return {}
+	start, end = calendar.month_bounds(month)
+	copied = _copied(month)
+	staff = {e.name: e for e in _employees(start, end) if e.name not in copied}
+	employed = {name: (e.date_of_joining, e.relieving_date) for name, e in staff.items()}
+	gaps = holiday_gaps({name: e.company for name, e in staff.items()}, start, end, employed)
+	own = set(
+		frappe.get_all(
+			"Holiday List Assignment",
+			{"assigned_to": ["in", gaps or [""]], "docstatus": 1, "from_date": ["<=", end]},
+			pluck="assigned_to",
+		)
+	)
+	problems = {
+		"holiday_list_missing": sorted({staff[name].company for name in gaps if name not in own}),
+		"employee_holiday_list_missing": sorted(own),
+	}
+	return {reason: names for reason, names in problems.items() if names}
 
 
 def _maternity_leaves(employee: str, day) -> list:
@@ -237,7 +269,7 @@ def _employees(start, end) -> list:
 	rows = frappe.get_all(
 		"Employee",
 		filters={"date_of_joining": ["<=", end]},
-		fields=["name", "status", "date_of_joining", "relieving_date"],
+		fields=["name", "company", "status", "date_of_joining", "relieving_date"],
 		order_by="name",
 	)
 	return [
@@ -378,6 +410,11 @@ def is_locked(month: str) -> bool:
 SEEN_APPROVAL, MARKS = "vet_hrm_seen_approval_{}", "vet_hrm_workday"
 
 
+def _copied(month: str) -> set[str]:
+	"""The employees whose record of the month is the Base's total: never computed here."""
+	return set(frappe.get_all(DOCTYPE, filters={"month": month, "lark": LARK_COPY}, pluck="employee"))
+
+
 def _recompute(month: str) -> dict:
 	"""The body of `recompute`, for a caller that already holds the month write lock."""
 	# Read before the data, in the same transaction: the run sees every approval up to this one.
@@ -387,9 +424,9 @@ def _recompute(month: str) -> dict:
 	start, end = calendar.month_bounds(month)
 	rules = settings()
 	counts = {"created": 0, "updated": 0, "unchanged": 0, "blocked": 0}
-	copied = set(frappe.get_all(DOCTYPE, filters={"month": month, "lark": LARK_COPY}, pluck="employee"))
+	copied = _copied(month)
 	for employee in _employees(start, end):
-		if employee.name in copied:  # the Base's total of the month: never computed here
+		if employee.name in copied:
 			counts["unchanged"] += 1
 			continue
 		try:
@@ -516,8 +553,9 @@ def recompute_month(month: str) -> None:
 @frappe.whitelist(methods=["POST"])
 def lock(month: str, reason: str = "") -> int:
 	"""HR Manager: recompute the month from today's data and lock every record of it in one transaction (payroll reads
-	it from then on); returns how many were locked. Refused while an employee's month is blocked. The reason, when given
-	(the attendance board asks for it), is noted with the lock on every record."""
+	it from then on); returns how many were locked. Refused while an employee's month is blocked or a Holiday List is missing
+	(`holiday_problems`). The reason, when given (the attendance board asks for it), is noted with the lock on every
+	record."""
 	frappe.only_for("HR Manager")
 	assert_ready()
 	serialize_month_write()
@@ -525,6 +563,12 @@ def lock(month: str, reason: str = "") -> int:
 		return 0
 	if not frappe.db.exists(DOCTYPE, {"month": month}):
 		frappe.throw(_("Recompute the month before locking it."))
+	if problems := holiday_problems(month):
+		frappe.throw(
+			_(
+				"The workdays of {0} cannot be locked: no Holiday List covers the month for {1}, so their holidays would not be paid. Make a Holiday List for these dates, assign it (Holiday List Assignment), then lock again."
+			).format(month, ", ".join(name for names in problems.values() for name in names))
+		)
 	_recompute(month)
 	if blocked := frappe.db.count(DOCTYPE, {"month": month, "blocked": 1}):
 		frappe.throw(

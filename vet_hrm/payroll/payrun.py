@@ -99,18 +99,12 @@ def _policy_problem(doc) -> list[dict]:
 
 
 def _holiday_problems(doc) -> list[dict]:
-	"""The month when the company has no Holiday List for it, and the employees whose own list does not cover it: their
-	holidays would count as working days."""
-	start, end = calendar.month_bounds(doc.month)
-	problems = []
-	if workday.holiday_gaps({doc.company: None}, start, end):
-		problems.append(stepper.item("holiday_list_missing", [{"id": doc.name, "name": doc.month}]))
-	assigned = frappe.get_all(
-		"Holiday List Assignment", {"applicable_for": "Employee", "docstatus": 1}, pluck="assigned_to"
-	)
-	own = frappe.get_all("Employee", {"name": ["in", assigned or [""]], "company": doc.company}, pluck="name")
-	people = {e.name: doc.company for e in workday._employees(start, end) if e.name in own}
-	return problems + _problems({"employee_holiday_list_missing": workday.holiday_gaps(people, start, end)})
+	"""What the lock of the workdays refuses the month for: each company without a Holiday List for it, and the employees
+	whose own list does not cover it."""
+	found = workday.holiday_problems(doc.month)
+	companies = [{"id": name, "name": name} for name in found.pop("holiday_list_missing", [])]
+	problems = [stepper.item("holiday_list_missing", companies)] if companies else []
+	return problems + _problems(found)
 
 
 def _leavers_with_leave(doc) -> list[dict]:
@@ -137,8 +131,9 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 	"""(what stops the next step of the month, what the run only lists) for the month's status."""
 	status, blockers, warnings = doc.status, [], _reported(doc)
 	if status in (rules.DRAFT, rules.LOCKED, rules.INPUTS):
-		blockers += _policy_problem(doc) + _holiday_problems(doc)
+		blockers += _policy_problem(doc)
 	if status == rules.DRAFT:
+		blockers += _holiday_problems(doc)
 		blocked = frappe.get_all(run.WORKDAY, {"month": doc.month, "blocked": 1}, pluck="employee")
 		blockers += _problems({"workday_blocked": blocked})
 		# Before the workdays are locked: their holidays are not paid until HR files the leave with its dates.

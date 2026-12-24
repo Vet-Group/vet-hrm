@@ -40,7 +40,7 @@ from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
-from vet_hrm.tests.fake_requests import ensure_role, make_user
+from vet_hrm.tests.fake_requests import ensure_role, give_holiday_lists, make_user
 from vet_hrm.tests.test_payroll_structure import END, START
 from vet_hrm.tests.test_workday import ensure_checkin_fields
 
@@ -121,6 +121,7 @@ class TestPayrollRun(IntegrationTestCase):
 		ensure_company()
 		ensure_checkin_fields()
 		workday.install()
+		give_holiday_lists(2027)
 		cls.scope_patch = patch.dict(frappe.conf, {"vet_hrm_payroll_companies": [COMPANY]})
 		cls.scope_patch.start()
 		cls.addClassCleanup(cls.scope_patch.stop)
@@ -1286,12 +1287,21 @@ class TestPayrollRun(IntegrationTestCase):
 		frappe.db.set_value(
 			"Holiday List", HOLIDAYS, {"from_date": date(2026, 1, 1), "to_date": date(2026, 12, 31)}
 		)
-		month = [{"id": MONTH, "name": MONTH}]
-		self.assertEqual(self._holiday_blockers(), {"holiday_list_missing": month})
+		company = [{"id": COMPANY, "name": COMPANY}]
+		self.assertEqual(self._holiday_blockers(), {"holiday_list_missing": company})
 		# By the dates of the list, not by the holidays in it.
 		frappe.db.set_value("Holiday List", HOLIDAYS, "to_date", date(2027, 1, 30))
-		self.assertEqual(self._holiday_blockers(), {"holiday_list_missing": month})
+		self.assertEqual(self._holiday_blockers(), {"holiday_list_missing": company})
+		with self.assertRaisesRegex(frappe.ValidationError, COMPANY):
+			run.lock_workdays(MONTH)
+		self.assertEqual(self._status(), rules.DRAFT)
 		frappe.db.set_value("Holiday List", HOLIDAYS, "to_date", date(2027, 1, 31))
+		self.assertEqual(self._holiday_blockers(), {})
+		# The steps after the lock run whatever becomes of the list, so none of them is shown as blocked by it.
+		self._go(rules.LOCKED)
+		frappe.db.set_value("Holiday List", HOLIDAYS, "to_date", date(2027, 1, 30))
+		self.assertEqual(self._holiday_blockers(), {})
+		run.prepare_inputs(MONTH)
 		self.assertEqual(self._holiday_blockers(), {})
 
 	def test_an_employee_whose_own_holiday_list_has_ended_blocks_the_month_by_name(self):
@@ -1320,6 +1330,8 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(
 			[row["id"] for row in blockers["employee_holiday_list_missing"]], [self.official.employee]
 		)
+		with self.assertRaisesRegex(frappe.ValidationError, self.official.employee):
+			run.lock_workdays(MONTH)
 
 	def test_hr_is_told_who_leaves_in_the_month_with_annual_leave_left_and_how_many_days(self):
 		leaver, later, without = (self._person(number, OFFICIAL, "progressive") for number in (3, 4, 5))
