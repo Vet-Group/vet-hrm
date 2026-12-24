@@ -270,14 +270,15 @@ class BlockedMonth(Exception):
 		self.count = count
 
 
-def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
-	"""The engine's result for one employee (a row of `_employees`) and month; raises BlockedMonth when a check-in
-	lacks the fields the check-in guard sets."""
+def month_inputs(employee: str, month: str, employed_from, employed_to) -> dict:
+	"""What `engine.compute` scores for one employee and month, aside from the settings: the punches, the approved request
+	days, the holidays and the employment dates; raises BlockedMonth when a check-in lacks the fields the check-in guard
+	sets."""
 	start, end = calendar.month_bounds(month)
 	rows = frappe.get_all(
 		"Employee Checkin",
 		filters=[
-			["employee", "=", employee.name],
+			["employee", "=", employee],
 			["time", ">=", start],
 			["time", "<", add_days(end, 1)],
 		],
@@ -303,16 +304,21 @@ def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
 			unverified += 1
 	if unverified:
 		raise BlockedMonth(unverified)
-	holidays = _holidays(employee.name, start, end)
-	return engine.compute(
-		punches,
-		[_request(r) for r in _month_requests(employee.name, month)],
-		holidays,
-		rules,
-		getdate(employee.date_of_joining),
-		getdate(employee.relieving_date) if employee.relieving_date else None,
-		unpaid_holidays(employee.name, holidays),
-	)
+	holidays = _holidays(employee, start, end)
+	return {
+		"punches": punches,
+		"requests": [_request(r) for r in _month_requests(employee, month)],
+		"holidays": holidays,
+		"employed_from": getdate(employed_from) if employed_from else None,
+		"employed_to": getdate(employed_to) if employed_to else None,
+		"unpaid_holidays": unpaid_holidays(employee, holidays),
+	}
+
+
+def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
+	"""The engine's result for one employee (a row of `_employees`) and month; raises BlockedMonth as `month_inputs` does."""
+	inputs = month_inputs(employee.name, month, employee.date_of_joining, employee.relieving_date)
+	return engine.compute(**inputs, settings=rules)
 
 
 def _values(result: engine.Month) -> tuple[dict, list[dict]]:
