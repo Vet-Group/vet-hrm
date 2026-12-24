@@ -119,6 +119,10 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
+- A slip in the month that the run did not make (duplicated in Desk, or made by a Payroll Entry) has no payroll month. It
+  stops drafting, submitting, the bank file, the MISA file and `mark_paid`, with its name. Correct a cancelled slip with
+  Amend, which keeps the month, not with Duplicate. The `base_*` amounts of a slip are the VND figures: do not read them
+  as the company's currency.
 - Pay is VND from 2027 whatever the company's currency: structures, assignments, Additional Salary and slips. The patch
   `payroll_vnd_currency` changes the currency of structures made before it, and of their assignments; the run drafts no
   slip on a structure in another currency. A month of 2026 keeps the company's currency.

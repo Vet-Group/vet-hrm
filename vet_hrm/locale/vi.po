@@ -429,6 +429,12 @@ msgstr "Thực lĩnh của nhân viên {0} đang âm nên chưa chốt phiếu n
 msgid "{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
 msgstr "Còn {0} phiếu lương của tháng {1} chưa chốt. Chốt phiếu trước rồi mới đánh dấu đã trả."
 
+msgid "{0} slips of {1} are not submitted yet. Submit them, then export the file."
+msgstr "Còn {0} phiếu lương của tháng {1} chưa chốt. Chốt phiếu rồi mới xuất file."
+
+msgid "Salary slips {0} lie in {1} but were not made by its payroll steps, so they would be left out of the payment. Delete or cancel them; to correct a cancelled slip use Amend, not Duplicate. Then try again."
+msgstr "Phiếu lương {0} nằm trong tháng {1} nhưng không do các bước lập lương tạo ra, nên sẽ bị bỏ sót khi trả lương. Xoá hoặc huỷ các phiếu này; muốn sửa phiếu đã huỷ thì dùng Sửa đổi (Amend), không dùng Trùng lặp (Duplicate). Sau đó thử lại."
+
 msgid "Payroll for {0} cannot run: no reviewed payroll policy covers this month and company. Choose a month with a reviewed policy, or ask the administrator."
 msgstr "Không chạy được lương tháng {0}: chưa có chính sách lương đã duyệt cho tháng và công ty này. Chọn tháng đã có chính sách, hoặc báo người quản trị."
 

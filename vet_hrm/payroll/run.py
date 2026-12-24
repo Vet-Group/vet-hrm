@@ -27,7 +27,15 @@ from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
-from vet_hrm.payroll import bank_file, dependants_run, design_overtime, overtime, rehearsal_rules, split
+from vet_hrm.payroll import (
+	bank_file,
+	dependants_run,
+	design_overtime,
+	overtime,
+	rehearsal_rules,
+	split,
+	stray_slips,
+)
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.misa_export import XLSX
 from vet_hrm.requests import api as requests_api
@@ -638,6 +646,7 @@ def _draft(doc) -> dict:
 		problems |= listed
 	else:
 		_check_dong_structures(staff)
+		stray_slips.refuse(doc.company, doc.month)
 	where = rules.month_slips(doc.company, doc.month)
 	structures = (
 		dict(zip(vn_payroll.STRUCTURES, make_structures(doc.company, end), strict=True)) if past else {}
@@ -841,6 +850,7 @@ def submit_slips(month: str) -> dict:
 	"""Submit every draft slip of the month in this request, all of them or none. No Payroll Entry and no ledger entry:
 	accounting posts one total journal entry a month."""
 	doc = _open(month, rules.CONFIRMED)
+	stray_slips.refuse(doc.company, doc.month)
 	if negative := _negative_net_pay(doc):
 		raise VetHrmError(
 			_(
@@ -867,6 +877,7 @@ def submit_slips(month: str) -> dict:
 def mark_paid(month: str) -> dict:
 	"""HR has paid the bank file: every slip must be submitted."""
 	doc = _open(month, rules.CONFIRMED)
+	stray_slips.refuse(doc.company, doc.month)
 	counts = _slip_counts(doc)
 	if counts["draft"] or not counts["submitted"]:
 		raise VetHrmError(
@@ -898,6 +909,7 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 		raise VetHrmError(f"{BANK_DOCTYPE} has no field {', '.join(missing)}")
 	if BANK not in meta.get_permlevel_access("read", user=frappe.session.user):
 		frappe.throw(_("No permission to read bank accounts."), frappe.PermissionError)
+	stray_slips.refuse(doc.company, doc.month)
 	counts = _slip_counts(doc)
 	if counts["draft"] or not counts["submitted"]:
 		raise VetHrmError(f"{DOCTYPE} {doc.name}: {counts['draft']} slips are not submitted")

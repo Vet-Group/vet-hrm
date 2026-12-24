@@ -10,7 +10,7 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from vet_hrm import vn_payroll
 from vet_hrm.access_fields import PAY
 from vet_hrm.errors import VetHrmError
-from vet_hrm.payroll import misa
+from vet_hrm.payroll import misa, stray_slips
 from vet_hrm.payroll import month as rules
 
 SLIP = "Salary Slip"
@@ -70,7 +70,15 @@ def _insured_wages(slips: list, joined: dict) -> dict:
 def slips_of(month: str) -> list[dict]:
 	"""The inputs of `misa.row` for every submitted slip of payroll `month` the session user may read."""
 	company = frappe.db.get_value(DOCTYPE, month, "company")
-	filters = {**rules.month_slips(company, month), "docstatus": 1}
+	of_month = rules.month_slips(company, month)
+	stray_slips.refuse(company, month)
+	if drafts := frappe.db.count(SLIP, {**of_month, "docstatus": 0}):
+		frappe.throw(
+			_("{0} slips of {1} are not submitted yet. Submit them, then export the file.").format(
+				drafts, month
+			)
+		)
+	filters = {**of_month, "docstatus": 1}
 	slips = frappe.get_list(
 		SLIP,
 		filters,

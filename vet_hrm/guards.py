@@ -9,6 +9,7 @@ from vet_erp.contract.guards import save_guard
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
 from vet_hrm.patches.payroll_structure import covered_companies
+from vet_hrm.payroll.rehearsal_rules import regime_of
 from vet_hrm.vet_contract import RESTRICTED_HISTORY
 
 
@@ -166,8 +167,11 @@ def refuse_confirmed_slip_change(doc, method=None):
 def refuse_dong_posted_as_company_currency(doc, method=None):
 	"""Submit guard of a Salary Slip in payroll scope: none is submitted through a Payroll Entry, in any currency. That
 	posts the accrual entry, and accounting already posts one total journal entry a month, so the pay would be counted
-	twice (in a company with another currency, also with each dong as one of that currency)."""
-	if doc.get("payroll_entry") and doc.company in covered_companies():
+	twice (in a company with another currency, also with each dong as one of that currency). A slip of a VET structure is
+	in scope by itself: a site whose company list is lost stays closed."""
+	if doc.get("payroll_entry") and (
+		regime_of(doc.get("salary_structure") or "") or doc.company in covered_companies()
+	):
 		frappe.throw(
 			_(
 				"Payroll Entry {0} cannot submit this slip: it would post the pay to the books a second time. Delete its draft slips and use the steps of the payroll month."

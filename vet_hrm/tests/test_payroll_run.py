@@ -782,7 +782,45 @@ class TestPayrollRun(IntegrationTestCase):
 		guard = guards.refuse_dong_posted_as_company_currency
 		guard(frappe._dict(payroll_entry=None, company=COMPANY))  # a slip of the run
 		with patch.dict(frappe.conf, {"vet_hrm_payroll_companies": []}):
+			with self.assertRaises(PayrollCurrencyError):
+				guard(slip)  # a VET structure is refused even when the company list is lost
+			slip.salary_structure = "Another structure"
 			guard(slip)  # a company outside payroll scope is hrms's own
+
+	def test_a_slip_the_run_did_not_make_stops_the_draft_step(self):
+		self._month()
+		self._go(rules.DRAFTED)
+		name = self._slip(self.official).name
+		frappe.db.set_value("Salary Slip", name, "custom_vn_payroll_month", None)
+		with self.assertRaises(VetHrmError) as caught:
+			run._draft(frappe.get_doc(run.DOCTYPE, MONTH))
+		self.assertIn(name, str(caught.exception))
+
+	def test_a_duplicate_of_a_cancelled_slip_stops_the_payment_and_an_amended_one_does_not(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		run.submit_slips(MONTH)
+		slip = self._slip(self.official)
+		slip.cancel()
+		copy = frappe.copy_doc(slip)
+		copy.insert(ignore_permissions=True)
+		self.assertFalse(copy.custom_vn_payroll_month)
+		for step in (run.submit_slips, run.mark_paid, misa_export.slips_of):
+			with self.subTest(step=step.__name__), self.assertRaises(VetHrmError) as caught:
+				step(MONTH)
+			self.assertIn(copy.name, str(caught.exception))
+		with self.assertRaises(VetHrmError):
+			run.bank_rows(frappe.get_doc(run.DOCTYPE, MONTH))
+		copy.delete(ignore_permissions=True)
+
+		amended = frappe.copy_doc(slip)
+		amended.amended_from = slip.name
+		amended.custom_vn_payroll_month = MONTH  # Desk's Amend keeps the fields a copy drops
+		amended.insert(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			misa_export.slips_of(MONTH)  # still a draft: the sheet would be short of a person
+		self.assertEqual(run.submit_slips(MONTH), {"draft": 0, "submitted": 2})
+		self.assertEqual(run.mark_paid(MONTH), {"draft": 0, "submitted": 2})
 
 	def test_steps_run_only_in_their_status(self):
 		self._month()
