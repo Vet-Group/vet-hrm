@@ -172,6 +172,7 @@ def portal(monkeypatch):
 	checkin.ingress_problems = lambda: []
 	checkin.BY_NETWORK = "custom_vet_office_network"
 	checkin.on_office_network = lambda: fake.at_office
+	checkin.refuse_past_last_day = lambda: fake.throw("past the last day", fake.PermissionError)
 	workday = types.ModuleType("vet_hrm.attendance.workday")
 	workday.DOCTYPE = "VET Monthly Workday"
 	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
@@ -434,8 +435,9 @@ def test_the_punch_ends_with_the_last_working_day_while_the_profile_is_still_act
 	if allowed:
 		module.my_punch(10.0, 100.0)
 	else:
-		with pytest.raises(fake.PermissionError):
+		with pytest.raises(fake.PermissionError, match="past the last day"):
 			module.my_punch(10.0, 100.0)
+	assert module.my_home()["checkin"]["past_last_day"] is not allowed
 	assert bool(fake.inserted) is allowed
 
 
@@ -642,7 +644,8 @@ def test_the_card_says_when_the_employee_is_not_active(portal):
 	module, fake = portal
 	assert module.my_home()["checkin"]["active"] is True
 	fake.status = "Suspended"
-	assert module.my_home()["checkin"]["active"] is False
+	card = module.my_home()["checkin"]
+	assert (card["active"], card["past_last_day"]) == (False, False)
 
 
 def test_the_payslip_card_keeps_the_2026_history_until_the_erp_payroll_publishes_a_slip(portal):

@@ -168,7 +168,7 @@ class TestPortalPunch(IntegrationTestCase):
 			if allowed:
 				portal.my_punch(*NEAR)
 			else:
-				with self.assertRaises(frappe.PermissionError):
+				with self.assertRaisesRegex(frappe.PermissionError, "ngày làm việc cuối"):
 					portal.my_punch(*NEAR)
 			self.assertEqual(self.count(self.me), int(allowed), days)
 		self.assertEqual(frappe.db.get_value("Employee", self.me, "status"), "Active")

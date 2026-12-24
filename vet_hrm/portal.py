@@ -124,13 +124,15 @@ def _refuse_account() -> None:
 	frappe.throw(_("Tài khoản chưa gắn với hồ sơ nhân viên đang làm."), frappe.PermissionError)
 
 
-def _is_working(employee: str, today, for_update: bool = False) -> bool:
-	"""Whether the profile is Active and `today` is not past its last working day (`relieving_date`, that day included):
-	HR may set the date weeks before anyone changes the status."""
+def _not_working(employee: str, today, for_update: bool = False) -> str | None:
+	"""Why the person may not punch: "inactive" (the profile is not Active), "past_last_day" (`today` is after the
+	`relieving_date` of an Active one: HR may set the date weeks before anyone changes the status), or None."""
 	status, last_day = frappe.db.get_value(
 		"Employee", employee, ["status", "relieving_date"], for_update=for_update
 	)
-	return status == "Active" and not (last_day and getdate(last_day) < today)
+	if status != "Active":
+		return "inactive"
+	return "past_last_day" if last_day and getdate(last_day) < today else None
 
 
 # ---------------------------------------------------------------- home
@@ -153,8 +155,10 @@ def _home(employee: str, now) -> dict:
 	consent = _consented(employee)
 	opened = _is_open()
 	way, no_credit, refresh_at = _way(now, punches)
+	not_working = _not_working(employee, today)
 	card = {
-		"active": _is_working(employee, today),
+		"active": not not_working,
+		"past_last_day": not_working == "past_last_day",
 		"open": opened,
 		"way": way,
 		"no_credit": no_credit,
@@ -247,7 +251,10 @@ def my_punch(latitude: float | None = None, longitude: float | None = None) -> d
 	employee = _own()
 	# The lock holds a second request of the same person until this one is saved, so the gap and the way below are read
 	# after the first punch and never beside it.
-	if not employee or not _is_working(employee, getdate(now_datetime()), for_update=True):
+	not_working = _not_working(employee, getdate(now_datetime()), for_update=True) if employee else "inactive"
+	if not_working == "past_last_day":
+		checkin.refuse_past_last_day()
+	if not_working:
 		_refuse_account()
 	if not _consented(employee):
 		frappe.throw(
