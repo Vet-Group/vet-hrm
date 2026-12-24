@@ -234,8 +234,8 @@ function Problems({ month, steps, warnings }: { month: string; steps: PayrunStep
         </section>
       ) : null}
       {warnings.length ? (
-        <section aria-label="Việc bước vừa chạy báo lại" className="flex flex-col gap-2">
-          <h2 className="m-0 text-[14px] font-semibold">Bước vừa chạy báo lại</h2>
+        <section aria-label="Việc cần xem lại" className="flex flex-col gap-2">
+          <h2 className="m-0 text-[14px] font-semibold">Cần xem lại, không chặn bước này</h2>
           {warnings.map((problem) => (
             <Problem key={problem.code} month={month} problem={problem} />
           ))}

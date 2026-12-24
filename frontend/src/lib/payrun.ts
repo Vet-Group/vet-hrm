@@ -1,5 +1,5 @@
 import { formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
-import type { PayrollSheet, PayrunMonth, StatutoryRow } from '../types/payrun'
+import type { PayrollSheet, PayrunMonth, SheetRow, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
 const RUN = 'vet_hrm.payroll.run'
@@ -100,11 +100,10 @@ export const FLAG_LABEL: Record<string, string> = {
   net_changed: 'Thực lĩnh đổi nhiều',
 }
 
-/** How a person's net pay moved from the month before, in words; null when that month has no slip to compare. */
-export function netChangeText(change: number | null): string | null {
-  if (change === null) return null
-  if (change === 0) return 'không đổi so với tháng trước'
-  return `${change > 0 ? 'tăng' : 'giảm'} ${formatVnd(Math.abs(change))} so với tháng trước`
+/** The net pay of a person the month before and how it moved, in words; null when that month has no slip to compare. */
+export function netChangeText({ previous_net: before, net_change: change }: Pick<SheetRow, 'previous_net' | 'net_change'>): string | null {
+  if (before === null || change === null) return null
+  return `Tháng trước ${formatVnd(before)}, ${change === 0 ? 'không đổi' : `${change > 0 ? 'tăng' : 'giảm'} ${formatVnd(Math.abs(change))}`}`
 }
 
 export const GROUP_LABEL: Record<string, string> = {

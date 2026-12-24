@@ -1232,6 +1232,24 @@ class TestPayrollRun(IntegrationTestCase):
 		for number, role in enumerate(("VET HR Viewer", "VET Payroll Reader")):
 			self._as(f"payroll-run-leaver-{number}@example.test", role)
 			self.assertEqual(told(), [])
+		# HR who may not read the leaver still gets the steps, without the leaver.
+		frappe.set_user("Administrator")
+		limited = make_user("payroll-run-leaver-limited@example.test", "HR User")
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": limited,
+				"allow": "Employee",
+				"for_value": self.official.employee,
+			}
+		).insert(ignore_permissions=True)
+		frappe.set_user(limited)
+		self.assertEqual(told(), [])
+		# Nothing in ERP says what the pay of a paid month covered: the days are not asked for a second time.
+		frappe.set_user("Administrator")
+		self.assertEqual(len(told()), 1)
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.PAID)
+		self.assertEqual(told(), [])
 
 	def test_the_stepper_is_read_by_the_hr_roles_and_started_by_the_hr_manager_only(self):
 		self._month()
@@ -1372,6 +1390,9 @@ class TestPayrollRun(IntegrationTestCase):
 			steps = frappe.as_json(payrun.month_steps(MONTH))
 			for word in ("97531", "previous_net", "net_change"):
 				self.assertNotIn(word, steps)
+		# Who audits the month before finds these reads too.
+		read = {"reference_document": MONTH, "method": ["like", "%2026-12%"]}
+		self.assertEqual(frappe.db.count("Access Log", read), 3)
 
 	def test_every_salary_component_falls_in_a_group_of_the_sheet(self):
 		for _name, abbr, kind, extra in SALARY_COMPONENTS:

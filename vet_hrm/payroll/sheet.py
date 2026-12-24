@@ -91,7 +91,8 @@ def row(
 ) -> dict:
 	"""One row of the sheet from a Salary Slip record and its lines: the person, the days, the count of dependants, the
 	slip's totals, the sum of each group and the lines. `previous_net` is the person's net pay of the month before (None:
-	not compared) and `person_net` that of this month, over all the person's slips (`net_by_person`)."""
+	not compared) and `person_net` that of this month, over all the person's slips (`net_by_person`): each of two slips of
+	one person carries the change of the person."""
 	change = None if previous_net is None else person_net - previous_net
 	if (
 		change

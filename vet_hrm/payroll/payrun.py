@@ -2,7 +2,7 @@
 the statutory rules), beside the steps of `payroll.run`, which the screen calls itself: this module adds no pay logic.
 
 - `month_steps` (the pay roles that may read the month): the eight steps of a month, what blocks the open one and what only warns, the
-  milestone dates and the steps HR Manager may start. Counts and employee ids and names only, never an amount.
+  milestone dates and the steps HR Manager may start. Counts, employee ids and names and, for HR, days of leave; never an amount.
 - `sheet` (the roles that read pay, `SALARY_ROLES`): the month's slips with their lines, in the fields of `payroll.sheet`.
   One Access Log row a read; the answer is not cached.
 - `statutory_rules` (the pay roles): the rows of `payroll.statutory`.
@@ -14,17 +14,15 @@ import json
 import frappe
 from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import getdate, nowdate
 
-from vet_hrm import vn_payroll
+from vet_hrm import leave_payout, vn_payroll
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
 from vet_hrm.notice_rules import previous_month
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll import run, sheet, statutory, stepper
-from vet_hrm.requests import self_service
-from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.workspace import PAY_ROLES
 
 DOCTYPE, SLIP, DETAIL, BANK = run.DOCTYPE, run.SLIP, "Salary Detail", run.BANK_DOCTYPE
@@ -101,19 +99,20 @@ def _policy_problem(doc) -> list[dict]:
 
 
 def _leavers_with_leave(doc) -> list[dict]:
-	"""Who leaves in the month with annual leave not taken, and the days left on the last day: the employer pays them
-	(Labour Code 2019, article 113.3). Told to HR only, who read the leave balances. The portal's figures on that day:
-	`annual_left` itself is empty for a person without an allocation today."""
-	if not workday.HR_ROLES & set(frappe.get_roles()):
+	"""Who leaves in the month with annual leave not taken by the last day, and how many days: the employer pays them
+	(Labour Code 2019, article 113.3). Told to HR only, who read the leave balances, of the people the user may read, and
+	until the month is paid: ERP does not know whether the pay of the month covered the days."""
+	paid = doc.status in (rules.PAID, rules.CLOSED) or rules.is_past(doc.month)
+	if paid or not workday.HR_ROLES & set(frappe.get_roles()):
 		return []
 	days = {}
-	for person in frappe.get_all(
+	for person in frappe.get_list(
 		"Employee",
-		{"company": doc.company, "relieving_date": ["between", calendar.month_bounds(doc.month)]},
-		["name", "relieving_date"],
+		filters={"company": doc.company, "relieving_date": ["between", calendar.month_bounds(doc.month)]},
+		fields=["name", "relieving_date"],
+		limit_page_length=0,
 	):
-		annual = self_service.leave_figures(person.name, person.relieving_date).get(ANNUAL_LEAVE, {})
-		if (left := flt(annual.get("remaining_leaves"), 2)) > 0:
+		if (left := leave_payout.left_on(person.name, person.relieving_date)) > 0:
 			days[person.name] = left
 	rows = [{**person, "days": days[person["id"]]} for person in _people(days)]
 	return [stepper.item("leaver_with_leave_left", rows)] if rows else []
@@ -234,8 +233,8 @@ def create_month(month: str, company: str = "") -> dict:
 
 def _sheet(month: str) -> dict:
 	"""The sheet of a month and the change of each net pay from the submitted slips of the month before, with the people who
-	had one then and have none now (`missing`); the only frames that hold its amounts. Read without the permission rules of the slips and the
-	pay DocTypes: the caller passed `only_for(SALARY_ROLES)` and gets the fields of `payroll.sheet` only."""
+	had one then and have none now (`missing`); the only frames that hold its amounts. Read without the permission rules of
+	the slips and the pay DocTypes: the caller passed `only_for(SALARY_ROLES)` and gets the fields of `payroll.sheet` only."""
 	doc = frappe.get_doc(DOCTYPE, month)
 	start, end = calendar.month_bounds(month)
 	slips = frappe.get_all(SLIP, slip_filters(doc), list(SLIP_FIELDS), order_by="employee_name, name")
@@ -308,17 +307,18 @@ def _sheet(month: str) -> dict:
 @frappe.whitelist(methods=["GET"])
 def sheet_of(month: str) -> dict:
 	"""The month's slips with their lines in groups, the totals, the flags of the unusual ones and the comparison with the
-	month before. Only the roles of
-	`SALARY_ROLES` (checked before any pay is read), one Access Log row a read, never cached."""
+	month before. Only the roles of `SALARY_ROLES` (checked before any pay is read), one Access Log row a read, which names
+	both months, never cached."""
 	frappe.only_for(SALARY_ROLES)
 	try:
-		calendar.month_bounds(month)
+		start, _end = calendar.month_bounds(month)
 	except ValueError:
 		raise VetHrmError(_("Choose a month from the list, then try again.")) from None
 	if not frappe.db.exists(DOCTYPE, month):
 		frappe.throw(_("{0} {1} does not exist.").format(DOCTYPE, month), frappe.DoesNotExistError)
 	# Logged first: a read that cannot be audited does not happen, and no frame holds the amounts while another call fails.
-	make_access_log(doctype=DOCTYPE, document=month, file_type="json", method="Payroll sheet read")
+	read = f"Payroll sheet read, with the net pay of {previous_month(start)}"
+	make_access_log(doctype=DOCTYPE, document=month, file_type="json", method=read)
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 	try:
 		return _sheet(month)

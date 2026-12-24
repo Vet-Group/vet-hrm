@@ -237,7 +237,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
 }
 
 function NetChange({ row }: { row: SheetRow }) {
-  const text = netChangeText(row.net_change)
+  const text = netChangeText(row)
   return text ? <div className="text-right text-[12px] font-normal text-muted">{text}</div> : null
 }
 

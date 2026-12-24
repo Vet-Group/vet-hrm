@@ -216,20 +216,20 @@ describe('Bảng lương', () => {
   })
 
   const compared = () => [
-    row({ previous_net: 500, net_change: 1200000, flags: ['net_changed'] }),
+    row({ net: 11200000, previous_net: 10000000, net_change: 1200000, flags: ['net_changed'] }),
     row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau', previous_net: 800, net_change: -100 }),
     row({ slip: 'SAL-3', employee: 'HR-EMP-3', employee_name: 'Le Van Mau', previous_net: 700, net_change: 0 }),
     row({ slip: 'SAL-4', employee: 'HR-EMP-4', employee_name: 'Pham Thi Mau' }),
   ]
 
-  it.each([false, true])('says in words how each net pay moved from the month before (phone: %s)', (small) => {
+  it.each([false, true])('says the net pay of the month before and how it moved (phone: %s)', (small) => {
     phone(small)
     vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(compared())))
     page(<HrPayrollSheet />)
-    expect(screen.getByText('tăng 1.200.000 ₫ so với tháng trước')).toBeTruthy()
-    expect(screen.getByText('giảm 100 ₫ so với tháng trước')).toBeTruthy()
-    expect(screen.getByText('không đổi so với tháng trước')).toBeTruthy()
-    expect(screen.getAllByText(/so với tháng trước/)).toHaveLength(3)
+    expect(screen.getByText('Tháng trước 10.000.000 ₫, tăng 1.200.000 ₫')).toBeTruthy()
+    expect(screen.getByText('Tháng trước 800 ₫, giảm 100 ₫')).toBeTruthy()
+    expect(screen.getByText('Tháng trước 700 ₫, không đổi')).toBeTruthy()
+    expect(screen.getAllByText(/^Tháng trước/)).toHaveLength(3)
   })
 
   it('filters to the slips whose net pay moved a lot', () => {
