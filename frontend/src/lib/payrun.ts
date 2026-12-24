@@ -76,6 +76,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   additional_salary_before_new_row: 'Khoản thêm đề ngày trước dòng lương mới',
   negative_net_pay: 'Thực lĩnh âm',
   advance_without_slip: 'Ứng lương của người không có phiếu',
+  overtime_without_slip: 'Tăng ca của người không có phiếu',
   sunday_trip_without_slip: 'Công tác Chủ nhật của người không có phiếu',
   design_overtime_without_slip: 'Tăng ca thiết kế của người không có phiếu',
   design_overtime_without_price: 'Tăng ca thiết kế chưa có đơn giá, chưa trả',
