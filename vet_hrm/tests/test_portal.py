@@ -8,6 +8,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import get_datetime, now_datetime
+from hrms.hr.doctype.leave_application.leave_application import get_number_of_leave_days
 
 from vet_hrm import checkin, portal
 from vet_hrm.attendance import engine, workday
@@ -204,21 +205,22 @@ class TestPortalPunch(IntegrationTestCase):
 
 
 class TestRequestPreview(RequestsCase):
-	def test_the_preview_counts_only_the_days_inside_the_employment_dates(self):
+	def test_the_preview_adds_only_the_workdays_of_employment_and_tells_the_leave_hrms_takes(self):
 		frappe.set_user(REQUESTER)
 
 		def preview(kind: str) -> tuple:
 			answer = portal.my_request_preview(
 				kind, "2027-01-04 00:00:00", "2027-01-06 23:59:59", rules.FULL_DAY
 			)
-			return answer["cong"], answer["leave_days"], answer.get("outside_employment")
+			return answer["cong"], answer["leave_days"], answer.get("outside_days")
 
 		# Monday to Wednesday: whole inside, then the last day of employment is the Tuesday, then all of it after.
-		for relieved, days, outside in ((None, 3, False), ("2027-01-05", 2, False), ("2027-01-03", 0, True)):
+		taken = get_number_of_leave_days(self.requester, rules.ANNUAL_LEAVE, "2027-01-04", "2027-01-06")
+		for relieved, days, outside in ((None, 3, 0), ("2027-01-05", 2, 1), ("2027-01-03", 0, 3)):
 			frappe.db.set_value("Employee", self.requester, "relieving_date", relieved)
-			self.assertEqual(preview(rules.SHORT_LEAVE), (days, days, outside))
+			self.assertEqual(preview(rules.SHORT_LEAVE), (days, taken, outside))
 			self.assertEqual(preview("Giải trình công"), (days, 0, outside))
 		frappe.db.set_value(
 			"Employee", self.requester, {"relieving_date": None, "date_of_joining": "2027-01-05"}
 		)
-		self.assertEqual(preview(rules.SHORT_LEAVE), (2, 2, False))
+		self.assertEqual(preview(rules.SHORT_LEAVE), (2, taken, 1))

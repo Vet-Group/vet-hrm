@@ -845,8 +845,9 @@ Where the app differs from the Base on purpose:
   punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
   Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch
   outside the employment dates.
-- The attendance board shows an approved request outside the employment dates with 0 workday and the reason, and the
-  request preview of the portal counts no workday and no leave for those days.
+- The attendance board shows an approved request outside the employment dates with 0 workday and the reason. The
+  request preview of the portal counts no workday for those days and says how many they are; it still tells their
+  leave, which hrms takes.
 - Check-ins must have trusted server provenance. The check-in module owns `custom_vet_source` (self/hr/import),
   `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks only that employee's
   month (the record is marked blocked with the count of such check-ins, and a month with a blocked record cannot be

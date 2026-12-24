@@ -418,14 +418,14 @@ function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
   if (!params || query.loading || !data?.employee || data.cong === undefined) return null
   const cong = data.cong
   const leaveDays = data.leave_days ?? 0
-  const text = data.outside_employment
-    ? 'Đơn này trước ngày vào làm hoặc sau ngày nghỉ việc nên không cộng công và không trừ phép.'
-    : cong === 0 && leaveDays === 0
+  const text =
+    cong === 0 && leaveDays === 0
       ? 'Đơn này không cộng công và không trừ phép.'
       : `Đơn này cộng ${formatNumber(cong)} công${leaveDays > 0 ? `, trừ ${formatNumber(leaveDays)} ngày ${(data.leave_type ?? 'phép năm').toLowerCase()}` : ''}.`
+  const outside = data.outside_days ? ` ${formatNumber(data.outside_days)} ngày trước ngày vào làm hoặc sau ngày nghỉ việc không cộng công.` : ''
   return (
     <Box tone="info" role="status" aria-label="Xem trước">
-      {text}
+      {`${text}${outside}`}
     </Box>
   )
 }
