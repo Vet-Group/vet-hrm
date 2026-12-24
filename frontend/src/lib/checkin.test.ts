@@ -72,60 +72,49 @@ describe('why the punch button is disabled', () => {
 
 describe('reading the position', () => {
   afterEach(() => vi.unstubAllGlobals())
-  type Ok = (found: { coords: { latitude: number; longitude: number; accuracy: number } }) => void
-  type Fail = (failure: { code: number; PERMISSION_DENIED: number }) => void
-  /** Starts a read; answers the callbacks of its quick and its precise measure, and what the read has resolved to so far. */
-  const start = () => {
-    const asked: Record<'quick' | 'precise', { ok: Ok; fail: Fail } | undefined> = { quick: undefined, precise: undefined }
-    const getCurrentPosition = (ok: Ok, fail: Fail, options: PositionOptions) => {
-      asked[options.enableHighAccuracy ? 'precise' : 'quick'] = { ok, fail }
+  type Said = { latitude: number; accuracy: number } | { code: number }
+  /** What the device says to the quick measure and then to GPS; answers the place and the options of every measure. */
+  const read = async (...said: Said[]) => {
+    const asked: PositionOptions[] = []
+    const getCurrentPosition = (ok: (found: unknown) => void, fail: (failure: unknown) => void, options: PositionOptions) => {
+      const next = said[asked.length]
+      asked.push(options)
+      if (!next) throw new Error('one measure too many')
+      if ('code' in next) fail({ code: next.code, PERMISSION_DENIED: 1 })
+      else ok({ coords: { longitude: 100, ...next } })
     }
     vi.stubGlobal('navigator', { geolocation: { getCurrentPosition } })
-    let got: Place | undefined
-    void readPlace(FENCE).then((place) => (got = place))
-    const say = (which: 'quick' | 'precise', latitude: number, accuracy: number) => asked[which]?.ok({ coords: { latitude, longitude: 100, accuracy } })
-    const refuse = (which: 'quick' | 'precise', code: number) => asked[which]?.fail({ code, PERMISSION_DENIED: 1 })
-    const result = async () => {
-      await new Promise((done) => setTimeout(done))
-      return got
-    }
-    return { say, refuse, result }
+    return { place: await readPlace(FENCE), asked }
   }
+  const TIMEOUT = { code: 3 }
 
-  it('takes a quick measure inside the radius without waiting for GPS', async () => {
-    const read = start()
-    read.say('quick', 1.0003, 40)
-    expect(await read.result()).toMatchObject({ state: 'ready', distance_m: 33 })
+  it('takes a quick measure inside the radius without asking GPS', async () => {
+    const { place, asked } = await read({ latitude: 1.0003, accuracy: 40 })
+    expect(place).toMatchObject({ state: 'ready', distance_m: 33 })
+    expect(asked).toEqual([{ enableHighAccuracy: false, timeout: 4_000, maximumAge: 30_000 }])
   })
 
   it.each([
-    ['too rough', 1.0003, 900],
-    ['outside', 1.01, 40],
-  ])('waits for GPS when the quick measure is %s', async (_why, latitude, accuracy) => {
-    const read = start()
-    read.say('quick', latitude, accuracy)
-    expect(await read.result()).toBeUndefined()
-    read.say('precise', 1.0004, 10)
-    expect(await read.result()).toMatchObject({ state: 'ready', lat: 1.0004 })
+    ['too rough', { latitude: 1.0003, accuracy: 900 }],
+    ['outside, perhaps measured before the person arrived', { latitude: 1.01, accuracy: 40 }],
+    ['missing', TIMEOUT],
+  ])('asks GPS for a new measure when the quick one is %s', async (_why, quick) => {
+    const { place, asked } = await read(quick, { latitude: 1.0004, accuracy: 10 })
+    expect(place).toMatchObject({ state: 'ready', lat: 1.0004 })
+    expect(asked[1]).toEqual({ enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 })
   })
 
   it('never lets a rough quick measure stand in for a GPS that failed', async () => {
-    const read = start()
-    read.say('quick', 1.0003, 900)
-    read.refuse('precise', 3)
-    expect(await read.result()).toEqual({ state: 'failed' })
+    expect((await read({ latitude: 1.0003, accuracy: 900 }, TIMEOUT)).place).toEqual({ state: 'failed' })
   })
 
   it('says how far away the device is when only the quick measure knows', async () => {
-    const read = start()
-    read.refuse('precise', 3)
-    read.say('quick', 1.01, 40)
-    expect(await read.result()).toMatchObject({ state: 'ready', lat: 1.01 })
+    expect((await read({ latitude: 1.01, accuracy: 40 }, TIMEOUT)).place).toMatchObject({ state: 'ready', lat: 1.01 })
   })
 
   it('says at once that the browser blocks the position', async () => {
-    const read = start()
-    read.refuse('quick', 1)
-    expect(await read.result()).toEqual({ state: 'denied' })
+    const { place, asked } = await read({ code: 1 })
+    expect(place).toEqual({ state: 'denied' })
+    expect(asked).toHaveLength(1)
   })
 })

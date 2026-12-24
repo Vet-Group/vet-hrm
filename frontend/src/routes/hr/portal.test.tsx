@@ -48,7 +48,7 @@ const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, 
 function at(latitude: number, longitude: number) {
   Object.defineProperty(navigator, 'geolocation', {
     configurable: true,
-    value: { getCurrentPosition: (ok: (position: unknown) => void) => ok({ coords: { latitude, longitude } }) },
+    value: { getCurrentPosition: (ok: (position: unknown) => void) => ok({ coords: { latitude, longitude, accuracy: 20 } }) },
   })
 }
 
@@ -245,13 +245,77 @@ describe('the check-in card', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  it('reads the position again when the person comes back to the page', async () => {
+  /** A device whose measures the test answers by hand, in the order they were asked. */
+  function device() {
+    const asked: { ok: (latitude: number) => void; fail: () => void }[] = []
+    const getCurrentPosition = (ok: (found: unknown) => void, fail: (failure: unknown) => void) => {
+      asked.push({ ok: (latitude) => ok({ coords: { latitude, longitude: 100, accuracy: 20 } }), fail: () => fail({ code: 3, PERMISSION_DENIED: 1 }) })
+    }
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+    return asked
+  }
+  const show = (state: DocumentVisibilityState = 'visible') => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+  }
+  const enabled = () => waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+
+  it('asks the server and the device again when a person outside comes back to the page', async () => {
+    const reload = vi.fn()
     at(1.01, 100)
-    card(home())
+    render(<MemoryRouter><CheckinCard home={home()} reload={reload} /></MemoryRouter>)
     expect(await screen.findByText(/Ngoài phạm vi 200 m/)).toBeTruthy()
     at(1.0003, 100)
-    act(() => void document.dispatchEvent(new Event('visibilitychange')))
-    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    show('hidden')
+    expect(reload).not.toHaveBeenCalled()
+    show()
+    expect(reload).toHaveBeenCalledOnce() // the office network may be there now
+    await enabled()
+    show()
+    expect(reload).toHaveBeenCalledOnce() // already inside: nothing to ask the server
+  })
+
+  it('keeps the position it has when a later read fails', async () => {
+    const asked = device()
+    card(home())
+    act(() => asked[0]?.ok(1.0003))
+    await enabled()
+    show()
+    await act(async () => asked[1]?.fail())
+    await act(async () => asked[2]?.fail())
+    expect((button() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('takes an older read that arrives while a newer one is still waiting', async () => {
+    const asked = device()
+    card(home())
+    show()
+    expect(asked).toHaveLength(2)
+    await act(async () => asked[0]?.ok(1.0003))
+    await enabled()
+  })
+
+  it('sends the position it has within 90 seconds, reads again after that, and says so when it cannot', async () => {
+    const asked = device()
+    const clock = vi.spyOn(performance, 'now')
+    clock.mockReturnValue(0)
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 33 })
+    card(home())
+    await act(async () => asked[0]?.ok(1.0003))
+    const press = (at: number) => {
+      const event = new MouseEvent('click', { bubbles: true })
+      Object.defineProperty(event, 'timeStamp', { value: at })
+      fireEvent(button(), event)
+    }
+    press(89_000)
+    await waitFor(() => expect(run).toHaveBeenCalledOnce())
+    expect(asked).toHaveLength(1)
+    press(91_000)
+    await waitFor(() => expect(asked).toHaveLength(2))
+    await act(async () => asked[1]?.fail())
+    await act(async () => asked[2]?.fail())
+    expect(run).toHaveBeenCalledOnce()
+    expect(screen.getByText('Chưa chấm công')).toBeTruthy()
   })
 
   it('says why when the device cannot say where it is, and when punching is not open', async () => {
