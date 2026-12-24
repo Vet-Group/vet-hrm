@@ -104,6 +104,15 @@ def _move(doc, status: str, report: dict | None = None, **fields) -> None:
 	doc.add_comment("Info", _("Moved to {0} by {1}.").format(status, frappe.session.user))
 
 
+def _input_problems(doc) -> dict[str, list[str]]:
+	"""The problems only the inputs step finds, from the month's report: a later step keeps them listed."""
+	try:
+		problems = json.loads(doc.report or "{}")["problems"]
+		return {reason: ids for reason, ids in problems.items() if reason in rules.INPUT_PROBLEMS}
+	except (ValueError, KeyError, TypeError, AttributeError):  # no problems, or not a report of the run
+		return {}
+
+
 def _slip_counts(doc) -> dict:
 	where = rules.month_slips(doc.company, doc.month)
 	return {
@@ -624,6 +633,25 @@ def _check_old_parts(doc, staff: list, month_days: float) -> None:
 		)
 
 
+def _check_pay_dates(doc, staff: list, end) -> None:
+	"""The rows of the inputs step are dated by the relieving day (`_pay_date`). A row with another date was made before
+	HR changed that day, so it may pay a request after it: the inputs step runs again."""
+	dated = {person.employee: _pay_date(person, end) for person in staff}
+	rows = frappe.get_all(
+		ADDITIONAL,
+		{"company": doc.company, "ref_doctype": DOCTYPE, "ref_docname": doc.name, "docstatus": 1},
+		["employee", "payroll_date"],
+	)
+	# Someone relieved before the month is no longer among the staff: their rows are out of date too.
+	stale = {r.employee for r in rows if getdate(r.payroll_date) != dated.get(r.employee)}
+	if stale:
+		raise VetHrmError(
+			_(
+				"The relieving date of employees {0} changed after the inputs were prepared. Unlock their workdays, recompute and lock them, then run the step that prepares the inputs again."
+			).format(", ".join(sorted(stale)))
+		)
+
+
 def _negative_net_pay(doc) -> list[str]:
 	"""The employees of the month whose draft slip has a net pay below zero: it cannot be submitted."""
 	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 0, "net_pay": ["<", 0]}
@@ -676,6 +704,7 @@ def _draft(doc) -> dict:
 	dependants = dependants_run.slip_counts([person.employee for person in staff], doc.month)
 	if not past:
 		_check_old_parts(doc, staff, month_days)
+		_check_pay_dates(doc, staff, end)
 	for person in staff:
 		if person.employee in have or person.employee in skipped:
 			continue
@@ -729,7 +758,7 @@ def _draft(doc) -> dict:
 	negative = _negative_net_pay(doc)
 	if negative:
 		problems["negative_net_pay"] = negative
-	report = {"slips": _slip_counts(doc), "problems": problems}
+	report = {"slips": _slip_counts(doc), "problems": _input_problems(doc) | problems}
 	_move(doc, rules.DRAFTED, report)
 	return report
 
@@ -748,9 +777,9 @@ def draft_slips_job(month: str, lang: str | None = None) -> None:
 	except Exception as error:
 		frappe.db.rollback()
 		failure = safe_error(error, DOCTYPE, month)
-		frappe.db.set_value(
-			DOCTYPE, month, "report", json.dumps({"failed": str(failure)}, ensure_ascii=False)
-		)
+		doc.reload()  # the inputs may have run again since the job started
+		report = {"failed": str(failure), "problems": _input_problems(doc)}
+		frappe.db.set_value(DOCTYPE, month, "report", json.dumps(report, ensure_ascii=False))
 		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the failure note must outlive the rolled-back job
 		raise failure from None
 
@@ -806,7 +835,7 @@ def back_to_inputs(month: str, reason: str) -> dict:
 	for name in frappe.get_all(SLIP, where, pluck="name"):
 		frappe.delete_doc(SLIP, name, force=True, ignore_permissions=True)
 	report = {"discarded": counts["draft"]}
-	_move(doc, rules.INPUTS, report)
+	_move(doc, rules.INPUTS, report | {"problems": _input_problems(doc)})
 	doc.add_comment("Info", reason)
 	return report
 
@@ -909,8 +938,10 @@ def mark_paid(month: str) -> dict:
 				"{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
 			).format(counts["draft"], _month_text(doc.name))
 		)
-	withheld = _withheld(doc)
-	_move(doc, rules.PAID, {"slips": counts, **({"problems": {"withheld": withheld}} if withheld else {})})
+	problems = _input_problems(doc)
+	if withheld := _withheld(doc):
+		problems["withheld"] = withheld
+	_move(doc, rules.PAID, {"slips": counts, **({"problems": problems} if problems else {})})
 	return counts
 
 

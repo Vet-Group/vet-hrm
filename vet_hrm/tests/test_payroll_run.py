@@ -498,6 +498,80 @@ class TestPayrollRun(IntegrationTestCase):
 		run.draft_slips(MONTH)
 		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
 
+	def _problems(self) -> dict:
+		return json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))["problems"]
+
+	def test_the_problems_of_the_inputs_stay_listed_until_the_inputs_run_again(self):
+		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
+		listed = {"sunday_trip_without_slip": ["HR-EMP-00000"]}
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.DRAFTED)
+		self.assertEqual(self._problems(), listed)
+		run.back_to_inputs(MONTH, "A made-up input changed.")
+		self.assertEqual(self._problems(), listed)
+		run.prepare_inputs(MONTH)
+		self.assertEqual(self._problems(), {})
+
+	def test_the_problems_of_the_inputs_stay_listed_on_a_paid_month(self):
+		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.CONFIRMED)
+		run.submit_slips(MONTH)
+		run.mark_paid(MONTH)
+		self.assertEqual(self._problems(), {"sunday_trip_without_slip": ["HR-EMP-00000"]})
+
+	def test_a_failed_draft_keeps_the_latest_problems_of_the_inputs(self):
+		self._month()
+		self._go(rules.INPUTS)
+		listed = {"sunday_trip_without_slip": ["HR-EMP-00000"]}
+
+		def fail(doc):
+			# The inputs ran again in another session while the job was working.
+			frappe.db.set_value(run.DOCTYPE, MONTH, "report", json.dumps({"rows": {}, "problems": listed}))
+			raise VetHrmError("Made up.")
+
+		with (
+			patch.object(run, "_draft", fail),
+			patch.object(frappe.db, "rollback"),
+			patch.object(frappe.db, "commit"),
+			self.assertRaises(VetHrmError),
+		):
+			run.draft_slips_job(month=MONTH)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual((report["failed"], report["problems"]), ("Made up.", listed))
+
+	def test_the_rows_of_someone_relieved_before_the_month_stop_the_draft_step(self):
+		employee = self.official.employee
+		self.entries[employee] = [(date(2027, 1, 5), 60, 0, "NT")]
+		self._month()
+		self._go(rules.INPUTS)
+		frappe.db.set_value("Employee", employee, "relieving_date", date(2026, 12, 31))
+		frappe.clear_document_cache("Employee", employee)
+		with self.assertRaises(VetHrmError) as caught:
+			run._draft(frappe.get_doc(run.DOCTYPE, MONTH))
+		self.assertIn(employee, str(caught.exception))
+		run.prepare_inputs(MONTH)
+		self.assertFalse(self._rows(self.official))
+
+	def test_a_relieving_date_entered_after_the_inputs_stops_the_draft_step(self):
+		employee = self.official.employee
+		self.entries[employee] = [(date(2027, 1, 25), 60, 0, "NT")]
+		self._month()
+		self._go(rules.INPUTS)
+		frappe.db.set_value("Employee", employee, "relieving_date", date(2027, 1, 17))
+		frappe.clear_document_cache("Employee", employee)
+		doc = frappe.get_doc(run.DOCTYPE, MONTH)
+		with self.assertRaises(VetHrmError) as caught:
+			run._draft(doc)
+		self.assertIn(employee, str(caught.exception))
+		run.prepare_inputs(MONTH)
+		self.assertNotIn(TC, self._rows(self.official))
+		run.draft_slips(MONTH)
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+		self.assertEqual(self._problems()["request_outside_employment"], [employee])
+
 	def _raise_on(self, person, day: date) -> frappe._dict:
 		"""A made-up raise of `person` from `day`, on the same structure; returns the row it replaces and the new one."""
 		old = frappe.get_all(

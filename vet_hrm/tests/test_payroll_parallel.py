@@ -256,6 +256,18 @@ class TestPayrollParallel(IntegrationTestCase):
 		)
 		self.assertIn(TU, {row.salary_component for row in part_time.deductions})
 
+	def test_overtime_after_the_relieving_day_is_paid_as_the_base_paid_it(self):
+		end = calendar.month_bounds(FIRST)[1]
+		self.entries[self.official.employee] = [(end, 60, 0, "NT")]
+		frappe.db.set_value(
+			"Employee", self.official.employee, "relieving_date", frappe.utils.add_days(end, -5)
+		)
+		frappe.clear_document_cache("Employee", self.official.employee)
+		self._run(FIRST, apply=1)
+		slip = next(s for s in self._slips(FIRST) if s.employee == self.official.employee)
+		earnings = frappe.get_doc("Salary Slip", slip.name).earnings
+		self.assertIn(TC, {row.salary_component for row in earnings})
+
 	def test_the_amounts_follow_the_caps_of_the_rule_period_of_the_month(self):
 		"""An insurance salary above the January to June cap but at the July cap: March is capped at the first, August at
 		the second (hrms must evaluate the formulas of the period's structure, not those of the row's own)."""

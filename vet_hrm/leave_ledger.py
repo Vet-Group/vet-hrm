@@ -20,8 +20,9 @@ does for a leave: hrms counts as leave taken only the ledger rows of a Leave App
 period, so `LATE` is a Leave Encashment row and falls in the carry window or after it by its day. `SAT` and `NEG` add
 days, which hrms counts only as Leave Adjustment rows (the new days of the allocation). A row's name carries `MARK`, the
 kind and the source, which is how it is found again. `sync` runs when a late or early request changes state, after HR
-posts a leave, and every night (the net for a leave cancelled by hand), so a run in the middle of a crash only leaves a
-stale row until the next one. Every row is read from the database again, so a second run changes nothing.
+posts a leave, once more in a job when that change is committed (`resync`), and every night (the net for a leave
+cancelled by hand), so a run in the middle of a crash only leaves a stale row until the next one. Every row is read from
+the database again, so a second run changes nothing.
 """
 
 from datetime import date
@@ -88,7 +89,8 @@ def _rows(
 
 
 def _lock(employee: str) -> None:
-	"""One writer per employee: a second run waits here and then reads the rows the first one wrote."""
+	"""One writer per employee at a time: a second run waits here. What its transaction had read before stays as it was
+	(REPEATABLE READ), so only a run that starts with this lock (`resync`) surely sees the first one's rows."""
 	frappe.db.get_value("Employee", employee, "name", for_update=True)
 
 
@@ -383,28 +385,54 @@ def negative_employees(year: int) -> list[str]:
 
 def _safe(work, employee: str) -> None:
 	"""One employee's writes in a savepoint: a refusal rolls them back and is logged, never raised into the caller (the
-	nightly run is the net)."""
+	nightly run is the net). A deadlock is raised: it ended the whole transaction, the savepoint too, and a job that
+	raises it is run again."""
 	frappe.db.savepoint("leave_ledger_row")
 	try:
 		work(employee)
+	except frappe.QueryDeadlockError:
+		raise
 	except Exception:
 		frappe.db.rollback(save_point="leave_ledger_row")
 		frappe.log_error(title="Leave ledger", reference_doctype="Employee", reference_name=employee)
 
 
-def sync_request(doc, method=None) -> None:
-	"""Controller hook of a VET HR Request: a late or early request on annual leave moved, so its quarter day does."""
-	if doc.request_type in LATE_EARLY_TYPES and doc.uses_annual_leave:
-		_safe(sync, doc.employee)
-
-
-def sync_leave(employee: str) -> None:
-	"""After HR posts a Leave Application: the Saturdays it ranges over."""
+def resync(employee: str) -> None:
+	"""`sync` in a transaction of its own, for a job: the lock comes before its reads, those inside hrms too, and goes at
+	the next commit. It ends the caller's transaction."""
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- only jobs call this, see the docstring
 	_safe(sync, employee)
 
 
-def sync_all() -> dict:
-	"""Every employee with an annual-leave allocation or a derived row. Counts only."""
+def _resync_later(employee: str) -> None:
+	# Not deduplicated: a job already queued or running may have read before this commit.
+	frappe.enqueue(
+		"vet_hrm.leave_ledger.resync", queue="resolve", enqueue_after_commit=True, employee=employee
+	)
+
+
+def sync_request(doc, method=None) -> None:
+	"""Controller hook of a VET HR Request: a late or early request on annual leave moved, so its quarter day does."""
+	if doc.request_type in LATE_EARLY_TYPES and doc.uses_annual_leave:
+		from vet_hrm.requests.approval import CARRY_FLAG  # approval may reach this module on import
+
+		if doc.flags.get(CARRY_FLAG):
+			# One carry-over saves many records: no job for each, the nightly run is their net.
+			_safe(sync, doc.employee)
+		else:
+			sync_leave(doc.employee)
+
+
+def sync_leave(employee: str) -> None:
+	"""Write the rows now, and again once this transaction is committed: it may not see what another one has just
+	committed. Also called after HR posts a Leave Application, for the Saturdays it ranges over."""
+	_safe(sync, employee)
+	_safe(_resync_later, employee)
+
+
+def sync_all(commit: bool = False) -> dict:
+	"""Every employee with an annual-leave allocation or a derived row. Counts only. `commit` is for the job: one
+	transaction per employee, so that no row lock outlives its employee."""
 	employees = set(
 		frappe.get_all(
 			ALLOCATION,
@@ -423,10 +451,15 @@ def sync_all() -> dict:
 		)
 	)
 	for employee in sorted(employees):
-		_safe(sync, employee)
+		if commit:
+			resync(employee)
+		else:
+			_safe(sync, employee)
 	return {"employees": len(employees)}
 
 
 def nightly() -> None:
 	"""Queue the run over every employee (one job at a time)."""
-	frappe.enqueue("vet_hrm.leave_ledger.sync_all", queue="resolve", job_id=JOB, deduplicate=True)
+	frappe.enqueue(
+		"vet_hrm.leave_ledger.sync_all", queue="resolve", job_id=JOB, deduplicate=True, commit=True
+	)
