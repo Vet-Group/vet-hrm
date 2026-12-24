@@ -366,17 +366,26 @@ def _additional_salary(doc, employee, abbr: str, amount: int, currency: str, pay
 		raise safe_error(error, ADDITIONAL, f"{employee} {abbr}") from None
 
 
-def _overtime_minutes_before(person, month: str, paid_on) -> int:
-	"""Approved overtime minutes of the employee in the earlier months of the same year, on the days `paid_on` accepts."""
-	year, number = month[:4], int(month[5:])
-	return sum(
-		day_minutes + night_minutes
-		for earlier in range(1, number)
-		for day, day_minutes, night_minutes, _kind in requests_api.month_overtime(
-			person.employee, f"{year}-{earlier:02d}"
+def _overtime_minutes_before(doc, person, paid_on) -> int:
+	"""Approved overtime minutes of the employee in the earlier months of the same year, on the days `paid_on` accepts
+	or, for someone rehired on the same record, in a month before the joining date that has a submitted slip."""
+	minutes = 0
+	for number in range(1, int(doc.month[5:])):
+		month = f"{doc.month[:4]}-{number:02d}"
+		entries = requests_api.month_overtime(person.employee, month)
+		worked_before = (
+			entries
+			and calendar.month_bounds(month)[1] < person.joined
+			and frappe.db.exists(
+				SLIP, {**rules.month_slips(doc.company, month), "employee": person.employee, "docstatus": 1}
+			)
 		)
-		if paid_on(person, day)
-	)
+		minutes += sum(
+			day_minutes + night_minutes
+			for day, day_minutes, night_minutes, _kind in entries
+			if worked_before or paid_on(person, day)
+		)
+	return minutes
 
 
 def _pay_date(person, end):
@@ -460,7 +469,7 @@ def prepare_inputs(month: str) -> dict:
 				entries,
 				lambda day, parts=person.parts: split.row_on(parts, day).base,
 				month_days,
-				_overtime_minutes_before(person, doc.month, paid_on),
+				_overtime_minutes_before(doc, person, paid_on),
 			)
 			add(person, rules.OVERTIME_WITHIN, within)
 			add(person, rules.OVERTIME_OVER, over)

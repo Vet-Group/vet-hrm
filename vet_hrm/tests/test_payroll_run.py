@@ -762,6 +762,34 @@ class TestPayrollRun(IntegrationTestCase):
 		# An earlier month's date does not list the person on this month.
 		self.assertEqual(report["problems"], {})
 
+	def test_the_yearly_overtime_limit_counts_the_paid_months_before_a_rehire(self):
+		employee = self.official.employee
+		month = "2027-02"
+		entries = {
+			MONTH: [(date(2027, 1, 20), overtime.YEAR_LIMIT_MINUTES - 60, 0, "NT")],
+			month: [(date(2027, 2, 2), 120, 0, "NT")],
+		}
+		with patch.object(
+			run.requests_api,
+			"month_overtime",
+			lambda who, asked: entries.get(asked, []) if who == employee else [],
+		):
+			self._month()
+			self._go(rules.CONFIRMED)
+			frappe.db.set_value("Employee", employee, "date_of_joining", date(2027, 2, 1))
+			frappe.clear_document_cache("Employee", employee)
+			self._month(month)
+			run.lock_workdays(month)
+			run.prepare_inputs(month)
+		expected = overtime.overtime_pay(
+			entries[month],
+			self.official.base,
+			calendar.standard_days(month),
+			overtime.YEAR_LIMIT_MINUTES - 60,
+		)
+		rows = self._rows(self.official, month)
+		self.assertEqual((rows.get(TC), rows.get(TCVG)), expected)
+
 	def test_hr_forces_the_insurance_on_or_off_for_a_month_with_a_reason(self):
 		self._month()
 		doc = frappe.get_doc(run.DOCTYPE, MONTH)
