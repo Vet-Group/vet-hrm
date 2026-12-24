@@ -99,6 +99,24 @@ def test_the_reports_of_vet_erp_get_no_custom_role():
 	assert not set(A.REPORTS_OF_VET_ERP) & set(A.REPORT_ROLES)
 
 
+def test_the_pay_of_a_promotion_in_hrms_16_62_sits_at_the_pay_level():
+	promotion = A.FIELDS["Employee Promotion"]
+	assert {"current_base", "revised_base", "ctc_breakup"} <= set(promotion[A.PAY])
+	assert "employee_email" in promotion[A.PII]
+	# Its letters print the pay: the full rules are what give their print formats the roles.
+	assert "Employee Promotion" in A.FULL_RULES
+
+
+def test_only_a_field_of_a_later_hrms_may_be_missing():
+	for doctype, field in A.ADDED_BY_HRMS:
+		assert any(field in fields for fields in A.FIELDS[doctype].values()), (doctype, field)
+		assert A.may_be_absent(doctype, field, "16.61.0"), (doctype, field)
+		assert not A.may_be_absent(doctype, field, "16.62.0"), (doctype, field)
+		assert not A.may_be_absent(doctype, field, "17.0.0-dev"), (doctype, field)
+	assert not A.may_be_absent("Employee Promotion", "current_ctc", "16.61.0")
+	assert not A.may_be_absent("Employee Promotion", "revised_bse", "16.61.0")
+
+
 def test_the_hrms_identity_papers_and_health_insurance_are_personal_data():
 	assert {"health_insurance_provider", "health_insurance_no"} <= set(A.FIELDS["Employee"][A.PII])
 	assert A.FIELDS["Employee Document"] == {A.PII: ("document_number", "attachment", "remarks")}

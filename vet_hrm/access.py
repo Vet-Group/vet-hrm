@@ -12,6 +12,7 @@
 import json
 
 import frappe
+import hrms
 from frappe.core.doctype.custom_role.custom_role import get_custom_allowed_roles
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.permissions import add_permission, update_permission_property
@@ -194,17 +195,27 @@ def wanted_properties() -> list[tuple[str, str | None, str, int]]:
 
 
 def _current(doctype: str, field: str | None, prop: str):
-	"""The property as the site has it now; None for a field the installed hrms lacks (a test fails on it)."""
+	"""The property as the site has it now; None for a field the DocType lacks."""
 	meta = frappe.get_meta(doctype)
 	owner = meta if field is None else meta.get_field(field)
 	return None if owner is None else owner.get(prop) or 0
 
 
+def not_in_this_hrms(doctype: str, field: str | None) -> bool:
+	"""A listed field of a later hrms, not there yet: nothing to write and nothing wrong."""
+	return (
+		field is not None
+		and frappe.get_meta(doctype).get_field(field) is None
+		and A.may_be_absent(doctype, field, hrms.__version__)
+	)
+
+
 def properties_that_differ() -> list[str]:
+	"""Includes a listed field the DocType lacks, unless `not_in_this_hrms`."""
 	return [
 		f"{doctype}.{field or ''}.{prop}"
 		for doctype, field, prop, value in wanted_properties()
-		if _current(doctype, field, prop) != value
+		if _current(doctype, field, prop) != value and not not_in_this_hrms(doctype, field)
 	]
 
 
