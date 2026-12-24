@@ -439,13 +439,19 @@ the staff; the slips are a trial computation to reconcile in 2027. `vet_hrm/payr
 - Not sourced: the cash lunch exemption cap of January to June 2026 (`vn_pit.RULES`, `None`): no lunch is exempt in
   those months.
 
-### Monthly payroll totals for the ledger (2026)
+### Monthly payroll totals for the ledger
 
-`vet_hrm.payroll.ledger_totals.monthly_totals(month, through=None)` (GET, `YYYY-MM` of 2026, `through` inclusive) adds up
-the closed Lark months (`VET Lark Payslip`) per month, department and line group for vet-accounting, which books one
-aggregate payroll journal per month. Rows: `month, department, line_group, amount` (whole VND), `rows` (payslips that
-count), `computed`, `provisional`; beside them `missing`. No name, no id, no per-person amount; a department with one
-payslip is that person's figure, so the caller decides what to book for it.
+`vet_hrm.payroll.ledger_totals.monthly_totals(month, through=None)` (GET, `YYYY-MM` from 2026 on, `through` inclusive and
+in the same year) adds up the payslips per month, department and line group for vet-accounting, which books one aggregate
+payroll journal per month. Rows: `month, department, line_group, amount` (whole VND), `rows` (payslips that count),
+`computed`, `provisional`; beside them `missing`. No name, no id, no per-person amount; a department with one payslip is
+that person's figure, so the caller decides what to book for it. The pay of 2026 is already in the books through the Lark
+expense lines: book only months from 2027 on.
+
+- Only `VET Payroll Ledger` and `VET Payroll Reader` (and the Administrator) read it, not System Manager, checked before
+  any pay is read; each answer writes one Access Log row.
+
+A month of 2026, from the closed Lark months (`VET Lark Payslip`):
 
 - Groups: `gross_salary` (total pay of table 41, the Base's frozen "Paste" copy when written, else the live line, less
   the bonuses), `bonus`, `employee_insurance` (the Base's total line),
@@ -456,8 +462,21 @@ payslip is that person's figure, so the caller decides what to book for it.
 - A payslip with employee insurance but no insurance salary gets no employer insurance and is counted in `missing`. The
   employer insurance is capped at the funds' caps and rounded per fund, unlike the Base's own lines; a payslip without
   the total pay line, or a net pay the Base set by hand, is not flagged: the caller balances its journal.
-- Only `VET Payroll Ledger` and `VET Payroll Reader` (and the Administrator) read it, not System Manager, checked before
-  any pay is read; each call writes one Access Log row. The department is the employee's current one.
+- The department is the employee's current one.
+
+A month from 2027 on, from the submitted Salary Slips of the payroll month:
+
+- Refused, with no partial answer: a draft slip of the month remains, there is no submitted slip, the payroll month is
+  not `Confirmed`, `Paid` or `Closed`, a slip the payroll steps did not make lies in the month, a slip is not in VND, a
+  component with an amount has no group, an amount is not whole dong, or a slip does not add up: `gross_salary + bonus -
+  employee_insurance - pit_base - advance_deduction - other_deduction = net_pay`. No message names a slip.
+- The groups are `SLIP_GROUPS` of `payroll/ledger_totals_rules.py`, by the abbreviations of the salary components; the
+  taxable income (`TNTT`) is a memo line and is left out. `employer_insurance` and `union_levy` (`computed`) are the
+  employer's own costs, outside that sum; `union_levy` has no rows before 2027. `pit_base` is the tax withheld on the
+  slip, not `provisional`.
+- The department is the one stored on the slip, so a later transfer does not move a booked month.
+- A slip cancelled and not amended is not counted, and a change after the journal was posted is not flagged: compare the
+  totals with the posted journal before correcting.
 
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User

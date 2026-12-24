@@ -461,3 +461,27 @@ msgstr "Tháng {0} chưa có phiếu lương nháp. Quay lại đầu vào rồi
 
 msgid "Payroll Entry {0} cannot submit this slip: it would post the pay to the books a second time. Delete its draft slips and use the steps of the payroll month."
 msgstr "Payroll Entry {0} không được chốt phiếu này vì sẽ ghi lương vào sổ lần thứ hai. Xoá các phiếu nháp của nó rồi chạy theo các bước của tháng lương."
+
+msgid "Payroll of {0} still has draft salary slips. Submit or delete them, then try again."
+msgstr "Lương tháng {0} còn phiếu lương nháp. Chốt hoặc xoá các phiếu này rồi thử lại."
+
+msgid "Payroll of {0} has no submitted salary slip."
+msgstr "Lương tháng {0} chưa có phiếu lương đã chốt."
+
+msgid "Payroll of {0} is not confirmed, paid or closed. Ask HR to finish its payroll steps."
+msgstr "Lương tháng {0} chưa được xác nhận, đánh dấu đã trả hay đóng. Nhờ nhân sự làm xong các bước lập lương."
+
+msgid "Payroll of {0} has salary slips its payroll steps did not make. Ask HR to delete or cancel them, then try again."
+msgstr "Lương tháng {0} có phiếu lương không do các bước lập lương tạo ra. Nhờ nhân sự xoá hoặc huỷ các phiếu này rồi thử lại."
+
+msgid "Payroll of {0} has salary slips in another currency than VND."
+msgstr "Lương tháng {0} có phiếu lương không tính bằng VND."
+
+msgid "Salary component {1} has an amount in {0} but belongs to no ledger group."
+msgstr "Khoản lương {1} có số tiền trong tháng {0} nhưng không thuộc nhóm hạch toán nào."
+
+msgid "Salary component {1} has an amount in {0} that is not in whole dong."
+msgstr "Khoản lương {1} có số tiền trong tháng {0} không tròn đồng."
+
+msgid "A salary slip of {0} does not add up to its net pay, so no total is given."
+msgstr "Có phiếu lương tháng {0} cộng các khoản không khớp thực lĩnh, nên không trả số tổng."
