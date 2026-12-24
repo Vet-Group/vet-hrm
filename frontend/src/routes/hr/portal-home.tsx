@@ -40,7 +40,7 @@ function Home({ home, reload }: { home: PortalHome; reload: () => void }) {
               {punches.map((punch) => (
                 <li key={punch.time} className="flex flex-wrap items-baseline justify-between gap-x-4 border-t border-divider px-4 py-3 first:border-t-0">
                   <span className="text-[13.5px] font-medium tabular-nums">{clockText(parseStamp(punch.time))}</span>
-                  <span className="text-[12.5px] text-muted">{`${punch.log_type === 'IN' ? 'Vào' : 'Ra'} · ${punch.location_ok ? 'Vị trí hợp lệ' : 'Vị trí không hợp lệ'}`}</span>
+                  <span className="text-[12.5px] text-muted">{`${punch.log_type === 'IN' ? 'Vào' : 'Ra'} · ${punch.office_network ? 'Qua mạng văn phòng' : punch.location_ok ? 'Vị trí hợp lệ' : 'Vị trí không hợp lệ'}`}</span>
                 </li>
               ))}
             </ul>

@@ -52,7 +52,7 @@ def _punches_of(employee: str, day, order: str = "asc", limit: int = MAX_ROWS) -
 	return frappe.get_all(
 		PUNCH,
 		filters=[["employee", "=", employee], *_day_bounds(day)],
-		fields=["time", "log_type", "custom_vet_location_ok"],
+		fields=["time", "log_type", "custom_vet_location_ok", checkin.BY_NETWORK],
 		order_by=f"time {order}",
 		limit_page_length=limit,
 	)
@@ -156,6 +156,7 @@ def _home(employee: str, now) -> dict:
 				"time": _stamp(row.time),
 				"log_type": row.log_type,
 				"location_ok": bool(row.custom_vet_location_ok),
+				"office_network": bool(row.get(checkin.BY_NETWORK)),
 			}
 			for row in punches
 		],

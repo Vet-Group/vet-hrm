@@ -160,6 +160,14 @@ describe('the check-in card', () => {
     expect(read).not.toHaveBeenCalled()
   })
 
+  it('asks the server again when a punch from the office network is refused', async () => {
+    const reload = vi.fn()
+    run.mockRejectedValue({ kind: 'validation', message: 'left the network' })
+    render(<MemoryRouter><CheckinCard home={home({ checkin: checkin({ office_network: true }) })} reload={reload} /></MemoryRouter>)
+    fireEvent.click(button())
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+  })
+
   it('labels the button with the way the server says the next punch is recorded as', async () => {
     at(1.0003, 100)
     card(home({ checkin: checkin({ way: 'OUT', punches: [{ time: '2027-01-04 07:20:00', log_type: 'IN', location_ok: true }] }) }))
@@ -268,7 +276,7 @@ describe('the home', () => {
     at(1.0003, 100)
     const punches = [
       { time: '2027-01-04 07:20:00', log_type: 'IN' as const, location_ok: true },
-      { time: '2027-01-04 11:30:00', log_type: 'OUT' as const, location_ok: true },
+      { time: '2027-01-04 11:30:00', log_type: 'OUT' as const, location_ok: true, office_network: true },
     ]
     vi.mocked(api.useMyHome).mockReturnValue(
       answer(
@@ -286,7 +294,7 @@ describe('the home', () => {
       '/hr/my/requests?status=Pending',
       '/hr/my/thu-nhap',
     ])
-    expect(within(screen.getByRole('list', { name: 'Lượt chấm hôm nay' })).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(screen.getByRole('list', { name: 'Lượt chấm hôm nay' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringMatching(/Vị trí hợp lệ$/), expect.stringMatching(/Qua mạng văn phòng$/)])
     expect(within(cards[2]!).getByText('3')).toBeTruthy()
     expect(within(cards[3]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
   })

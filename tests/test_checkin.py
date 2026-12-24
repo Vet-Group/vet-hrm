@@ -64,7 +64,7 @@ def test_the_consent_notice_says_who_gets_the_position_what_is_kept_and_what_ref
 		if isinstance(node, ast.Assign) and node.targets[0].id == "NOTICE"
 	)
 	assert "VET ERP" in notice and "không lưu tọa độ" in notice and "Giải trình công" in notice
-	assert "mạng của văn phòng" in notice  # the punch that reads no position
+	assert "địa chỉ mạng (IP)" in notice and "khoảng cách 0 m" in notice  # the punch that reads no position
 	assert "Google" not in notice  # the check-in card shows no map
 
 

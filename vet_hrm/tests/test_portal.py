@@ -105,6 +105,7 @@ class TestPortalPunch(IntegrationTestCase):
 		self.assertTrue(portal.my_home()["checkin"]["office_network"])
 		answer = portal.my_punch()
 		self.assertTrue(answer["office_network"] and answer["location_ok"])
+		self.assertEqual([row["office_network"] for row in portal.my_home()["checkin"]["punches"]], [True])
 		frappe.set_user("Administrator")
 		stored = frappe.db.get_value(
 			"Employee Checkin",
@@ -133,18 +134,18 @@ class TestPortalPunch(IntegrationTestCase):
 
 	def test_nobody_marks_a_punch_as_made_by_the_office_network(self):
 		self.agree(self.staff)
-		doc = frappe.get_doc(
-			{
-				"doctype": "Employee Checkin",
-				"employee": self.me,
-				"log_type": "IN",
-				"time": now_datetime(),
-				"latitude": NEAR[0],
-				"longitude": NEAR[1],
-				checkin.BY_NETWORK: 1,
-			}
-		).insert(ignore_permissions=True)
-		self.assertFalse(frappe.db.get_value("Employee Checkin", doc.name, checkin.BY_NETWORK))
+		values = {
+			"doctype": "Employee Checkin",
+			"employee": self.me,
+			"log_type": "IN",
+			"time": now_datetime(),
+			"latitude": NEAR[0],
+			"longitude": NEAR[1],
+		}
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc({**values, checkin.BY_NETWORK: 1}).insert(ignore_permissions=True)
+		self.assertEqual(self.count(self.me), 0)
+		doc = frappe.get_doc(values).insert(ignore_permissions=True)
 		frappe.set_user("Administrator")
 		doc.reload()
 		doc.set(checkin.BY_NETWORK, 1)

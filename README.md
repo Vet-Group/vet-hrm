@@ -735,10 +735,14 @@ redirects there (`website_redirects`): it reads the position before the consent 
   through `checkin.void` with a reason (`on_trash`).
 - From the office's own network a person's punch needs no position: a desk computer has no GPS, and its browser guesses a
   place kilometres away. The site lists the offices' public addresses in its site config, `vet_hrm_office_networks` (a
-  JSON list of addresses or ranges no wider than /24, or /48 for IPv6; `bench --site <site> set-config -p
+  JSON list of addresses or ranges no wider than /29, or /56 for IPv6; `bench --site <site> set-config -p
   vet_hrm_office_networks '["<address>"]'`), never in this repository. The server compares the address of the request
   (as the site's proxy saw it) with that list, stores no address, and marks the punch with `custom_vet_office_network`.
-  Without the list, or when the provider changes the address, every punch needs a position within the radius again.
+  Without the list, every punch needs a position within the radius. Use a fixed address: when the provider changes it,
+  staff in the office need a position again, and the old address must leave the list at once, since whoever gets it next
+  counts as the office. The list says which network a device is on, not where its user is: a remote desktop or a VPN into
+  the office also counts, so HR reviews the marked punches now and then. After setting it, open the check-in card from
+  the office: it says that the office network is recognised.
 - DD01's coordinates are not in the repository yet: `CHECKIN_LOCATION` registers a placeholder (the North Pole). Until
   the real coordinates replace it there and equal the Shift Location DD01 HR typed, `checkin.ingress_problems()` is not
   empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and

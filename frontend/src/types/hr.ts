@@ -326,6 +326,7 @@ export interface PortalPunch {
   time: string
   log_type: 'IN' | 'OUT'
   location_ok: boolean
+  office_network?: boolean
 }
 
 /** Where a punch earns its session nothing (the Base matrix): after the last arrival and before the check-out window. */

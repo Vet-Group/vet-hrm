@@ -4,7 +4,7 @@ import pytest
 
 from vet_hrm.office_network import is_listed
 
-OFFICE = ["8.8.8.8", "2001:4860:4860::/48"]
+OFFICE = ["8.8.8.8", "2001:4860:4860::/56"]
 
 
 @pytest.mark.parametrize("address", ["8.8.8.8", "2001:4860:4860::8888"])
@@ -21,7 +21,7 @@ def test_any_other_address_is_not(address):
 
 @pytest.mark.parametrize(
 	"networks",
-	[None, [], "8.8.8.8", ["0.0.0.0/0"], ["8.0.0.0/8"], ["::/0"], ["8.8.8.8/24"], ["office"]],
+	[None, [], "8.8.8.8", ["0.0.0.0/0"], ["8.8.8.0/24"], ["::/0"], ["8.8.8.8/24"], ["office"]],
 	ids=["unset", "empty", "a text", "everyone", "a wide range", "every IPv6", "a mistyped range", "a word"],
 )
 def test_a_list_that_names_no_office_lets_nobody_in(networks):

@@ -114,6 +114,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
       reload()
     } catch (failure) {
       setError(failure as UiError)
+      if (network) reload() // the device may have left the office network
     }
   }
 

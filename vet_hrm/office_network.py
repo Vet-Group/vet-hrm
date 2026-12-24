@@ -3,8 +3,8 @@ address of the request and the list of the site."""
 
 from ipaddress import ip_address, ip_network
 
-# The shortest prefix taken, by IP version: a wider range is not one office.
-WIDEST = {4: 24, 6: 48}
+# The shortest prefix taken, by IP version: a wider range holds other customers of the provider.
+WIDEST = {4: 29, 6: 56}
 
 
 def is_listed(address: str | None, networks) -> bool:
