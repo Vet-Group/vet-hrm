@@ -173,6 +173,17 @@ describe('the panel of a person', () => {
     expect(days.getAllByRole('listitem')[1]?.getAttribute('aria-current')).toBe('date')
   })
 
+  it('says why a request outside the employment dates has no credit', () => {
+    const requests = [
+      { type: 'Giải trình công', session: 'Sáng', cong: 0, outside_employment: true },
+      { type: 'Giải trình công', session: 'Chiều', cong: 0.5, outside_employment: false },
+    ]
+    vi.mocked(api.usePersonMonth).mockReturnValue(answer(panel({ days: [{ ...panel().days[0]!, requests }] })))
+    page(`/?month=${MONTH}&open=HR-EMP-1`)
+    expect(screen.getByText('Giải trình công · Sáng · 0 công (trước ngày vào làm hoặc sau ngày nghỉ việc)')).toBeTruthy()
+    expect(screen.getByText('Giải trình công · Chiều · 0,5 công')).toBeTruthy()
+  })
+
   it('does not offer to edit a locked person, nor a month of the Base', () => {
     vi.mocked(api.usePersonMonth).mockReturnValue(answer(panel({ locked: true })))
     page(`/?month=${MONTH}&open=HR-EMP-1`)
