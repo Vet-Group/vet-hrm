@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import get_datetime, now_datetime, set_request
+from frappe.utils import add_days, get_datetime, now_datetime, nowdate, set_request
 from frappe.website.path_resolver import resolve_path, resolve_redirect
 from hrms.hr.doctype.shift_type.shift_type import process_auto_attendance_for_all_shifts
 
@@ -448,6 +448,19 @@ class TestStaffPunch(IntegrationTestCase):
 		mine = self.punch(self.boss, time="2026-01-05 07:25:00")
 		stored_time = get_datetime(frappe.db.get_value("Employee Checkin", mine.name, "time"))
 		self.assertLess(abs((stored_time - now_datetime()).total_seconds()), 120)
+
+	def test_my_own_punch_ends_with_my_last_working_day_and_hr_still_enters_a_missed_one(self):
+		open_ingress(self)
+		self.agree(self.staff)
+		frappe.db.set_value("Employee", self.me, "relieving_date", add_days(nowdate(), -1))
+		with self.assertRaisesRegex(frappe.PermissionError, "ngày làm việc cuối"):
+			self.punch(self.me)
+		frappe.set_user(self.hr)
+		self.punch(self.me)
+		frappe.db.delete("Employee Checkin", {"employee": self.me})  # two punches of one moment are refused
+		frappe.set_user(self.staff)
+		frappe.db.set_value("Employee", self.me, "relieving_date", nowdate())
+		self.punch(self.me)
 
 	def test_a_user_id_nobody_confirmed_neither_agrees_nor_punches(self):
 		"""The consent and the own-punch rule read the confirmed binding: a hand-set `user_id` is not an identity."""
