@@ -356,7 +356,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         </Field>
       ) : null}
 
-      <PreviewLine params={preview} />
+      <PreviewLine params={preview} excused={atOneTime && usesAnnualLeave ? kind?.name : undefined} />
 
       {chain.length ? (
         <Panel label="Người duyệt">
@@ -433,8 +433,9 @@ function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; ro
   )
 }
 
-/** "Tính 1 công, trừ 1 ngày phép năm": what the server says the request would count if it were approved. */
-function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
+/** "Tính 1 công, trừ 1 ngày phép năm": what the server says the request would count if it were approved. A late arrival
+ *  or an early leave with annual leave (`excused`) adds no workday of its own, it keeps the one of its session. */
+function PreviewLine({ params, excused }: { params: Record<string, unknown> | null; excused?: string }) {
   const query = useRequestPreview(params)
   const data = query.data
   if (!params || query.loading || !data?.employee || data.cong === undefined) return null
@@ -443,7 +444,9 @@ function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
   const text =
     cong === 0 && leaveDays === 0
       ? 'Đơn này không cộng công và không trừ phép.'
-      : `Đơn này cộng ${formatNumber(cong)} công${leaveDays > 0 ? `, trừ ${formatNumber(leaveDays)} ngày ${(data.leave_type ?? 'phép năm').toLowerCase()}` : ''}.`
+      : cong === 0 && excused && !data.outside_days
+        ? `Lần ${excused.toLowerCase()} này không bị trừ công, trừ ${formatNumber(leaveDays)} ngày phép năm.`
+        : `Đơn này cộng ${formatNumber(cong)} công${leaveDays > 0 ? `, trừ ${formatNumber(leaveDays)} ngày ${(data.leave_type ?? 'phép năm').toLowerCase()}` : ''}.`
   const outside = data.outside_days ? ` ${formatNumber(data.outside_days)} ngày trước ngày vào làm hoặc sau ngày nghỉ việc không cộng công.` : ''
   return (
     <Box tone="info" role="status" aria-label="Xem trước">

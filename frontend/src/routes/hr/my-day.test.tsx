@@ -238,6 +238,12 @@ describe('the request form opened from a day', () => {
     expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ request_type: 'Đi trễ', start_at: '2027-01-05 00:00:00', session: 'Chiều', uses_annual_leave: 1 }))
   })
 
+  it('says that a late arrival with annual leave keeps the workday, not that it adds none', () => {
+    vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview>({ employee: true, cong: 0, leave_days: 0.25, leave_type: 'Phép năm' }))
+    form({ type: 'Đi trễ', day: '2027-01-05', session: 'Chiều', annual: '1' })
+    expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Lần đi trễ này không bị trừ công, trừ 0,25 ngày phép năm.')
+  })
+
   it('fills in a leave, and an explanation of the whole day', () => {
     form({ type: 'Nghỉ phép nửa ngày (0.5 ngày)', day: '2027-01-05', session: 'Chiều', annual: '1' })
     expect([value('Ngày nghỉ'), value('Buổi')]).toEqual(['2027-01-05', 'Chiều'])
