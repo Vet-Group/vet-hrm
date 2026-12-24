@@ -331,6 +331,14 @@ describe('the request form', () => {
     expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này cộng 0,5 công, trừ 0,5 ngày phép năm.')
   })
 
+  it('says that a request lies outside the employment dates instead of a bare 0', () => {
+    vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview>({ employee: true, cong: 0, leave_days: 0, leave_type: 'Phép năm', outside_employment: true }))
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Nghỉ phép nửa ngày')
+    fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
+    expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này trước ngày vào làm hoặc sau ngày nghỉ việc nên không cộng công và không trừ phép.')
+  })
+
   it('lists items and quantities of designer overtime for one day, with no time and no price', async () => {
     run.mockResolvedValue({ name: 'VHR-00010' })
     page(<HrRequestForm />, '/', '/')

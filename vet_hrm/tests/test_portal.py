@@ -12,6 +12,7 @@ from frappe.utils import get_datetime, now_datetime
 from vet_hrm import checkin, portal
 from vet_hrm.attendance import engine, workday
 from vet_hrm.patches import checkin_setup
+from vet_hrm.requests import rules
 from vet_hrm.tests.test_checkin import (
 	FAR,
 	NEAR,
@@ -21,6 +22,7 @@ from vet_hrm.tests.test_checkin import (
 	make_user,
 	open_ingress,
 )
+from vet_hrm.tests.test_requests import REQUESTER, RequestsCase
 
 
 class TestPortalPunch(IntegrationTestCase):
@@ -199,3 +201,24 @@ class TestPortalPunch(IntegrationTestCase):
 		self.agree(self.stranger)
 		portal.my_punch(*NEAR)
 		self.assertEqual(self.count(self.other), 1)
+
+
+class TestRequestPreview(RequestsCase):
+	def test_the_preview_counts_only_the_days_inside_the_employment_dates(self):
+		frappe.set_user(REQUESTER)
+
+		def preview(kind: str) -> tuple:
+			answer = portal.my_request_preview(
+				kind, "2027-01-04 00:00:00", "2027-01-06 23:59:59", rules.FULL_DAY
+			)
+			return answer["cong"], answer["leave_days"], answer.get("outside_employment")
+
+		# Monday to Wednesday: whole inside, then the last day of employment is the Tuesday, then all of it after.
+		for relieved, days, outside in ((None, 3, False), ("2027-01-05", 2, False), ("2027-01-03", 0, True)):
+			frappe.db.set_value("Employee", self.requester, "relieving_date", relieved)
+			self.assertEqual(preview(rules.SHORT_LEAVE), (days, days, outside))
+			self.assertEqual(preview("Giải trình công"), (days, 0, outside))
+		frappe.db.set_value(
+			"Employee", self.requester, {"relieving_date": None, "date_of_joining": "2027-01-05"}
+		)
+		self.assertEqual(preview(rules.SHORT_LEAVE), (2, 2, False))
