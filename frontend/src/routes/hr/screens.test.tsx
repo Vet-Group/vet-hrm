@@ -174,6 +174,25 @@ describe('the overview, upcoming dates', () => {
     expect(items('Đã qua ngày nghỉ việc, hồ sơ vẫn đang làm')).toEqual(['Le Van C · Kho - VET18/12/2026 · quá 1 ngày'])
   })
 
+  it('says that a fixed-term contract lacks its end date', () => {
+    const noEnd = { ...due('Nguyen Van A', '', 0), date: null, days: null }
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, contract: [noEnd] }))
+    page(<HrOverview />)
+    const list = within(screen.getByRole('region', { name: 'Hạn sắp tới' })).getByRole('list', { name: 'Hết hợp đồng' })
+    expect(within(list).getByRole('listitem').textContent).toBe('Nguyen Van A · Kho - VETthiếu ngày kết thúc')
+  })
+
+  it('says that the person may not see the contracts, and not that nothing is due', () => {
+    for (const others of [{}, { left_active: [due('Le Van C', '2026-12-18', -1)] }]) {
+      vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, ...others, contract: null }))
+      page(<HrOverview />)
+      const panel = within(screen.getByRole('region', { name: 'Hạn sắp tới' }))
+      expect(panel.getByText('Hết hợp đồng: bạn không có quyền xem hợp đồng.')).toBeTruthy()
+      expect(panel.queryByText('Không có hạn nào trong 45 ngày tới.')).toBeNull()
+      cleanup()
+    }
+  })
+
   it('names the year that has no holiday list yet and opens the assignments', () => {
     vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, holiday_year: 2027 }))
     page(<HrOverview />)

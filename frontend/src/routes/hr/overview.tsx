@@ -131,8 +131,12 @@ const UPCOMING_GROUPS: { key: Exclude<keyof Upcoming, 'holiday_year'>; title: st
 
 /** The year without a holiday list and the groups of "Hạn sắp tới" that have rows, or one line when there is none. */
 function UpcomingGroups({ data }: { data: Upcoming }) {
-  const groups = UPCOMING_GROUPS.filter(({ key }) => data[key].length)
-  if (!groups.length && !data.holiday_year) return <Empty>Không có hạn nào trong 45 ngày tới.</Empty>
+  const groups = UPCOMING_GROUPS.flatMap((group) => {
+    const rows = data[group.key]
+    return rows?.length ? [{ ...group, rows }] : []
+  })
+  const unread = data.contract ? null : <Empty>Hết hợp đồng: bạn không có quyền xem hợp đồng.</Empty>
+  if (!groups.length && !data.holiday_year) return unread ?? <Empty>Không có hạn nào trong 45 ngày tới.</Empty>
   return (
     <>
       {data.holiday_year ? (
@@ -147,22 +151,23 @@ function UpcomingGroups({ data }: { data: Upcoming }) {
           </ul>
         </>
       ) : null}
-      {groups.map(({ key, title, note, past }) => (
+      {groups.map(({ key, title, note, past, rows }) => (
         <div key={key}>
           <GroupTitle>{title}</GroupTitle>
           <ul aria-label={title} className="m-0 flex list-none flex-col p-0 text-[13.5px]">
-            {data[key].map((row) => (
-              <UpcomingItem key={row.name} row={row} note={row.days > 0 ? note : undefined} past={past} />
+            {rows.map((row) => (
+              <UpcomingItem key={row.name} row={row} note={row.days && row.days > 0 ? note : undefined} past={past} />
             ))}
           </ul>
         </div>
       ))}
+      {unread}
     </>
   )
 }
 
 function UpcomingItem({ row, note, past }: { row: UpcomingRow; note?: string; past?: string }) {
-  const when = [formatDate(row.date), note, daysLabel(row.days, past)].filter(Boolean).join(' · ')
+  const when = row.date === null || row.days === null ? 'thiếu ngày kết thúc' : [formatDate(row.date), note, daysLabel(row.days, past)].filter(Boolean).join(' · ')
   return (
     <li className="flex flex-wrap justify-between gap-x-3 border-t border-divider px-4 py-2">
       <span>

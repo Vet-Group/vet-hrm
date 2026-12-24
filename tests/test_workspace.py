@@ -502,11 +502,23 @@ def test_a_contract_signed_ahead_is_the_successor_and_an_older_one_hides_nothing
 	assert _contract_ends(workspace, _contract("a", -800, 40), _contract("a", -400, 20)) == [("a", 20)]
 
 
+def test_a_fixed_term_contract_without_an_end_date_is_listed_after_the_dated_ones(workspace):
+	contracts = [
+		_contract("no end", -400, None),
+		_contract("dated", -400, 20),
+		_contract("open", -400, None, "Không thời hạn"),
+		_contract("renewed", -400, None),
+		_contract("renewed", -10, 300),
+	]
+	assert _contract_ends(workspace, *contracts) == [("dated", 20), ("no end", None)]
+	assert workspace.upcoming()["contract"][1]["date"] is None
+
+
 def test_who_may_not_read_contracts_gets_none_and_no_error(workspace):
 	workspace.frappe.contracts = [_contract("a", -400, 20)]
 	workspace.frappe.readable = False
 	workspace.frappe.rows = []
-	assert workspace.upcoming()["contract"] == []
+	assert workspace.upcoming()["contract"] is None
 	assert "VET Employment Contract" not in {doctype for doctype, _ in workspace.frappe.calls}
 
 
@@ -555,6 +567,14 @@ def test_from_december_the_next_year_without_a_holiday_list_is_named(workspace, 
 	workspace.frappe.utils.now_datetime = lambda: datetime(today.year, today.month, today.day, 9)
 	workspace.frappe.rows = lambda kwargs: [{"company": "VET"}] if kwargs["fields"] == ["company"] else []
 	assert workspace.upcoming()["holiday_year"] == year
+
+
+def test_a_gap_in_the_last_days_of_this_year_does_not_hide_the_next_year(workspace):
+	workspace.frappe.list_ends["VET"] = date(2026, 12, 30)
+	workspace.frappe.rows = lambda kwargs: [{"company": "VET"}] if kwargs["fields"] == ["company"] else []
+	for month, year in ((12, 2027), (11, 2026)):
+		workspace.frappe.utils.now_datetime = lambda month=month: datetime(2026, month, 1, 9)
+		assert workspace.upcoming()["holiday_year"] == year
 
 
 def test_the_joiners_are_this_month_and_the_next_fourteen_days(workspace):

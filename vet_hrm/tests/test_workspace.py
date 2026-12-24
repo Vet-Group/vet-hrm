@@ -59,12 +59,16 @@ class TestUpcoming(RequestsCase):
 		frappe.db.set_value("Employee", self.other, "status", "Left")
 		self.assertEqual(self.days("contract"), {self.requester: 20})
 
+	def test_a_fixed_term_contract_can_be_saved_without_an_end_date_and_is_listed(self):
+		self.contract(self.requester, -345, None)
+		self.assertEqual(self.days("contract"), {self.requester: None})
+
 	def test_the_board_which_may_not_read_contracts_gets_none_and_no_error(self):
 		self.contract(self.requester, -345, 20)
 		self.assertFalse(frappe.has_permission("VET Employment Contract", "read", user=BOARD))
 		frappe.set_user(BOARD)
 		try:
-			self.assertEqual(workspace._contract_ends(getdate()), [])
+			self.assertIsNone(workspace._contract_ends(getdate()))
 		finally:
 			frappe.set_user("Administrator")
 

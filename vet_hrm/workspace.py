@@ -57,7 +57,8 @@ PROBATION_FIELDS = (*UPCOMING_BASE, "scheduled_confirmation_date")
 LEFT_FIELDS = (*UPCOMING_BASE, "relieving_date")
 CONTRACT_FIELDS = ("employee", "contract_type", "document_kind", "start_date", "end_date")
 # Options of VET Employment Contract: what never ends, and the papers that change a contract and are none themselves.
-OPEN_ENDED, ADDENDUM, DECISION = "Không thời hạn", "Phụ lục hợp đồng", "Quyết định"
+FIXED_TERM, OPEN_ENDED = "Có thời hạn", "Không thời hạn"
+ADDENDUM, DECISION = "Phụ lục hợp đồng", "Quyết định"
 CONTRACT_CHANGES = ("Thay đổi chức vụ", "Thay đổi mức đóng BHXH")
 JOINER_FIELDS = (*UPCOMING_BASE, "date_of_joining")
 # A pending request that has waited longer than this is flagged (owner, 2026-12-19).
@@ -292,19 +293,25 @@ def _is_contract(row: dict) -> bool:
 	return bool(row["contract_type"]) or row["document_kind"] != DECISION
 
 
-def _contract_ends(today) -> list[dict]:
-	"""Active employees whose newest contract by start date ends in the next days or ended in the last ones, soonest first;
-	none for who may not read contracts."""
+def _contract_ends(today) -> list[dict] | None:
+	"""Active employees whose newest contract by start date ends in the next days or ended in the last ones, soonest first,
+	then those whose newest one is fixed-term without an end date (`date` and `days` None: the DocType allows it, and an
+	import can leave it out). None for who may not read contracts."""
 	if not frappe.has_permission(CONTRACT, "read"):
-		return []
+		return None
 	newest: dict[str, tuple] = {}
 	for row in frappe.get_list(CONTRACT, fields=list(CONTRACT_FIELDS), limit_page_length=0):
 		if _is_contract(row):
 			end = None if row["contract_type"] == OPEN_ENDED else row["end_date"]
-			dates = (row["start_date"], end or date.max)
+			no_end = row["contract_type"] == FIXED_TERM and not end
+			dates = (row["start_date"], end or date.max, no_end)
 			newest[row["employee"]] = max(dates, newest.get(row["employee"], dates))
 	first, last = today - timedelta(days=CONTRACT_ENDED_DAYS), today + timedelta(days=CONTRACT_DAYS)
-	ends = {employee: end for employee, (_start, end) in newest.items() if first <= end <= last}
+	ends = {
+		employee: None if no_end else end
+		for employee, (_start, end, no_end) in newest.items()
+		if no_end or first <= end <= last
+	}
 	if not ends:
 		return []
 	rows = frappe.get_list(
@@ -314,14 +321,14 @@ def _contract_ends(today) -> list[dict]:
 		limit_page_length=0,
 	)
 	for row in rows:
-		row["date"] = ends[row["name"]]
-		row["days"] = (row["date"] - today).days
-	return sorted(rows, key=lambda row: (row["date"], row["name"]))[:UPCOMING_LIMIT]
+		end = row["date"] = ends[row["name"]]
+		row["days"] = (end - today).days if end else None
+	return sorted(rows, key=lambda row: (row["date"] or date.max, row["name"]))[:UPCOMING_LIMIT]
 
 
 def _holiday_year(today) -> int | None:
-	"""The year to make a Holiday List for: this one, or from 1 December the next, when the list in force for a company
-	with active staff ends before the year does."""
+	"""The year to make a Holiday List for, when the list in force for a company with active staff ends before the year does:
+	from 1 December the next one first (a gap in the last days of this year must not hide it), then this one."""
 	from vet_hrm.attendance import workday
 
 	rows = frappe.get_list(
@@ -332,7 +339,7 @@ def _holiday_year(today) -> int | None:
 		limit_page_length=UPCOMING_LIMIT,
 	)
 	companies = {row["company"]: None for row in rows}
-	for year in (today.year, today.year + 1) if today.month == 12 else (today.year,):
+	for year in (today.year + 1, today.year) if today.month == 12 else (today.year,):
 		if workday.holiday_gaps(companies, max(today, date(year, 1, 1)), date(year, 12, 31)):
 			return year
 	return None
