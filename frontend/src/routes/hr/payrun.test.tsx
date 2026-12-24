@@ -237,6 +237,15 @@ describe('Thuế và bảo hiểm luật định', () => {
     expect(screen.queryByRole('table', { name: 'Giai đoạn chạy lương' })).toBeNull()
   })
 
+  it('lists the rows on a phone, each with its value, dates and legal source', () => {
+    phone(true)
+    vi.mocked(payrun.useStatutoryRules).mockReturnValue(answer(rules))
+    page(<HrPayrollRules />)
+    expect(screen.queryByRole('table')).toBeNull()
+    const row = within(screen.getByRole('list', { name: 'Thuế thu nhập cá nhân' })).getByRole('listitem')
+    for (const text of ['5%', /10\.000\.000/, /01\/07\/2026 – nay/, 'Law A']) expect(within(row).getByText(text)).toBeTruthy()
+  })
+
   it('shows an unknown amount as unverified, not as zero', () => {
     vi.mocked(payrun.useStatutoryRules).mockReturnValue(answer([{ area: 'pit' as const, code: 'lunch_exempt', value: null, unit: 'vnd' as const, region: null, from: '2026-01-01', through: '2026-06-30', source: 'Law A' }]))
     page(<HrPayrollRules />)

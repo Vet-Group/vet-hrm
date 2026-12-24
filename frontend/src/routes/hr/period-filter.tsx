@@ -41,7 +41,7 @@ export function PeriodFilter({
     <div className="grid max-w-[420px] grid-cols-2 gap-3">
       <Field label="Năm">
         <Select value={year ?? ''} onChange={(event) => onChange(event.target.value, event.target.value ? (month?.slice(5) ?? '') : '')}>
-          {allYears ? <option value="">Tất cả các năm</option> : null}
+          {allYears ? <option value="">Tất cả</option> : null}
           {listed.map((value) => (
             <option key={value} value={value}>
               {value}
