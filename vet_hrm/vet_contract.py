@@ -216,7 +216,15 @@ RESTRICTED_HISTORY = {
 	"Leave Encashment": ("encashment_amount", "paid_amount"),
 	"Employee Incentive": ("incentive_amount",),
 	"Retention Bonus": ("bonus_amount",),
-	"Employee Promotion": ("current_ctc", "revised_ctc"),
+	# Some of these come with a later hrms (`access_fields.ADDED_BY_HRMS`); a name no Version holds costs nothing.
+	"Employee Promotion": (
+		"employee_email",
+		"current_ctc",
+		"revised_ctc",
+		"current_base",
+		"revised_base",
+		"ctc_breakup",
+	),
 	"Job Offer": ("base", "variable", "ctc", "gross"),
 	"Job Offer Component": ("per_cycle", "yearly"),
 	"Full and Final Statement": (
