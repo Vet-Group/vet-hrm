@@ -108,7 +108,8 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 				counts["errors"], e.name, lambda a=allocation, t=target: _set(a, t)
 			):
 				counts["update"].append(e.name)
-		elif target > 0:
+		# Relieved before the year with the status still Active: nothing new, but days already given are corrected above.
+		elif target > 0 and not (relieved and relieved < getdate(start)):
 			row = {
 				"employee": e.name,
 				"from_date": max(getdate(start), official),

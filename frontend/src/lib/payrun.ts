@@ -64,6 +64,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   inputs_entered_outside_the_run: 'Đầu vào nhập ngoài kỳ lương, cần huỷ trước',
   maternity_without_leave: 'Hồ sơ ghi nghỉ thai sản nhưng chưa có đơn, công lễ đang tính 0',
   workday_not_locked: 'Chưa có bảng công đã khoá',
+  withheld: 'Đang giữ lương, không có trong file chuyển khoản',
   no_draft_slips: 'Chưa có phiếu lương nháp',
   slips_not_submitted: 'Phiếu lương chưa chốt',
   no_bank_account: 'Thiếu tài khoản ngân hàng',
@@ -76,6 +77,9 @@ export const PROBLEM_LABEL: Record<string, string> = {
   negative_net_pay: 'Thực lĩnh âm',
   advance_without_slip: 'Ứng lương của người không có phiếu',
   sunday_trip_without_slip: 'Công tác Chủ nhật của người không có phiếu',
+  design_overtime_without_slip: 'Tăng ca thiết kế của người không có phiếu',
+  design_overtime_without_price: 'Tăng ca thiết kế chưa có đơn giá, chưa trả',
+  request_outside_employment: 'Tăng ca hoặc công tác Chủ nhật trước ngày vào làm hoặc sau ngày nghỉ việc, chưa trả',
   joiner_without_day_rows: 'Người mới vào chưa có công từng ngày',
 }
 

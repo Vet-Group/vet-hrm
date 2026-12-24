@@ -153,6 +153,45 @@ class TestLeaveOpening(IntegrationTestCase):
 		self.assertNotIn("recOpenLvSenior", report["lark_rows_not_opened"])
 		self.assertIsNotNone(self.allocation(self.veteran))
 
+	def test_someone_relieved_before_the_year_gets_nothing_while_the_status_is_still_active(self):
+		dump_dir = self.dump()
+		before = self.run_opening(dump_dir)
+		# The veteran keeps no relieving date.
+		for employee, day in (
+			(self.senior, "2026-12-31"),
+			(self.negative, "2026-12-30"),
+			(self.joiner, "2027-01-01"),
+			(self.by_hr, "2027-06-30"),
+		):
+			frappe.db.set_value("Employee", employee, "relieving_date", day)
+
+		preview = self.run_opening(dump_dir)
+		self.assertEqual(preview["seniority_days"], before["seniority_days"] - 1)
+		self.assertAlmostEqual(preview["carry_days"]["total"], before["carry_days"]["total"] - 4.5)
+		self.assertAlmostEqual(preview["negative_carried"]["days"], before["negative_carried"]["days"] - 2)
+
+		report = self.run_opening(dump_dir, apply=True)
+		for employee in (self.senior, self.negative):
+			self.assertIn(employee, report["skipped"]["relieved_before_year"])
+			self.assertNotIn(employee, report["create"])
+			self.assertNotIn(employee, report["negative_carried"]["employees"])
+			self.assertNotIn(employee, leave_ledger.negative_employees(YEAR))
+			self.assertIsNone(self.allocation(employee))
+		for employee in (self.joiner, self.by_hr, self.veteran):
+			self.assertNotIn(employee, report["skipped"]["relieved_before_year"])
+			self.assertIsNotNone(self.allocation(employee))
+		self.assertNotIn("recOpenLvSenior", report["lark_rows_not_opened"])
+
+	def test_an_allocation_a_leaver_already_holds_is_not_touched(self):
+		self.run_opening(self.dump(), apply=True)
+		frappe.db.set_value("Employee", self.senior, "relieving_date", "2026-12-31")
+
+		report = self.run_opening(self.dump(senior_balance=6), apply=True)
+
+		self.assertIn(self.senior, report["skipped"]["relieved_before_year"])
+		self.assertNotIn(self.senior, report["update_carry"])
+		self.assertEqual(flt(self.allocation(self.senior).unused_leaves), 4.5)
+
 	def test_an_apply_needs_the_site_name(self):
 		with self.assertRaises(frappe.ValidationError):
 			leave_opening.run(year=YEAR, dump_dir=self.dump(), apply=1, confirm="another-site")

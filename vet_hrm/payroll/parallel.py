@@ -209,7 +209,7 @@ def run(
 			frappe.db.rollback()
 			# A database error quotes the row it refused: only its class leaves here, raised outside this block so
 			# the original is neither a frame local nor the context of what is raised.
-			failure = error if isinstance(error, VetHrmError) else safe_error(error, DOCTYPE, "parallel run")
+			failure = safe_error(error, DOCTYPE, "parallel run")
 			del error
 		if failure is not None:
 			raise failure from None

@@ -36,6 +36,8 @@ the Base before the opening.
   allocation with the old and new number.
 - Order on 1 January: the last Lark import of the year before first. A carry-forward allocation closes ERP's
   allocation of the year before, and hrms then refuses any later change to it (back-dated allocation).
+- Someone relieved before 1 January gets nothing, even with the status still Active, and is listed under
+  `relieved_before_year`; an allocation they already hold is not touched. Relieved on 1 January or later is as anyone.
 - The result holds counts, Employee ids and Lark record ids, never a name.
 """
 
@@ -84,8 +86,11 @@ def run(
 	employees = frappe.get_all(
 		"Employee",
 		filters={"status": "Active"},
-		fields=["name", "date_of_joining", "company", "custom_no_annual_leave", KEY],
+		fields=["name", "date_of_joining", "relieving_date", "company", "custom_no_annual_leave", KEY],
 	)
+	first_day = getdate(f"{year}-01-01")
+	# The status may still say Active: the relieving date decides, as in the nightly run (`leave_month`).
+	relieved = {e.name for e in employees if e.relieving_date and getdate(e.relieving_date) < first_day}
 	if source == ERP:
 		lark_of = {e.name: e.name for e in employees}  # the plan looks a row up by this id
 		rows_of, orphans = _erp_rows(employees, year - 1), []
@@ -102,11 +107,12 @@ def run(
 				"lark_id": lark_of[e.name],
 			}
 			for e in employees
-			if not e.custom_no_annual_leave
+			if not e.custom_no_annual_leave and e.name not in relieved
 		],
 		rows_of,
 		add_back,
 	)
+	add_back = {e: days for e, days in add_back.items() if e not in relieved}
 	company_of = {e.name: e.company for e in employees}
 	known = set(lark_of.values())
 
@@ -114,8 +120,10 @@ def run(
 	expired = _expired_carry(list(ours.values()))
 	until = L.carry_until(year)
 	skipped = {reason: list(ids) for reason, ids in plan["skipped"].items()}
-	if exempt := [e.name for e in employees if e.custom_no_annual_leave]:
+	if exempt := [e.name for e in employees if e.custom_no_annual_leave and e.name not in relieved]:
 		skipped["no_annual_leave"] = exempt
+	if relieved:
+		skipped["relieved_before_year"] = list(relieved)
 	create, update, unchanged = [], [], []
 	for row in plan["open"]:
 		employee = row["employee"]

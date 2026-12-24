@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, ErrorNotice, Notice, useMutation, type UiError } from '@vet/ui'
 import { clockText, dayText, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
@@ -66,7 +66,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const fence = checkin?.fence
   const [place, setPlace] = useState<Place>({ state: 'reading' })
   const [answer, setAnswer] = useState<PunchAnswer | null>(null)
-  const [error, setError] = useState<UiError | typeof NOT_PUNCHED | null>(null)
+  const [error, setError] = useState<(UiError & { punch?: true }) | typeof NOT_PUNCHED | null>(null)
   const punch = useMutation<{ latitude?: number; longitude?: number }, PunchAnswer>(PORTAL_METHOD.punch)
   const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
@@ -79,7 +79,8 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     setPlace((had) => (had.state !== 'ready' ? (id === reads.current || found.state === 'ready' ? found : had) : id === reads.current && found.state === 'ready' ? found : had))
   const inside = place.state === 'ready' && radius !== undefined && place.distance_m <= radius
   const askAgain = useRef(() => {})
-  useEffect(() => {
+  // Before the paint: a return to the page right after the button lights up must see the new position.
+  useLayoutEffect(() => {
     askAgain.current = () => {
       if (!inside) reload()
     }
@@ -113,6 +114,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
 
   /** The button also asks the server: the person may have joined the office network without leaving the page. */
   const readAgain = () => {
+    setError(null)
     reload()
     return read()
   }
@@ -127,27 +129,36 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     }
   }
 
+  /** The latest press wins: the button may light up again while an earlier press still reads the position. */
+  const presses = useRef(0)
   async function press(now: Date, at: number) {
     if (!checkin || punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy }) !== null) return
+    const id = ++presses.current
     setError(null)
-    let position = {}
-    if (!network) {
-      let spot = place
-      if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
-        spot = await read()
-      }
-      if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) {
-        setError(NOT_PUNCHED)
-        return
-      }
-      position = { latitude: spot.lat, longitude: spot.lng }
-    }
+    setAnswer(null)
     try {
+      let position = {}
+      if (!network) {
+        let spot = place
+        if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
+          spot = await read()
+          if (id !== presses.current) return
+        }
+        if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) {
+          setError(NOT_PUNCHED)
+          return
+        }
+        position = { latitude: spot.lat, longitude: spot.lng }
+      }
       setAnswer(await punch.run(position))
       reload()
     } catch (failure) {
-      setError(failure as UiError)
-      if (network) reload() // the device may have left the office network
+      const refused = failure as UiError
+      setError({ ...refused, punch: true })
+      // The server refused: show the punches it has, and whether the device left the office network. When it is down or
+      // out of reach the reload would fail too and replace the card.
+      const down = refused.kind === 'offline' || refused.status >= 500
+      if (!down && refused.kind !== 'session') reload()
     }
   }
 
@@ -187,12 +198,30 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 {block}
               </p>
             ) : null}
-            {error === NOT_PUNCHED ? <Notice tone="danger" title="Chưa chấm công">{NOT_PUNCHED}</Notice> : error ? <ErrorNotice error={error} /> : null}
+            {error === NOT_PUNCHED ? (
+              <Notice tone="danger" title="Chưa chấm công">{NOT_PUNCHED}</Notice>
+            ) : error?.punch && error.kind !== 'session' ? (
+              <PunchFailure error={error} />
+            ) : error ? (
+              <ErrorNotice error={error} />
+            ) : null}
             {answer ? <Feedback answer={answer} /> : null}
           </section>
         )
       }}
     </ServerClock>
+  )
+}
+
+/** Not the shared notice: that one says nothing was saved, and an earlier press or one whose answer was lost may be. */
+function PunchFailure({ error }: { error: UiError }) {
+  return (
+    <Notice tone="danger" title={error.title}>
+      {error.detail}
+      <span className="mt-1 block" data-http-status={error.status || undefined}>
+        Xem mục Lượt chấm hôm nay, tải lại trang nếu cần. Chưa có lượt vừa bấm thì hãy bấm lại.
+      </span>
+    </Notice>
   )
 }
 

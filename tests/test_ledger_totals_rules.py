@@ -58,7 +58,7 @@ def test_every_mapped_column_is_a_payslip_line_of_its_table():
 		for name in names
 	}
 	assert R.COLUMNS <= pay_fields
-	assert {group for *_, group, _sign in R.LINE_GROUPS} | {R.EMPLOYER_INSURANCE} == set(R.GROUPS)
+	assert {group for *_, group, _sign in R.LINE_GROUPS} | {R.EMPLOYER_INSURANCE} == set(R.GROUPS) - {R.UNION}
 	# The split parts of table 39.5 are never read: the month total is in tables 40 and 41.
 	assert not any(source.startswith(F.PAYSLIP_SOURCE[F.PAY_SPLIT]) for source, _ in R.COLUMNS)
 
@@ -150,7 +150,7 @@ def test_rows_group_by_month_department_and_group_with_the_payslip_count():
 	)
 	assert result["missing"] == []
 	sales = {r["line_group"]: r for r in result["rows"] if r["department"] == DEPARTMENT}
-	assert set(sales) == set(R.GROUPS)
+	assert set(sales) == set(R.GROUPS) - {R.UNION}
 	assert sales[R.GROSS]["rows"] == 2
 	assert sales[R.GROSS]["amount"] == sum(R.amounts(one)[R.GROSS] for one in lines[:2])
 	assert [(r["month"], r["department"]) for r in result["rows"]] == sorted(
@@ -160,7 +160,7 @@ def test_rows_group_by_month_department_and_group_with_the_payslip_count():
 
 def test_the_flags_mark_the_computed_and_the_provisional_group_only():
 	rows = {row["line_group"]: row for row in R.totals([(JULY, DEPARTMENT, slip())])["rows"]}
-	assert set(rows) == set(R.GROUPS)
+	assert set(rows) == set(R.GROUPS) - {R.UNION}
 	assert {group for group, row in rows.items() if row["computed"]} == {R.EMPLOYER_INSURANCE}
 	assert {group for group, row in rows.items() if row["provisional"]} == {R.PIT}
 
@@ -173,13 +173,14 @@ def test_the_answer_holds_no_person_field():
 	)
 
 
-def test_months_are_a_range_of_2026():
+def test_months_are_a_range_of_one_year_from_2026():
 	assert R.months(JUNE) == [JUNE]
 	assert R.months("2026-11", "2026-12") == ["2026-11", "2026-12"]
+	assert R.months("2027-01") == ["2027-01"]
+	assert R.months("2027-01", "2027-03") == ["2027-01", "2027-02", "2027-03"]
 	for month, through in (
 		("2026-12", "2026-11"),
 		("2025-12", None),
-		("2027-01", None),
 		("2026-07", "2027-01"),
 		("2026-13", None),
 		("26-07", None),
@@ -188,3 +189,121 @@ def test_months_are_a_range_of_2026():
 	):
 		with pytest.raises(ValueError):
 			R.months(month, through)
+
+
+def test_the_2026_answer_is_unchanged():
+	lines = {
+		R.TOTAL_PAY: 12_000.5,
+		R.BONUS_TOTAL: 1_000,
+		R.BONUS_PERFORMANCE: 500,
+		R.EMPLOYEE_INSURANCE_LINE: 1_050,
+		R.PIT_LINE: 100,
+		R.ADVANCE_LINE: 2_000,
+		R.CLAWBACK_LINE: 30,
+		R.NET_LINE: 8_821,
+	}
+	insured = lines | {R.INSURANCE_SALARY: 10_000}
+
+	def row(department, group, amount):
+		return {
+			"month": JULY,
+			"department": department,
+			"line_group": group,
+			"amount": amount,
+			"rows": 1,
+			"computed": group == "employer_insurance",
+			"provisional": group == "pit_base",
+		}
+
+	paid = [("gross_salary", 10_501), ("bonus", 1_500), ("employee_insurance", 1_050)]
+	rest = [("pit_base", 100), ("advance_deduction", 2_000), ("other_deduction", 30), ("net_pay", 8_821)]
+	assert R.totals([(JULY, DEPARTMENT, insured), (JULY, "", lines)]) == {
+		"rows": [row("", *found) for found in paid + rest]
+		+ [row(DEPARTMENT, *found) for found in [*paid, ("employer_insurance", 2_150), *rest]],
+		"missing": [{"month": JULY, "department": "", "employees": 1}],
+	}
+
+
+def salary_slip() -> tuple[list[tuple[str, int]], int]:
+	"""The lines of one made-up Salary Slip with an amount on every component, and its net pay."""
+	lines = [(abbr, fake.amount(RNG)) for abbr in [*R.SLIP_GROUP_OF, *R.SLIP_MEMO]]
+	found = {abbr: amount for abbr, amount in lines}
+	earned = sum(found[abbr] for abbr in (*R.SLIP_GROUPS[R.GROSS], *R.SLIP_GROUPS[R.BONUS]))
+	taken = ("BHXH", "BHYT", "BHTN", "TNCN", "TNCN10", "TU", "TUT", "TT")
+	return lines, earned - sum(found[abbr] for abbr in taken)
+
+
+def test_the_lines_of_a_salary_slip_add_up_by_group_with_the_memo_line_left_out():
+	lines, net = salary_slip()
+	found = {abbr: amount for abbr, amount in lines}
+	amounts = R.slip_amounts(lines, float(net))
+	assert amounts == {R.NET: net} | {
+		group: sum(found[abbr] for abbr in abbrs) for group, abbrs in R.SLIP_GROUPS.items()
+	}
+	assert all(type(amount) is int for amount in amounts.values())
+	assert [R.SLIP_GROUP_OF[abbr] for abbr in ("CTCN", "HPPS", "TCTK")] == [R.BONUS, R.GROSS, R.GROSS]
+	assert R.SLIP_GROUPS[R.UNION] == ("KPCD_DN",)
+	assert "KPCD_DN" not in R.SLIP_GROUPS[R.EMPLOYER_INSURANCE]
+	# A component of no group without an amount changes nothing.
+	assert R.slip_amounts([*lines, ("NEW", 0)], net) == amounts
+
+
+@pytest.mark.parametrize(
+	("extra", "net_gap", "refusal"),
+	[
+		([("NEW", 1000)], 0, ("unmapped", "NEW")),
+		([("THK", 0.5)], 0, ("fraction", "THK")),
+		([], 0.5, ("fraction", R.NET)),
+		([], 1, ("unbalanced", "")),
+		# An employer cost that hrms took from the net pay (its memo flag lost) does not balance either.
+		([], -1000, ("unbalanced", "")),
+	],
+)
+def test_a_salary_slip_the_books_would_get_wrong_is_refused(extra, net_gap, refusal):
+	lines, net = salary_slip()
+	with pytest.raises(ValueError) as error:
+		R.slip_amounts([*lines, *extra], net + net_gap)
+	assert error.value.args == refusal
+
+
+def test_salary_slip_totals_count_a_missing_employer_insurance_and_nothing_is_provisional():
+	lines, net = salary_slip()
+	full = R.slip_amounts(lines, net)
+	bare = {group: amount for group, amount in full.items() if group != R.EMPLOYER_INSURANCE}
+	other = [(abbr, amount) for abbr, amount in lines if abbr not in R.SLIP_GROUPS[R.EMPLOYER_INSURANCE]]
+	result = R.slip_totals([("2027-01", DEPARTMENT, full, lines), ("2027-01", DEPARTMENT, bare, other)])
+	found, times = dict(lines), {R.EMPLOYEE_INSURANCE: 2, R.EMPLOYER_INSURANCE: 1}
+	assert {row["line_group"]: row["components"] for row in result["rows"] if "components" in row} == {
+		group: {abbr: found[abbr] * count for abbr in R.SLIP_GROUPS[group]} for group, count in times.items()
+	}
+	assert all(
+		sum(row["components"].values()) == row["amount"] for row in result["rows"] if "components" in row
+	)
+	rows = by_group(result, "2027-01")
+	assert tuple(rows) == R.GROUPS
+	assert (rows[R.GROSS]["amount"], rows[R.GROSS]["rows"]) == (2 * full[R.GROSS], 2)
+	assert (rows[R.EMPLOYER_INSURANCE]["rows"], rows[R.UNION]["rows"]) == (1, 2)
+	assert {group for group, row in rows.items() if row["computed"]} == {R.EMPLOYER_INSURANCE, R.UNION}
+	assert not any(row["provisional"] for row in rows.values())
+	assert result["missing"] == [{"month": "2027-01", "department": DEPARTMENT, "employees": 1}]
+
+
+def test_the_insurance_by_fund_stays_with_its_month_and_department():
+	keys = [
+		(month, department)
+		for month in ("2027-01", "2027-02")
+		for department in (DEPARTMENT, "Design - TEST")
+	]
+	slips = {key: salary_slip() for key in keys}
+	result = R.slip_totals([(*key, R.slip_amounts(lines, net), lines) for key, (lines, net) in slips.items()])
+	split = {
+		(row["month"], row["department"], row["line_group"]): row["components"]
+		for row in result["rows"]
+		if "components" in row
+	}
+	assert split == {
+		(*key, group): {abbr: dict(lines)[abbr] for abbr in R.SLIP_GROUPS[group]}
+		for key, (lines, _net) in slips.items()
+		for group in (R.EMPLOYEE_INSURANCE, R.EMPLOYER_INSURANCE)
+	}
+	assert len({tuple(funds.values()) for funds in split.values()}) == len(split)  # the made-up slips differ

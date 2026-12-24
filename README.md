@@ -246,6 +246,8 @@ plan; the requirements above are not. Automatic mid-month splitting is below.
   in the Base: the `CTCN` earning is the base of the salary row in force on the trip's start day over the month's
   standard days, times the credit, summed over the trips starting in the month and rounded once (taxable, outside the
   insurance). A trip of someone with no slip is listed (`sunday_trip_without_slip`). Not made in the 2026 parallel run.
+  Overtime, designer overtime and Sunday trips dated before the joining day or after the relieving day are listed
+  (`request_outside_employment`) and not paid until HR corrects the date or the request and runs the step again.
 - Designer overtime requests are filed and decided in the portal or the Desk: the requester picks items (names only)
   and whole quantities for one day; the screens never show or receive a unit price. Every employee may file one.
 - HR forces the insurance on or off per employee per month on the payroll month (`insurance_overrides`: mode, reason
@@ -439,13 +441,19 @@ the staff; the slips are a trial computation to reconcile in 2027. `vet_hrm/payr
 - Not sourced: the cash lunch exemption cap of January to June 2026 (`vn_pit.RULES`, `None`): no lunch is exempt in
   those months.
 
-### Monthly payroll totals for the ledger (2026)
+### Monthly payroll totals for the ledger
 
-`vet_hrm.payroll.ledger_totals.monthly_totals(month, through=None)` (GET, `YYYY-MM` of 2026, `through` inclusive) adds up
-the closed Lark months (`VET Lark Payslip`) per month, department and line group for vet-accounting, which books one
-aggregate payroll journal per month. Rows: `month, department, line_group, amount` (whole VND), `rows` (payslips that
-count), `computed`, `provisional`; beside them `missing`. No name, no id, no per-person amount; a department with one
-payslip is that person's figure, so the caller decides what to book for it.
+`vet_hrm.payroll.ledger_totals.monthly_totals(month, through=None)` (GET, `YYYY-MM` from 2026 on, `through` inclusive and
+in the same year) adds up the payslips per month, department and line group for vet-accounting, which books one aggregate
+payroll journal per month. Rows: `month, department, line_group, amount` (whole VND), `rows` (payslips that count),
+`computed`, `provisional`; beside them `missing`. No name, no id, no per-person amount; a department with one payslip is
+that person's figure, so the caller decides what to book for it. The pay of 2026 is already in the books through the Lark
+expense lines: book only months from 2027 on.
+
+- Only `VET Payroll Ledger` and `VET Payroll Reader` (and the Administrator) read it, not System Manager, checked before
+  any pay is read; each answer writes one Access Log row.
+
+A month of 2026, from the closed Lark months (`VET Lark Payslip`):
 
 - Groups: `gross_salary` (total pay of table 41, the Base's frozen "Paste" copy when written, else the live line, less
   the bonuses), `bonus`, `employee_insurance` (the Base's total line),
@@ -456,8 +464,21 @@ payslip is that person's figure, so the caller decides what to book for it.
 - A payslip with employee insurance but no insurance salary gets no employer insurance and is counted in `missing`. The
   employer insurance is capped at the funds' caps and rounded per fund, unlike the Base's own lines; a payslip without
   the total pay line, or a net pay the Base set by hand, is not flagged: the caller balances its journal.
-- Only `VET Payroll Ledger` and `VET Payroll Reader` (and the Administrator) read it, not System Manager, checked before
-  any pay is read; each call writes one Access Log row. The department is the employee's current one.
+- The department is the employee's current one.
+
+A month from 2027 on, from the submitted Salary Slips of the payroll month:
+
+- Refused, with no partial answer: a draft slip of the month remains, there is no submitted slip, a person's slip was
+  cancelled and has no replacement (amend it, or delete it when the person gets no pay), the payroll month is not `Confirmed`, `Paid` or `Closed`, a slip the payroll steps did not make lies in the month, a slip is not in VND, a
+  component with an amount has no group, an amount is not whole dong, or a slip does not add up: `gross_salary + bonus -
+  employee_insurance - pit_base - advance_deduction - other_deduction = net_pay`. No message names a slip.
+- The groups are `SLIP_GROUPS` of `payroll/ledger_totals_rules.py`, by the abbreviations of the salary components; the
+  taxable income (`TNTT`) is a memo line and is left out. `employer_insurance` and `union_levy` (`computed`) are the
+  employer's own costs, outside that sum; `union_levy` has no rows before 2027. `pit_base` is the tax withheld on the
+  slip, not `provisional`. The two insurance rows also have `components`, their amount by fund (`BHXH`, `BHYT`, `BHTN`;
+  `BHXH_DN`, `BHTNLD_DN`, `BHYT_DN`, `BHTN_DN`); no other group is split.
+- The department is the one stored on the slip, so a later transfer does not move a booked month.
+- A change after the journal was posted is not flagged: compare the totals with the posted journal before correcting.
 
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User
@@ -685,8 +706,9 @@ field (`employee_confirmed_on`, `custom_vn_confirmed_on`) and nothing else is fr
 submits the slips. HR's edit of a confirmed workday month that changes its total needs a new reason and voids the
 confirmation; a recompute that changes the total voids it too. `my_file_complaint` files an hrms Employee Grievance
 (types "Chấm công" and "Phiếu lương", made on first use) that names the record, only before confirming and once per
-record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). `payroll.run.confirm` answers the employees who have not confirmed, and the
-bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides).
+record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). No slip of a payroll month is submitted with other amounts than its draft, or with an Additional Salary cancelled since, confirmed or not. `payroll.run.confirm` answers the employees who have not confirmed, and the
+bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides). An employee with a submitted, unreleased
+Salary Withholding that touches the month has no transfer row; the sheet "Đang giữ lương" and the report of `mark_paid` name them.
 
 ## Leave year opening
 
@@ -697,6 +719,8 @@ set) as its hrms carry-forward, which expires after 31 March, plus the seniority
 accrual is not part of it. A dry-run only reads; `apply=1, confirm="<site>"` on or after 1 January, with a dump at most
 48 hours old, sets the Leave Type's carry-forward expiry, creates the Leave Period per company when missing and the
 allocations. A rerun creates nothing and sets the carried days again where the Base balance changed (before 31 March).
+Someone relieved before 1 January gets nothing even with the status still Active (`relieved_before_year`); an
+allocation they already hold is not touched.
 With `"source": "erp"` the carried days are ERP's own closing balance of the year before (the hrms balance on 31/12, so
 the Leave Applications of the year count) and no dump is needed; the default `"source": "lark"` keeps the Base's.
 `bench --site <site> execute vet_hrm.leave_opening.compare --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` only reads

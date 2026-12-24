@@ -6,12 +6,14 @@ Overtime and advance records are stubbed with made-up lists; their own tests cov
 import io
 import json
 import random
+from collections import defaultdict
 from datetime import date
 from unittest.mock import patch
 
 import frappe
 from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, add_months
 from hrms.payroll.doctype.payroll_entry.payroll_entry import submit_salary_slips_for_employees
 from openpyxl import load_workbook
 
@@ -32,6 +34,7 @@ from vet_hrm.payroll import (
 	sheet,
 	split,
 )
+from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.payroll import month as rules
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
@@ -602,6 +605,37 @@ class TestPayrollRun(IntegrationTestCase):
 		)
 		self.assertEqual(self._rows(self.official)[SUNDAY_TRIP], expected)
 
+	def test_requests_dated_outside_the_employment_dates_are_listed_and_not_paid(self):
+		self._design_item("VET HRM Run Test Item C", fake.amount(self.rng))
+		employee = self.official.employee
+		asked = [("NT", [("VET HRM Run Test Item C", 2)])]
+		month_days = calendar.standard_days(MONTH)
+		first, last = date(2027, 1, 7), date(2027, 1, 17)  # a Sunday, for the trip on the last day
+		self.entries[employee] = [
+			(day, 60, 0, "NT") for day in (add_days(first, -1), first, last, add_days(last, 1))
+		]
+		trips = [{"employee": employee, "day": day, "cong": 1} for day in (last, add_days(last, 7))]
+		self.design = [
+			{"employee": employee, "day": day, "day_type": "NT", "items": asked[0][1]}
+			for day in (last, add_days(last, 1))
+		]
+		frappe.db.set_value("Employee", employee, {"date_of_joining": first, "relieving_date": last})
+		frappe.clear_document_cache("Employee", employee)
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.INPUTS)
+		rows = self._rows(self.official)
+		hourly = overtime.hourly_wage(self.official.base, month_days)
+		self.assertEqual(rows[TC], overtime.half_up(2 * overtime.entry_pay(60, 0, "NT", hourly)))
+		self.assertEqual(
+			rows[SUNDAY_TRIP],
+			overtime.sunday_trip_pay([(last, 1)], lambda day: self.official.base, month_days),
+		)
+		prices = {row.item: row.unit_price for row in frappe.get_all(PRICE, fields=["item", "unit_price"])}
+		self.assertEqual(rows[DESIGN], design_overtime.month_pay(asked, prices))
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"]["request_outside_employment"], [employee])
+
 	def test_a_sunday_trip_of_someone_without_a_slip_is_a_problem(self):
 		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
 		self._month()
@@ -694,6 +728,82 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(report["problems"], {"design_overtime_without_price": [self.official.employee]})
 		self.assertNotIn(DESIGN, self._rows(self.official))
 
+	def test_the_ledger_totals_are_those_of_the_submitted_slips_of_a_confirmed_month(self):
+		def refused(text: str) -> str:
+			with self.assertRaisesRegex(VetHrmError, text) as refusal:
+				ledger_totals.monthly_totals(MONTH)
+			return str(refusal.exception)
+
+		self._plan()
+		self._month()
+		self._go(rules.DRAFTED)
+		refused("still has draft salary slips")
+		run.publish(MONTH)
+		run.confirm(MONTH)
+		run.submit_slips(MONTH)
+		slips = [self._slip(person) for person in (self.official, self.part_time)]
+		# The department of the slip counts, not the one the employee has now.
+		frappe.db.set_value("Salary Slip", slips[0].name, "department", "Ledger - TEST")
+
+		result = ledger_totals.monthly_totals(MONTH)
+		totals, departments = defaultdict(int), set()
+		for row in result["rows"]:
+			totals[row["line_group"]] += row["amount"]
+			departments.add(row["department"])
+			if row["line_group"] in R.SPLIT:
+				self.assertEqual(sum(row["components"].values()), row["amount"])
+		self.assertEqual(departments, {"Ledger - TEST", slips[1].department or ""})
+		self.assertEqual(result["missing"], [])
+		self.assertEqual(totals[R.NET], sum(slip.net_pay for slip in slips))
+		self.assertEqual(totals[R.GROSS] + totals[R.BONUS], sum(slip.gross_pay for slip in slips))
+		self.assertEqual(
+			sum(totals[group] for group in (R.EMPLOYEE_INSURANCE, R.PIT, R.ADVANCE, R.OTHER_DEDUCTION)),
+			sum(slip.total_deduction for slip in slips),
+		)
+		self.assertEqual(totals[R.ADVANCE], self.advances[0].amount)
+		self.assertEqual(
+			totals[R.EMPLOYER_INSURANCE] + totals[R.UNION],
+			sum(
+				row.amount
+				for slip in slips
+				for row in slip.deductions
+				if row.abbr in vn_payroll.EMPLOYER_MEMO
+			),
+		)
+
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.PUBLISHED)
+		refused("is not confirmed, paid or closed")
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.PAID)
+		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.CLOSED)
+		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
+
+		first = slips[0]
+		line = next(row for row in first.earnings if row.amount)
+		for doctype, name, field, value, text in (
+			("Salary Slip", first.name, "docstatus", 2, "has a cancelled salary slip without a replacement"),
+			("Salary Slip", first.name, "currency", "USD", "in another currency than VND"),
+			("Salary Slip", first.name, "net_pay", first.net_pay + 1, "does not add up to its net pay"),
+			("Salary Slip", first.name, "net_pay", first.net_pay + 0.5, "not in whole dong"),
+			("Salary Detail", line.name, "abbr", "NOGROUP", "belongs to no ledger group"),
+		):
+			with self.subTest(field=field, value=value):
+				before = frappe.db.get_value(doctype, name, field)
+				frappe.db.set_value(doctype, name, field, value)
+				message = refused(text)
+				self.assertNotIn(first.name, message)
+				self.assertNotIn(self.official.employee, message)
+				frappe.db.set_value(doctype, name, field, before)
+		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
+		frappe.db.set_value("Salary Slip", slips[0].name, "custom_vn_payroll_month", None)
+		message = refused("its payroll steps did not make")
+		self.assertNotIn(slips[0].name, message)
+		self.assertNotIn(self.official.employee, message)
+
+	def test_the_ledger_totals_of_a_month_without_slips_are_refused(self):
+		with self.assertRaisesRegex(VetHrmError, "has no submitted salary slip"):
+			ledger_totals.monthly_totals(MONTH)
+
 	def test_a_submitted_slip_cannot_go_back(self):
 		self._month()
 		self._go(rules.CONFIRMED)
@@ -720,6 +830,56 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(VetHrmError) as caught:
 			run.submit_slips(MONTH)
 		self.assertIn(last, str(caught.exception))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+
+	def test_a_slip_whose_amounts_changed_since_the_draft_stops_every_submit(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		last = max((self.official, self.part_time), key=lambda person: person.employee)
+		net_pay = self._slip(last).net_pay
+		frappe.get_doc(
+			{
+				"doctype": "Additional Salary",
+				"employee": last.employee,
+				"salary_component": TC,
+				"company": COMPANY,
+				"currency": "VND",
+				"payroll_date": END,
+				"amount": fake.amount(self.rng),
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertIn(last.employee, str(caught.exception))
+		self.assertIn("draft the slips again", str(caught.exception))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+		self.assertEqual(self._slip(last).net_pay, net_pay)
+
+	def test_an_input_cancelled_since_the_draft_stops_every_submit(self):
+		self._month()
+		self._go(rules.INPUTS)
+		extra = frappe.get_doc(
+			{
+				"doctype": "Additional Salary",
+				"employee": self.part_time.employee,
+				"salary_component": TC,
+				"company": COMPANY,
+				"currency": "VND",
+				"payroll_date": END,
+				"amount": fake.amount(self.rng),
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		for step in (run.draft_slips, run.publish, run.confirm):
+			step(MONTH)
+		slip = self._slip(self.part_time)
+		self.assertIn(extra.name, [row.additional_salary for row in [*slip.earnings, *slip.deductions]])
+		extra.cancel()
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertIn(self.part_time.employee, str(caught.exception))
+		self.assertIn("draft the slips again", str(caught.exception))
 		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
 
 	def test_a_negative_net_pay_stops_every_submit(self):
@@ -950,6 +1110,41 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(VetHrmError) as nothing:
 			run.download_bank_file(MONTH, allow_missing=1)
 		self.assertIn("nothing to transfer", str(nothing.exception))
+
+	def test_a_withheld_pay_is_listed_and_never_in_the_bank_file(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		# From the 10th: the cycle fits no calendar month, so hrms itself would hold nothing.
+		start = add_days(calendar.month_bounds(MONTH)[0], 9)
+		end = add_days(add_months(start, 1), -1)
+		frappe.get_doc(
+			{
+				"doctype": "Salary Withholding",
+				"employee": self.part_time.employee,
+				"company": COMPANY,
+				"posting_date": end,
+				"from_date": start,
+				"to_date": end,
+				"number_of_withholding_cycles": 1,
+				"cycles": [{"from_date": start, "to_date": end}],
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		transfer = self._download("Administrator")
+		self.assertEqual([row[0] for row in transfer[1:]], [self.official.employee])
+		sheets = load_workbook(io.BytesIO(frappe.local.response["filecontent"]))
+		self.assertEqual(
+			list(sheets[bank_file.WITHHELD_SHEET].iter_rows(min_row=2, values_only=True)),
+			[(self.part_time.employee,)],
+		)
+		rows, problems = run.bank_rows(frappe.get_doc(run.DOCTYPE, MONTH))
+		self.assertEqual([row[bank_file.COLUMNS[0]] for row in rows], [self.official.employee])
+		self.assertEqual(problems, {"withheld": [self.part_time.employee]})
+		run.mark_paid(MONTH)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"], {"withheld": [self.part_time.employee]})
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()

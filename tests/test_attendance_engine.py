@@ -157,6 +157,13 @@ def test_punches_outside_the_employment_dates_earn_nothing():
 	assert [d.morning for d in month.days] == [0.5, 0]
 
 
+def test_requests_outside_the_employment_dates_earn_nothing():
+	days = [MON + timedelta(days=n) for n in range(3)]
+	leave = [E.RequestDay(day, E.FULL_DAY, "Phép năm", True, True, True, cong=1.0) for day in days]
+	month = run([], leave, settings=LAWFUL, employed_from=days[1], employed_to=days[1])
+	assert [(d.request_cong, d.final) for d in month.days] == [(0, 0), (1, 1), (0, 0)]
+
+
 def test_every_matrix_row_is_seeded_and_flags_rows_that_take_more_than_the_missed_time():
 	assert len(base_rules.SCORES) == 33
 	flagged = {

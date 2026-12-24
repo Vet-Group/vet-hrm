@@ -1,5 +1,6 @@
 """The monthly payroll totals method on made-up closed Lark months: only the ledger roles read it, a refused caller gets
-a PermissionError before any pay is read, a read writes one Access Log row, and the answer holds no employee name or id."""
+a PermissionError before any pay is read, a read writes one Access Log row, and the answer holds no employee name or id.
+The totals of Salary Slips (2027 on) are tested with the payroll run, in `test_payroll_run`."""
 
 import json
 import random
@@ -14,6 +15,7 @@ from vet_hrm import access_fields as A
 from vet_hrm.errors import VetHrmError
 from vet_hrm.payroll import ledger_totals
 from vet_hrm.payroll import ledger_totals_rules as R
+from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests.test_access import make_user, raw_insert
 from vet_hrm.tests.test_lark_import import COMPANY, ensure_company
@@ -91,6 +93,11 @@ class TestLedgerTotals(IntegrationTestCase):
 			frappe.db.rollback(save_point="ledger_totals_test")
 		except Exception:
 			frappe.db.rollback()
+
+	def test_every_salary_component_has_a_ledger_group_or_is_a_memo_line(self):
+		self.assertEqual(
+			{abbr for _name, abbr, _kind, _extra in SALARY_COMPONENTS}, set(R.SLIP_GROUP_OF) | R.SLIP_MEMO
+		)
 
 	def test_the_method_is_whitelisted_for_get_and_found_by_its_dotted_path(self):
 		allowed = set(frappe.allowed_http_methods_for_whitelisted_func[ledger_totals.monthly_totals])
