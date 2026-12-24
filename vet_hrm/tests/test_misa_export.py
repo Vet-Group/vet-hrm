@@ -20,6 +20,7 @@ VIEWER = "misa-viewer@example.test"
 HR = "misa-hr@example.test"
 PLAIN = "misa-employee@example.test"
 CODE = "VET901"
+MONTH = "2027-01"
 STRUCTURE = "VET MISA Test Structure"
 
 
@@ -43,15 +44,24 @@ def make_employee(number: str, **values) -> str:
 	)
 
 
-def make_slip(entry: str, employee: str, rng: random.Random) -> dict:
-	"""A submitted slip of `entry` and the salary row it is read with; the amounts drawn, returned for the asserts."""
+def month_record(month: str) -> str:
+	"""The payroll month of the test company, written straight to the database (its name is the month)."""
+	if not frappe.db.exists(misa_export.DOCTYPE, month):
+		doc = frappe.get_doc({"doctype": misa_export.DOCTYPE, "month": month, "company": COMPANY})
+		doc.name = month
+		doc.db_insert()
+	return month
+
+
+def make_slip(month: str, employee: str, rng: random.Random) -> dict:
+	"""A submitted slip of `month` and the salary row it is read with; the amounts drawn, returned for the asserts."""
 	earnings, deductions = fake.amount(rng), fake.amount(rng)
 	raw_insert(
 		{
 			"doctype": "Salary Slip",
 			"employee": employee,
 			"company": COMPANY,
-			"payroll_entry": entry,
+			"custom_vn_payroll_month": month,
 			"salary_structure": STRUCTURE,
 			"posting_date": "2027-01-31",
 			"start_date": "2027-01-01",
@@ -91,22 +101,13 @@ class TestMisaExport(IntegrationTestCase):
 		make_user(HR, "HR User")
 		make_user(PLAIN, "Employee")
 		rng = random.Random(11)
-		cls.entry = raw_insert(
-			{
-				"doctype": "Payroll Entry",
-				"company": COMPANY,
-				"posting_date": "2027-01-31",
-				"start_date": "2027-01-01",
-				"end_date": "2027-01-31",
-				"docstatus": 1,
-			}
-		)
+		month_record(MONTH)
 		cls.coded = make_employee(
 			"MISA-T1", custom_misa_code=CODE, custom_vn_scale_title="Title of the scale"
 		)
 		cls.uncoded = make_employee("MISA-T2")
-		cls.amounts = make_slip(cls.entry, cls.coded, rng)
-		make_slip(cls.entry, cls.uncoded, rng)
+		cls.amounts = make_slip(MONTH, cls.coded, rng)
+		make_slip(MONTH, cls.uncoded, rng)
 
 	def setUp(self):
 		super().setUp()
@@ -119,7 +120,7 @@ class TestMisaExport(IntegrationTestCase):
 
 	def download(self, user: str, **kwargs):
 		frappe.set_user(user)
-		misa_export.download(self.entry, **kwargs)
+		misa_export.download(MONTH, **kwargs)
 		return load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
 
 	def test_the_download_reads_only(self):
@@ -131,7 +132,7 @@ class TestMisaExport(IntegrationTestCase):
 		for user in ("Administrator", HR, VIEWER):
 			frappe.set_user(user)
 			with self.assertRaises(VetHrmError) as caught:
-				misa_export.download(self.entry)
+				misa_export.download(MONTH)
 			message = str(caught.exception)
 			self.assertIn(self.uncoded, message)
 			self.assertNotIn(self.coded, message)
@@ -157,21 +158,27 @@ class TestMisaExport(IntegrationTestCase):
 	def test_a_user_who_does_not_read_pay_is_refused(self):
 		frappe.set_user(PLAIN)
 		with self.assertRaises(frappe.PermissionError):
-			misa_export.download(self.entry, allow_missing_code=1)
+			misa_export.download(MONTH, allow_missing_code=1)
 		self.assertNotIn("filecontent", frappe.local.response)
 
 	def test_a_slip_without_a_salary_row_stops_the_file_even_with_the_override(self):
 		frappe.db.delete("Salary Structure Assignment", {"employee": self.coded})
 		frappe.set_user("Administrator")
 		with self.assertRaises(VetHrmError) as caught:
-			misa_export.download(self.entry, allow_missing_code=1)
+			misa_export.download(MONTH, allow_missing_code=1)
 		self.assertIn(self.coded, str(caught.exception))
 
-	def test_a_payroll_entry_without_slips_is_refused(self):
-		empty = raw_insert({"doctype": "Payroll Entry", "company": COMPANY, "docstatus": 1})
+	def test_a_month_without_slips_is_refused(self):
+		empty = month_record("2027-02")
 		frappe.set_user("Administrator")
 		with self.assertRaises(VetHrmError):
 			misa_export.download(empty)
+
+	def test_a_month_of_2026_has_no_export(self):
+		past = month_record("2026-12")
+		frappe.set_user("Administrator")
+		with self.assertRaises(VetHrmError):
+			misa_export.download(past)
 
 	def test_the_pay_level_gate_alone_refuses_a_user_without_it(self):
 		frappe.set_user(PLAIN)
@@ -180,8 +187,8 @@ class TestMisaExport(IntegrationTestCase):
 		frappe.set_user(VIEWER)
 		misa_export.require_pay_reader()
 
-	def test_an_entry_with_more_than_the_default_page_of_slips_is_exported_whole(self):
-		many = raw_insert({"doctype": "Payroll Entry", "company": COMPANY, "docstatus": 1})
+	def test_a_month_with_more_than_the_default_page_of_slips_is_exported_whole(self):
+		many = month_record("2027-03")
 		for _ in range(25):
 			make_slip(many, self.coded, random.Random(3))
 		frappe.set_user("Administrator")
@@ -192,13 +199,13 @@ class TestMisaExport(IntegrationTestCase):
 	def test_a_slip_the_user_cannot_see_stops_the_file(self):
 		frappe.set_user(VIEWER)
 		with patch("frappe.db.count", return_value=99), self.assertRaises(frappe.PermissionError):
-			misa_export.download(self.entry, allow_missing_code=1)
+			misa_export.download(MONTH, allow_missing_code=1)
 
 	def test_lines_that_do_not_add_up_to_the_gross_pay_stop_the_file_even_with_the_override(self):
 		frappe.db.set_value("Salary Slip", {"employee": self.coded}, "gross_pay", 1)
 		frappe.set_user("Administrator")
 		with self.assertRaises(VetHrmError) as caught:
-			misa_export.download(self.entry, allow_missing_code=1)
+			misa_export.download(MONTH, allow_missing_code=1)
 		self.assertIn(self.coded, str(caught.exception))
 
 	def test_a_repeated_component_is_added_up_not_overwritten(self):

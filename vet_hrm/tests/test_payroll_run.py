@@ -1,5 +1,6 @@
 """The monthly payroll run on a made-up company and made-up people: the steps in order, the inputs it makes, the slips it
-drafts and submits through the month's Payroll Entry, the refusals, and that nothing it stores or says holds an amount.
+drafts and submits in VND with nothing in the ledger, the refusals, and that nothing it stores or says holds an amount.
+The company keeps its books in USD and has no payable account and no component account.
 Overtime and advance records are stubbed with made-up lists; their own tests cover how they are filed and approved."""
 
 import io
@@ -69,7 +70,7 @@ def ensure_company() -> None:
 				"doctype": "Company",
 				"company_name": COMPANY,
 				"abbr": "VHRN",
-				"default_currency": "VND",
+				"default_currency": "USD",
 				"country": "Vietnam",
 				"chart_of_accounts": "Standard",
 			}
@@ -140,40 +141,8 @@ class TestPayrollRun(IntegrationTestCase):
 				strict=True,
 			)
 		)
-		company = frappe.get_doc("Company", COMPANY)
-		cls.payable = company.default_payroll_payable_account
-		frappe.db.set_value("Account", cls.payable, "account_type", "Payable")
-		expense = frappe.db.get_value(
-			"Account", {"account_name": "Salary", "company": COMPANY, "is_group": 0}
-		)
-		parent = frappe.db.get_value(
-			"Account",
-			{"company": COMPANY, "root_type": "Liability", "is_group": 1, "account_name": "Duties and Taxes"},
-		)
-		withheld = frappe.db.get_value(
-			"Account", {"account_name": "VET HRM Run Test Deductions", "company": COMPANY}
-		)
-		withheld = withheld or (
-			frappe.get_doc(
-				{
-					"doctype": "Account",
-					"account_name": "VET HRM Run Test Deductions",
-					"parent_account": parent,
-					"company": COMPANY,
-				}
-			)
-			.insert(ignore_permissions=True)
-			.name
-		)
-		for name, _abbr, kind, extra in SALARY_COMPONENTS:
-			if extra.get("do_not_include_in_accounts"):
-				continue
-			component = frappe.get_doc("Salary Component", name)
-			component.set("accounts", [])
-			component.append(
-				"accounts", {"company": COMPANY, "account": expense if kind == "Earning" else withheld}
-			)
-			component.save(ignore_permissions=True)
+		# Nothing of the ledger is set up for pay: no payable account here, no component account for this company.
+		frappe.db.set_value("Company", COMPANY, "default_payroll_payable_account", None)
 		employment_type(OFFICIAL, "CT")
 		employment_type(PART_TIME, "PT")
 
@@ -237,7 +206,7 @@ class TestPayrollRun(IntegrationTestCase):
 				"docstatus": 1,
 			}
 		).insert(ignore_permissions=True)
-		return frappe._dict(employee=employee.name, base=ssa["base"], regime=regime)
+		return frappe._dict(employee=employee.name, base=ssa["base"], regime=regime, ssa=ssa)
 
 	def _month(self, month: str = MONTH):
 		return frappe.get_doc({"doctype": run.DOCTYPE, "month": month, "company": COMPANY}).insert()
@@ -260,9 +229,38 @@ class TestPayrollRun(IntegrationTestCase):
 				return
 		raise AssertionError(through)
 
+	def _filters(self, **more) -> dict:
+		return {**rules.month_slips(COMPANY, MONTH), **more}
+
 	def _slip(self, person) -> frappe.model.document.Document:
-		entry = frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")
-		return frappe.get_doc("Salary Slip", {"payroll_entry": entry, "employee": person.employee})
+		return frappe.get_doc("Salary Slip", self._filters(employee=person.employee))
+
+	def _ledger(self) -> dict:
+		return {
+			doctype: frappe.db.count(doctype)
+			for doctype in ("Payroll Entry", "Journal Entry", "GL Entry", "Payment Entry")
+		}
+
+	def _counts(self) -> dict:
+		return run._slip_counts(frappe.get_doc(run.DOCTYPE, MONTH))
+
+	def _assert_figures(self, person) -> None:
+		"""Salary, insurance and tax lines of the slip equal the pure rules on its own VND values."""
+		slip = self._slip(person)
+		fields = (
+			"custom_vn_month_days",
+			"custom_vn_standard_days",
+			"custom_vn_paid_days",
+			"custom_vn_insured",
+			"custom_vn_dependants",
+		)
+		values = person.ssa | {field: slip.get(field) for field in fields}
+		additional = {row.abbr: row.amount for row in slip.earnings if row.abbr not in vn_payroll.EARNINGS}
+		expected = vn_payroll.evaluate(
+			person.regime, END, values, additional, region=vn_payroll.PAYROLL_REGION
+		)
+		amounts = {row.abbr: row.amount for row in [*slip.earnings, *slip.deductions]}
+		self.assertEqual({abbr: amounts.get(abbr, 0) for abbr in expected}, expected)
 
 	def _rows(self, person) -> dict[str, float]:
 		return {
@@ -306,13 +304,19 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(self._rows(self.official), {TC: within, TCVG: over})
 		self.assertEqual(self._rows(self.part_time), {TU: self.advances[0].amount})
 
+		ledger = self._ledger()
 		run.draft_slips(MONTH)
 		self.assertEqual(self._status(), rules.DRAFTED)
 		self.assertEqual(self.queued[0]["job_id"], f"vet_hrm:payroll_month:{MONTH}:slips")
 		self.assertTrue(self.queued[0]["deduplicate"])
-		entry = frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")
-		self.assertEqual(frappe.db.get_value("Payroll Entry", entry, "docstatus"), 1)
-		self.assertEqual(frappe.db.count("Salary Slip", {"payroll_entry": entry, "docstatus": 0}), 2)
+		self.assertFalse(frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry"))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+		inputs = {"company": COMPANY, "ref_docname": MONTH, "docstatus": 1}
+		self.assertEqual(set(frappe.get_all("Additional Salary", inputs, pluck="currency")), {"VND"})
+		for person in (self.official, self.part_time):
+			self._slip(person).save()  # saving a draft again keeps the currency and the figures
+			self.assertEqual(self._slip(person).currency, "VND")
+			self._assert_figures(person)
 		slip = self._slip(self.official)
 		self.assertEqual(
 			(slip.custom_vn_payroll_region, slip.custom_vn_payroll_month, slip.custom_vn_insured),
@@ -336,7 +340,15 @@ class TestPayrollRun(IntegrationTestCase):
 
 		counts = run.submit_slips(MONTH)
 		self.assertEqual(counts, {"draft": 0, "submitted": 2})
-		self.assertEqual(len(misa_export.slips_of(entry)), 2)
+		submitted = frappe.get_all(
+			"Salary Slip", self._filters(), ["currency", "payroll_entry", "journal_entry"]
+		)
+		self.assertEqual(
+			[(s.currency, s.payroll_entry or None, s.journal_entry or None) for s in submitted],
+			[("VND", None, None)] * 2,
+		)
+		self.assertEqual(self._ledger(), ledger)
+		self.assertEqual(len(misa_export.slips_of(MONTH)), 2)
 		run.mark_paid(MONTH)
 		run.close(MONTH)
 		self.assertEqual(self._status(), rules.CLOSED)
@@ -475,15 +487,13 @@ class TestPayrollRun(IntegrationTestCase):
 		self._plan()
 		self._month()
 		self._go(rules.DRAFTED)
-		entry = frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")
 		with self.assertRaises(frappe.ValidationError):
 			run.back_to_inputs(MONTH, " ")
 		self.assertEqual(run.back_to_inputs(MONTH, "A made-up input changed."), {"discarded": 2})
 		self.assertEqual(self._status(), rules.INPUTS)
-		self.assertFalse(frappe.db.count("Salary Slip", {"payroll_entry": entry}))
-		run.draft_slips(MONTH)  # the same entry takes the new slips
-		self.assertEqual(frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry"), entry)
-		self.assertEqual(frappe.db.count("Salary Slip", {"payroll_entry": entry, "docstatus": 0}), 2)
+		self.assertFalse(frappe.db.count("Salary Slip", self._filters()))
+		run.draft_slips(MONTH)
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
 
 	def _raise_on(self, person, day: date) -> frappe._dict:
 		"""A made-up raise of `person` from `day`, on the same structure; returns the row it replaces and the new one."""
@@ -692,41 +702,87 @@ class TestPayrollRun(IntegrationTestCase):
 			run.back_to_inputs(MONTH, "Too late.")
 		self.assertEqual(self._status(), rules.CONFIRMED)
 
-	def test_dong_amounts_are_never_posted_as_dollars(self):
-		"""The company keeps its books in USD and pays in VND: an entry in USD at rate 1 is refused before any slip or
-		ledger entry, and so is each slip on its own."""
+	def test_more_than_30_slips_are_submitted_in_the_request(self):
+		for number in range(3, 34):
+			self._person(number, OFFICIAL, "progressive")
 		self._month()
 		self._go(rules.CONFIRMED)
-		entry = frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")
-		slip = frappe.get_doc("Salary Slip", {"payroll_entry": entry})
-		cached = frappe.get_cached_value
+		ledger = self._ledger()
+		self.assertEqual(run.submit_slips(MONTH), {"draft": 0, "submitted": 33})
+		self.assertEqual(self._ledger(), ledger)
 
-		def in_dollars(doctype, name, fieldname="name", *args, **kwargs):
-			if (doctype, fieldname) == ("Company", "default_currency"):
-				return "USD"
-			return cached(doctype, name, fieldname, *args, **kwargs)
+	def test_one_refused_slip_leaves_every_slip_a_draft(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		# The second slip submitted is refused: a dependant count its employee does not have.
+		last = max(self.official.employee, self.part_time.employee)
+		frappe.db.set_value("Salary Slip", self._filters(employee=last), "custom_vn_dependants", 9)
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertIn(last, str(caught.exception))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
 
+	def test_a_negative_net_pay_stops_every_submit(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		frappe.db.set_value("Salary Slip", self._filters(employee=self.part_time.employee), "net_pay", -1)
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertIn(self.part_time.employee, str(caught.exception))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+
+	def test_a_structure_that_is_not_in_vnd_gets_no_slip(self):
+		self._month()
+		self._go(rules.INPUTS)
+		name = self.structures["flat10"]
+		frappe.db.set_value("Salary Structure", name, "currency", "USD")
+		with self.assertRaises(VetHrmError) as caught:
+			run._draft(frappe.get_doc(run.DOCTYPE, MONTH))
+		self.assertIn(name, str(caught.exception))
+		self.assertFalse(frappe.db.count("Salary Slip", self._filters()))
+
+	def test_a_slip_of_a_payroll_entry_is_never_submitted(self):
+		"""Not even in VND with a real rate: hrms would post the accrual entry, and accounting posts its own total."""
+		payable = frappe.db.get_value(
+			"Account", {"account_name": "Payroll Payable", "company": COMPANY, "is_group": 0}
+		)
+		frappe.db.set_value("Account", payable, "account_type", "Payable")
+		self._month()
+		self._go(rules.CONFIRMED)
+		entry = frappe.get_doc(
+			{
+				"doctype": "Payroll Entry",
+				"company": COMPANY,
+				"posting_date": END,
+				"payroll_frequency": "Monthly",
+				"start_date": START,
+				"end_date": END,
+				"payroll_payable_account": payable,
+				"cost_center": frappe.db.get_value("Company", COMPANY, "cost_center"),
+				"currency": "VND",
+				"exchange_rate": 0.00004,
+			}
+		).insert(ignore_permissions=True)
+		entry.submit()
+		ledger = self._ledger()
+		for name in frappe.get_all("Salary Slip", self._filters(), pluck="name"):
+			frappe.db.set_value("Salary Slip", name, "payroll_entry", entry.name)
+		slip = self._slip(self.official)
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertIn(PayrollCurrencyError.__name__, str(caught.exception))
+		with self.assertRaises(PayrollCurrencyError):
+			slip.run_method("before_submit")
+		# the Desk button with more than 30 slips: hrms runs this job on an entry it has marked Queued
+		entry.db_set("status", "Queued")
+		submit_salary_slips_for_employees(entry, entry.get_sal_slip_list(ss_status=0), publish_progress=False)
+		self.assertEqual(frappe.db.get_value("Payroll Entry", entry.name, "status"), "Failed")
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+		self.assertEqual(self._ledger(), ledger)
 		guard = guards.refuse_dong_posted_as_company_currency
-		with patch.object(frappe, "get_cached_value", in_dollars):
-			for currency, rate in (("USD", 1), ("VND", 1), ("VND", 0), ("VND", 26000)):
-				frappe.db.set_value("Payroll Entry", entry, {"currency": currency, "exchange_rate": rate})
-				with self.subTest(currency=currency, rate=rate):
-					with self.assertRaises(PayrollCurrencyError):
-						run.submit_slips(MONTH)
-					with self.assertRaises(PayrollCurrencyError):
-						slip.run_method("before_submit")
-			# the Desk button with more than 30 slips: hrms runs this job on an entry it has marked Queued
-			doc = frappe.get_doc("Payroll Entry", entry)
-			doc.db_set("status", "Queued")
-			submit_salary_slips_for_employees(doc, doc.get_sal_slip_list(ss_status=0), publish_progress=False)
-			self.assertEqual(frappe.db.get_value("Payroll Entry", entry, "status"), "Failed")
-			self.assertFalse(frappe.db.exists("Salary Slip", {"payroll_entry": entry, "docstatus": 1}))
-			self.assertFalse(
-				frappe.db.exists("Journal Entry Account", {"reference_name": entry, "docstatus": 1})
-			)
-			frappe.db.set_value("Payroll Entry", entry, {"currency": "VND", "exchange_rate": 0.00004})
-			guard(slip)  # VND with a real rate
-			guard(frappe._dict(payroll_entry=None))  # a slip of 2026 posts nothing
+		guard(frappe._dict(payroll_entry=None, company=COMPANY))  # a slip of the run
+		with patch.dict(frappe.conf, {"vet_hrm_payroll_companies": []}):
+			guard(slip)  # a company outside payroll scope is hrms's own
 
 	def test_steps_run_only_in_their_status(self):
 		self._month()
@@ -820,11 +876,7 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(rows[0], bank_file.COLUMNS)
 		net = {
 			slip.employee: slip.net_pay
-			for slip in frappe.get_all(
-				"Salary Slip",
-				{"payroll_entry": frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")},
-				["employee", "net_pay"],
-			)
+			for slip in frappe.get_all("Salary Slip", self._filters(), ["employee", "net_pay"])
 		}
 		self.assertEqual(
 			rows[1:],
@@ -968,11 +1020,7 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(len(got["rows"]), 2)
 		self.assertTrue(all(tuple(row) == sheet.ROW_FIELDS for row in got["rows"]))
 		self.assertTrue(all(tuple(line) == sheet.LINE_FIELDS for row in got["rows"] for line in row["lines"]))
-		slips = frappe.get_all(
-			"Salary Slip",
-			{"payroll_entry": frappe.db.get_value(run.DOCTYPE, MONTH, "payroll_entry")},
-			["net_pay"],
-		)
+		slips = frappe.get_all("Salary Slip", self._filters(), ["net_pay"])
 		self.assertEqual(got["totals"]["net"], sum(slip.net_pay for slip in slips))
 		self.assertEqual(got["totals"]["flags"][sheet.NO_BANK], 2)  # neither person has a bank record here
 
@@ -982,7 +1030,7 @@ class TestPayrollRun(IntegrationTestCase):
 			self.assertIn(group, (*sheet.GROUPS, *sheet.MEMO_GROUPS), abbr)
 			self.assertEqual(group in sheet.MEMO_GROUPS, bool(extra.get("do_not_include_in_total")), abbr)
 
-	def test_a_month_without_a_payroll_entry_has_an_empty_sheet_not_the_slips_of_others(self):
+	def test_a_month_without_slips_has_an_empty_sheet_not_the_slips_of_others(self):
 		self._plan()
 		self._month()
 		self._go(rules.DRAFTED)

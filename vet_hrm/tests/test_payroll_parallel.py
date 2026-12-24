@@ -1,6 +1,7 @@
 """The 2026 parallel run on a made-up company and made-up people: slips submitted with no Payroll Entry and nothing posted
 (no Journal Entry, GL Entry, Payment Entry, ToDo, notification or e-mail row), each on the structure of its own rule
 period, a month run again replaced, the comparison with the Base's month holding no amount, the refusals, and `clear`.
+The company keeps its books in USD: the slips of 2026 keep that currency, also after the patch that puts VND on 2027.
 Overtime and advance records are stubbed with made-up lists, as in the run's own tests."""
 
 import io
@@ -18,7 +19,7 @@ from frappe.utils import nowdate
 from vet_hrm import access, vn_payroll
 from vet_hrm import access_fields as A
 from vet_hrm.attendance import calendar, workday
-from vet_hrm.patches import payroll_structure
+from vet_hrm.patches import payroll_structure, payroll_vnd_currency
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll import parallel, rehearsal, run
 from vet_hrm.payroll import rehearsal_rules as R
@@ -59,7 +60,7 @@ def ensure_company() -> None:
 				"doctype": "Company",
 				"company_name": COMPANY,
 				"abbr": ABBR,
-				"default_currency": "VND",
+				"default_currency": "USD",
 				"country": "Vietnam",
 				"chart_of_accounts": "Standard",
 			}
@@ -337,6 +338,55 @@ class TestPayrollParallel(IntegrationTestCase):
 
 		for name in ("check_sal_struct", "set_salary_structure_assignment", "_get_ssa_doc"):
 			self.assertTrue(callable(getattr(SalarySlip, name)), name)
+
+	def _stored(self) -> tuple:
+		"""Everything stored of the slips, their lines and the structures other than 2027's."""
+		slips = frappe.get_all("Salary Slip", {"company": COMPANY}, ["*"], order_by="name")
+		lines = frappe.get_all(
+			"Salary Detail",
+			{"parenttype": "Salary Slip", "parent": ["in", [s.name for s in slips] or [""]]},
+			["*"],
+			order_by="name",
+		)
+		others = frappe.get_all(
+			"Salary Structure",
+			{"company": COMPANY, "name": ["not in", list(self.structures.values())]},
+			["name", "currency", "modified"],
+			order_by="name",
+		)
+		return slips, lines, others
+
+	def test_the_vnd_patch_leaves_2026_as_it_was_and_december_on_the_old_branch(self):
+		# The site as before the release: the structures of 2027 and the salary rows on them carry the company's USD.
+		structures = {"name": ["in", list(self.structures.values())]}
+		rows = {"salary_structure": structures["name"]}
+		frappe.db.set_value("Salary Structure", structures, "currency", "USD")
+		frappe.db.set_value("Salary Structure Assignment", rows, "currency", "USD")
+		self._run(SECOND, apply=1)
+		before = self._stored()
+		self.assertEqual(len(before[0]), 2)
+		self.assertEqual({structure.currency for structure in before[2]}, {"USD"})
+		for _ in range(2):
+			out = io.StringIO()
+			with redirect_stdout(out):
+				payroll_vnd_currency.execute()
+		self.assertIn("on 0 salary structures and 0 salary structure assignments", out.getvalue())
+		self.assertEqual(self._stored(), before)
+		for doctype, where in (("Salary Structure", structures), ("Salary Structure Assignment", rows)):
+			self.assertEqual(set(frappe.get_all(doctype, where, pluck="currency")), {"VND"}, doctype)
+		untouched = self._counts()
+		report, _printed = self._run("2026-12", apply=1)
+		self.assertEqual(report["months"]["2026-12"]["slips"], {"draft": 0, "submitted": 2})
+		self.assertEqual(self._counts(), untouched)
+		december = frappe.get_all(
+			"Salary Slip",
+			{"company": COMPANY, "custom_vn_payroll_month": "2026-12"},
+			["currency", "custom_vn_paid_via_lark", "payroll_entry"],
+		)
+		self.assertEqual(
+			{(s.currency, s.custom_vn_paid_via_lark, s.payroll_entry or None) for s in december},
+			{("USD", 1, None)},
+		)
 
 	# ------------------------------------------------------------ the comparison with the Base
 

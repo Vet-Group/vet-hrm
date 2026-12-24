@@ -116,11 +116,14 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   says maternity leave and no leave is filed, no holiday is paid either, and the pay run lists the person before the workdays are locked.
 - Holiday List: Sundays as weekly offs (`weekly_off`), public holidays without it, and a Holiday List Assignment for the
   company; the overtime multiplier depends on that flag.
-- The account "Payroll Payable" must have the account type Payable, or Payroll Entry refuses it.
-- In a structure, TNTT comes before TNCN, and its row keeps `do_not_include_in_accounts` (the component sets it; a row
-  added before that keeps its old value, and the memo amount is then posted to the ledger).
-- TNCN and TNCN10 are posted to the ledger as real deductions: accounting sets their account per company (a payable
-  account for tax withheld), as for the insurance components.
+- The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
+  Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
+  scope is not submitted through a Payroll Entry (a submit guard).
+- Pay is VND from 2027 whatever the company's currency: structures, assignments, Additional Salary and slips. The patch
+  `payroll_vnd_currency` changes the currency of structures made before it, and of their assignments; the run drafts no
+  slip on a structure in another currency. A month of 2026 keeps the company's currency.
+- In a structure, TNTT comes before TNCN, and its row keeps `do_not_include_in_accounts` (the component sets it).
+- TNCN and TNCN10 are real deductions of the slip.
 - Deductions computed from `base` turn off "Depends on Payment Days", or the structure does not save.
 - One structure per rule period: a component formula is only the default a structure copies when a component is
   picked. When `vn_pit.RULES` gets a new entry, ship a patch that updates the components and make a new structure and
@@ -153,8 +156,7 @@ explicitly inject bounded synthetic policies; green arithmetic tests do not veri
 - After statutory and business-policy review, `payroll_structure.make_structures(company, day, region)` creates the
   two date-and-region-specific structures. Existing structure formulas must match that period and region, and
   incompatible component flags cause refusal rather than silently changing HR configuration. It works for the verified policies only: January 2027, and February-March 2027 (`VERIFIED_POLICIES`), region II. Component accounts remain accounting's.
-- Bench evidence: hrms refuses submission of a Payroll Entry whose employees already have slips for the same dates.
-  Its queued creation can make drafts before the run sets workday fields and saves them, but **an explicit reviewed
+- A slip made without the run (hrms's own tools) has no workday fields, but **an explicit reviewed
   region must also reach every draft before validation**. The field default `PAYROLL_REGION` supplies it.
 - `vn_payroll.insured(...)`: official staff only, uninsured when 14 or more standard days are unpaid. The days of a
   salary row that starts in the month count only with `joiner=True` (a new joiner); a later row, such as a raise, never
@@ -679,7 +681,7 @@ field (`employee_confirmed_on`, `custom_vn_confirmed_on`) and nothing else is fr
 submits the slips. HR's edit of a confirmed workday month that changes its total needs a new reason and voids the
 confirmation; a recompute that changes the total voids it too. `my_file_complaint` files an hrms Employee Grievance
 (types "Chấm công" and "Phiếu lương", made on first use) that names the record, only before confirming and once per
-record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts), and no slip is confirmed while the Payroll Entry submits them in the background. `payroll.run.confirm` answers the employees who have not confirmed, and the
+record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). `payroll.run.confirm` answers the employees who have not confirmed, and the
 bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides).
 
 ## Leave year opening
@@ -823,9 +825,10 @@ accounting voucher from the imported sheet, so there is no voucher file.
   `custom_misa_unit` (one of BOD, Design, DVKH, HCNS, KD, TCKT, TNKT, VH; ERP follows MISA) and
   `custom_vn_scale_title` (the official title of HR's salary scale, for MISA and BHXH). `designation` stays the work
   title from Lark. The patch `misa_fields` makes the fields on a site that had the app before.
-- `vet_hrm.payroll.misa_export.download(payroll_entry, allow_missing_code=0)` (GET) returns an .xlsx: the 23 headers of
-  the template in row 1, one row per submitted slip of the Payroll Entry. It needs the read right on the pay level of
-  Salary Slip and Salary Structure Assignment (`access_fields.PAY`) and on the Payroll Entry, every slip of the entry must be readable by the caller, and
+- `vet_hrm.payroll.misa_export.download(month, allow_missing_code=0)` (GET) returns an .xlsx: the 23 headers of
+  the template in row 1, one row per submitted slip of the payroll month (from 2027). It needs the read right on the pay
+  level of Salary Slip and Salary Structure Assignment (`access_fields.PAY`) and on the VET Payroll Month, every slip of
+  the month must be readable by the caller, and
   each download writes an Access Log row.
 - `vet_hrm/payroll/misa.py` holds the columns and `MAPPING`, the one place that says which salary components fill which
   column. "Lương đóng BH" is the insured wage of the salary row in force at the end of the period; "Giảm trừ gia cảnh" and the

@@ -4,12 +4,13 @@ lock_workdays -> prepare_inputs -> draft_slips -> publish -> confirm -> submit_s
 
 and `download_bank_file` (GET) for the payment. `back_to_inputs` discards the draft slips. A step refuses a month no
 reviewed policy covers, runs only in its status and can be run again. No step writes a hook on Salary Slip: the slips are
-inserted here, with every slip field set before `insert()`, and submitted through the month's Payroll Entry.
+inserted here, with every slip field set before `insert()`, in VND, and `submit_slips` submits each one itself. There is
+no Payroll Entry and nothing is posted to the ledger: accounting posts one total journal entry a month. A month's slips
+are found by company, month and the flag of 2026 (`month.month_slips`).
 
 A month of 2026 (`rules.is_past`) is the parallel run beside the Base (`payroll.parallel`): the steps are the same up to
-`prepare_inputs`; `draft_slips` then makes and submits the slips at once, with no Payroll Entry, so nothing is posted to
-the ledger, flagged as paid through Lark, and the month closes as `Closed by Lark`. There is no publish, confirm, bank
-file or MISA export. Only `payroll.parallel` runs it (the policies of 2026 count inside `vn_payroll.past_policies()`).
+`prepare_inputs`; `draft_slips` then makes and submits the slips at once, in the company's currency, flagged as paid
+through Lark, and the month closes as `Closed by Lark`. There is no publish, confirm, bank file or MISA export. Only `payroll.parallel` runs it (the policies of 2026 count inside `vn_payroll.past_policies()`).
 
 Reports and errors carry counts, DocTypes and record ids only, never an amount.
 """
@@ -25,7 +26,6 @@ from vet_hrm import vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
-from vet_hrm.guards import refuse_dong_posted_as_company_currency
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
 from vet_hrm.payroll import bank_file, dependants_run, design_overtime, overtime, rehearsal_rules, split
 from vet_hrm.payroll import month as rules
@@ -34,7 +34,7 @@ from vet_hrm.requests import api as requests_api
 from vet_hrm.setup import SALARY_COMPONENTS
 
 DOCTYPE = "VET Payroll Month"
-SLIP, ADDITIONAL, ENTRY = "Salary Slip", "Additional Salary", "Payroll Entry"
+SLIP, ADDITIONAL = "Salary Slip", "Additional Salary"
 ASSIGNMENT = "Salary Structure Assignment"
 WORKDAY, WORKDAY_DAY = "VET Monthly Workday", "VET Workday Day"
 HR_MANAGER = "HR Manager"
@@ -95,17 +95,11 @@ def _move(doc, status: str, report: dict | None = None, **fields) -> None:
 	doc.add_comment("Info", _("Moved to {0} by {1}.").format(status, frappe.session.user))
 
 
-def _past_slips(doc) -> dict:
-	"""The filters of a month of 2026's slips: it has no Payroll Entry, so they are found by the month and the flag."""
-	return {"company": doc.company, "custom_vn_payroll_month": doc.month, "custom_vn_paid_via_lark": 1}
-
-
-def _slip_counts(entry: str | None) -> dict:
-	if not entry:
-		return {"draft": 0, "submitted": 0}
+def _slip_counts(doc) -> dict:
+	where = rules.month_slips(doc.company, doc.month)
 	return {
-		"draft": frappe.db.count(SLIP, {"payroll_entry": entry, "docstatus": 0}),
-		"submitted": frappe.db.count(SLIP, {"payroll_entry": entry, "docstatus": 1}),
+		"draft": frappe.db.count(SLIP, {**where, "docstatus": 0}),
+		"submitted": frappe.db.count(SLIP, {**where, "docstatus": 1}),
 	}
 
 
@@ -410,7 +404,7 @@ def prepare_inputs(month: str) -> dict:
 			).format(", ".join(rules.owned_components(doc.parallel)), ", ".join(foreign))
 		)
 	_clear_inputs(doc, rows)
-	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
+	currency = _currency(doc)
 	month_days = calendar.standard_days(doc.month)
 	counts = dict.fromkeys(rules.owned_components(doc.parallel), 0)
 
@@ -478,46 +472,27 @@ def prepare_inputs(month: str) -> dict:
 # ---------------------------------------------------------------- 3. slips
 
 
-def _ensure_entry(doc, start, end):
-	"""The month's Payroll Entry, made and submitted without employees: it carries the slips (`payroll_entry`), submits
-	them and posts the accrual entry. It is submitted before any slip exists because it refuses a submit over people who
-	already have a slip of the period."""
-	if doc.payroll_entry:
-		entry = frappe.get_doc(ENTRY, doc.payroll_entry)
-		if (entry.company, entry.start_date, entry.end_date, entry.docstatus) != (doc.company, start, end, 1):
-			raise VetHrmError(
-				_(
-					"Payroll Entry {0} does not match the month {1}. Ask the administrator to check it."
-				).format(entry.name, _month_text(doc.name))
-			)
-		return entry
-	company = frappe.get_cached_doc("Company", doc.company)
-	if not (company.default_payroll_payable_account and company.cost_center):
+def _currency(doc) -> str:
+	"""Pay is whole VND. A month of 2026 keeps the company's currency, as its slips already made do."""
+	return frappe.get_cached_value("Company", doc.company, "default_currency") if doc.parallel else "VND"
+
+
+def _check_dong_structures(staff: list) -> None:
+	"""hrms takes a slip's currency from its structure, so a structure still in another currency would label VND pay as
+	that currency."""
+	names = sorted({person.assignment.salary_structure for person in staff})
+	wrong = frappe.get_all(
+		"Salary Structure",
+		{"name": ["in", names], "currency": ["!=", "VND"]},
+		pluck="name",
+		order_by="name",
+	)
+	if wrong:
 		raise VetHrmError(
 			_(
-				"Company {0} has no default payroll payable account or cost center. Set both on the company, then run this step again."
-			).format(company.name)
+				"The salary structures {0} are not in VND, so no slip was drafted. Ask the administrator to change their currency."
+			).format(", ".join(wrong))
 		)
-	entry = frappe.get_doc(
-		{
-			"doctype": ENTRY,
-			"company": company.name,
-			"posting_date": end,
-			"payroll_frequency": "Monthly",
-			"start_date": start,
-			"end_date": end,
-			"payroll_payable_account": company.default_payroll_payable_account,
-			"cost_center": company.cost_center,
-			"currency": company.default_currency,
-			"exchange_rate": 1,
-		}
-	)
-	try:
-		entry.insert(ignore_permissions=True)
-		entry.submit()
-	except Exception as error:
-		raise safe_error(error, ENTRY, doc.name) from None
-	return entry
 
 
 def _past_structure(slip, structure: str) -> None:
@@ -565,21 +540,25 @@ def _past_structure(slip, structure: str) -> None:
 	slip._get_ssa_doc = get_ssa_doc
 
 
-def _submit_past(slip, problems: dict) -> None:
-	"""Submit a slip of 2026 on its own: no Payroll Entry, so no accrual entry. A negative net pay cannot be submitted:
-	the draft is dropped and the employee listed. `via_payroll_entry` keeps hrms from e-mailing the slip."""
-	if slip.net_pay < 0:
-		frappe.delete_doc(SLIP, slip.name, force=True, ignore_permissions=True)
-		# The log of a deleted document keeps its whole JSON, pay included, past the pay level.
-		frappe.db.delete("Deleted Document", {"deleted_doctype": SLIP, "deleted_name": slip.name})
-		problems.setdefault("negative_net_pay", []).append(slip.employee)
-		return
+def _submit_quietly(slip) -> None:
+	"""Submit a slip on its own: no Payroll Entry, so no accrual entry. `via_payroll_entry` keeps hrms from e-mailing it."""
 	flag = frappe.flags.via_payroll_entry
 	frappe.flags.via_payroll_entry = True
 	try:
 		slip.submit()
 	finally:
 		frappe.flags.via_payroll_entry = flag
+
+
+def _submit_past(slip, problems: dict) -> None:
+	"""Submit a slip of 2026. A negative net pay cannot be submitted: the draft is dropped and the employee listed."""
+	if slip.net_pay < 0:
+		frappe.delete_doc(SLIP, slip.name, force=True, ignore_permissions=True)
+		# The log of a deleted document keeps its whole JSON, pay included, past the pay level.
+		frappe.db.delete("Deleted Document", {"deleted_doctype": SLIP, "deleted_name": slip.name})
+		problems.setdefault("negative_net_pay", []).append(slip.employee)
+		return
+	_submit_quietly(slip)
 
 
 def _check_old_parts(doc, staff: list, month_days: float) -> None:
@@ -618,6 +597,12 @@ def _check_old_parts(doc, staff: list, month_days: float) -> None:
 		)
 
 
+def _negative_net_pay(doc) -> list[str]:
+	"""The employees of the month whose draft slip has a net pay below zero: it cannot be submitted."""
+	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 0, "net_pay": ["<", 0]}
+	return sorted(frappe.get_all(SLIP, where, pluck="employee"))
+
+
 def _draft(doc) -> dict:
 	start, end = calendar.month_bounds(doc.month)
 	month_days = calendar.standard_days(doc.month)
@@ -651,12 +636,13 @@ def _draft(doc) -> dict:
 			problems.get("mid_month_salary_row", []),
 		)
 		problems |= listed
-	entry = None if past else _ensure_entry(doc, start, end)
-	where = _past_slips(doc) if past else {"payroll_entry": entry.name}
+	else:
+		_check_dong_structures(staff)
+	where = rules.month_slips(doc.company, doc.month)
 	structures = (
 		dict(zip(vn_payroll.STRUCTURES, make_structures(doc.company, end), strict=True)) if past else {}
 	)
-	currency = frappe.get_cached_value("Company", doc.company, "default_currency")
+	currency = _currency(doc)
 	have = set(frappe.get_all(SLIP, {**where, "docstatus": ["<", 2]}, pluck="employee"))
 	insurance = rules.insurance_flags((row.employee, row.mode) for row in doc.insurance_overrides)
 	dependants = dependants_run.slip_counts([person.employee for person in staff], doc.month)
@@ -696,7 +682,7 @@ def _draft(doc) -> dict:
 			"currency": currency,
 			**fields,
 			"custom_vn_dependants": dependants[person.employee],
-			**({"custom_vn_paid_via_lark": 1} if past else {"payroll_entry": entry.name}),
+			**({"custom_vn_paid_via_lark": 1} if past else {}),
 		}
 		try:
 			slip = frappe.get_doc(values)
@@ -712,13 +698,11 @@ def _draft(doc) -> dict:
 		report["problems"] = problems
 		_move(doc, rules.LARK_CLOSED, report)
 		return report
-	negative = frappe.get_all(
-		SLIP, {"payroll_entry": entry.name, "docstatus": 0, "net_pay": ["<", 0]}, pluck="employee"
-	)
+	negative = _negative_net_pay(doc)
 	if negative:
-		problems["negative_net_pay"] = sorted(negative)
-	report = {"slips": _slip_counts(entry.name), "problems": problems}
-	_move(doc, rules.DRAFTED, report, payroll_entry=entry.name)
+		problems["negative_net_pay"] = negative
+	report = {"slips": _slip_counts(doc), "problems": problems}
+	_move(doc, rules.DRAFTED, report)
 	return report
 
 
@@ -763,11 +747,12 @@ def draft_slips(month: str) -> dict:
 
 
 def reopen(month: str) -> dict:
-	"""2026: cancel the month's slips of this run (flagged, no Payroll Entry) and go back to `Công locked`, to make them
+	"""2026: cancel the month's slips of this run (flagged) and go back to `Công locked`, to make them
 	again. Not whitelisted: only the parallel run calls it."""
 	doc = _open(month, rules.LARK_CLOSED)
 	cancelled = 0
-	for name in frappe.get_all(SLIP, {**_past_slips(doc), "docstatus": 1}, pluck="name"):
+	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 1}
+	for name in frappe.get_all(SLIP, where, pluck="name"):
 		frappe.get_doc(SLIP, name).cancel()
 		cancelled += 1
 	report = {"cancelled": cancelled}
@@ -782,20 +767,15 @@ def back_to_inputs(month: str, reason: str) -> dict:
 	reason = (reason or "").strip()
 	if not reason:
 		frappe.throw(_("A reason is required to go back to the inputs."))
-	counts = _slip_counts(doc.payroll_entry)
+	counts = _slip_counts(doc)
 	if counts["submitted"]:
 		raise VetHrmError(
 			_(
-				"{0} slips of {1} are already posted to the books, so the month cannot go back to the inputs. Ask accounting to correct them."
+				"{0} slips of {1} are already submitted, so the month cannot go back to the inputs. Ask the administrator to correct them."
 			).format(counts["submitted"], _month_text(doc.name))
 		)
-	if frappe.db.get_value(ENTRY, doc.payroll_entry, "status") == "Queued":
-		raise VetHrmError(
-			_("The slips of {0} are being posted. Wait a few minutes, then reload.").format(
-				_month_text(doc.name)
-			)
-		)
-	for name in frappe.get_all(SLIP, {"payroll_entry": doc.payroll_entry, "docstatus": 0}, pluck="name"):
+	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 0}
+	for name in frappe.get_all(SLIP, where, pluck="name"):
 		frappe.delete_doc(SLIP, name, force=True, ignore_permissions=True)
 	report = {"discarded": counts["draft"]}
 	_move(doc, rules.INPUTS, report)
@@ -807,7 +787,7 @@ def back_to_inputs(month: str, reason: str) -> dict:
 
 
 def _need_draft_slips(doc) -> None:
-	if not _slip_counts(doc.payroll_entry)["draft"]:
+	if not _slip_counts(doc)["draft"]:
 		frappe.throw(
 			_("The month {0} has no draft slip. Go back to the inputs and draft the slips again.").format(
 				_month_text(doc.name)
@@ -837,7 +817,7 @@ def unconfirmed(doc) -> list[str]:
 			frappe.get_all(
 				SLIP,
 				{
-					"payroll_entry": doc.payroll_entry,
+					**rules.month_slips(doc.company, doc.month),
 					"docstatus": ["<", 2],
 					"custom_vn_confirmed_on": ["is", "not set"],
 				},
@@ -858,41 +838,40 @@ def confirm(month: str) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def submit_slips(month: str) -> dict:
-	"""Submit every draft slip through the month's Payroll Entry, which posts the accrual entry. With more than 30 slips
-	hrms queues it: run `mark_paid` once none is a draft."""
+	"""Submit every draft slip of the month in this request, all of them or none. No Payroll Entry and no ledger entry:
+	accounting posts one total journal entry a month."""
 	doc = _open(month, rules.CONFIRMED)
-	entry = frappe.get_doc(ENTRY, doc.payroll_entry)
-	if entry.status == "Queued":
-		frappe.throw(
-			_("The slips of {0} are being posted. Wait a few minutes, then reload.").format(
-				_month_text(doc.name)
-			)
-		)
-	# hrms only marks the entry failed when a slip is refused: check first, so the person reads the reason here
-	refuse_dong_posted_as_company_currency(frappe._dict(payroll_entry=entry.name))
-	try:
-		entry.submit_salary_slips()
-	except Exception as error:
-		raise safe_error(error, ENTRY, entry.name) from None
-	entry.reload()
-	if entry.status == "Failed":
+	if negative := _negative_net_pay(doc):
 		raise VetHrmError(
 			_(
-				"Posting the slips failed. Open Payroll Entry {0} in the Desk, read its error message, fix it and post again."
-			).format(entry.name)
+				"The net pay of employees {0} is below zero, so no slip was submitted. Go back to the inputs and correct it."
+			).format(", ".join(negative))
 		)
-	return _slip_counts(entry.name)
+	drafts = frappe.get_all(
+		SLIP,
+		{**rules.month_slips(doc.company, doc.month), "docstatus": 0},
+		["name", "employee"],
+		order_by="employee",
+	)
+	frappe.db.savepoint("vet_hrm_submit_slips")
+	for draft in drafts:
+		try:
+			_submit_quietly(frappe.get_doc(SLIP, draft.name))
+		except Exception as error:
+			frappe.db.rollback(save_point="vet_hrm_submit_slips")
+			raise safe_error(error, SLIP, draft.employee) from None
+	return _slip_counts(doc)
 
 
 @frappe.whitelist(methods=["POST"])
 def mark_paid(month: str) -> dict:
 	"""HR has paid the bank file: every slip must be submitted."""
 	doc = _open(month, rules.CONFIRMED)
-	counts = _slip_counts(doc.payroll_entry)
+	counts = _slip_counts(doc)
 	if counts["draft"] or not counts["submitted"]:
 		raise VetHrmError(
 			_(
-				"{0} slips of {1} are not posted to the books yet. Post the slips first, then mark the month as paid."
+				"{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
 			).format(counts["draft"], _month_text(doc.name))
 		)
 	_move(doc, rules.PAID, {"slips": counts})
@@ -919,14 +898,13 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 		raise VetHrmError(f"{BANK_DOCTYPE} has no field {', '.join(missing)}")
 	if BANK not in meta.get_permlevel_access("read", user=frappe.session.user):
 		frappe.throw(_("No permission to read bank accounts."), frappe.PermissionError)
-	counts = _slip_counts(doc.payroll_entry)
+	counts = _slip_counts(doc)
 	if counts["draft"] or not counts["submitted"]:
 		raise VetHrmError(f"{DOCTYPE} {doc.name}: {counts['draft']} slips are not submitted")
 	frappe.has_permission(BANK_DOCTYPE, "read", throw=True)
 	# The payer gets the whole month's transfer by design, so the slips are read without the slip permission.
-	slips = frappe.get_all(
-		SLIP, {"payroll_entry": doc.payroll_entry, "docstatus": 1}, ["employee", "net_pay"]
-	)
+	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 1}
+	slips = frappe.get_all(SLIP, where, ["employee", "net_pay"])
 	records = frappe.get_list(
 		BANK_DOCTYPE, {"employee": ["in", [s.employee for s in slips]]}, ["employee", *BANK_FIELDS.values()]
 	)

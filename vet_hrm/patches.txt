@@ -74,3 +74,6 @@ vet_hrm.patches.designer_ot_prices_split
 # --- employees without annual leave (begin) ---
 vet_hrm.patches.no_annual_leave_field
 # --- employees without annual leave (end) ---
+# --- payroll in VND from 2027 (begin) ---
+vet_hrm.patches.payroll_vnd_currency
+# --- payroll in VND from 2027 (end) ---

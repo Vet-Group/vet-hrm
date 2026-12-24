@@ -59,14 +59,6 @@ class ConfirmCase(RequestsCase):
 			ignore_permissions=True
 		)
 		self.status("Published")
-		self.entry = raw_insert(
-			{
-				"doctype": "Payroll Entry",
-				"company": fake.COMPANY,
-				"start_date": f"{MONTH}-01",
-				"end_date": f"{MONTH}-31",
-			}
-		)
 		self.slips = {employee: self.slip(employee, net) for employee, net in self.paid.items()}
 
 	def workday(self, employee: str) -> None:
@@ -90,7 +82,6 @@ class ConfirmCase(RequestsCase):
 				"doctype": "Salary Slip",
 				"employee": employee,
 				"company": fake.COMPANY,
-				"payroll_entry": self.entry,
 				"posting_date": f"{MONTH}-31",
 				"start_date": f"{MONTH}-01",
 				"end_date": f"{MONTH}-31",
@@ -238,13 +229,6 @@ class TestPayslips(ConfirmCase):
 		with self.assertRaises(frappe.ValidationError):
 			self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "Wrong")
 
-	def test_nothing_is_confirmed_while_the_slips_are_being_submitted_in_the_background(self):
-		frappe.db.set_value(confirm.PAYROLL_MONTH, MONTH, "payroll_entry", self.entry)
-		frappe.db.set_value("Payroll Entry", self.entry, "status", "Queued")
-		with self.assertRaises(frappe.ValidationError):
-			self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
-		self.assertFalse(self.confirmed("Salary Slip", self.slips[self.requester]))
-
 	def test_an_account_without_an_employee_reads_nothing(self):
 		self.assertEqual(self.as_user(LEVEL_0, confirm.my_payslips), {"employee": False, "slips": []})
 
@@ -261,7 +245,7 @@ class TestPayslips(ConfirmCase):
 
 	def test_hr_sees_who_has_not_confirmed(self):
 		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
-		self.assertEqual(run.unconfirmed(frappe._dict(payroll_entry=self.entry)), [self.other])
+		self.assertEqual(run.unconfirmed(frappe.get_doc(confirm.PAYROLL_MONTH, MONTH)), [self.other])
 
 
 class TestComplaint(ConfirmCase):

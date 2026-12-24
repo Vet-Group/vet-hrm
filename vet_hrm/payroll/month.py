@@ -91,6 +91,16 @@ def past_skips(people: list, start, split: list) -> tuple[set, dict]:
 	return skipped | set(bare), ({"joiner_without_day_rows": bare} if bare else {})
 
 
+def month_slips(company: str, month: str) -> dict:
+	"""The filters of the slips of a company's month, of any status. The flag keeps a month of 2026 to the slips of the
+	parallel run, and a later month to the others."""
+	return {
+		"company": company,
+		"custom_vn_payroll_month": month,
+		"custom_vn_paid_via_lark": int(is_past(month)),
+	}
+
+
 def require_verified(month: str, region: int = vn_payroll.PAYROLL_REGION) -> None:
 	"""Raises `UnverifiedPayrollPolicy` (a message without any pay value) unless a reviewed policy covers the whole month for
 	the region. The month is checked on its first and its last day, and both must lie in one policy."""

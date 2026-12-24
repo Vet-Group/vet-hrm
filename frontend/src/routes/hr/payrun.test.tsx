@@ -51,7 +51,7 @@ describe('Kỳ lương', () => {
     const steps = within(screen.getByRole('list', { name: 'Các bước kỳ lương' })).getAllByRole('listitem')
     expect(steps).toHaveLength(8)
     expect(steps.filter((step) => step.getAttribute('aria-current') === 'step')).toHaveLength(1)
-    const blocker = screen.getByText(/Phiếu lương chưa ghi sổ/).closest('details') as HTMLElement
+    const blocker = screen.getByText(/Phiếu lương chưa chốt/).closest('details') as HTMLElement
     expect(within(blocker).getByText('2')).toBeTruthy()
     expect(within(blocker).getAllByRole('listitem')).toHaveLength(2)
   })
@@ -63,7 +63,7 @@ describe('Kỳ lương', () => {
     expect(screen.getByText(/Thiếu tài khoản ngân hàng/).parentElement!.textContent).toContain('1')
     expect(screen.getByRole('link', { name: 'Xem trong Bảng lương' }).getAttribute('href')).toBe('/hr/pay-sheet?month=2027-01&flag=no_bank')
     expect(screen.queryByText('Người A')).toBeNull()
-    expect((screen.getByRole('button', { name: 'Ghi sổ phiếu lương' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'Chốt phiếu lương' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('links the blocked workdays to the board of the month, and keeps the names for who may not open the board', () => {
@@ -82,11 +82,11 @@ describe('Kỳ lương', () => {
   it('offers the steps the server allows, and runs one with the month', async () => {
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
     page(<HrPayroll />)
-    fireEvent.click(screen.getByRole('button', { name: 'Ghi sổ phiếu lương' }))
-    const question = within(screen.getByRole('dialog', { name: 'Ghi sổ phiếu lương: tháng 01/2027?' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Chốt phiếu lương' }))
+    const question = within(screen.getByRole('dialog', { name: 'Chốt phiếu lương: tháng 01/2027?' }))
     expect(question.getByText('Tháng 01/2027 · 3 phiếu lương')).toBeTruthy()
     expect(run).not.toHaveBeenCalled()
-    fireEvent.click(question.getByRole('button', { name: 'Ghi sổ phiếu lương' }))
+    fireEvent.click(question.getByRole('button', { name: 'Chốt phiếu lương' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01' }))
     expect(screen.queryByRole('button', { name: 'Khoá công' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Bảng lương: 3 phiếu' }).getAttribute('href')).toBe('/hr/pay-sheet?month=2027-01')
@@ -131,7 +131,7 @@ describe('Kỳ lương', () => {
     phone(true)
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
     page(<HrPayroll />)
-    const button = screen.getByRole('button', { name: 'Ghi sổ phiếu lương' })
+    const button = screen.getByRole('button', { name: 'Chốt phiếu lương' })
     const steps = screen.getByRole('list', { name: 'Các bước kỳ lương' })
     expect(button.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText(/^Bước \d\/8: /)).toBeTruthy()
@@ -140,7 +140,7 @@ describe('Kỳ lương', () => {
   it('offers no step to a person who may not run them', () => {
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: [] })))
     page(<HrPayroll />)
-    expect(screen.queryByRole('button', { name: 'Ghi sổ phiếu lương' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Chốt phiếu lương' })).toBeNull()
   })
 
   it('shows the four dates, marks a late one, and saves the edited ones', async () => {
