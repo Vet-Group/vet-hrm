@@ -18,7 +18,8 @@ never an amount, a name or an account number.
   `VET Lark Payslip` per employee and closed month from 2025-07 to config `payslips_through` (`YYYY-MM`; none without it).
 - An assignment is matched by `custom_lark_legacy_key`. A second run on the same dumps changes nothing; a row whose
   values changed is amended (cancelled and made again); a row in neither dump is cancelled, unless a slip exists since its
-  date (then it is only counted for HR). Two rows of one employee and day are reported and none is written. A closed
+  date (then it is only counted for HR). A row written although a slip already pays days of it is listed under
+  `backdated`. Two rows of one employee and day are reported and none is written. A closed
   month is frozen: a payslip that exists is never rewritten, a difference is counted as drift.
 - Config `december_only` runs the payslip step alone, for the month 2026-12 alone: banks, employee banks and salary
   assignments are ERP's from the cutover, and a copy of the Base would undo what HR changed there since. Unless
@@ -35,7 +36,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import frappe
-from frappe.utils import cint, flt, getdate, nowdate
+from frappe.utils import cint, flt, get_first_day, getdate, nowdate
 from frappe.utils.synchronization import filelock
 
 from vet_hrm import access, lark_import, lark_map, lark_pay_map, vn_payroll
@@ -207,13 +208,16 @@ def _slip_since(employee: str, from_date) -> bool:
 
 
 def _has_slip_days(name: str) -> bool:
-	"""A Salary Slip of the employee has days on which this assignment is the one in force."""
+	"""A Salary Slip of the employee pays days on which this assignment is the one in force. A slip pays its month from
+	the first day: after a raise it starts on the newest row, and the days before come in as inputs."""
 	employee, start = frappe.db.get_value(SSA, name, ["employee", "from_date"])
 	filters = {"employee": employee, "docstatus": ["<", 2], "end_date": [">=", start]}
 	later = {"employee": employee, "docstatus": 1, "from_date": [">", start]}
-	if following := frappe.db.get_value(SSA, later, "from_date", order_by="from_date asc"):
-		filters["start_date"] = ["<", following]
-	return bool(frappe.db.exists("Salary Slip", filters))
+	following = frappe.db.get_value(SSA, later, "from_date", order_by="from_date asc")
+	return any(
+		not following or get_first_day(day) < following
+		for day in frappe.get_all("Salary Slip", filters, pluck="start_date")
+	)
 
 
 def assignments(ctx: frappe._dict) -> None:

@@ -348,10 +348,10 @@ absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no G
    skipped payslips; `employee_not_imported` names someone whose ERP record lacks the Lark key.
 3. Re-runs change nothing; a changed row amends its assignment (cancel and make again); a row deleted in Lark cancels
    it, unless a Salary Slip exists since its date. A corrected row is not written when a slip starts on or after its old
-   date. Any other new or corrected row in force on a day of an existing slip is written and listed under `backdated`
-   (record ids in the report, a count in the summary), only by the run that writes it, so keep each apply report: the
-   slips keep their figures, HR checks every slip from that date. Two rows of one employee and day are reported and none is written
-   (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never
+   date, nor a row on the day of a carried-over assignment when a slip starts on or after that day. Any other new or
+   corrected row that an existing slip should have paid days of is written and listed under `backdated` (record ids in
+   the report, a count in the summary), only by the run that writes it, so keep each apply report: the slips keep their
+   figures, HR checks every slip from that date. Two rows of one employee and day are reported and none is written (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never
    rewritten. The report and every message hold counts, record keys and field names only, never an amount, a name or an
    account number. Left out: the OT piece rates (37.6) and the exchange rates.
 

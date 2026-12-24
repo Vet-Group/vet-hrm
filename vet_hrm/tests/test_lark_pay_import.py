@@ -315,6 +315,18 @@ class TestApply(PayImportCase):
 			sorted(json.loads(self.report_text())["backdated"]), sorted([A_OFFICIAL, A_PROBATION])
 		)
 
+	def test_a_row_before_a_raise_inside_the_month_of_a_slip_is_listed(self):
+		profile = copy.deepcopy(fake.TABLES)
+		row = next(r for r in profile[F.HISTORY] if f"{F.HISTORY}:{r['record_id']}" == A_OFFICIAL)
+		row["fields"]["4M_Ngày áp dụng"] = "2025-03-15"
+		self.dump = fake.write_dump(self.dump.parent / "profile2", profile)
+		# The slip of March starts on the raise; the days before it are paid on the older row.
+		self.slip(frappe.db.get_value("Employee", {"employee_number": "NV-T001"}), "2025-03-15", "2025-03-31")
+		self.apply()
+		self.assertEqual(
+			sorted(json.loads(self.report_text())["backdated"]), sorted([A_OFFICIAL, A_PROBATION])
+		)
+
 	def test_a_row_moved_back_past_a_slip_is_written_and_listed(self):
 		self.assertEqual(self.apply()["backdated"], 0)
 		employee = self.ssas()[A_OFFICIAL].employee
