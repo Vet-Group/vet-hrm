@@ -338,6 +338,22 @@ class TestLeaveLedger(IntegrationTestCase):
 		with self.assertRaises(NoAnnualLeave):
 			refuse_annual_leave(self.employee, "2027-01-05", "2027-01-06")
 
+	def test_leave_booked_after_the_last_day_of_work_is_still_owed(self):
+		self.assertEqual(leave_payout.left_on(self.employee, "2027-01-31"), 0)  # no allocation
+		self.allocate(20)
+		self.post_leave_over_two_saturdays()  # 1 to 14 February, 13.5 days
+		for last_day, left in (("2027-01-31", 20), ("2027-02-03", 17), ("2027-02-28", 6.5), (YEAR_END, 6.5)):
+			with self.subTest(last_day=last_day):
+				self.assertEqual(leave_payout.left_on(self.employee, last_day), left)
+
+	def test_the_carried_days_are_owed_until_they_expire_and_not_lowered_by_later_leave(self):
+		self.carried(5, 10)
+		self.assertEqual(leave_payout.left_on(self.employee, "2027-03-31"), 15)
+		self.assertEqual(leave_payout.left_on(self.employee, "2027-04-01"), 10)
+		self.post_leave_over_two_saturdays()
+		self.assertEqual(leave_payout.left_on(self.employee, "2027-01-31"), 15)
+		self.assertEqual(leave_payout.left_on(self.employee, "2027-02-03"), 12)
+
 	def window_row(self, kind: str, allocation: str):
 		return frappe.db.get_value(
 			"Leave Ledger Entry",

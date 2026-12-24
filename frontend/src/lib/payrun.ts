@@ -1,5 +1,5 @@
-import { todayInVietnam, useQuery, type Query } from '@vet/ui'
-import type { PayrollSheet, PayrunMonth, StatutoryRow } from '../types/payrun'
+import { formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
+import type { PayrollSheet, PayrunMonth, SheetRow, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
 const RUN = 'vet_hrm.payroll.run'
@@ -80,6 +80,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   design_overtime_without_slip: 'Tăng ca thiết kế của người không có phiếu',
   design_overtime_without_price: 'Tăng ca thiết kế chưa có đơn giá, chưa trả',
   request_outside_employment: 'Tăng ca hoặc công tác Chủ nhật trước ngày vào làm hoặc sau ngày nghỉ việc, chưa trả',
+  leaver_with_leave_left: 'Nghỉ việc trong tháng, còn phép năm chưa nghỉ',
   joiner_without_day_rows: 'Người mới vào chưa có công từng ngày',
 }
 
@@ -96,6 +97,13 @@ export const FLAG_LABEL: Record<string, string> = {
   raise: 'Tăng lương',
   no_bank: 'Thiếu tài khoản ngân hàng',
   no_misa_code: 'Thiếu mã MISA',
+  net_changed: 'Thực lĩnh đổi nhiều',
+}
+
+/** How the net pay of a person moved from the month before, in words; null when that month has no slip to compare. */
+export function netChangeText({ net_change: change }: Pick<SheetRow, 'net_change'>): string | null {
+  if (change === null) return null
+  return change === 0 ? 'Không đổi' : `${change > 0 ? 'Tăng' : 'Giảm'} ${formatVnd(Math.abs(change))}`
 }
 
 export const GROUP_LABEL: Record<string, string> = {

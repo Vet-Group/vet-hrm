@@ -13,6 +13,8 @@ export const row = (over: Partial<SheetRow> = {}): SheetRow => ({
   gross: 1000,
   deductions: 300,
   net: 700,
+  previous_net: null,
+  net_change: null,
   sums: { income: 1000, insurance: 100, tax: 100, other: 100, taxable: 800, employer: 50 },
   lines: [
     { abbr: 'LTC', label: 'Lương thời gian', amount: 1000, group: 'income' },
@@ -35,8 +37,9 @@ export const sheet = (rows: SheetRow[]): PayrollSheet => ({
     deductions: 900,
     net: 2100,
     slips: rows.length,
-    flags: { new_joiner: 1, leaver: 0, raise: 0, no_bank: 2, no_misa_code: 0 },
+    flags: { new_joiner: 1, leaver: 0, raise: 0, no_bank: 2, no_misa_code: 0, net_changed: 0 },
   },
+  missing: [],
 })
 
 const STATUSES = ['Draft', 'Công locked', 'Inputs ready', 'Slips drafted', 'Published', 'Confirmed', 'Paid', 'Closed']
