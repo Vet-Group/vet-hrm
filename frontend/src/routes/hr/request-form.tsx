@@ -422,9 +422,10 @@ function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
     cong === 0 && leaveDays === 0
       ? 'Đơn này không cộng công và không trừ phép.'
       : `Đơn này cộng ${formatNumber(cong)} công${leaveDays > 0 ? `, trừ ${formatNumber(leaveDays)} ngày ${(data.leave_type ?? 'phép năm').toLowerCase()}` : ''}.`
+  const outside = data.outside_days ? ` ${formatNumber(data.outside_days)} ngày trước ngày vào làm hoặc sau ngày nghỉ việc không cộng công.` : ''
   return (
     <Box tone="info" role="status" aria-label="Xem trước">
-      {text}
+      {`${text}${outside}`}
     </Box>
   )
 }
