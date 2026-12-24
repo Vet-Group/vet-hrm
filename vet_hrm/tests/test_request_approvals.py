@@ -314,6 +314,17 @@ class TestMonth(ApprovalCase):
 		self.request(
 			kind="Giải trình công", start_at="2027-01-06 07:30:00", end_at="2027-01-06 11:30:00"
 		)  # a draft
+		# February: overtime nobody approved, and approved overtime below the minimum.
+		self.request(
+			kind="Tăng ca", session=None, start_at="2027-02-02 18:00:00", end_at="2027-02-02 20:00:00"
+		)
+		short = self.decide(
+			self.request(
+				kind="Tăng ca", session=None, start_at="2027-02-03 18:00:00", end_at="2027-02-03 20:00:00"
+			),
+			status=rules.APPROVED,
+		)
+		frappe.db.set_value(REQUEST, short.name, "end_at", "2027-02-03 18:20:00")
 		leave = frappe.get_doc(
 			{
 				"doctype": "Leave Application",
@@ -368,6 +379,8 @@ class TestMonth(ApprovalCase):
 			api.month_overtime(self.requester, "2027-01"),
 			[(frappe.utils.getdate("2027-01-04"), 180, 480, "NT")],
 		)
+		self.assertEqual(api.month_overtime_employees("2027-01"), {self.requester})
+		self.assertEqual(api.month_overtime_employees("2027-02"), set())
 		self.assertEqual(api.month_requests(self.requester, "2027-02"), [])
 
 
