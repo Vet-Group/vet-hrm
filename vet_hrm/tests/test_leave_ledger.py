@@ -531,3 +531,39 @@ class TestLeaveLedgerTwoTransactions(IntegrationTestCase):
 			self.run_jobs()
 
 		self.assertEqual(locked_by_another, [False])
+
+	def test_the_nightly_run_undoes_a_failing_employee_and_goes_on(self):
+		failing, self.employee = sorted(
+			self.person(name) for name in ("Ledger Night Bad", "Ledger Night Good")
+		)
+		for employee in (failing, self.employee):
+			self.allocate(1, employee)
+		self.request("2027-02-01")
+		frappe.db.delete("Leave Ledger Entry", {"name": self.late_rows()[0].name})
+		frappe.db.commit()
+		self.jobs.clear()
+		sync = leave_ledger.sync
+
+		def fail_for_one(employee):
+			if employee == failing:
+				frappe.db.set_value("Employee", failing, "last_name", "Half written")
+				raise frappe.ValidationError("made up")
+			return sync(employee) if employee == self.employee else []
+
+		leave_ledger.nightly()
+		with patch.object(leave_ledger, "sync", fail_for_one), patch("frappe.log_error") as log:
+			self.run_jobs()
+
+		self.assertEqual([call.kwargs["reference_name"] for call in log.call_args_list], [failing])
+		with self.primary_connection(), self.secondary_connection():
+			self.assertEqual([row.leaves for row in self.late_rows()], [-0.25])
+			self.assertNotEqual(frappe.db.get_value("Employee", failing, "last_name"), "Half written")
+			frappe.db.rollback()
+
+	def test_a_deadlock_reaches_the_job_runner_which_runs_the_job_again(self):
+		employee = self.person("Ledger Deadlock")
+		with (
+			patch.object(leave_ledger, "sync", side_effect=frappe.QueryDeadlockError("made up")),
+			self.assertRaises(frappe.QueryDeadlockError),
+		):
+			leave_ledger.resync(employee)

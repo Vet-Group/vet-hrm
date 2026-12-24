@@ -385,10 +385,13 @@ def negative_employees(year: int) -> list[str]:
 
 def _safe(work, employee: str) -> None:
 	"""One employee's writes in a savepoint: a refusal rolls them back and is logged, never raised into the caller (the
-	nightly run is the net)."""
+	nightly run is the net). A deadlock is raised: it ended the whole transaction, the savepoint too, and a job that
+	raises it is run again."""
 	frappe.db.savepoint("leave_ledger_row")
 	try:
 		work(employee)
+	except frappe.QueryDeadlockError:
+		raise
 	except Exception:
 		frappe.db.rollback(save_point="leave_ledger_row")
 		frappe.log_error(title="Leave ledger", reference_doctype="Employee", reference_name=employee)
