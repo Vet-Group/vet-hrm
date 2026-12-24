@@ -243,7 +243,7 @@ describe('Thuế và bảo hiểm luật định', () => {
     page(<HrPayrollRules />)
     expect(screen.queryByRole('table')).toBeNull()
     const row = within(screen.getByRole('list', { name: 'Thuế thu nhập cá nhân' })).getByRole('listitem')
-    for (const text of ['5%', /10\.000\.000/, /01\/07\/2026 – nay/, 'Law A']) expect(within(row).getByText(text)).toBeTruthy()
+    for (const text of ['5%', /10\.000\.000/, /01\/07\/2026 – nay/, /Law A/]) expect(within(row).getByText(text)).toBeTruthy()
   })
 
   it('shows an unknown amount as unverified, not as zero', () => {

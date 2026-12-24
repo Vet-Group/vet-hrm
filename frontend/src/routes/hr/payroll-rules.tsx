@@ -45,7 +45,7 @@ function RuleList({ label, rows }: { label: string; rows: StatutoryRow[] }) {
               </div>
             </div>
             <span className="text-[12.5px] text-muted">{`Hiệu lực: ${period(row)}`}</span>
-            <span className="text-[12.5px] text-fg-2 [overflow-wrap:anywhere]">{row.source}</span>
+            <span className="text-[12.5px] text-fg-2 [overflow-wrap:anywhere]">{`Căn cứ: ${row.source}`}</span>
           </li>
         ))}
       </ul>

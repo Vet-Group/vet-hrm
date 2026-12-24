@@ -274,7 +274,10 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
           </li>
         ))}
       </ul>
-      <p className="m-0 text-[13.5px] font-medium">{`Cộng: ${formatNumber(total.slips)} phiếu, thực lĩnh ${formatVnd(total.net)}`}</p>
+      <p className="m-0 text-[13.5px] font-medium">
+        {`Cộng: ${formatNumber(total.slips)} phiếu, thực lĩnh `}
+        <span className="whitespace-nowrap">{formatVnd(total.net)}</span>
+      </p>
     </section>
   )
 }
