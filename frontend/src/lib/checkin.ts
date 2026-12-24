@@ -71,11 +71,12 @@ export function punchBlock({
     const wait = checkin.gap_seconds - (now.getTime() - parseStamp(last.time).getTime()) / 1000
     if (wait > 0) return `Bạn vừa chấm công lúc ${clockText(parseStamp(last.time))}. Chờ ${Math.ceil(wait)} giây để chấm lại.`
   }
+  if (checkin.office_network) return null
   if (place.state === 'reading') return 'Đang đọc vị trí của thiết bị…'
   if (place.state !== 'ready') return NO_PLACE[place.state]
   const radius = checkin.fence?.radius_m
   if (radius !== undefined && place.distance_m > radius) {
-    return `Bạn đang ở ngoài phạm vi ${radius} m của nơi chấm công (cách khoảng ${place.distance_m} m).`
+    return `Bạn đang ở ngoài phạm vi ${radius} m của nơi chấm công (cách khoảng ${place.distance_m} m). Nếu bạn đang ở văn phòng và dùng máy tính, hãy chấm công bằng điện thoại vì máy tính thường đọc sai vị trí.`
   }
   return null
 }

@@ -49,6 +49,17 @@ describe('why the punch button is disabled', () => {
     expect(block(over)).toContain(words)
   })
 
+  it('asks for no position on the office network, and still for everything else', () => {
+    const office = checkin({ office_network: true })
+    expect(block({ checkin: office, place: { state: 'denied' } })).toBeNull()
+    expect(block({ checkin: { ...office, consent: false }, place: { state: 'denied' } })).toContain('đồng ý thông báo')
+    expect(block({ checkin: { ...office, open: false } })).toContain('Chấm công chưa mở')
+  })
+
+  it('sends a person at an office computer to the phone', () => {
+    expect(block({ place: { ...inside, distance_m: 5882 } as Place })).toContain('hãy chấm công bằng điện thoại')
+  })
+
   it('lets a punch through again once the minute has passed', () => {
     const old = checkin({ punches: [{ time: '2027-01-04 09:28:00', log_type: 'IN', location_ok: true }] })
     expect(block({ checkin: old })).toBeNull()

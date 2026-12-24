@@ -147,6 +147,19 @@ describe('the check-in card', () => {
     expect(screen.getByText(/Buổi sáng · Đi trễ · Vị trí hợp lệ/)).toBeTruthy()
   })
 
+  it('punches from the office network without reading or sending a position', async () => {
+    const read = vi.fn()
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: read } })
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 0, office_network: true })
+    card(home({ checkin: checkin({ office_network: true }) }))
+    expect(screen.getByText('Đang ở mạng văn phòng, không cần đọc vị trí')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Đọc lại vị trí' })).toBeNull()
+    fireEvent.click(button())
+    await waitFor(() => expect(run).toHaveBeenCalledWith({}))
+    expect(await screen.findByText(/Qua mạng văn phòng/)).toBeTruthy()
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('labels the button with the way the server says the next punch is recorded as', async () => {
     at(1.0003, 100)
     card(home({ checkin: checkin({ way: 'OUT', punches: [{ time: '2027-01-04 07:20:00', log_type: 'IN', location_ok: true }] }) }))

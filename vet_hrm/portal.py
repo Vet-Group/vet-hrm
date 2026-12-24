@@ -4,8 +4,8 @@ the workdays of any month, the annual leave and the preview of a request.
 None of these methods takes an Employee: each reads or writes for the Employee whose confirmed identity is the session
 user (`identity.employee_of`), so a person never reaches another's record, whatever the roles of the account. A left
 employee, or an account without an Employee, reads nothing and punches nothing. Every answer is one person's, so none is
-cached. The punch takes a position and nothing else: the time is the server's, the way (in or out) follows the last
-punch of the day, and where and by whom is certified in the save (vet_erp, child-app contract 1.21, and `checkin`).
+cached. The punch takes a position (none from the office network) and nothing else: the time is the server's, the way
+(in or out) follows the last punch of the day, and where and by whom is certified in the save (vet_erp, child-app contract 1.21, and `checkin`).
 """
 
 import math
@@ -165,6 +165,7 @@ def _home(employee: str, now) -> dict:
 	elif opened:
 		[fence] = vet_contract.CHECKIN_LOCATION["geofences"]
 		card["fence"] = {"lat": fence["lat"], "lng": fence["lng"], "radius_m": fence["radius_m"]}
+		card["office_network"] = checkin.on_office_network()
 	month = str(today)[:7]
 	total = frappe.db.get_value(workday.DOCTYPE, {"employee": employee, "month": month}, "month_total")
 	published = {slip.custom_vn_payroll_month for slip in confirm.shown_slips(employee)[0]}
@@ -227,9 +228,10 @@ def _payslip_months(employee: str) -> set[str]:
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=PUNCHES_PER_MINUTE, seconds=60, ip_based=False, user_based=True)
-def my_punch(latitude: float, longitude: float) -> dict:
+def my_punch(latitude: float | None = None, longitude: float | None = None) -> dict:
 	"""Punch for the session user's own Employee, now. Refused without an active Employee, without the agreement to the
-	location notice, while punching is closed, outside the office (vet_erp, in the save) and twice within a minute.
+	location notice, while punching is closed, outside the office (vet_erp, in the save) and twice within a minute. From the
+	office's own network no position is needed, and one that was sent is not looked at.
 	Answers the session of the punch, whether it was on time, and the verdict on its place."""
 	employee = _own()
 	# The lock holds a second request of the same person until this one is saved, so the gap and the way below are read
@@ -243,6 +245,13 @@ def my_punch(latitude: float, longitude: float) -> dict:
 		)
 	if not _is_open():
 		frappe.throw(_("Chưa mở chấm công."), frappe.PermissionError)
+	by_network = checkin.on_office_network()
+	if by_network:
+		# vet_erp certifies positions only: the office's own stands for "in the office", and the row says how it was known.
+		[fence] = vet_contract.CHECKIN_LOCATION["geofences"]
+		latitude, longitude = fence["lat"], fence["lng"]
+	elif latitude is None or longitude is None:
+		frappe.throw(_("Thiết bị không còn ở mạng văn phòng. Hãy tải lại trang để chấm công bằng vị trí."))
 	lat, lng = flt(latitude), flt(longitude)
 	if not (math.isfinite(lat) and math.isfinite(lng) and -90 <= lat <= 90 and -180 <= lng <= 180) or not (
 		lat or lng
@@ -267,7 +276,10 @@ def my_punch(latitude: float, longitude: float) -> dict:
 		raise  # the messages of the guards name the office and its radius, never the position
 	except Exception as error:
 		raise safe_error(error, PUNCH) from None
-	return _feedback(doc.name)
+	if by_network:
+		# After the insert: the field is above the person's permission level, so the insert would drop it.
+		frappe.db.set_value(PUNCH, doc.name, checkin.BY_NETWORK, 1, update_modified=False)
+	return {**_feedback(doc.name), "office_network": by_network}
 
 
 def _way_of_punch(now, last) -> str:

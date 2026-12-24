@@ -733,6 +733,12 @@ redirects there (`website_redirects`): it reads the position before the consent 
   and keeps a stored row fixed. This app keeps per-punch consent and no punching for a colleague (`before_insert`),
   HR-only saves of a stored punch with no change of who, when or which way (`before_validate`), and deletion only
   through `checkin.void` with a reason (`on_trash`).
+- From the office's own network a person's punch needs no position: a desk computer has no GPS, and its browser guesses a
+  place kilometres away. The site lists the offices' public addresses in its site config, `vet_hrm_office_networks` (a
+  JSON list of addresses or ranges no wider than /24, or /48 for IPv6; `bench --site <site> set-config -p
+  vet_hrm_office_networks '["<address>"]'`), never in this repository. The server compares the address of the request
+  (as the site's proxy saw it) with that list, stores no address, and marks the punch with `custom_vet_office_network`.
+  Without the list, or when the provider changes the address, every punch needs a position within the radius again.
 - DD01's coordinates are not in the repository yet: `CHECKIN_LOCATION` registers a placeholder (the North Pole). Until
   the real coordinates replace it there and equal the Shift Location DD01 HR typed, `checkin.ingress_problems()` is not
   empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and

@@ -64,19 +64,20 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const [place, setPlace] = useState<Place>({ state: 'reading' })
   const [answer, setAnswer] = useState<PunchAnswer | null>(null)
   const [error, setError] = useState<UiError | null>(null)
-  const punch = useMutation<{ latitude: number; longitude: number }, PunchAnswer>(PORTAL_METHOD.punch)
+  const punch = useMutation<{ latitude?: number; longitude?: number }, PunchAnswer>(PORTAL_METHOD.punch)
   const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
   const ready = Boolean(checkin?.active && checkin.open && checkin.consent)
+  const network = checkin?.office_network ?? false
   const [lat, lng] = [fence?.lat, fence?.lng]
 
   useEffect(() => {
-    if (!ready) return
+    if (!ready || network) return
     const id = ++reads.current
     void readPlace(lat === undefined || lng === undefined ? undefined : { lat, lng }).then((found) => {
       if (id === reads.current) setPlace(found)
     })
-  }, [ready, lat, lng])
+  }, [ready, network, lat, lng])
 
   const read = async () => {
     const id = ++reads.current
@@ -99,13 +100,17 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   async function press(now: Date, at: number) {
     if (!checkin || punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy }) !== null) return
     setError(null)
-    let spot = place
-    if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
-      spot = await read()
+    let position = {}
+    if (!network) {
+      let spot = place
+      if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
+        spot = await read()
+      }
+      if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) return
+      position = { latitude: spot.lat, longitude: spot.lng }
     }
-    if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) return
     try {
-      setAnswer(await punch.run({ latitude: spot.lat, longitude: spot.lng }))
+      setAnswer(await punch.run(position))
       reload()
     } catch (failure) {
       setError(failure as UiError)
@@ -168,6 +173,14 @@ function NoCreditNotice({ limits }: { limits: NoCreditWindow }) {
 }
 
 function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: Place; onRead: () => Promise<unknown> }) {
+  if (checkin.office_network) {
+    return (
+      <p className="m-0 text-[13.5px]">
+        <span className="text-muted">Vị trí: </span>
+        Đang ở mạng văn phòng, không cần đọc vị trí
+      </p>
+    )
+  }
   const radius = checkin.fence?.radius_m
   let text = 'Đang đọc vị trí…'
   if (place.state === 'ready') {
@@ -192,7 +205,7 @@ function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: P
 function Feedback({ answer }: { answer: PunchAnswer }) {
   const verdict = answer.verdict ? VERDICT_LABEL[answer.verdict] : null
   const tone = !answer.location_ok || answer.verdict === 'late' || answer.verdict === 'early' || answer.verdict === 'no_credit' || answer.verdict === 'wrong_location' ? 'warn' : 'success'
-  const parts = [answer.session ? `Buổi ${answer.session.toLowerCase()}` : null, verdict, answer.location_ok ? `Vị trí hợp lệ (cách khoảng ${answer.distance_m} m)` : 'Vị trí không hợp lệ']
+  const parts = [answer.session ? `Buổi ${answer.session.toLowerCase()}` : null, verdict, answer.office_network ? 'Qua mạng văn phòng' : answer.location_ok ? `Vị trí hợp lệ (cách khoảng ${answer.distance_m} m)` : 'Vị trí không hợp lệ']
   return (
     <Notice tone={tone} title={`Đã chấm công ${LOG_LABEL[answer.log_type].toLowerCase()} lúc ${clockText(parseStamp(answer.time))}`}>
       {parts.filter(Boolean).join(' · ')}

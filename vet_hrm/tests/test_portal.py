@@ -3,6 +3,7 @@ only, a made-up office (`open_ingress`). What is checked: the rules a person can
 200 m, a left employee) and that the time of a punch is the server's. The other rules are in `tests/test_portal.py`."""
 
 import types
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -50,6 +51,15 @@ class TestPortalPunch(IntegrationTestCase):
 		frappe.set_user(user)
 		checkin.give_consent(checkin.NOTICE_VERSION)
 
+	def from_address(self, address: str) -> None:
+		"""The site lists 8.8.8.8 as its office (a public DNS address), and the request comes from `address`."""
+		previous = getattr(frappe.local, "request_ip", None)
+		frappe.local.request_ip = address
+		self.addCleanup(setattr, frappe.local, "request_ip", previous)
+		listed = patch.dict(frappe.local.conf, {checkin.NETWORKS: ["8.8.8.8"]})
+		listed.start()
+		self.addCleanup(listed.stop)
+
 	def count(self, employee: str) -> int:
 		return frappe.db.count("Employee Checkin", {"employee": employee})
 
@@ -88,6 +98,58 @@ class TestPortalPunch(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			portal.my_punch(*FAR)
 		self.assertEqual(self.count(self.me), 0)
+
+	def test_the_office_network_certifies_a_punch_without_a_position(self):
+		self.from_address("8.8.8.8")
+		self.agree(self.staff)
+		self.assertTrue(portal.my_home()["checkin"]["office_network"])
+		answer = portal.my_punch()
+		self.assertTrue(answer["office_network"] and answer["location_ok"])
+		frappe.set_user("Administrator")
+		stored = frappe.db.get_value(
+			"Employee Checkin",
+			{"employee": self.me},
+			["custom_vet_source", "custom_vet_location_ok", checkin.BY_NETWORK, "latitude", "longitude"],
+			as_dict=True,
+		)
+		self.assertEqual(
+			(stored.custom_vet_source, stored.custom_vet_location_ok, stored[checkin.BY_NETWORK]),
+			("self", 1, 1),
+		)
+		self.assertFalse(stored.latitude or stored.longitude)
+
+	def test_another_network_needs_a_position_and_its_punch_is_not_marked(self):
+		self.from_address("8.8.4.4")
+		self.agree(self.staff)
+		self.assertFalse(portal.my_home()["checkin"]["office_network"])
+		with self.assertRaises(frappe.ValidationError):
+			portal.my_punch()
+		with self.assertRaises(frappe.ValidationError):
+			portal.my_punch(*FAR)
+		self.assertEqual(self.count(self.me), 0)
+		portal.my_punch(*NEAR)
+		frappe.set_user("Administrator")
+		self.assertFalse(frappe.db.get_value("Employee Checkin", {"employee": self.me}, checkin.BY_NETWORK))
+
+	def test_nobody_marks_a_punch_as_made_by_the_office_network(self):
+		self.agree(self.staff)
+		doc = frappe.get_doc(
+			{
+				"doctype": "Employee Checkin",
+				"employee": self.me,
+				"log_type": "IN",
+				"time": now_datetime(),
+				"latitude": NEAR[0],
+				"longitude": NEAR[1],
+				checkin.BY_NETWORK: 1,
+			}
+		).insert(ignore_permissions=True)
+		self.assertFalse(frappe.db.get_value("Employee Checkin", doc.name, checkin.BY_NETWORK))
+		frappe.set_user("Administrator")
+		doc.reload()
+		doc.set(checkin.BY_NETWORK, 1)
+		with self.assertRaises(frappe.PermissionError):
+			doc.save(ignore_permissions=True)
 
 	def test_a_left_employee_cannot_punch(self):
 		self.agree(self.staff)
