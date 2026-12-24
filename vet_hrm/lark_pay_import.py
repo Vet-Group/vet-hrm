@@ -290,6 +290,9 @@ def assignments(ctx: frappe._dict) -> None:
 			doc.docstatus = 1  # submitted on insert, as the leave allocations of the profile import
 			doc.insert(ignore_permissions=True)
 			known[row[KEY]] = doc.name
+			# Written all the same, but HR has to know: the slips made since that day were computed on another row.
+			if _slip_since(employee, row["from_date"]):
+				ctx.report["backdated"].append(row[KEY])
 			return "amended" if name else "created"
 
 		lark_import._guarded(ctx, "assignments", row[KEY], write)
@@ -406,6 +409,7 @@ def _run(
 		"apply_problems": problems,
 		"steps": {},
 		"changed": {},
+		"backdated": [],
 		"drift": {},
 		"errors": [],
 	}
@@ -452,5 +456,6 @@ def _run(
 		"mode": report["mode"],
 		"steps": report["steps"],
 		"skipped": {step: len(records) for step, records in report["skipped"].items()},
+		"backdated": len(report["backdated"]),
 		"errors": len(report["errors"]),
 	}

@@ -297,6 +297,30 @@ class TestApply(PayImportCase):
 		self.assertEqual(summary["steps"]["assignments"], {"blocked": 1, "unchanged": 2})
 		self.assertIn("slip_since_start", self.report_text())
 
+	def test_a_row_moved_back_past_a_slip_is_written_and_listed(self):
+		self.assertEqual(self.apply()["backdated"], 0)
+		employee = self.ssas()[A_OFFICIAL].employee
+		slip = frappe.get_doc({"doctype": "Salary Slip", "employee": employee, "company": COMPANY})
+		# It starts before the row's old day, so it does not block the correction.
+		slip.name, slip.start_date, slip.end_date, slip.docstatus = (
+			"VHLT-TEST-SLIP",
+			"2025-02-15",
+			"2025-02-28",
+			0,
+		)
+		slip.db_insert()
+		profile = copy.deepcopy(fake.TABLES)
+		row = next(r for r in profile[F.HISTORY] if f"{F.HISTORY}:{r['record_id']}" == A_OFFICIAL)
+		row["fields"]["4M_Ngày áp dụng"] = "2025-02-01"
+		self.dump = fake.write_dump(self.dump.parent / "profile2", profile)
+		summary = self.apply_with(self.pay)
+		self.assertEqual(summary["steps"]["assignments"], {"amended": 1, "unchanged": 2})
+		self.assertEqual((summary["backdated"], summary["errors"]), (1, 0))
+		self.assertEqual(json.loads(self.report_text())["backdated"], [A_OFFICIAL])
+		self.assertEqual(str(self.ssas()[A_OFFICIAL].from_date), "2025-02-01")
+		# Listed by the run that wrote it, not every night after.
+		self.assertEqual(self.apply_with(self.pay)["backdated"], 0)
+
 	def test_two_rows_of_one_employee_and_day_are_reported_and_not_written(self):
 		profile = copy.deepcopy(fake.TABLES)
 		twin = copy.deepcopy(profile[F.HISTORY][1])
