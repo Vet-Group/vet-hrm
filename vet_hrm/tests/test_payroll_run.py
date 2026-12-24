@@ -498,6 +498,38 @@ class TestPayrollRun(IntegrationTestCase):
 		run.draft_slips(MONTH)
 		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
 
+	def _problems(self) -> dict:
+		return json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))["problems"]
+
+	def test_the_problems_of_the_inputs_stay_listed_until_the_inputs_run_again(self):
+		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
+		listed = {"sunday_trip_without_slip": ["HR-EMP-00000"]}
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.DRAFTED)
+		self.assertEqual(self._problems(), listed)
+		run.back_to_inputs(MONTH, "A made-up input changed.")
+		self.assertEqual(self._problems(), listed)
+		run.prepare_inputs(MONTH)
+		self.assertEqual(self._problems(), {})
+
+	def test_a_relieving_date_entered_after_the_inputs_stops_the_draft_step(self):
+		employee = self.official.employee
+		self.entries[employee] = [(date(2027, 1, 25), 60, 0, "NT")]
+		self._month()
+		self._go(rules.INPUTS)
+		frappe.db.set_value("Employee", employee, "relieving_date", date(2027, 1, 17))
+		frappe.clear_document_cache("Employee", employee)
+		doc = frappe.get_doc(run.DOCTYPE, MONTH)
+		with self.assertRaises(VetHrmError) as caught:
+			run._draft(doc)
+		self.assertIn(employee, str(caught.exception))
+		run.prepare_inputs(MONTH)
+		self.assertNotIn(TC, self._rows(self.official))
+		run.draft_slips(MONTH)
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+		self.assertEqual(self._problems()["request_outside_employment"], [employee])
+
 	def _raise_on(self, person, day: date) -> frappe._dict:
 		"""A made-up raise of `person` from `day`, on the same structure; returns the row it replaces and the new one."""
 		old = frappe.get_all(
