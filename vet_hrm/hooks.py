@@ -62,6 +62,8 @@ scheduler_events = {
 		"45 12 * * 1-5": ["vet_hrm.notices.remind_afternoon_in"],
 		"30 16 * * 1-5": ["vet_hrm.notices.remind_afternoon_out"],
 		"35 9 25 3 *": ["vet_hrm.notices.remind_leave_payout"],
+		# Requests that came to wait on a person right after a push to them (switch `approver_notices`).
+		"* * * * *": ["vet_hrm.notices.remind_waiting"],
 		# The monthly cards of the confirmation (41.W1, 41.W2, 41.W8), behind one switch of VET HR Settings.
 		"30 7 1 * *": ["vet_hrm.notices.remind_workday_confirm"],
 		"0 8-12 1 * *": ["vet_hrm.notices.remind_workday_confirm"],  # the retries, until noon

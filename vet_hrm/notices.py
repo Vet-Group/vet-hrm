@@ -23,6 +23,7 @@ from vet_hrm.access_fields import PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 from vet_hrm.requests import api as requests_api
+from vet_hrm.requests import approval
 from vet_hrm.requests import rules as R
 
 SETTINGS = "VET HR Settings"
@@ -34,6 +35,8 @@ BUSINESS_TRIP = "Nghỉ đi công tác"
 DAY_SECONDS = 86400
 # Requests that come to wait on one person within this time are one push; the bell and My Work list each of them.
 WAITING_SECONDS = 300
+# The people who got a request inside that time: `remind_waiting` tells them once it is over.
+WAITING_LATER = "vet_hrm:waiting_later"
 # Pages of the Workspace (a push links inside /workspace/): the punch card of the home page, a request, HR's overview.
 HOME, OVERVIEW = "/workspace/hr/my/home", "/workspace/hr/overview"
 WORKDAY_PAGE, INCOME_PAGE = "/workspace/hr/my/cong", "/workspace/hr/my/thu-nhap"
@@ -115,29 +118,62 @@ def decided(user: str | None, name: str, what: str, approved: bool) -> None:
 
 def waiting(user: str, request: str) -> None:
 	"""Queue the push that tells `user` a request now waits on them, once what made it wait is committed; never to the
-	person whose own action did."""
+	person whose own action did. A queue that refuses the job (full, or Redis is down) never undoes that action."""
 	if user == frappe.session.user or not is_on(WAITING):
 		return
-	frappe.enqueue(
-		"vet_hrm.notices.send_waiting",
-		queue=QUEUE,
-		enqueue_after_commit=True,
-		user=user,
-		request=request,
-	)
+	try:
+		frappe.enqueue(
+			"vet_hrm.notices.send_waiting",
+			queue=QUEUE,
+			enqueue_after_commit=True,
+			user=user,
+			request=request,
+		)
+	except Exception:  # best effort by design, as in `tell`
+		log_error_without_locals("vet_hrm notice of a waiting request not queued")
+
+
+def _waiting_request(user: str, **filters) -> str | None:
+	"""The newest request that waits on `user`: the open ToDo of `requests.my_work`."""
+	filters |= {
+		"allocated_to": user,
+		"status": "Open",
+		"reference_type": ["in", [approval.REQUEST, approval.ADVANCE]],
+	}
+	return frappe.db.get_value("ToDo", filters, "reference_name", order_by="creation desc")
 
 
 def send_waiting(user: str, request: str) -> bool:
 	"""Push that something waits, and nothing of what: not the type (it may be about health), the person or the reason.
-	It opens the page the bell opens. Looks at the switch again."""
-	if not is_on(WAITING) or not _claim(waiting_job(user), WAITING_SECONDS):
+	It opens the page the bell opens. Looks at the switch again, and whether `request` still waits on them. Within
+	WAITING_SECONDS of the last push it leaves the person to `remind_waiting`; a push that failed does not count."""
+	if not is_on(WAITING) or not _waiting_request(user, reference_name=request):
 		return False
-	return tell(
+	if not _claim(waiting_job(user), WAITING_SECONDS):
+		frappe.cache.sadd(WAITING_LATER, user)
+		return False
+	sent = tell(
 		user,
 		_("Có đơn chờ bạn duyệt"),
 		_("Mở để xem và quyết định."),
 		f"/workspace/hr/requests/{quote(request, safe='')}",
 	)
+	if not sent:
+		frappe.cache.delete(frappe.cache.make_key(waiting_job(user)))
+	return sent
+
+
+def remind_waiting() -> int:
+	"""Cron, every minute: one push to each person who got a request too soon after the last push, once that time is over
+	and if something still waits on them; returns how many."""
+	sent = 0
+	for user in map(frappe.safe_decode, frappe.cache.smembers(WAITING_LATER)):
+		if frappe.cache.exists(waiting_job(user)):
+			continue
+		frappe.cache.srem(WAITING_LATER, user)
+		if request := _waiting_request(user):
+			sent += send_waiting(user, request)
+	return sent
 
 
 # ---------------------------------------------------------------- check-in reminders
@@ -228,7 +264,8 @@ def _away(slot: str, day) -> set[str]:
 
 
 def send_reminder(slot: str, day: str) -> int:
-	"""Push the check-in reminder `slot` to every working employee with a confirmed account who has no holiday on `day`;
+	"""Push the check-in reminder `slot` to every employee with a confirmed account who works here on `day` (HR may set the last
+	working day before anyone changes the status) and has no holiday on it;
 	returns how many pushes were handed to the queue (an employee who never subscribed counts). Looks at the switch again: a job queued before it was turned off sends nothing."""
 	day = getdate(day)
 	if not is_on(PUNCH) or not N.slot_runs(slot, day, False, checkin.START):
@@ -238,13 +275,14 @@ def send_reminder(slot: str, day: str) -> int:
 	rows = frappe.get_all(
 		"Employee",
 		filters={"status": "Active", "user_id": ["is", "set"], CONFIRMED: ["is", "set"]},
-		fields=["name", "user_id", CONFIRMED_USER],
+		fields=["name", "user_id", CONFIRMED_USER, "date_of_joining", "relieving_date"],
 	)
 	away = _away(slot, day)
 	sent = 0
 	for row in rows:
 		if (
 			row.get(CONFIRMED_USER) != row.user_id
+			or not getdate(row.date_of_joining) <= day <= getdate(row.relieving_date or day)
 			or row.name in away
 			or day in requests_api._holidays(row.name, day, day)
 		):
