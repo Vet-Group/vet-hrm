@@ -348,6 +348,8 @@ def leave_days_if_filed(kind, employee: str, day, session: str, annual: bool) ->
 	"""The days of annual leave that a request of `kind` for one `session` of `day` would take, or None when filing it
 	would be refused: the checks of the save and of the ask for approval, run on a leave that is not saved."""
 	try:
+		if frappe.db.get_value("Employee", employee, "status") != "Active":  # `approval.send` refuses them
+			return None
 		if kind.target_doctype == LEAVE:
 			leave = _leave(kind, employee, day, day, session, None, annual)
 			leave.run_method("validate")

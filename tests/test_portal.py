@@ -786,12 +786,19 @@ def test_a_month_of_the_lark_copy_and_a_month_hr_reviews_keep_their_rows(portal,
 	stored = [_stored_day("2026-10-05", 0.5)]
 	_month_of(fake, monkeypatch, module, "2026-11-10", stored, {"blocked": 1})
 	assert [day["date"] for day in module.my_workday("2026-10")["days"]] == ["2026-10-05"]
-	_month_of(fake, monkeypatch, module, "2026-11-10", stored)
-	assert len(module.my_workday("2026-10")["days"]) > 1
-	copied = _Row(lark="copy", lark_total=24)
-	monkeypatch.setattr(fake.db, "get_value", lambda *args, **kwargs: copied)
-	[day] = module.my_workday("2026-10")["days"]
-	assert "short" not in day
+	_month_of(fake, monkeypatch, module, "2027-01-20", [_stored_day("2027-01-05", 0.5)], {"blocked": 1})
+	assert [day["date"] for day in module.my_workday("2027-01")["days"]] == ["2027-01-05"]
+
+
+@pytest.mark.parametrize("lark", ["", "copy", "compare"])
+def test_no_day_before_the_cutover_is_called_short(portal, monkeypatch, lark):
+	"""`my_day` explains none of them, so the list must not send anybody there."""
+	module, fake = portal
+	_rules(fake)
+	_month_of(fake, monkeypatch, module, "2027-01-20", [_stored_day("2026-12-07", 0.5)])
+	monkeypatch.setattr(fake.db, "get_value", lambda *args, **kwargs: _Row(lark=lark, lark_total=24))
+	[day] = module.my_workday("2026-12")["days"]
+	assert (day["date"], "short" in day) == ("2026-12-07", False)
 
 
 def test_without_a_rule_in_force_the_rows_are_the_stored_ones(portal, monkeypatch):

@@ -327,6 +327,11 @@ class TestMyDay(RequestsCase):
 		frappe.clear_messages()
 		return {s["session"]: [(o["type"], o["leave_days"]) for o in s["offers"]] for s in sessions}
 
+	def test_nothing_is_offered_to_a_person_who_is_suspended(self):
+		frappe.db.set_value("Employee", self.requester, "status", "Suspended")
+		[session] = self.day("2027-01-04")["sessions"]
+		self.assertEqual((session["session"], session["offers"]), ("Cả ngày", []))
+
 	def test_every_offer_that_is_shown_can_be_filed(self):
 		for clock in ("07:45:00", "11:10:00", "12:55:00"):  # late and early, then no check-out
 			punch(self.requester, f"2027-01-05 {clock}")

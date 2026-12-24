@@ -337,15 +337,14 @@ def _workday(employee: str, month: str) -> dict:
 	)
 	answer["confirm"] = confirm.workday_state(month, answer["totals"]) if answer["found"] else None
 	answer["lark_total"] = None
-	copied = False
 	if answer["found"] and month.startswith(f"{self_2026.YEAR}-"):
 		# Level 1 of the record, read through the Employee filter of this method: the person's own Base total.
 		values = frappe.db.get_value(
 			workday.DOCTYPE, {"employee": employee, "month": month}, ["lark", "lark_total"], as_dict=True
 		)
 		answer["lark_total"] = flt(values.lark_total) if values and values.lark else None
-		copied = bool(values and values.lark == workday.LARK_COPY)
-	if answer["found"] and not copied and not answer["totals"]["blocked"]:
+	# A month before the cutover was worked by the rules of the Base: its rows stay as they are stored, and no day is judged.
+	if answer["found"] and month >= str(CUTOVER)[:7] and not answer["totals"]["blocked"]:
 		answer["days"] = _marked_days(employee, month, answer["days"])
 	return answer
 

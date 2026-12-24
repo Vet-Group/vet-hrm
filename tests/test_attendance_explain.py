@@ -198,10 +198,30 @@ def test_a_late_request_without_annual_leave_is_said_and_not_asked_twice():
 	assert session["offers"] == []
 
 
-def test_an_approved_request_that_pays_less_than_the_punches_is_the_reason():
+@pytest.mark.parametrize(
+	"clocks",
+	[FULL, ("07:45", "11:35", *FULL[2:]), (FULL[0], *FULL[2:]), FULL[2:]],
+	ids=["in order", "late", "no way out", "none"],
+)
+def test_an_approved_request_that_pays_less_is_the_reason_whatever_the_punches_say(clocks):
 	asked = E.RequestDay(MON, E.MORNING, EXPLAIN, counts_as_workday=True, voids_punch=True, cong=0.25)
-	[session] = told(month(at(MON, *FULL), [asked]))["sessions"]
-	assert session["reasons"] == [{"code": "replaced", "type": EXPLAIN}]
+	[session] = told(month(at(MON, *clocks), [asked]))["sessions"]
+	assert (session["reasons"], session["offers"]) == ([{"code": "replaced", "type": EXPLAIN}], [])
+
+
+@pytest.mark.parametrize(
+	"voids, codes_of, offered", [(True, "replaced", set()), (False, "no_punch", {R.HALF_DAY_LEAVE})]
+)
+def test_a_whole_day_that_a_request_half_pays_is_never_repaired_by_a_whole_day_of_leave(
+	voids, codes_of, offered
+):
+	asked = E.RequestDay(MON, E.FULL_DAY, EXPLAIN, counts_as_workday=True, voids_punch=voids, cong=0.5)
+	sessions = told(month(requests=[asked]))["sessions"]
+	assert [(s["session"], s["cong"], codes(s)) for s in sessions] == [
+		(E.MORNING, 0.25, [codes_of]),
+		(E.AFTERNOON, 0.25, [codes_of]),
+	]
+	assert all({o["type"] for o in s["offers"]} == offered for s in sessions)
 
 
 def test_a_waiting_request_takes_the_place_of_the_offers_of_its_session():

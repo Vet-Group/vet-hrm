@@ -112,6 +112,9 @@ def _reasons(rows: list, covering: list, limits: tuple[int, int], settings: engi
 	def reason(code, row=None, **more):
 		return {"code": code, **({"at": f"{row.punch.time:%H:%M}"} if row else {}), **more}
 
+	replacing = next((r for r in covering if r.voids_punch), None)
+	if replacing:  # the punches do not count, whatever they say: the session is worth what this request pays
+		return [reason("replaced", type=replacing.type)]
 	if not rows:
 		return [reason("no_punch")]
 	valid = sorted((r for r in rows if r.rank), key=lambda r: r.rank)
@@ -137,8 +140,6 @@ def _reasons(rows: list, covering: list, limits: tuple[int, int], settings: engi
 	excuses = [r for r in covering if r.type in engine.LATE_EARLY_TYPES]
 	if excuses and not any(r.uses_annual_leave for r in excuses):
 		found.append(reason("without_leave", type=excuses[0].type))
-	if not found:  # the punches are in order: a request that pays less took their place
-		found += [reason("replaced", type=r.type) for r in covering if r.voids_punch][:1]
 	return found
 
 
@@ -254,10 +255,9 @@ def explain(
 			)
 	if len(short) == 2 and all(s["reasons"] == [{"code": "no_punch"}] for s in short):
 		morning, afternoon = short
-		if (morning["cong"], morning["waiting"]) == (afternoon["cong"], afternoon["waiting"]):
+		if not (morning["cong"] or afternoon["cong"]) and morning["waiting"] == afternoon["waiting"]:
 			# A day nobody punched is one thing to repair, not two.
-			total = {name: morning[name] + afternoon[name] for name in ("cong", "full")}
-			short = [{**morning, "session": FULL_DAY, **total}]
+			short = [{**morning, "session": FULL_DAY, "full": morning["full"] + afternoon["full"]}]
 	for entry in short:
 		entry["offers"] = (
 			[]

@@ -948,7 +948,7 @@ time (`tests/test_portal.py` reads the source of every module for a `my_*` metho
 filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).
 
 A month the ERP computes lists every past working day in "Công của tôi", also one without a punch or a request (no Sunday,
-no holiday, no day outside the employment dates, not today); a month of the Lark copy stays as it is. A day that counts
+no holiday, no day outside the employment dates, not today); a month before the cutover of 2027-01-01 stays as it is stored. A day that counts
 less than a full one is marked in words and the filter "Chưa đủ công (n)" (`short=1`) shows only those. A date opens the
 day (`day=YYYY-MM-DD` in the address, `my_day(date)`): its punches and what the engine made of each, why a session is short
 with the times of the rule in force, and its requests. Under a short session stand the requests that repair it.
