@@ -382,8 +382,8 @@ class TestWorkday(IntegrationTestCase):
 		assign_holiday_list(employee, name, first)
 
 	def problems(self) -> dict:
-		"""The problems of the two people of this class; the others of their company are out of the month."""
-		others = {"company": COMPANY, "name": ["not in", [self.own, self.other]]}
+		"""The problems of the two people of this class; everyone else on the site is out of the month."""
+		others = {"name": ["not in", [self.own, self.other]]}
 		frappe.db.set_value("Employee", others, {"status": "Inactive", "relieving_date": None})
 		return workday.holiday_problems(MONTH)
 
