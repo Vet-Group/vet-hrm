@@ -17,6 +17,9 @@ class PayrollCurrencyError(Exception):
 
 def safe_error(error: BaseException, doctype: str | None = None, name: str | None = None) -> VetHrmError:
 	"""`error` without its message, which can quote a value (a database error quotes the row): its class and the record
-	it hit. Raise it `from None`, so the original is not chained into the traceback."""
+	it hit. A VetHrmError is safe as it is and often tells HR what to do, so it stays. Raise it `from None`, so the
+	original is not chained into the traceback."""
+	if isinstance(error, VetHrmError):
+		return error
 	where = " ".join(str(part) for part in (doctype, name) if part)
 	return VetHrmError(f"{type(error).__name__} on {where}" if where else type(error).__name__)

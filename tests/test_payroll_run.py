@@ -265,3 +265,9 @@ def test_the_workbook_names_the_unconfirmed_employees_on_a_second_sheet_and_only
 		"E2",
 		"E7",
 	]
+	held = openpyxl.load_workbook(io.BytesIO(bank_file.workbook_bytes(rows, ["E2"], ["E8"])))
+	assert held.sheetnames == [bank_file.SHEET, bank_file.UNCONFIRMED_SHEET, bank_file.WITHHELD_SHEET]
+	assert [c.value for row in held[bank_file.WITHHELD_SHEET].iter_rows() for c in row] == [
+		bank_file.COLUMNS[0],
+		"E8",
+	]

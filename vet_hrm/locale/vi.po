@@ -423,8 +423,8 @@ msgstr "Nhân viên {0} chưa có bảng công đã khoá. Xử lý trên bảng
 msgid "{0} slips of {1} are already submitted, so the month cannot go back to the inputs. Ask the administrator to correct them."
 msgstr "Đã chốt {0} phiếu lương của tháng {1} nên không quay lại đầu vào được. Nhờ người quản trị điều chỉnh."
 
-msgid "The amounts of the slip of employee {0} changed since it was drafted, so it was not submitted. Go back to the inputs and draft the slips again."
-msgstr "Số tiền trên phiếu lương của nhân viên {0} đã đổi so với lúc lập nên chưa chốt phiếu nào. Quay lại đầu vào rồi lập lại phiếu."
+msgid "The inputs or amounts of the slip of employee {0} changed since it was drafted, so it was not submitted. Go back to the inputs and draft the slips again."
+msgstr "Đầu vào hoặc số tiền trên phiếu lương của nhân viên {0} đã đổi so với lúc lập nên chưa chốt phiếu nào. Quay lại đầu vào rồi lập lại phiếu."
 
 msgid "The net pay of employees {0} is below zero, so no slip was submitted. Go back to the inputs and correct it."
 msgstr "Thực lĩnh của nhân viên {0} đang âm nên chưa chốt phiếu nào. Quay lại đầu vào để sửa."
