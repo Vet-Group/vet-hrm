@@ -143,3 +143,13 @@ class TestLarkRowAndRollover(PayImportCase):
 		before = self.history()
 		self.assertEqual(self.import_row(str(FEB), "recHistTA2"), {"blocked": 1, "unchanged": 2})
 		self.assertEqual(self.history(), before)
+
+	def test_a_lark_row_corrected_to_the_day_of_a_hand_made_assignment_is_listed_not_written(self):
+		self.roll()
+		(carried,) = self.february()
+		frappe.db.set_value(SSA, carried.name, KEY, None)  # as one made by hand: no Lark key
+		self.import_row("2027-02-15")
+		before = self.history()
+		self.assertEqual(self.import_row(str(FEB)), {"skipped": 1, "unchanged": 3})
+		self.assertIn("date_taken", self.report_text())
+		self.assertEqual(self.history(), before)
