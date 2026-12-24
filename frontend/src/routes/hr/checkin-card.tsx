@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, ErrorNotice, Notice, useMutation, type UiError } from '@vet/ui'
 import { clockText, dayText, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
@@ -79,7 +79,8 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     setPlace((had) => (had.state !== 'ready' ? (id === reads.current || found.state === 'ready' ? found : had) : id === reads.current && found.state === 'ready' ? found : had))
   const inside = place.state === 'ready' && radius !== undefined && place.distance_m <= radius
   const askAgain = useRef(() => {})
-  useEffect(() => {
+  // Before the paint: a return to the page right after the button lights up must see the new position.
+  useLayoutEffect(() => {
     askAgain.current = () => {
       if (!inside) reload()
     }
