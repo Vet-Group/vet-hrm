@@ -19,11 +19,11 @@ import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
-from frappe.utils import get_datetime, get_url, getdate, now_datetime
+from frappe.utils import cint, get_datetime, get_url, getdate, now_datetime
 from vet_erp.contract.checkin import IngressMissing, assert_location_ingress
 from vet_erp.contract.guards import save_guard
 
-from vet_hrm import vet_contract
+from vet_hrm import office_network, vet_contract
 
 SHIFT = "VET Hanh chinh"
 LOCATION = "DD01"
@@ -49,13 +49,18 @@ CONSENT = "VET Checkin Consent"
 CONSENT_PAGE = "/dong-y-cham-cong"  # vet_hrm/www: where an employee agrees to the notice
 PUNCH_PAGE = "/workspace/hr/my/home"  # hooks.py repeats it as a literal; /hr/... is the hrms Roster app
 # Bump the version when the notice changes: everyone is asked again.
-NOTICE_VERSION = "2026-12-23"
+NOTICE_VERSION = "2026-12-24"
 NOTICE = (
 	"Chấm công trên VET ERP cần vị trí để xác nhận bạn đang ở nơi làm việc. Điện thoại chỉ đọc vị trí khi bạn mở "
 	"trang chấm công, đọc lại vị trí hoặc chấm công, và chỉ gửi đi khi bạn chấm công. Về vị trí, VET ERP chỉ lưu "
-	"khoảng cách và kết quả kiểm tra, không lưu tọa độ. Nếu bạn không dùng vị trí, hãy nộp đơn Giải trình công để "
-	"quản lý và HR duyệt công cho ngày đó."
+	"khoảng cách và kết quả kiểm tra, không lưu tọa độ. Khi thiết bị đang dùng mạng của văn phòng, VET ERP đối "
+	"chiếu địa chỉ mạng (IP) của thiết bị với địa chỉ của văn phòng và không đọc vị trí: lần chấm được ghi là trong phạm "
+	"vi, khoảng cách 0 m, kèm dấu qua mạng văn phòng; bản ghi chấm công không lưu địa chỉ IP. Nếu bạn không dùng vị "
+	"trí, hãy nộp đơn Giải trình công để quản lý và HR duyệt công cho ngày đó."
 )
+# Site config: a list of the offices' public addresses, never in this repository.
+NETWORKS = "vet_hrm_office_networks"
+BY_NETWORK = "custom_vet_office_network"
 INGRESS_BLOCKED = "Chưa có đường nhận chấm công đáng tin cậy: chưa mở chấm công và chưa tính công tháng được."
 POSITION = ("latitude", "longitude", "geolocation")
 VOID_REASON = "vet_checkin_void_reason"  # frappe.flags key `void` sets for the delete guard
@@ -106,6 +111,16 @@ FIELDS = {
 			"search_index": 1,
 			"permlevel": 1,
 			"insert_after": "custom_vet_no_credit",
+		},
+		# Written only by `portal.my_punch`: the office network certified the punch and no position was read.
+		{
+			"fieldname": BY_NETWORK,
+			"label": "Qua mạng văn phòng",
+			"fieldtype": "Check",
+			"read_only": 1,
+			"no_copy": 1,
+			"permlevel": 1,
+			"insert_after": "custom_lark_legacy_key",
 		},
 	]
 }
@@ -331,6 +346,12 @@ def give_consent(version: str) -> dict:
 	return {"version": NOTICE_VERSION, "given": True}
 
 
+def on_office_network() -> bool:
+	"""Whether this request comes from an office network the site lists. The address is the one the site's proxy saw, so
+	a client cannot choose it. A desk computer has no GPS: its browser guesses a place kilometres away."""
+	return office_network.is_listed(getattr(frappe.local, "request_ip", None), frappe.conf.get(NETWORKS))
+
+
 def _refuse_position(doc):
 	if any(doc.get(field) for field in POSITION):
 		frappe.throw(
@@ -343,6 +364,10 @@ def refuse_punch_for_others(doc, method=None):
 	"""Before the insert: a person punches only for their own employee (HR for anyone), and for their own only after
 	agreeing to the current location notice. Until the trusted ingress is in place only HR Manager inserts, never with a
 	position or a certificate."""
+	if cint(doc.get(BY_NETWORK)):  # `portal.my_punch` alone sets it, once the punch is stored
+		frappe.throw(
+			_("Ghi trực tiếp không được xác nhận nguồn hay vị trí chấm công."), frappe.PermissionError
+		)
 	own = bool(doc.employee) and doc.employee == own_employee()
 	# Own means the confirmed binding. An account that sees everyone's data is never bound (identity.PRIVILEGED): it
 	# punches as HR, not as an employee, and a hand-set user_id of any other account is no identity at all.
@@ -433,6 +458,7 @@ def _refuse_certification(doc):
 		"custom_vet_distance_m",
 		"custom_vet_no_credit",
 		"custom_lark_legacy_key",
+		BY_NETWORK,
 	)
 	if doc.is_new():
 		if any(doc.get(field) not in (None, "", 0) for field in fields):

@@ -48,6 +48,8 @@ class _Frappe(types.ModuleType):
 		self.types = {"Nghỉ phép (≤ 3 ngày)": _LEAVE_TYPE}
 		self.rows = {}
 		self.inserted = []
+		self.at_office = False
+		self.marked = []
 		self.consent = "v1"
 		self.status = "Active"
 		self.opened = True
@@ -60,7 +62,10 @@ class _Frappe(types.ModuleType):
 		self.session = types.SimpleNamespace(user="own@example.test")
 		self.local = types.SimpleNamespace(response_headers={})
 		self.db = types.SimpleNamespace(
-			get_value=self._get_value, get_single_value=lambda doctype, field: int(self.opened), sql=self.sql
+			get_value=self._get_value,
+			set_value=lambda *args, **kwargs: self.marked.append(args),
+			get_single_value=lambda doctype, field: int(self.opened),
+			sql=self.sql,
 		)
 
 	def whitelist(self, **kwargs):
@@ -164,6 +169,8 @@ def portal(monkeypatch):
 		"allow_employee_checkin_from_mobile_app",
 	)
 	checkin.ingress_problems = lambda: []
+	checkin.BY_NETWORK = "custom_vet_office_network"
+	checkin.on_office_network = lambda: fake.at_office
 	workday = types.ModuleType("vet_hrm.attendance.workday")
 	workday.DOCTYPE = "VET Monthly Workday"
 	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
@@ -431,6 +438,34 @@ def test_a_position_that_is_not_one_is_refused(portal, position):
 	with pytest.raises(fake.ValidationError):
 		module.my_punch(*position)
 	assert fake.inserted == []
+
+
+def test_the_office_network_needs_no_position_and_marks_the_punch(portal):
+	module, fake = portal
+	fake.at_office = True
+	[fence] = module.vet_contract.CHECKIN_LOCATION["geofences"]
+	for sent in ((), (1.0, 1.0)):  # a position that was sent is not looked at
+		answer = module.my_punch(*sent)
+		assert (fake.inserted[-1]["latitude"], fake.inserted[-1]["longitude"]) == (fence["lat"], fence["lng"])
+		assert fake.marked[-1] == ("Employee Checkin", "CHK-1", "custom_vet_office_network", 1)
+		assert answer["office_network"] is True
+
+
+def test_another_network_needs_a_position_and_marks_nothing(portal):
+	module, fake = portal
+	with pytest.raises(fake.ValidationError):
+		module.my_punch()
+	assert fake.inserted == []
+	assert module.my_punch(10.0, 100.0)["office_network"] is False
+	assert fake.marked == []
+
+
+def test_the_office_network_opens_nothing_else(portal):
+	module, fake = portal
+	fake.at_office, fake.consent = True, None
+	with pytest.raises(fake.PermissionError):
+		module.my_punch()
+	assert fake.inserted == [] and fake.marked == []
 
 
 def test_a_double_tap_is_refused_and_the_way_follows_the_last_punch(portal):

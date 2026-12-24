@@ -326,6 +326,7 @@ export interface PortalPunch {
   time: string
   log_type: 'IN' | 'OUT'
   location_ok: boolean
+  office_network?: boolean
 }
 
 /** Where a punch earns its session nothing (the Base matrix): after the last arrival and before the check-out window. */
@@ -356,6 +357,8 @@ export interface PortalCheckin {
   notice?: { version: string; text: string }
   /** The office the position is checked against; only once the person agreed and punching is open. */
   fence?: { lat: number; lng: number; radius_m: number }
+  /** The request came from the office's own network: a punch needs no position. */
+  office_network?: boolean
 }
 
 export interface PortalHome {
@@ -379,6 +382,7 @@ export interface PunchAnswer {
   verdict: 'on_time' | 'late' | 'early' | 'no_credit' | 'wrong_location' | null
   location_ok: boolean
   distance_m: number
+  office_network?: boolean
 }
 
 /** What the person may do with a workday month or a payslip: confirm it, or complain before confirming. */
