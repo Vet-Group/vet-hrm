@@ -368,6 +368,8 @@ class TestMonth(ApprovalCase):
 			api.month_overtime(self.requester, "2027-01"),
 			[(frappe.utils.getdate("2027-01-04"), 180, 480, "NT")],
 		)
+		self.assertEqual(api.month_overtime_employees("2027-01"), {self.requester})
+		self.assertEqual(api.month_overtime_employees("2027-02"), set())
 		self.assertEqual(api.month_requests(self.requester, "2027-02"), [])
 
 

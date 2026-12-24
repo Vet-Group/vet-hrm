@@ -162,6 +162,11 @@ class TestPayrollRun(IntegrationTestCase):
 			patch.object(workday, "_holidays", lambda employee, start, end: [START]),
 			patch.object(workday, "get_system_timezone", lambda: workday.TIMEZONE),
 			patch.object(run.requests_api, "month_overtime", self._overtime),
+			patch.object(
+				run.requests_api,
+				"month_overtime_employees",
+				lambda month: set(self.entries) if month == MONTH else set(),
+			),
 			patch.object(run.requests_api, "month_advance_amounts", lambda month: self.advances),
 			patch.object(run.requests_api, "month_design_overtime", lambda month: self.design),
 			patch.object(frappe, "enqueue", self._enqueue),
@@ -265,7 +270,7 @@ class TestPayrollRun(IntegrationTestCase):
 		amounts = {row.abbr: row.amount for row in [*slip.earnings, *slip.deductions]}
 		self.assertEqual({abbr: amounts.get(abbr, 0) for abbr in expected}, expected)
 
-	def _rows(self, person) -> dict[str, float]:
+	def _rows(self, person, month: str = MONTH) -> dict[str, float]:
 		return {
 			row.salary_component: row.amount
 			for row in frappe.get_all(
@@ -273,7 +278,7 @@ class TestPayrollRun(IntegrationTestCase):
 				{
 					"employee": person.employee,
 					"ref_doctype": run.DOCTYPE,
-					"ref_docname": MONTH,
+					"ref_docname": month,
 					"docstatus": 1,
 				},
 				["salary_component", "amount"],
@@ -717,6 +722,44 @@ class TestPayrollRun(IntegrationTestCase):
 			self._go(rules.INPUTS)
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
 		self.assertEqual(report["problems"], {"sunday_trip_without_slip": ["HR-EMP-00000"]})
+
+	def test_overtime_of_someone_without_a_slip_is_a_problem(self):
+		self.entries["HR-EMP-00000"] = [(date(2027, 1, 5), 60, 0, "NT")]
+		self._month()
+		self._go(rules.DRAFTED)
+		self.assertEqual(self._problems(), {"overtime_without_slip": ["HR-EMP-00000"]})
+
+	def test_the_yearly_overtime_limit_counts_only_the_minutes_of_the_employment_dates(self):
+		employee = self.official.employee
+		month = "2027-02"
+		# January holds a whole year's limit dated before the joining day, and all of it but one hour dated after.
+		entries = {
+			MONTH: [
+				(date(2027, 1, 8), overtime.YEAR_LIMIT_MINUTES, 0, "NT"),
+				(date(2027, 1, 20), overtime.YEAR_LIMIT_MINUTES - 60, 0, "NT"),
+			],
+			month: [(date(2027, 2, 1), 120, 0, "NT")],
+		}
+		frappe.db.set_value("Employee", employee, "date_of_joining", date(2027, 1, 18))
+		frappe.clear_document_cache("Employee", employee)
+		self._month(month)
+		with patch.object(
+			run.requests_api,
+			"month_overtime",
+			lambda who, asked: entries.get(asked, []) if who == employee else [],
+		):
+			run.lock_workdays(month)
+			report = run.prepare_inputs(month)
+		within, over = overtime.overtime_pay(
+			entries[month],
+			self.official.base,
+			calendar.standard_days(month),
+			overtime.YEAR_LIMIT_MINUTES - 60,
+		)
+		rows = self._rows(self.official, month)
+		self.assertEqual((rows.get(TC), rows.get(TCVG)), (within, over))
+		# An earlier month's date does not list the person on this month.
+		self.assertEqual(report["problems"], {})
 
 	def test_hr_forces_the_insurance_on_or_off_for_a_month_with_a_reason(self):
 		self._month()

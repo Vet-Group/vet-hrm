@@ -366,15 +366,16 @@ def _additional_salary(doc, employee, abbr: str, amount: int, currency: str, pay
 		raise safe_error(error, ADDITIONAL, f"{employee} {abbr}") from None
 
 
-def _overtime_minutes_before(employee: str, month: str) -> int:
-	"""Approved overtime minutes of the employee in the earlier months of the same year."""
+def _overtime_minutes_before(person, month: str, paid_on) -> int:
+	"""Approved overtime minutes of the employee in the earlier months of the same year, on the days `paid_on` accepts."""
 	year, number = month[:4], int(month[5:])
 	return sum(
 		day_minutes + night_minutes
 		for earlier in range(1, number)
-		for _day, day_minutes, night_minutes, _kind in requests_api.month_overtime(
-			employee, f"{year}-{earlier:02d}"
+		for day, day_minutes, night_minutes, _kind in requests_api.month_overtime(
+			person.employee, f"{year}-{earlier:02d}"
 		)
+		if paid_on(person, day)
 	)
 
 
@@ -436,10 +437,14 @@ def prepare_inputs(month: str) -> dict:
 
 	outside = set()
 
+	def paid_on(person, day) -> bool:
+		"""A month of the 2026 parallel run pays what the Base paid, whatever the employment dates."""
+		return doc.parallel or person.joined <= day <= (person.relieving or day)
+
 	def employed(person, day) -> bool:
 		"""Whether a request of `day` is paid: outside the employment dates it is listed for HR instead, as the workday
-		engine gives it no credit. A month of the 2026 parallel run pays what the Base paid."""
-		if doc.parallel or person.joined <= day <= (person.relieving or day):
+		engine gives it no credit."""
+		if paid_on(person, day):
 			return True
 		outside.add(person.employee)
 		return False
@@ -455,7 +460,7 @@ def prepare_inputs(month: str) -> dict:
 				entries,
 				lambda day, parts=person.parts: split.row_on(parts, day).base,
 				month_days,
-				_overtime_minutes_before(person.employee, doc.month),
+				_overtime_minutes_before(person, doc.month, paid_on),
 			)
 			add(person, rules.OVERTIME_WITHIN, within)
 			add(person, rules.OVERTIME_OVER, over)
@@ -466,6 +471,8 @@ def prepare_inputs(month: str) -> dict:
 		add(person, rules.OLD_SALARY, salary)
 		add(person, rules.OLD_LUNCH, lunch)
 	if not doc.parallel:
+		if no_slip := requests_api.month_overtime_employees(doc.month) - by_employee.keys():
+			problems["overtime_without_slip"] = sorted(no_slip)
 		for reason, ids in _design_overtime(doc.month, by_employee, add, employed).items():
 			problems[reason] = ids
 		trips, unslipped_trips = {}, set()
