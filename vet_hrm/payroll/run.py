@@ -21,6 +21,7 @@ import frappe
 from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.utils import getdate
+from hrms.payroll.doctype.payroll_entry.payroll_entry import get_salary_withholdings
 
 from vet_hrm import vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
@@ -869,7 +870,10 @@ def submit_slips(month: str) -> dict:
 			_submit_quietly(frappe.get_doc(SLIP, draft.name))
 		except Exception as error:
 			frappe.db.rollback(save_point="vet_hrm_submit_slips")
-			raise safe_error(error, SLIP, draft.employee) from None
+			# A VetHrmError names ids only and tells HR what to do.
+			raise (
+				error if isinstance(error, VetHrmError) else safe_error(error, SLIP, draft.employee)
+			) from None
 	return _slip_counts(doc)
 
 
@@ -917,6 +921,10 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 	# The payer gets the whole month's transfer by design, so the slips are read without the slip permission.
 	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 1}
 	slips = frappe.get_all(SLIP, where, ["employee", "net_pay"])
+	# Asked of the Salary Withholding itself: a slip submitted before it does not carry the status.
+	held = set(get_salary_withholdings(*calendar.month_bounds(doc.month), pluck="employee"))
+	withheld = sorted({slip.employee for slip in slips} & held)
+	slips = [slip for slip in slips if slip.employee not in held]
 	records = frappe.get_list(
 		BANK_DOCTYPE, {"employee": ["in", [s.employee for s in slips]]}, ["employee", *BANK_FIELDS.values()]
 	)
@@ -931,14 +939,17 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 		problems["no_bank"] = [e for e in problems.get("no_bank", []) if e not in duplicate]
 		problems = {reason: ids for reason, ids in problems.items() if ids}
 		problems["duplicate_bank"] = sorted(duplicate)
+	if withheld:
+		problems["withheld"] = withheld
 	return rows, problems
 
 
 @frappe.whitelist(methods=["GET"])
 def download_bank_file(month: str, allow_missing: int = 0) -> None:
 	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. Refused,
-	with the employee ids, while an employee has no complete bank record or nothing to transfer, unless `allow_missing` is
-	1 (those employees then have no row). GET because a plain link must download it: it writes one Access Log row."""
+	with the employee ids, while an employee has no complete bank record, nothing to transfer or a pay that HR withholds,
+	unless `allow_missing` is 1 (those employees then have no row). GET because a plain link must download it: it
+	writes one Access Log row."""
 	frappe.only_for((HR_MANAGER, PAYER))
 	doc = frappe.get_doc(DOCTYPE, month)
 	_refuse_unverified(doc)

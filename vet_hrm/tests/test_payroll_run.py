@@ -722,6 +722,30 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertIn(last, str(caught.exception))
 		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
 
+	def test_a_slip_whose_amounts_changed_since_the_draft_stops_every_submit(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		last = max((self.official, self.part_time), key=lambda person: person.employee)
+		net_pay = self._slip(last).net_pay
+		frappe.get_doc(
+			{
+				"doctype": "Additional Salary",
+				"employee": last.employee,
+				"salary_component": TC,
+				"company": COMPANY,
+				"currency": "VND",
+				"payroll_date": END,
+				"amount": fake.amount(self.rng),
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertIn(last.employee, str(caught.exception))
+		self.assertIn("draft the slips again", str(caught.exception))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+		self.assertEqual(self._slip(last).net_pay, net_pay)
+
 	def test_a_negative_net_pay_stops_every_submit(self):
 		self._month()
 		self._go(rules.CONFIRMED)
@@ -950,6 +974,32 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(VetHrmError) as nothing:
 			run.download_bank_file(MONTH, allow_missing=1)
 		self.assertIn("nothing to transfer", str(nothing.exception))
+
+	def test_a_withheld_pay_is_listed_and_never_in_the_bank_file(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		start, end = calendar.month_bounds(MONTH)
+		frappe.get_doc(
+			{
+				"doctype": "Salary Withholding",
+				"employee": self.part_time.employee,
+				"company": COMPANY,
+				"posting_date": end,
+				"from_date": start,
+				"to_date": end,
+				"number_of_withholding_cycles": 1,
+				"cycles": [{"from_date": start, "to_date": end}],
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		with self.assertRaises(VetHrmError) as caught:
+			run.download_bank_file(MONTH)
+		self.assertIn(f"withheld: {self.part_time.employee}", str(caught.exception))
+		rows, problems = run.bank_rows(frappe.get_doc(run.DOCTYPE, MONTH))
+		self.assertEqual([row[bank_file.COLUMNS[0]] for row in rows], [self.official.employee])
+		self.assertEqual(problems, {"withheld": [self.part_time.employee]})
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()

@@ -685,7 +685,7 @@ field (`employee_confirmed_on`, `custom_vn_confirmed_on`) and nothing else is fr
 submits the slips. HR's edit of a confirmed workday month that changes its total needs a new reason and voids the
 confirmation; a recompute that changes the total voids it too. `my_file_complaint` files an hrms Employee Grievance
 (types "Chấm công" and "Phiếu lương", made on first use) that names the record, only before confirming and once per
-record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). `payroll.run.confirm` answers the employees who have not confirmed, and the
+record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). No slip of a payroll month is submitted with other amounts than its draft, confirmed or not. `payroll.run.confirm` answers the employees who have not confirmed, and the
 bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides).
 
 ## Leave year opening
