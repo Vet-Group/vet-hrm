@@ -6,7 +6,7 @@ import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, usePayrollSheet } from '../../lib
 import type { PayrollSheet, SheetGroup, SheetRow } from '../../types/payrun'
 import { Empty, Panel, TABLE, TD, TH } from './table'
 
-const NUM = 'text-right tabular-nums'
+const NUM = 'whitespace-nowrap text-right tabular-nums'
 const STICKY = 'sticky left-0 bg-surface'
 /** The columns that add up to the deductions of a slip, then the net pay: the header groups of the sheet. */
 const DEDUCTIONS: SheetGroup[] = ['insurance', 'tax', 'other']
