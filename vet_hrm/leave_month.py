@@ -75,8 +75,7 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 		filters={"status": ["in", ["Active", "Left"]]},
 	):
 		relieved = getdate(e.relieving_date) if e.relieving_date else None
-		# The relieving day decides, not the status: HR may set Left days after it.
-		if relieved < getdate(start) if relieved else e.status == "Left":
+		if e.status == "Left" and not (relieved and relieved >= getdate(start)):
 			continue
 		if e.custom_no_annual_leave:
 			counts["no_annual_leave"].append(e.name)
@@ -109,7 +108,8 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 				counts["errors"], e.name, lambda a=allocation, t=target: _set(a, t)
 			):
 				counts["update"].append(e.name)
-		elif target > 0:
+		# Relieved before the year with the status still Active: nothing new, but days already given are corrected above.
+		elif target > 0 and not (relieved and relieved < getdate(start)):
 			row = {
 				"employee": e.name,
 				"from_date": max(getdate(start), official),

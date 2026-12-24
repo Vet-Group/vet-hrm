@@ -237,6 +237,14 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.run_month()
 		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), 1.0)
 
+	def test_a_relieving_day_entered_late_takes_back_the_months_already_given(self):
+		frappe.db.set_value("Employee", self.long_official, "date_of_joining", "2019-06-01")
+		self.run_month()
+		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), 4.0)
+		frappe.db.set_value("Employee", self.long_official, "relieving_date", "2026-12-30")
+		self.assertIn(self.long_official, self.run_month()["update"])
+		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), 1.0)
+
 	def test_nothing_is_made_before_the_cutover(self):
 		report = leave_month.run(as_of="2026-12-30")
 		self.assertEqual(report["mode"], "before the cutover")
