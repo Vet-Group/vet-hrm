@@ -6,6 +6,7 @@ Overtime and advance records are stubbed with made-up lists; their own tests cov
 import io
 import json
 import random
+from collections import defaultdict
 from datetime import date
 from unittest.mock import patch
 
@@ -32,6 +33,7 @@ from vet_hrm.payroll import (
 	sheet,
 	split,
 )
+from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.payroll import month as rules
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
@@ -693,6 +695,82 @@ class TestPayrollRun(IntegrationTestCase):
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
 		self.assertEqual(report["problems"], {"design_overtime_without_price": [self.official.employee]})
 		self.assertNotIn(DESIGN, self._rows(self.official))
+
+	def test_the_ledger_totals_are_those_of_the_submitted_slips_of_a_confirmed_month(self):
+		def refused(text: str) -> str:
+			with self.assertRaisesRegex(VetHrmError, text) as refusal:
+				ledger_totals.monthly_totals(MONTH)
+			return str(refusal.exception)
+
+		self._plan()
+		self._month()
+		self._go(rules.DRAFTED)
+		refused("still has draft salary slips")
+		run.publish(MONTH)
+		run.confirm(MONTH)
+		run.submit_slips(MONTH)
+		slips = [self._slip(person) for person in (self.official, self.part_time)]
+		# The department of the slip counts, not the one the employee has now.
+		frappe.db.set_value("Salary Slip", slips[0].name, "department", "Ledger - TEST")
+
+		result = ledger_totals.monthly_totals(MONTH)
+		totals, departments = defaultdict(int), set()
+		for row in result["rows"]:
+			totals[row["line_group"]] += row["amount"]
+			departments.add(row["department"])
+			if row["line_group"] in R.SPLIT:
+				self.assertEqual(sum(row["components"].values()), row["amount"])
+		self.assertEqual(departments, {"Ledger - TEST", slips[1].department or ""})
+		self.assertEqual(result["missing"], [])
+		self.assertEqual(totals[R.NET], sum(slip.net_pay for slip in slips))
+		self.assertEqual(totals[R.GROSS] + totals[R.BONUS], sum(slip.gross_pay for slip in slips))
+		self.assertEqual(
+			sum(totals[group] for group in (R.EMPLOYEE_INSURANCE, R.PIT, R.ADVANCE, R.OTHER_DEDUCTION)),
+			sum(slip.total_deduction for slip in slips),
+		)
+		self.assertEqual(totals[R.ADVANCE], self.advances[0].amount)
+		self.assertEqual(
+			totals[R.EMPLOYER_INSURANCE] + totals[R.UNION],
+			sum(
+				row.amount
+				for slip in slips
+				for row in slip.deductions
+				if row.abbr in vn_payroll.EMPLOYER_MEMO
+			),
+		)
+
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.PUBLISHED)
+		refused("is not confirmed, paid or closed")
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.PAID)
+		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.CLOSED)
+		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
+
+		first = slips[0]
+		line = next(row for row in first.earnings if row.amount)
+		for doctype, name, field, value, text in (
+			("Salary Slip", first.name, "docstatus", 2, "has a cancelled salary slip without a replacement"),
+			("Salary Slip", first.name, "currency", "USD", "in another currency than VND"),
+			("Salary Slip", first.name, "net_pay", first.net_pay + 1, "does not add up to its net pay"),
+			("Salary Slip", first.name, "net_pay", first.net_pay + 0.5, "not in whole dong"),
+			("Salary Detail", line.name, "abbr", "NOGROUP", "belongs to no ledger group"),
+		):
+			with self.subTest(field=field, value=value):
+				before = frappe.db.get_value(doctype, name, field)
+				frappe.db.set_value(doctype, name, field, value)
+				message = refused(text)
+				self.assertNotIn(first.name, message)
+				self.assertNotIn(self.official.employee, message)
+				frappe.db.set_value(doctype, name, field, before)
+		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
+		frappe.db.set_value("Salary Slip", slips[0].name, "custom_vn_payroll_month", None)
+		message = refused("its payroll steps did not make")
+		self.assertNotIn(slips[0].name, message)
+		self.assertNotIn(self.official.employee, message)
+
+	def test_the_ledger_totals_of_a_month_without_slips_are_refused(self):
+		with self.assertRaisesRegex(VetHrmError, "has no submitted salary slip"):
+			ledger_totals.monthly_totals(MONTH)
 
 	def test_a_submitted_slip_cannot_go_back(self):
 		self._month()
