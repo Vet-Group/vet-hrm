@@ -249,7 +249,7 @@ plan; the requirements above are not. Automatic mid-month splitting is below.
   Overtime, designer overtime and Sunday trips of someone with a slip, dated before the joining day or after the
   relieving day, are listed (`request_outside_employment`) and not paid until HR corrects the date or the request and
   runs the step again. A corrected employment date changes the workdays too: unlock, recompute and lock them first.
-  The problems of the inputs stay listed after the slips are drafted. A relieving date changed after the inputs stops the
+  From 2027 the problems of the inputs stay listed after the slips are drafted. A relieving date changed after the inputs stops the
   drafting when a row of the run carries the old date.
 - Designer overtime requests are filed and decided in the portal or the Desk: the requester picks items (names only)
   and whole quantities for one day; the screens never show or receive a unit price. Every employee may file one.

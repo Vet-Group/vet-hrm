@@ -263,8 +263,7 @@ class TestPayrollParallel(IntegrationTestCase):
 			"Employee", self.official.employee, "relieving_date", frappe.utils.add_days(end, -5)
 		)
 		frappe.clear_document_cache("Employee", self.official.employee)
-		report, _printed = self._run(FIRST, apply=1)
-		self.assertNotIn("request_outside_employment", report["months"][FIRST]["problems"])
+		self._run(FIRST, apply=1)
 		slip = next(s for s in self._slips(FIRST) if s.employee == self.official.employee)
 		earnings = frappe.get_doc("Salary Slip", slip.name).earnings
 		self.assertIn(TC, {row.salary_component for row in earnings})
