@@ -378,6 +378,22 @@ describe('the check-in card', () => {
     expect(screen.queryByText('Chưa chấm công')).toBeNull()
   })
 
+  it.each([
+    ['a refusal of the server, and loads the punches again', { kind: 'server', status: 417, title: 'Máy chủ từ chối', detail: 'Bạn vừa chấm công lúc 09:30:05.' }, 1],
+    ['a lost answer, and keeps the card', { kind: 'offline', status: 0, title: 'Mất kết nối', detail: null }, 0],
+  ])('sends the person to the punches of today after %s', async (_name, failure, reloads) => {
+    at(1.0003, 100)
+    run.mockRejectedValue(failure)
+    const reload = vi.fn()
+    render(<MemoryRouter><CheckinCard home={home()} reload={reload} /></MemoryRouter>)
+    await enabled()
+    fireEvent.click(button())
+    expect(await screen.findByText(failure.title)).toBeTruthy()
+    expect(screen.getByText(/Lượt chấm hôm nay/)).toBeTruthy()
+    expect(screen.queryByText(/Chưa có gì được ghi/)).toBeNull() // the punch before it, or this one, may be saved
+    expect(reload).toHaveBeenCalledTimes(reloads)
+  })
+
   it('punches without a position once the server sees the office network', async () => {
     device()
     run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 0, office_network: true })

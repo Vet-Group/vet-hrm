@@ -66,7 +66,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const fence = checkin?.fence
   const [place, setPlace] = useState<Place>({ state: 'reading' })
   const [answer, setAnswer] = useState<PunchAnswer | null>(null)
-  const [error, setError] = useState<UiError | typeof NOT_PUNCHED | null>(null)
+  const [error, setError] = useState<(UiError & { punch?: true }) | typeof NOT_PUNCHED | null>(null)
   const punch = useMutation<{ latitude?: number; longitude?: number }, PunchAnswer>(PORTAL_METHOD.punch)
   const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
@@ -152,8 +152,11 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
       setAnswer(await punch.run(position))
       reload()
     } catch (failure) {
-      setError(failure as UiError)
-      if (network) reload() // the device may have left the office network
+      const refused = failure as UiError
+      setError({ ...refused, punch: true })
+      // The server answered: show the punches it has, and whether the device left the office network. Without an answer
+      // the reload would fail too and replace the card.
+      if (refused.kind !== 'offline' && refused.kind !== 'session') reload()
     }
   }
 
@@ -193,12 +196,30 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 {block}
               </p>
             ) : null}
-            {error === NOT_PUNCHED ? <Notice tone="danger" title="Chưa chấm công">{NOT_PUNCHED}</Notice> : error ? <ErrorNotice error={error} /> : null}
+            {error === NOT_PUNCHED ? (
+              <Notice tone="danger" title="Chưa chấm công">{NOT_PUNCHED}</Notice>
+            ) : error?.punch && error.kind !== 'session' ? (
+              <PunchFailure error={error} />
+            ) : error ? (
+              <ErrorNotice error={error} />
+            ) : null}
             {answer ? <Feedback answer={answer} /> : null}
           </section>
         )
       }}
     </ServerClock>
+  )
+}
+
+/** Not the shared notice: that one says nothing was saved, and an earlier press or one whose answer was lost may be. */
+function PunchFailure({ error }: { error: UiError }) {
+  return (
+    <Notice tone="danger" title={error.title}>
+      {error.detail}
+      <span className="mt-1 block" data-http-status={error.status || undefined}>
+        Tải lại trang rồi xem mục Lượt chấm hôm nay. Chưa có lượt vừa bấm thì hãy bấm lại.
+      </span>
+    </Notice>
   )
 }
 

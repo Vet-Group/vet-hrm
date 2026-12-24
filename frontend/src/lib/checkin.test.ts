@@ -42,7 +42,7 @@ describe('why the punch button is disabled', () => {
     ['a punch a moment ago', { checkin: checkin({ punches: [{ time: '2027-01-04 09:29:30', log_type: 'IN', location_ok: true }] }) }, 'Chờ 30 giây'],
     ['a position being read', { place: { state: 'reading' } as Place }, 'Đang đọc vị trí'],
     ['a position the browser refuses', { place: { state: 'denied' } as Place }, 'hoặc nối mạng của văn phòng'],
-    ['a device without positions', { place: { state: 'unavailable' } as Place }, 'hãy chấm công bằng điện thoại'],
+    ['a device without positions', { place: { state: 'unavailable' } as Place }, 'Không nối được thì hãy chấm công bằng điện thoại khi ở văn phòng'],
     ['a position that failed', { place: { state: 'failed' } as Place }, 'hãy chấm công bằng điện thoại ở chỗ thoáng'],
     ['a position outside the office', { place: { ...inside, distance_m: 1100 } as Place }, 'ngoài phạm vi 200 m'],
   ])('says so for %s', (_name, over, words) => {

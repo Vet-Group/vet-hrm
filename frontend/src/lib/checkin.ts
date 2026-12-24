@@ -39,7 +39,7 @@ export const dayText = (moment: Date): string =>
 
 const NO_PLACE = {
   denied: 'Trình duyệt đang chặn vị trí. Cho phép vị trí cho trang này, hoặc nối mạng của văn phòng nếu đang ở đó, rồi bấm Đọc lại vị trí.',
-  unavailable: 'Thiết bị hoặc trình duyệt này không đọc được vị trí, nên không chấm công được bằng vị trí. Nếu đang ở văn phòng, hãy nối mạng của văn phòng rồi bấm Đọc lại vị trí. Nếu không, hãy chấm công bằng điện thoại.',
+  unavailable: 'Thiết bị hoặc trình duyệt này không đọc được vị trí, nên không chấm công được bằng vị trí. Nếu đang ở văn phòng, hãy nối mạng của văn phòng rồi bấm Đọc lại vị trí. Không nối được thì hãy chấm công bằng điện thoại khi ở văn phòng.',
   failed: 'Không đọc được vị trí. Nếu đang ở văn phòng, hãy nối mạng của văn phòng rồi bấm Đọc lại vị trí. Vẫn không được thì hãy chấm công bằng điện thoại ở chỗ thoáng.',
 } as const
 
