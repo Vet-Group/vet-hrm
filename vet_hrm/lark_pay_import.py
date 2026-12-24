@@ -206,8 +206,18 @@ def _slip_since(employee: str, from_date) -> bool:
 	)
 
 
+def _has_slip_days(name: str) -> bool:
+	"""A Salary Slip of the employee has days on which this assignment is the one in force."""
+	employee, start = frappe.db.get_value(SSA, name, ["employee", "from_date"])
+	filters = {"employee": employee, "docstatus": ["<", 2], "end_date": [">=", start]}
+	later = {"employee": employee, "docstatus": 1, "from_date": [">", start]}
+	if following := frappe.db.get_value(SSA, later, "from_date", order_by="from_date asc"):
+		filters["start_date"] = ["<", following]
+	return bool(frappe.db.exists("Salary Slip", filters))
+
+
 def assignments(ctx: frappe._dict) -> None:
-	known = lark_import._known(SSA)
+	known, written = lark_import._known(SSA), []
 	for row in ctx.plan["assignments"]:
 		employee = _employee(ctx, "assignments", row[KEY], row["employee_key"])
 		if not employee:
@@ -290,12 +300,12 @@ def assignments(ctx: frappe._dict) -> None:
 			doc.docstatus = 1  # submitted on insert, as the leave allocations of the profile import
 			doc.insert(ignore_permissions=True)
 			known[row[KEY]] = doc.name
-			# Written all the same, but HR has to know: the slips made since that day were computed on another row.
-			if _slip_since(employee, row["from_date"]):
-				ctx.report["backdated"].append(row[KEY])
+			written.append(row[KEY])
 			return "amended" if name else "created"
 
 		lark_import._guarded(ctx, "assignments", row[KEY], write)
+	# Written all the same, but HR has to know: these slips were made before the row. Read once every row is in place.
+	ctx.report["backdated"] = [key for key in written if _has_slip_days(known[key])]
 
 
 def deleted_assignments(ctx: frappe._dict) -> None:
@@ -436,6 +446,8 @@ def _run(
 			if done.get(key) != counted:
 				report["steps"][key] = {"rolled_back": counted}
 				report["changed"].pop(key, None)
+				if key == "assignments":
+					report["backdated"] = []
 		report["failed_step"] = f"{step.__name__ if step else '-'}: {type(e).__name__}"
 		# A database error quotes the row it refused: only its class leaves here.
 		raise safe_error(e, name=f"in {step.__name__ if step else 'the run'}") from None
