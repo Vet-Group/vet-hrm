@@ -8,7 +8,7 @@ import type { NoCreditWindow, PortalCheckin, PortalHome, PunchAnswer } from '../
 const FRESH_MS = 90_000
 
 /** The press read the position again and could not use it. */
-const NOT_PUNCHED: UiError = { kind: 'server', status: 0, title: 'Chưa chấm công', detail: 'Vị trí vừa đọc lại chưa dùng được. Khi nút chấm công sáng lên, hãy bấm lại.' }
+const NOT_PUNCHED = 'Vị trí vừa đọc lại chưa dùng được. Khi nút chấm công sáng lên, hãy bấm lại.'
 
 const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
   on_time: 'Đúng giờ',
@@ -66,7 +66,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const fence = checkin?.fence
   const [place, setPlace] = useState<Place>({ state: 'reading' })
   const [answer, setAnswer] = useState<PunchAnswer | null>(null)
-  const [error, setError] = useState<UiError | null>(null)
+  const [error, setError] = useState<UiError | typeof NOT_PUNCHED | null>(null)
   const punch = useMutation<{ latitude?: number; longitude?: number }, PunchAnswer>(PORTAL_METHOD.punch)
   const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
@@ -109,6 +109,12 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     const found = await readPlace(fence)
     settle(id, found)
     return found
+  }
+
+  /** The button also asks the server: the person may have joined the office network without leaving the page. */
+  const readAgain = () => {
+    reload()
+    return read()
   }
 
   async function agree(version: string) {
@@ -165,7 +171,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 </Button>
               </Box>
             ) : null}
-            {ready && checkin ? <PlaceRow checkin={checkin} place={place} onRead={read} /> : null}
+            {ready && checkin ? <PlaceRow checkin={checkin} place={place} onRead={readAgain} /> : null}
             {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : null}
             <Button
               variant="primary"
@@ -181,7 +187,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 {block}
               </p>
             ) : null}
-            {error ? <ErrorNotice error={error} /> : null}
+            {error === NOT_PUNCHED ? <Notice tone="danger" title="Chưa chấm công">{NOT_PUNCHED}</Notice> : error ? <ErrorNotice error={error} /> : null}
             {answer ? <Feedback answer={answer} /> : null}
           </section>
         )

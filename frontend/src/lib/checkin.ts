@@ -40,7 +40,7 @@ export const dayText = (moment: Date): string =>
 const NO_PLACE = {
   denied: 'Trình duyệt đang chặn vị trí. Cho phép vị trí cho trang này, rồi bấm Đọc lại vị trí.',
   unavailable: 'Thiết bị hoặc trình duyệt này không đọc được vị trí, nên không chấm công được.',
-  failed: 'Không đọc được vị trí. Nếu đang ở văn phòng, hãy nối Wi-Fi của văn phòng rồi tải lại trang; hoặc ra chỗ thoáng và bấm Đọc lại vị trí.',
+  failed: 'Không đọc được vị trí. Nếu đang ở văn phòng, hãy nối Wi-Fi của văn phòng rồi bấm Đọc lại vị trí; ở nơi khác, hãy ra chỗ thoáng rồi bấm lại.',
 } as const
 
 /**
@@ -76,7 +76,7 @@ export function punchBlock({
   if (place.state !== 'ready') return NO_PLACE[place.state]
   const radius = checkin.fence?.radius_m
   if (radius !== undefined && place.distance_m > radius) {
-    return `Bạn đang ở ngoài phạm vi ${radius} m của nơi chấm công (cách khoảng ${place.distance_m} m). Nếu bạn đang ở văn phòng và dùng máy tính, hãy chấm công bằng điện thoại vì máy tính thường đọc sai vị trí.`
+    return `Bạn đang ở ngoài phạm vi ${radius} m của nơi chấm công (cách khoảng ${place.distance_m} m). Nếu đang ở văn phòng, hãy nối mạng của văn phòng rồi bấm Đọc lại vị trí. Máy tính vẫn báo sai thì hãy chấm công bằng điện thoại.`
   }
   return null
 }

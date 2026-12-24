@@ -275,6 +275,17 @@ describe('the check-in card', () => {
     expect(reload).toHaveBeenCalledOnce() // already inside: nothing to ask the server
   })
 
+  it('asks the server and the device again on the button', async () => {
+    const reload = vi.fn()
+    at(1.01, 100)
+    render(<MemoryRouter><CheckinCard home={home()} reload={reload} /></MemoryRouter>)
+    expect(await screen.findByText(/Ngoài phạm vi 200 m/)).toBeTruthy()
+    at(1.0003, 100)
+    fireEvent.click(screen.getByRole('button', { name: 'Đọc lại vị trí' }))
+    expect(reload).toHaveBeenCalledOnce()
+    await enabled()
+  })
+
   it('keeps the position it has when a later read fails', async () => {
     const asked = device()
     card(home())
