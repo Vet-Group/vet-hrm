@@ -317,6 +317,11 @@ def validate_settings(settings: Settings) -> None:
 			raise ValueError("Score credit and factors must be finite values between zero and one.")
 
 
+def employed_on(day: date, employed_from: date | None, employed_to: date | None) -> bool:
+	"""Whether `day` lies inside the employment dates, both ends included; None is an open end."""
+	return (employed_from is None or day >= employed_from) and (employed_to is None or day <= employed_to)
+
+
 def compute(
 	punches: list[Punch],
 	requests: list[RequestDay],
@@ -335,7 +340,7 @@ def compute(
 	holiday_set = set(holidays)
 
 	def employed(day: date) -> bool:
-		return (employed_from is None or day >= employed_from) and (employed_to is None or day <= employed_to)
+		return employed_on(day, employed_from, employed_to)
 
 	by_day: dict[date, list[RequestDay]] = {}
 	for request in requests:

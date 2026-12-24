@@ -13,7 +13,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from vet_hrm import workspace
-from vet_hrm.attendance import board_rows, calendar, workday
+from vet_hrm.attendance import board_rows, calendar, engine, workday
 from vet_hrm.requests import rules
 from vet_hrm.requests.api import month_requests
 
@@ -95,15 +95,16 @@ def _with_requests(month: str) -> set[str]:
 
 
 def _requests_of(record: dict, month: str, with_requests: set[str] | None = None) -> dict:
-	"""The approved request-days of a person's month, by date, as the engine counted them; the Base's own months have
-	no day rows and no requests."""
+	"""The approved request-days of a person's month, by date, each with whether it is `outside` the employment dates;
+	the Base's own months have no day rows and no requests."""
 	if record["lark"] == workday.LARK_COPY or (
 		with_requests is not None and record["employee"] not in with_requests
 	):
 		return {}
 	by_date = defaultdict(list)
+	dates = workday.employment_dates(record["employee"])
 	for row in month_requests(record["employee"], month):
-		by_date[row["date"]].append(row)
+		by_date[row["date"]].append(row | {"outside": not engine.employed_on(row["date"], *dates)})
 	return by_date
 
 
@@ -115,6 +116,8 @@ def _day_rows(days: list[dict], by_date: dict, hr: bool) -> list[dict]:
 	rows = []
 	for day in days:
 		requests = by_date.get(day["date"], [])
+		uncounted = board_rows.uncounted(day, requests)
+		counted = [] if uncounted else requests
 		rows.append(
 			{
 				"date": day["date"].isoformat(),
@@ -122,10 +125,15 @@ def _day_rows(days: list[dict], by_date: dict, hr: bool) -> list[dict]:
 					name: flt(day[name])
 					for name in ("morning", "afternoon", "punch_total", "request_cong", "day_final")
 				},
-				"chips": board_rows.chips(day, requests, LEAVE_TYPES),
-				"reasons": board_rows.exception_reasons(day, requests),
+				"chips": board_rows.chips(day, counted, LEAVE_TYPES),
+				"reasons": board_rows.exception_reasons(day, counted),
 				"requests": [
-					{"type": _type(r["type"], hr), "session": r["session"], "cong": flt(r["cong"])}
+					{
+						"type": _type(r["type"], hr),
+						"session": r["session"],
+						"cong": 0.0 if uncounted else flt(r["cong"]),
+						"outside_employment": uncounted,
+					}
 					for r in requests
 				],
 			}

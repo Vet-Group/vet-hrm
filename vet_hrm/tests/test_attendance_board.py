@@ -107,6 +107,42 @@ class TestAttendanceBoard(RequestsCase):
 			["2027-01-05", "2027-01-06"],
 		)
 
+	def test_a_request_outside_the_employment_dates_shows_no_credit_and_explains_nothing(self):
+		def asked(number: int) -> dict:
+			return {
+				"date": date(2027, 1, number),
+				"session": rules.FULL_DAY,
+				"type": rules.SHORT_LEAVE,
+				"uses_annual_leave": 1,
+				"cong": 1,
+			}
+
+		self.by_date = {self.missing: [asked(4)], self.clean: [asked(4), asked(5)]}
+		for dates in (
+			{"date_of_joining": "2027-01-05"},
+			{"date_of_joining": "2025-01-01", "relieving_date": "2027-01-03"},
+		):
+			for employee in (self.missing, self.clean):
+				frappe.db.set_value("Employee", employee, dates)
+			panel = self.as_user(HR_USER, board.person_month, self.missing, MONTH)
+			[row] = panel["days"][0]["requests"]
+			self.assertEqual((row["cong"], row["outside_employment"]), (0, True))
+			self.assertEqual(panel["days"][0]["chips"], ["missing"])
+			answer = self.as_user(HR_USER, board.board, MONTH)
+			queue = [row for row in answer["queue"] if row["kind"] == "day"]
+			self.assertEqual(
+				[row["date"] for row in queue if row["employee"] == self.missing],
+				["2027-01-04", "2027-01-05", "2027-01-06"],
+			)
+			# The request makes no exception of its own on a day without a missing punch.
+			self.assertEqual([row for row in queue if row["employee"] == self.clean], [])
+		# Inside the dates the same request explains the missing punch and keeps its credit.
+		frappe.db.set_value("Employee", self.missing, "relieving_date", "2027-01-04")
+		panel = self.as_user(HR_USER, board.person_month, self.missing, MONTH)
+		[row] = panel["days"][0]["requests"]
+		self.assertEqual((row["cong"], row["outside_employment"]), (1, False))
+		self.assertEqual((panel["days"][0]["chips"], panel["days"][0]["reasons"]), (["missing", "leave"], []))
+
 	def test_a_person_has_their_chips_and_totals(self):
 		answer = self.as_user(HR_USER, board.board, MONTH)
 		person = next(p for p in answer["people"] if p["employee"] == self.late)

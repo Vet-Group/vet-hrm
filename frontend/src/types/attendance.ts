@@ -52,6 +52,8 @@ export interface PersonRequest {
   type: string | null
   session: string | null
   cong: number
+  /** The day is before the joining date or after the relieving date: the request counts nothing. */
+  outside_employment: boolean
 }
 
 export interface PersonDay {
