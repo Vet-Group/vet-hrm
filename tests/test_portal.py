@@ -201,6 +201,10 @@ def portal(monkeypatch):
 		},
 	}
 	service.annual_left = lambda employee, figures=None: 5.5
+	# Refuses nothing: the refusals of filing are tested on a bench.
+	service.leave_days_if_filed = lambda kind, employee, day, session, annual: (
+		0.0 if not annual else 0.25 if kind.name == "Đi trễ" else 1.0 if session == "Cả ngày" else 0.5
+	)
 	api = types.ModuleType("vet_hrm.requests.api")
 	api._holidays = lambda employee, start, end: set()
 	limiter = types.ModuleType("frappe.rate_limiter")
@@ -826,7 +830,8 @@ def test_a_day_without_a_punch_offers_the_explanation_and_the_leave(portal, monk
 	[session] = answer["sessions"]
 	assert session["session"] == "Sáng"
 	assert [(o["type"], o["leave_days"], o["day_final"]) for o in session["offers"]] == [
-		("Giải trình công", 0.0, 0.5)
+		("Giải trình công", 0.0, 0.5),
+		("Nghỉ phép (≤ 3 ngày)", 0.5, 0.5),
 	]
 	monkeypatch.setattr(module, "nowdate", lambda: "2027-01-05")
 	[session] = module.my_day("2027-01-04")["sessions"]
@@ -836,11 +841,10 @@ def test_a_day_without_a_punch_offers_the_explanation_and_the_leave(portal, monk
 	]
 
 
-def test_annual_leave_a_person_does_not_have_is_not_offered(portal, monkeypatch):
+def test_what_filing_refuses_is_not_offered(portal, monkeypatch):
 	module, fake = portal
 	engine = _rules(fake)
 	fake.rows = {"VET Request Type": KINDS}
-	fake.clear_messages = lambda: None
 	clocks = ((7, 45), (11, 35), (12, 55), (16, 35))
 	fake.inputs[OWN] = {"punches": [engine.Punch(datetime(2027, 1, 4, *clock)) for clock in clocks]}
 	monkeypatch.setattr(module, "nowdate", lambda: "2027-01-05")
@@ -849,12 +853,15 @@ def test_annual_leave_a_person_does_not_have_is_not_offered(portal, monkeypatch)
 		("Đi trễ", 0.25, 1.0)
 	]
 
-	def refuse(*args):
-		raise module.NoAnnualLeave
+	asked = []
 
-	monkeypatch.setattr(module, "refuse_annual_leave", refuse)
+	def refuse(kind, *args):
+		asked.append((kind.name, *args))
+
+	monkeypatch.setattr(module, "leave_days_if_filed", refuse)
 	[session] = module.my_day("2027-01-04")["sessions"]
 	assert [reason["code"] for reason in session["reasons"]] == ["late"] and session["offers"] == []
+	assert asked == [("Đi trễ", OWN, date(2027, 1, 4), "Sáng", True)]
 
 
 def test_a_locked_month_offers_nothing_and_says_so(portal):
@@ -886,11 +893,43 @@ def test_an_approved_leave_hr_has_not_posted_still_waits(portal):
 	fake.rows = {
 		"VET Request Type": KINDS,
 		"VET HR Request": [_asked("Nghỉ phép (≤ 3 ngày)", "Approved", leave_application="HR-LAP-1")],
-		"Leave Application": [{"name": "HR-LAP-1"}],
+		"Leave Application": [{"name": "HR-LAP-1", "docstatus": 0}],
 	}
 	answer = module.my_day("2027-01-02")
 	assert answer["requests"][0]["state"] == "posting"
 	assert answer["sessions"][0]["waiting"] == ["Nghỉ phép (≤ 3 ngày)"]
+	fake.rows["Leave Application"] = [
+		{"name": "HR-LAP-1", "docstatus": 2}
+	]  # HR cancelled it: the day is open again
+	answer = module.my_day("2027-01-02")
+	assert answer["requests"] == [] and answer["sessions"][0]["offers"]
+
+
+def test_a_leave_of_several_days_is_a_half_day_only_on_the_day_it_names(portal, monkeypatch):
+	"""Thursday to Saturday: filing names the Saturday as the half day, the other days are away as a whole."""
+	module, fake = portal
+	_rules(fake)
+	monkeypatch.setattr(module, "nowdate", lambda: "2027-01-11")
+	fake.rows = {
+		"VET Request Type": KINDS,
+		"VET HR Request": [_asked("Nghỉ phép (≤ 3 ngày)", session="Sáng", leave_application="HR-LAP-1")],
+		"Leave Application": [
+			{"name": "HR-LAP-1", "docstatus": 0, "half_day": 1, "half_day_date": date(2027, 1, 9)}
+		],
+	}
+	for day, session in (("2027-01-07", "Cả ngày"), ("2027-01-08", "Cả ngày"), ("2027-01-09", "Sáng")):
+		answer = module.my_day(day)
+		assert answer["requests"][0]["session"] == session
+		[short] = answer["sessions"]
+		assert (short["waiting"], short["offers"]) == (["Nghỉ phép (≤ 3 ngày)"], [])
+
+
+def test_a_day_before_the_cutover_is_larks_and_is_not_explained(portal):
+	module, fake = portal
+	_rules(fake)
+	fake.rows = {"VET Request Type": KINDS}
+	answer = module.my_day("2026-12-30")
+	assert (answer["explained"], answer["sessions"]) == (False, [])
 
 
 def test_what_the_engine_cannot_read_is_not_explained(portal, monkeypatch):

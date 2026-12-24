@@ -434,7 +434,7 @@ function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; ro
 }
 
 /** "Tính 1 công, trừ 1 ngày phép năm": what the server says the request would count if it were approved. A late arrival
- *  or an early leave with annual leave (`excused`) adds no workday of its own, it keeps the one of its session. */
+ *  or an early leave with annual leave (`excused`) adds no workday of its own: it repairs the session's, given its punches. */
 function PreviewLine({ params, excused }: { params: Record<string, unknown> | null; excused?: string }) {
   const query = useRequestPreview(params)
   const data = query.data
@@ -445,7 +445,7 @@ function PreviewLine({ params, excused }: { params: Record<string, unknown> | nu
     cong === 0 && leaveDays === 0
       ? 'Đơn này không cộng công và không trừ phép.'
       : cong === 0 && excused && !data.outside_days
-        ? `Lần ${excused.toLowerCase()} này không bị trừ công, trừ ${formatNumber(leaveDays)} ngày phép năm.`
+        ? `Đơn này trừ ${formatNumber(leaveDays)} ngày phép năm để bù phần công bị trừ vì ${excused.toLowerCase()}. Buổi đó vẫn cần lần chấm vào và chấm ra hợp lệ.`
         : `Đơn này cộng ${formatNumber(cong)} công${leaveDays > 0 ? `, trừ ${formatNumber(leaveDays)} ngày ${(data.leave_type ?? 'phép năm').toLowerCase()}` : ''}.`
   const outside = data.outside_days ? ` ${formatNumber(data.outside_days)} ngày trước ngày vào làm hoặc sau ngày nghỉ việc không cộng công.` : ''
   return (

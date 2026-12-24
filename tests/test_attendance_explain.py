@@ -31,8 +31,13 @@ def month(punches=(), requests=(), holidays=(), start=None, end=None) -> dict:
 	}
 
 
-def told(inputs, day=MON, past=True, kinds=KINDS, waiting=(), settings=BASE):
-	return explain.explain(inputs, settings, day, past, kinds, list(waiting))
+def filing(*refused):
+	"""What filing answers for an offer: its days of annual leave, or None for one of the `refused` (type, annual)."""
+	return lambda offer: None if (offer["type"], offer["annual"]) in refused else float(offer["annual"])
+
+
+def told(inputs, day=MON, past=True, kinds=KINDS, waiting=(), settings=BASE, refused=()):
+	return explain.explain(inputs, settings, day, past, kinds, list(waiting), filing(*refused))
 
 
 def leave(day, session, label=R.SHORT_LEAVE, paid=True):
@@ -122,6 +127,34 @@ def test_an_early_leave_names_its_limit():
 	assert (session["session"], offers(session)) == (E.AFTERNOON, {(EARLY, True): 1.0})
 
 
+def test_the_offer_is_the_one_that_raises_the_day_most_among_those_filing_accepts():
+	"""Late and early in one morning: without annual leave a request repairs a part, with it the whole."""
+	inputs = month(at(MON, "07:45", "11:10", *FULL[2:]))
+	[session] = told(inputs)["sessions"]
+	assert codes(session) == ["late", "early"]
+	assert offers(session) == {(LATE, True): 1.0, (EARLY, True): 1.0}
+	assert [o["leave_days"] for o in session["offers"]] == [
+		1.0,
+		1.0,
+	]  # as filing says, not a figure of its own
+	[session] = told(inputs, refused=[(LATE, True), (EARLY, True)])["sessions"]
+	assert offers(session) == {(LATE, False): 0.75, (EARLY, False): 0.75}
+
+
+def test_a_leave_too_long_for_its_type_is_offered_as_the_next_longer_one():
+	half, short = [(R.HALF_DAY_LEAVE, flag) for flag in (False, True)], (R.SHORT_LEAVE, True)
+	morning, whole = month(at(MON, *FULL[2:])), month()
+	for inputs, refused, offered in (
+		(morning, [], R.HALF_DAY_LEAVE),
+		(morning, half, R.SHORT_LEAVE),
+		(morning, [*half, short], R.OVER_3_DAYS),
+		(whole, [], R.SHORT_LEAVE),
+		(whole, [short], R.OVER_3_DAYS),
+	):
+		[session] = told(inputs, refused=refused)["sessions"]
+		assert offers(session) == {(EXPLAIN, False): 1.0, (offered, True): 1.0}
+
+
 def test_the_limits_are_those_of_the_rule_in_force_on_the_day():
 	october = date(2026, 10, 5)
 	[session] = told(month(at(october, "07:25", "10:50", "12:55", "16:35")), october)["sessions"]
@@ -165,6 +198,12 @@ def test_a_late_request_without_annual_leave_is_said_and_not_asked_twice():
 	assert session["offers"] == []
 
 
+def test_an_approved_request_that_pays_less_than_the_punches_is_the_reason():
+	asked = E.RequestDay(MON, E.MORNING, EXPLAIN, counts_as_workday=True, voids_punch=True, cong=0.25)
+	[session] = told(month(at(MON, *FULL), [asked]))["sessions"]
+	assert session["reasons"] == [{"code": "replaced", "type": EXPLAIN}]
+
+
 def test_a_waiting_request_takes_the_place_of_the_offers_of_its_session():
 	late_twice = month(at(MON, "07:45", "11:35", "13:10", "16:35"))
 	morning, afternoon = told(late_twice, waiting=[(LATE, E.MORNING)])["sessions"]
@@ -190,6 +229,9 @@ def test_an_approved_half_day_leaves_the_other_session():
 def test_a_type_that_is_missing_or_disabled_is_not_offered():
 	off = {**KINDS, EXPLAIN: SimpleNamespace(**{**vars(KINDS[EXPLAIN]), "disabled": 1})}
 	del off[R.SHORT_LEAVE]
+	[session] = told(month(), kinds=off)["sessions"]
+	assert offers(session) == {(R.OVER_3_DAYS, True): 1.0}  # the longer type covers the day as well
+	del off[R.OVER_3_DAYS]
 	[session] = told(month(), kinds=off)["sessions"]
 	assert session["offers"] == []
 

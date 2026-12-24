@@ -18,10 +18,11 @@ from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetim
 from vet_hrm import checkin, leave_ledger
 from vet_hrm.attendance import workday
 from vet_hrm.identity import employee_of
+from vet_hrm.leave_rules import QUARTER_DAY
 from vet_hrm.payroll import design_overtime
 from vet_hrm.requests import approval, design_items
 from vet_hrm.requests import rules as R
-from vet_hrm.requests.guards import work_saturdays
+from vet_hrm.requests.guards import leave_kind, refuse_annual_leave, work_saturdays
 
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
 LEAVE = R.LEAVE_APPLICATION
@@ -266,7 +267,8 @@ def file_request(
 		annual = (
 			kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
 		)
-		return {"name": _file_leave(kind, employee, start_at, end_at, session, reason, annual)}
+		leave = _leave(kind, employee, start_at, end_at, session, reason, annual).insert()
+		return {"name": approval.request_leave_approval(leave.name)}
 	# The day the request starts sets the coefficient of the pay: the screen files one day, never a range.
 	if kind.name == R.DESIGN_OVERTIME and getdate(start_at) != getdate(end_at):
 		frappe.throw(_("Designer overtime is filed for one day."))
@@ -311,9 +313,10 @@ def _reason(doc) -> str | None:
 	return frappe.db.get_value(LEAVE, doc.leave_application, "description")
 
 
-def _file_leave(
+def _leave(
 	kind, employee: str, start_at: str, end_at: str, session: str | None, reason: str | None, annual: bool
-) -> str:
+):
+	"""The Leave Application that filing a request of `kind` makes, not saved yet."""
 	leave_type = R.filing_leave_type(kind.leave_type, annual)
 	start, end = _day(start_at), _day(end_at)
 	half = session in (R.MORNING, R.AFTERNOON)
@@ -325,7 +328,7 @@ def _file_leave(
 	# whole, and `leave_ledger` gives half a day back for it once HR posts the leave.
 	if not half and (saturdays := work_saturdays(employee, leave_type, start, end)):
 		half_date, half_session = saturdays[0], R.MORNING
-	leave = frappe.get_doc(
+	return frappe.get_doc(
 		{
 			"doctype": LEAVE,
 			"employee": employee,
@@ -338,8 +341,25 @@ def _file_leave(
 			"custom_session": half_session,  # the field names a half day's session only
 			"description": reason,
 		}
-	).insert()
-	return approval.request_leave_approval(leave.name)
+	)
+
+
+def leave_days_if_filed(kind, employee: str, day, session: str, annual: bool) -> float | None:
+	"""The days of annual leave that a request of `kind` for one `session` of `day` would take, or None when filing it
+	would be refused: the checks of the save and of the ask for approval, run on a leave that is not saved."""
+	try:
+		if kind.target_doctype == LEAVE:
+			leave = _leave(kind, employee, day, day, session, None, annual)
+			leave.run_method("validate")
+			leave_kind(leave)
+			return flt(leave.total_leave_days) if annual else 0.0
+		if annual:
+			refuse_annual_leave(employee, day, day, take=QUARTER_DAY)
+		return QUARTER_DAY if annual else 0.0
+	except frappe.ValidationError:
+		return None
+	finally:
+		frappe.clear_messages()  # a refusal or a warning is an answer here, not a message for the person
 
 
 @frappe.whitelist(methods=["POST"])

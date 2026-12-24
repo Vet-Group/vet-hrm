@@ -44,6 +44,8 @@ function reasonText({ code, at, limit, out_from, type }: DayReason): string {
       return 'Không có lần chấm ra.'
     case 'without_leave':
       return `Đơn ${type} đã duyệt không dùng phép năm nên chưa bù đủ công.`
+    case 'replaced':
+      return `Đơn ${type} đã duyệt được tính thay cho giờ chấm công.`
   }
 }
 

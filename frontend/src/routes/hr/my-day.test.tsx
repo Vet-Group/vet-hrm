@@ -138,6 +138,9 @@ describe('an opened day', () => {
     expect(vi.mocked(api.useMyDays).mock.lastCall).toEqual(['2027-01'])
     expect(screen.getByRole('region', { name: 'Sáng, 05/01/2027' })).toBeTruthy()
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    fireEvent.click(dates()[1]!)
+    expect([address().get('day'), address().get('month')]).toEqual([null, '2027-01'])
+    expect(vi.mocked(api.useMyDays).mock.lastCall).toEqual(['2027-01'])
   })
 
   it('leaves the day behind when the period changes, and ignores a day that does not exist', () => {
@@ -238,10 +241,12 @@ describe('the request form opened from a day', () => {
     expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ request_type: 'Đi trễ', start_at: '2027-01-05 00:00:00', session: 'Chiều', uses_annual_leave: 1 }))
   })
 
-  it('says that a late arrival with annual leave keeps the workday, not that it adds none', () => {
+  it('says what a late arrival with annual leave takes and that the punches still count', () => {
     vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview>({ employee: true, cong: 0, leave_days: 0.25, leave_type: 'Phép năm' }))
     form({ type: 'Đi trễ', day: '2027-01-05', session: 'Chiều', annual: '1' })
-    expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Lần đi trễ này không bị trừ công, trừ 0,25 ngày phép năm.')
+    expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe(
+      'Đơn này trừ 0,25 ngày phép năm để bù phần công bị trừ vì đi trễ. Buổi đó vẫn cần lần chấm vào và chấm ra hợp lệ.',
+    )
   })
 
   it('fills in a leave, and an explanation of the whole day', () => {

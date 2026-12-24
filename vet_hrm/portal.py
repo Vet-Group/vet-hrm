@@ -21,11 +21,12 @@ from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 from vet_hrm import checkin, confirm, leave_rules, self_2026, vet_contract
 from vet_hrm.attendance import engine, explain, workday
 from vet_hrm.errors import safe_error
+from vet_hrm.lark_map import CUTOVER
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
-from vet_hrm.requests.guards import NoAnnualLeave, refuse_annual_leave, work_saturdays
-from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_figures
+from vet_hrm.requests.guards import refuse_annual_leave, work_saturdays
+from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_days_if_filed, leave_figures
 
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
@@ -393,7 +394,8 @@ def my_day(date: str) -> dict:
 	"""One day ("YYYY-MM-DD") of the session user, explained from today's data: the punches with what the engine made of
 	each, the requests on the day, and, for a past day that counts less than it can, why each short session is short and
 	the requests that would raise it. `closed`: the month is locked, so nothing is offered. `explained` is false where the
-	engine has nothing to say (a month copied from Lark, no rule in force, a check-in HR has to review). Writes nothing."""
+	engine has nothing to say (a day before the cutover, which is Lark's, no rule in force, a check-in HR has to review).
+	Writes nothing."""
 	employee = _own()
 	try:
 		day = datetime.strptime(date, "%Y-%m-%d").date() if DAY.fullmatch(date) else None
@@ -416,6 +418,7 @@ def _explained_day(employee: str, day) -> dict:
 				"name",
 				"disabled",
 				"target_doctype",
+				"leave_type",
 				"counts_as_workday",
 				"voids_punch",
 				"cong_per_shift",
@@ -435,20 +438,23 @@ def _explained_day(employee: str, day) -> dict:
 		"sessions": [],
 		"requests": requests,
 	}
-	if (
-		frappe.db.get_value(workday.DOCTYPE, {"employee": employee, "month": month}, "lark")
-		== workday.LARK_COPY
-	):
+	if day < CUTOVER:
 		return answer
 	waiting = [
 		(row["type"], row["session"])
 		for row in requests
 		if row["state"] != "approved" and _changes_a_day(kinds.get(row["type"]))
 	]
+
+	def leave_days(offer: dict) -> float | None:
+		if answer["closed"]:
+			return None
+		return leave_days_if_filed(kinds[offer["type"]], employee, day, offer["session"], offer["annual"])
+
 	try:
 		inputs = _inputs(employee, month)
 		past = day < getdate(nowdate())
-		answer |= explain.explain(inputs, workday.settings(), day, past, kinds, waiting)
+		answer |= explain.explain(inputs, workday.settings(), day, past, kinds, waiting, leave_days)
 	except UNEXPLAINED:
 		return answer
 	answer["explained"] = True
@@ -459,9 +465,6 @@ def _explained_day(employee: str, day) -> dict:
 		for row in inputs["requests"]
 		if row.date == day and row.type not in listed
 	]
-	for session in answer["sessions"]:
-		offers = [] if answer["closed"] else session["offers"]
-		session["offers"] = [offer for row in offers if (offer := _offer(employee, day, row))]
 	return answer
 
 
@@ -475,7 +478,8 @@ def _changes_a_day(kind) -> bool:
 
 def _day_requests(employee: str, day) -> list[dict]:
 	"""The own requests that cover `day` and are not refused: "waiting" for a decision, "approved", or "posting", an
-	approved leave HR has not submitted yet, which counts nothing until then."""
+	approved leave HR has not submitted yet, which counts nothing until then. A leave of several days is a half day on one
+	of them only, the one its Leave Application names; a leave HR cancelled is on no day."""
 	rows = frappe.get_all(
 		REQUEST,
 		filters={
@@ -488,43 +492,30 @@ def _day_requests(employee: str, day) -> list[dict]:
 		order_by="start_at asc, creation asc",
 	)
 	names = [row.leave_application for row in rows if row.leave_application]
-	drafts = set(
-		frappe.get_all(
-			R.LEAVE_APPLICATION,
-			filters={"name": ["in", names], "employee": employee, "docstatus": 0},
-			pluck="name",
+	leaves = {
+		leave.name: leave
+		for leave in (
+			frappe.get_all(
+				R.LEAVE_APPLICATION,
+				filters={"name": ["in", names], "employee": employee},
+				fields=["name", "docstatus", "half_day", "half_day_date"],
+			)
+			if names
+			else []
 		)
-		if names
-		else []
-	)
-	return [
-		{
-			"name": row.name,
-			"type": row.request_type,
-			"session": row.session,
-			"state": "waiting"
-			if row.status == R.PENDING
-			else "posting"
-			if row.leave_application in drafts
-			else "approved",
-		}
-		for row in rows
-	]
-
-
-def _offer(employee: str, day, offer: dict) -> dict | None:
-	"""The offer with the days of annual leave it takes, or None when the person has no annual leave to take."""
-	late_early = offer["type"] in engine.LATE_EARLY_TYPES
-	cong = offer.pop("cong")
-	leave_days = (LATE_EARLY_LEAVE_DAY if late_early else cong) if offer["annual"] else 0.0
-	if offer["annual"]:
-		half = day if not late_early and offer["session"] != R.FULL_DAY else None
-		try:
-			refuse_annual_leave(employee, day, day, half, LATE_EARLY_LEAVE_DAY if late_early else None)
-		except NoAnnualLeave:
-			frappe.clear_messages()  # the refusal is an answer here, not a message for the person
-			return None
-	return {**offer, "leave_days": leave_days}
+	}
+	asked = []
+	for row in rows:
+		session, state = row.session, "waiting" if row.status == R.PENDING else "approved"
+		if leave := leaves.get(row.leave_application):
+			if leave.docstatus == 2:
+				continue
+			if state == "approved" and leave.docstatus == 0:
+				state = "posting"
+			if not (leave.half_day and getdate(leave.half_day_date) == day):
+				session = R.FULL_DAY
+		asked.append({"name": row.name, "type": row.request_type, "session": session, "state": state})
+	return asked
 
 
 # ---------------------------------------------------------------- annual leave

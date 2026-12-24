@@ -24,6 +24,8 @@ export function HrMyDays() {
         const next = new URLSearchParams(previous)
         if (value) next.set(name, value)
         else next.delete(name)
+        // A link to one day names no month: the screen stays in it once the day is closed.
+        if (month) next.set('month', month)
         return next
       },
       { replace: true },

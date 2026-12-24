@@ -7,6 +7,7 @@ request are all `engine.compute`; the only knowledge of its own is what each req
 settings. The whole month goes in for a single day, because the forgotten check-outs are counted over the month.
 """
 
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from math import ceil, floor
 from typing import NamedTuple
@@ -104,8 +105,9 @@ def _verdict(row: engine.ScoredPunch, last_out: int | None) -> str:
 	return "on_time" if row.klass == 1 else ("early" if row.kind == OUT else "late")
 
 
-def _reasons(rows: list, excuses: list, limits: tuple[int, int], settings: engine.Settings) -> list[dict]:
-	"""Why the session of `rows` (its scored punches) is not full, each with the times it is about."""
+def _reasons(rows: list, covering: list, limits: tuple[int, int], settings: engine.Settings) -> list[dict]:
+	"""Why the session of `rows` (its scored punches) is not full, each with the times it is about; `covering` are the
+	approved requests on it."""
 
 	def reason(code, row=None, **more):
 		return {"code": code, **({"at": f"{row.punch.time:%H:%M}"} if row else {}), **more}
@@ -132,8 +134,11 @@ def _reasons(rows: list, excuses: list, limits: tuple[int, int], settings: engin
 		found.append(reason("no_out"))
 	elif outs[-1].klass == 2:
 		found.append(reason("early", outs[-1], limit=clock(limits[1])))
+	excuses = [r for r in covering if r.type in engine.LATE_EARLY_TYPES]
 	if excuses and not any(r.uses_annual_leave for r in excuses):
 		found.append(reason("without_leave", type=excuses[0].type))
+	if not found:  # the punches are in order: a request that pays less took their place
+		found += [reason("replaced", type=r.type) for r in covering if r.voids_punch][:1]
 	return found
 
 
@@ -146,42 +151,54 @@ def _filed(kind, day: date, session: str, annual: bool) -> engine.RequestDay:
 	return engine.RequestDay(**R.hr_request_day(day, session, kind.name, kind.voids_punch, annual, cong))
 
 
-def _offers(inputs, settings, day, session, reasons, kinds, final) -> list[dict]:
-	"""The requests that would raise the day above `final`, each with what the day would count. Without annual leave when
-	that is enough."""
+def _choices(name: str, session: str) -> tuple[str, ...]:
+	"""The request types that stand for one repair, the first that can be filed is offered: a leave next to other leave
+	can be more than its type covers, and a whole day is always more than a half-day one."""
+	if name != R.HALF_DAY_LEAVE:
+		return (name,)
+	return R.ANNUAL_LEAVE_TYPES[1:] if session == FULL_DAY else R.ANNUAL_LEAVE_TYPES
+
+
+def _offers(inputs, settings, day, session, reasons, kinds, final, leave_days) -> list[dict]:
+	"""The requests that would raise the day above `final`, each with what the day would count and the annual leave it
+	takes. Of one type the request that raises the day most among those `leave_days` does not refuse, without annual leave
+	when that is as good."""
 	approved = {r.type for r in inputs["requests"] if r.date == day and engine._covers(r, session)}
-	types = dict.fromkeys(name for reason in reasons for name in _REPAIRS.get(reason["code"], ()))
-	offers = []
-	for name in types:
-		if name == R.HALF_DAY_LEAVE and session == FULL_DAY:
-			name = R.SHORT_LEAVE
+
+	def offer(name: str) -> dict | None:
 		kind = kinds.get(name)
 		if not kind or kind.disabled or name in approved:
-			continue
+			return None
+		raising = []
 		for annual in (False, True) if kind.may_use_annual_leave else (False,):
-			filed = _filed(kind, day, session, annual)
-			then = _day_of(_compute(inputs, settings, requests=[*inputs["requests"], filed]), day).final
+			requests = [*inputs["requests"], _filed(kind, day, session, annual)]
+			then = _day_of(_compute(inputs, settings, requests=requests), day).final
 			if then > final:
-				offers.append(
-					{
-						"type": name,
-						"session": session,
-						"annual": annual,
-						"cong": filed.cong,
-						"day_final": then,
-					}
-				)
-				break
-	return offers
+				raising.append({"type": name, "session": session, "annual": annual, "day_final": then})
+		for row in sorted(raising, key=lambda row: -row["day_final"]):
+			if (days := leave_days(row)) is not None:
+				return {**row, "leave_days": days}
+		return None
+
+	repairs = dict.fromkeys(name for reason in reasons for name in _REPAIRS.get(reason["code"], ()))
+	found = (next(filter(None, map(offer, _choices(name, session))), None) for name in repairs)
+	return [row for row in found if row]
 
 
 def explain(
-	inputs: dict, settings: engine.Settings, day: date, past: bool, kinds: dict, waiting: list
+	inputs: dict,
+	settings: engine.Settings,
+	day: date,
+	past: bool,
+	kinds: dict,
+	waiting: list,
+	leave_days: Callable[[dict], float | None],
 ) -> dict:
 	"""One day: what it counts now, its punches with the engine's verdict, why it is a day off, and, for a `past` day that
 	counts less than it can, each short session with its reasons and the requests that would raise the day. `kinds` are
 	the request types by name; `waiting` the (type, session) of requests that would change the day once decided: a
-	session one of them covers gets no offer."""
+	session one of them covers gets no offer. `leave_days` answers how many days of annual leave filing an offer would
+	take, None when filing would refuse it."""
 	month = _compute(inputs, settings)
 	row = _day_of(month, day)
 	final = row.final if row else 0.0
@@ -228,7 +245,7 @@ def explain(
 					"full": full,
 					"reasons": _reasons(
 						[r for r in of_day if r.session == session],
-						[r for r in covering if r.type in engine.LATE_EARLY_TYPES],
+						covering,
 						_limits(day, session, settings),
 						settings,
 					),
@@ -245,6 +262,6 @@ def explain(
 		entry["offers"] = (
 			[]
 			if entry["waiting"]
-			else _offers(inputs, settings, day, entry["session"], entry["reasons"], kinds, final)
+			else _offers(inputs, settings, day, entry["session"], entry["reasons"], kinds, final, leave_days)
 		)
 	return {**answer, "sessions": short}

@@ -420,7 +420,7 @@ export interface MyWorkdayMonth extends WorkdayMonthDetail {
 
 /** Why a session is short; `at` and `limit` are times of the day, as the rule in force that day has them. */
 export interface DayReason {
-  code: 'no_punch' | 'wrong_location' | 'not_counted' | 'window' | 'late' | 'early' | 'no_in' | 'no_out' | 'without_leave'
+  code: 'no_punch' | 'wrong_location' | 'not_counted' | 'window' | 'late' | 'early' | 'no_in' | 'no_out' | 'without_leave' | 'replaced'
   at?: string
   limit?: string
   out_from?: string

@@ -301,6 +301,84 @@ class TestMyDay(RequestsCase):
 		self.assertEqual((answer["final"], answer["sessions"]), (offer["day_final"], []))
 		self.assertEqual([r["state"] for r in answer["requests"]], ["approved"])
 
+	def file(self, offer: dict, start: str, end: str | None = None) -> str:
+		"""The request the form files when it is opened from `offer`."""
+		frappe.set_user(REQUESTER)
+		try:
+			return self_service.file_request(
+				offer["type"],
+				f"{start} 00:00:00",
+				f"{end or start} 23:59:59",
+				offer["session"],
+				int(offer["annual"]),
+				"made-up reason",
+			)["name"]
+		finally:
+			frappe.set_user("Administrator")
+
+	def offered(self, day: str) -> dict:
+		"""The offers of `day` by session, as (type, days of annual leave), each filed for real and taken back."""
+		sessions = self.day(day)["sessions"]
+		self.assertEqual(frappe.get_message_log(), [])  # a refusal is not a message for the person
+		for offer in (offer for session in sessions for offer in session["offers"]):
+			frappe.db.savepoint("offer")
+			self.assertTrue(self.file(offer, day), offer)
+			frappe.db.rollback(save_point="offer")
+		frappe.clear_messages()
+		return {s["session"]: [(o["type"], o["leave_days"]) for o in s["offers"]] for s in sessions}
+
+	def test_every_offer_that_is_shown_can_be_filed(self):
+		for clock in ("07:45:00", "11:10:00", "12:55:00"):  # late and early, then no check-out
+			punch(self.requester, f"2027-01-05 {clock}")
+		explain, whole, half = (rules.EXPLANATION, 0), (rules.SHORT_LEAVE, 1), (rules.HALF_DAY_LEAVE, 0.5)
+		self.assertEqual(self.offered("2027-01-04"), {"Cả ngày": [explain, whole]})
+		self.assertEqual(
+			self.offered("2027-01-05"), {"Sáng": [("Đi trễ", 0.25), ("Về sớm", 0.25)], "Chiều": [explain]}
+		)
+		self.assertEqual(self.offered("2027-01-09"), {"Sáng": [explain, half]})
+
+	def test_a_leave_next_to_other_leave_is_offered_as_the_type_that_covers_both(self):
+		"""Filing adds up leave that runs on: a second half day is more than the half-day type covers, a fourth day more
+		than the type of up to three."""
+		self.file({"type": rules.HALF_DAY_LEAVE, "session": "Sáng", "annual": True}, "2027-01-04")
+		self.assertEqual(
+			self.offered("2027-01-04"),
+			{"Sáng": [], "Chiều": [(rules.EXPLANATION, 0), (rules.SHORT_LEAVE, 0.5)]},
+		)
+		self.file(
+			{"type": rules.SHORT_LEAVE, "session": "Cả ngày", "annual": True}, "2027-01-06", "2027-01-08"
+		)
+		self.assertEqual(
+			self.offered("2027-01-09"), {"Sáng": [(rules.EXPLANATION, 0), (rules.OVER_3_DAYS, 0.5)]}
+		)
+
+	def test_a_waiting_leave_to_a_saturday_covers_its_other_days_whole(self):
+		"""Filing names the Saturday of a range as its half day: that is not the session of the days before."""
+		self.file(
+			{"type": rules.SHORT_LEAVE, "session": "Cả ngày", "annual": True}, "2027-01-07", "2027-01-09"
+		)
+		for day, session in (("2027-01-07", "Cả ngày"), ("2027-01-08", "Cả ngày"), ("2027-01-09", "Sáng")):
+			answer = self.day(day)
+			self.assertEqual([r["session"] for r in answer["requests"]], [session], day)
+			self.assertEqual([(s["session"], s["offers"]) for s in answer["sessions"]], [(session, [])], day)
+
+	def test_annual_leave_before_an_allocation_with_carried_days_is_not_offered(self):
+		"""hrms refuses it: the days were carried into the allocation already."""
+		frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"from_date": "2027-02-01",
+				"to_date": "2027-12-31",
+				"new_leaves_allocated": 12,
+				"carry_forward": 1,
+			}
+		).insert().submit()
+		self.assertEqual(self.offered("2027-01-04"), {"Cả ngày": [(rules.EXPLANATION, 0)]})
+		with self.assertRaises(frappe.ValidationError):
+			self.file({"type": rules.SHORT_LEAVE, "session": "Cả ngày", "annual": True}, "2027-01-04")
+
 	def test_a_day_is_the_session_users_own_and_nobody_elses(self):
 		punch(self.other, "2027-01-04 07:20:00")
 		self.assertEqual(self.day("2027-01-04")["punches"], [])
