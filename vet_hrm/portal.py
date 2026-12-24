@@ -124,6 +124,15 @@ def _refuse_account() -> None:
 	frappe.throw(_("Tài khoản chưa gắn với hồ sơ nhân viên đang làm."), frappe.PermissionError)
 
 
+def _is_working(employee: str, today, for_update: bool = False) -> bool:
+	"""Whether the profile is Active and `today` is not past its last working day (`relieving_date`, that day included):
+	HR may set the date weeks before anyone changes the status."""
+	status, last_day = frappe.db.get_value(
+		"Employee", employee, ["status", "relieving_date"], for_update=for_update
+	)
+	return status == "Active" and not (last_day and getdate(last_day) < today)
+
+
 # ---------------------------------------------------------------- home
 
 
@@ -145,7 +154,7 @@ def _home(employee: str, now) -> dict:
 	opened = _is_open()
 	way, no_credit, refresh_at = _way(now, punches)
 	card = {
-		"active": frappe.db.get_value("Employee", employee, "status") == "Active",
+		"active": _is_working(employee, today),
 		"open": opened,
 		"way": way,
 		"no_credit": no_credit,
@@ -231,14 +240,14 @@ def _payslip_months(employee: str) -> set[str]:
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=PUNCHES_PER_MINUTE, seconds=60, ip_based=False, user_based=True)
 def my_punch(latitude: float | None = None, longitude: float | None = None) -> dict:
-	"""Punch for the session user's own Employee, now. Refused without an active Employee, without the agreement to the
-	location notice, while punching is closed, outside the office (vet_erp, in the save) and twice within a minute. From the
-	office's own network no position is needed, and one that was sent is not looked at.
+	"""Punch for the session user's own Employee, now. Refused without an active Employee, after the last working day,
+	without the agreement to the location notice, while punching is closed, outside the office (vet_erp, in the save) and
+	twice within a minute. From the office's own network no position is needed, and one that was sent is not looked at.
 	Answers the session of the punch, whether it was on time, and the verdict on its place."""
 	employee = _own()
 	# The lock holds a second request of the same person until this one is saved, so the gap and the way below are read
 	# after the first punch and never beside it.
-	if not employee or frappe.db.get_value("Employee", employee, "status", for_update=True) != "Active":
+	if not employee or not _is_working(employee, getdate(now_datetime()), for_update=True):
 		_refuse_account()
 	if not _consented(employee):
 		frappe.throw(
