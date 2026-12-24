@@ -605,6 +605,37 @@ class TestPayrollRun(IntegrationTestCase):
 		)
 		self.assertEqual(self._rows(self.official)[SUNDAY_TRIP], expected)
 
+	def test_requests_dated_outside_the_employment_dates_are_listed_and_not_paid(self):
+		self._design_item("VET HRM Run Test Item C", fake.amount(self.rng))
+		employee = self.official.employee
+		asked = [("NT", [("VET HRM Run Test Item C", 2)])]
+		month_days = calendar.standard_days(MONTH)
+		first, last = date(2027, 1, 7), date(2027, 1, 17)  # a Sunday, for the trip on the last day
+		self.entries[employee] = [
+			(day, 60, 0, "NT") for day in (add_days(first, -1), first, last, add_days(last, 1))
+		]
+		trips = [{"employee": employee, "day": day, "cong": 1} for day in (last, add_days(last, 7))]
+		self.design = [
+			{"employee": employee, "day": day, "day_type": "NT", "items": asked[0][1]}
+			for day in (last, add_days(last, 1))
+		]
+		frappe.db.set_value("Employee", employee, {"date_of_joining": first, "relieving_date": last})
+		frappe.clear_document_cache("Employee", employee)
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.INPUTS)
+		rows = self._rows(self.official)
+		hourly = overtime.hourly_wage(self.official.base, month_days)
+		self.assertEqual(rows[TC], overtime.half_up(2 * overtime.entry_pay(60, 0, "NT", hourly)))
+		self.assertEqual(
+			rows[SUNDAY_TRIP],
+			overtime.sunday_trip_pay([(last, 1)], lambda day: self.official.base, month_days),
+		)
+		prices = {row.item: row.unit_price for row in frappe.get_all(PRICE, fields=["item", "unit_price"])}
+		self.assertEqual(rows[DESIGN], design_overtime.month_pay(asked, prices))
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"]["request_outside_employment"], [employee])
+
 	def test_a_sunday_trip_of_someone_without_a_slip_is_a_problem(self):
 		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
 		self._month()
