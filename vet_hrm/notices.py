@@ -143,11 +143,25 @@ def _queue_reminder(slot: str) -> None:
 
 def _away(slot: str, day) -> set[str]:
 	"""Employees with approved leave or an approved business trip on `day` that covers `slot`: no reminder for them."""
+	covers = {"from_date": ["<=", day], "to_date": [">=", day]}
+	fields = ["employee", "half_day", "half_day_date", "custom_session"]
 	leaves = frappe.get_all(
-		"Leave Application",
-		filters={"status": "Approved", "docstatus": 1, "from_date": ["<=", day], "to_date": [">=", day]},
-		fields=["employee", "half_day", "half_day_date", "custom_session"],
+		"Leave Application", filters={"status": "Approved", "docstatus": 1, **covers}, fields=fields
 	)
+	# Approved, but not posted by HR yet: the draft stays Open, and only its request says it is approved.
+	if approved := frappe.get_all(
+		"VET HR Request",
+		filters={
+			"leave_application": ["is", "set"],
+			"status": R.APPROVED,
+			"start_at": ["<=", f"{day} 23:59:59"],
+			"end_at": [">=", f"{day} 00:00:00"],
+		},
+		pluck="leave_application",
+	):
+		leaves += frappe.get_all(
+			"Leave Application", filters={"name": ["in", approved], "docstatus": 0, **covers}, fields=fields
+		)
 	trips = frappe.get_all(
 		"VET HR Request",
 		filters={
