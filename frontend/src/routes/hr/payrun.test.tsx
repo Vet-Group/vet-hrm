@@ -79,6 +79,15 @@ describe('Kỳ lương', () => {
     expect(screen.getByText(/Người A/)).toBeTruthy()
   })
 
+  it('names who leaves with annual leave left and the days, as a warning that stops no step', () => {
+    const rows = [{ id: 'HR-EMP-1', name: 'Nguyen Van Mau', days: 3.5 }]
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ warnings: [{ code: 'leaver_with_leave_left', count: 1, rows }] })))
+    page(<HrPayroll />)
+    const warning = within(screen.getByText(/Nghỉ việc trong tháng, còn phép năm chưa nghỉ/).closest('details') as HTMLElement)
+    expect(warning.getByText('Nguyen Van Mau (HR-EMP-1): còn 3,5 ngày')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Chốt phiếu lương' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('offers the steps the server allows, and runs one with the month', async () => {
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
     page(<HrPayroll />)

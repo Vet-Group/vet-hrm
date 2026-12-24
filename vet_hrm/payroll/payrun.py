@@ -14,7 +14,7 @@ import json
 import frappe
 from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
-from frappe.utils import getdate, nowdate
+from frappe.utils import flt, getdate, nowdate
 
 from vet_hrm import vn_payroll
 from vet_hrm.attendance import calendar, workday
@@ -23,6 +23,8 @@ from vet_hrm.notice_rules import previous_month
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll import run, sheet, statutory, stepper
+from vet_hrm.requests import self_service
+from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.workspace import PAY_ROLES
 
 DOCTYPE, SLIP, DETAIL, BANK = run.DOCTYPE, run.SLIP, "Salary Detail", run.BANK_DOCTYPE
@@ -98,6 +100,25 @@ def _policy_problem(doc) -> list[dict]:
 	return []
 
 
+def _leavers_with_leave(doc) -> list[dict]:
+	"""Who leaves in the month with annual leave not taken, and the days left on the last day: the employer pays them
+	(Labour Code 2019, article 113.3). Told to HR only, who read the leave balances. The portal's figures on that day:
+	`annual_left` itself is empty for a person without an allocation today."""
+	if not workday.HR_ROLES & set(frappe.get_roles()):
+		return []
+	days = {}
+	for person in frappe.get_all(
+		"Employee",
+		{"company": doc.company, "relieving_date": ["between", calendar.month_bounds(doc.month)]},
+		["name", "relieving_date"],
+	):
+		annual = self_service.leave_figures(person.name, person.relieving_date).get(ANNUAL_LEAVE, {})
+		if (left := flt(annual.get("remaining_leaves"), 2)) > 0:
+			days[person.name] = left
+	rows = [{**person, "days": days[person["id"]]} for person in _people(days)]
+	return [stepper.item("leaver_with_leave_left", rows)] if rows else []
+
+
 def _blockers(doc) -> tuple[list[dict], list[dict]]:
 	"""(what stops the next step of the month, what the run only lists) for the month's status."""
 	status, blockers, warnings = doc.status, [], _reported(doc)
@@ -131,7 +152,7 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 		blockers += _problems({"slips_not_submitted": drafts})
 		# No bank record stops no step (the bank file lists them and may skip them): it is only reported.
 		warnings["no_bank_account"] = [e for e in slipped if e not in banked]
-	return blockers, _problems(warnings)
+	return blockers, _problems(warnings) + _leavers_with_leave(doc)
 
 
 @frappe.whitelist(methods=["GET"])

@@ -80,6 +80,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   design_overtime_without_slip: 'Tăng ca thiết kế của người không có phiếu',
   design_overtime_without_price: 'Tăng ca thiết kế chưa có đơn giá, chưa trả',
   request_outside_employment: 'Tăng ca hoặc công tác Chủ nhật trước ngày vào làm hoặc sau ngày nghỉ việc, chưa trả',
+  leaver_with_leave_left: 'Nghỉ việc trong tháng, còn phép năm chưa nghỉ',
   joiner_without_day_rows: 'Người mới vào chưa có công từng ngày',
 }
 

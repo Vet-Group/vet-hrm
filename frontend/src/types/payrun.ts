@@ -4,6 +4,8 @@
 export interface PayrunRow {
   id: string
   name: string
+  /** Days of annual leave left, for `leaver_with_leave_left`. */
+  days?: number
 }
 
 /** A problem and the rows it opens: `count` is the number of `rows`. */

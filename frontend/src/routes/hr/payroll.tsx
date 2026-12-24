@@ -210,7 +210,10 @@ function Problem({ month, problem }: { month: string; problem: PayrunProblem }) 
       </summary>
       <ul className="m-0 mt-2 list-none p-0 text-[13px] text-fg-2">
         {problem.rows.map((row) => (
-          <li key={row.id}>{row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}</li>
+          <li key={row.id}>
+            {row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}
+            {row.days ? `: còn ${formatNumber(row.days)} ngày` : ''}
+          </li>
         ))}
       </ul>
     </details>

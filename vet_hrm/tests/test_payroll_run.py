@@ -36,6 +36,7 @@ from vet_hrm.payroll import (
 )
 from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.payroll import month as rules
+from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
@@ -1197,6 +1198,39 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual([row["id"] for row in told()[0]["rows"]], [self.official.employee])
 		for number, role in enumerate(("VET HR Viewer", "VET Payroll Reader")):
 			self._as(f"payroll-run-maternity-{number}@example.test", role)
+			self.assertEqual(told(), [])
+
+	def test_hr_is_told_who_leaves_in_the_month_with_annual_leave_left_and_how_many_days(self):
+		leaver, later, without = (self._person(number, OFFICIAL, "progressive") for number in (3, 4, 5))
+		for person, days in ((self.official, 9), (leaver, 3.5), (later, 4)):
+			frappe.get_doc(
+				{
+					"doctype": "Leave Allocation",
+					"employee": person.employee,
+					"leave_type": ANNUAL_LEAVE,
+					"from_date": START,
+					"to_date": date(2027, 12, 31),
+					"new_leaves_allocated": days,
+					"docstatus": 1,
+				}
+			).insert(ignore_permissions=True)
+		for person, day in ((leaver, END), (later, date(2027, 2, 1)), (without, date(2027, 1, 20))):
+			frappe.db.set_value("Employee", person.employee, "relieving_date", day)
+		self._month()
+
+		def told() -> list:
+			got = payrun.month_steps(MONTH)
+			self.assertNotIn(
+				"leaver_with_leave_left", [b["code"] for s in got["steps"] for b in s["blockers"]]
+			)
+			return [w for w in got["warnings"] if w["code"] == "leaver_with_leave_left"]
+
+		self._as("payroll-run-leaver-hr@example.test", "HR User")
+		rows = [{"id": leaver.employee, "name": "Run Test 03", "days": 3.5}]
+		self.assertEqual(told(), [{"code": "leaver_with_leave_left", "count": 1, "rows": rows}])
+		# A leave balance is HR's to read, not the other readers' of pay.
+		for number, role in enumerate(("VET HR Viewer", "VET Payroll Reader")):
+			self._as(f"payroll-run-leaver-{number}@example.test", role)
 			self.assertEqual(told(), [])
 
 	def test_the_stepper_is_read_by_the_hr_roles_and_started_by_the_hr_manager_only(self):
