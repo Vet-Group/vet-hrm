@@ -108,8 +108,13 @@ class TestPunchReminders(NoticesCase):
 		notices.send_reminder("morning_in", self.DAY)
 		self.assertTrue(self.pushed_to())  # the others are reminded
 		self.assertNotIn(REQUESTER, self.pushed_to())
-		self.act(HR, approval.cancel, REQUEST, name)
+		frappe.db.set_value("Leave Application", leave.name, "status", "Rejected")  # HR turned the draft down
 		notices.send_reminder("morning_out", self.DAY)
+		self.assertIn(REQUESTER, self.pushed_to())
+		self.push.reset_mock()
+		frappe.db.set_value("Leave Application", leave.name, "status", "Open")
+		self.act(HR, approval.cancel, REQUEST, name)
+		notices.send_reminder("afternoon_in", self.DAY)
 		self.assertIn(REQUESTER, self.pushed_to())
 
 	def test_no_reminder_with_the_switch_off_on_a_sunday_a_holiday_or_before_check_in_opens(self):
