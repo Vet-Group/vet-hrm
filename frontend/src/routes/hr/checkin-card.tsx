@@ -113,6 +113,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
 
   /** The button also asks the server: the person may have joined the office network without leaving the page. */
   const readAgain = () => {
+    setError(null)
     reload()
     return read()
   }
@@ -127,27 +128,34 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     }
   }
 
+  /** A press that is still reading the position; the button may light up again meanwhile. */
+  const pressing = useRef(false)
   async function press(now: Date, at: number) {
     if (!checkin || punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy }) !== null) return
+    if (pressing.current) return
+    pressing.current = true
     setError(null)
-    let position = {}
-    if (!network) {
-      let spot = place
-      if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
-        spot = await read()
-      }
-      if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) {
-        setError(NOT_PUNCHED)
-        return
-      }
-      position = { latitude: spot.lat, longitude: spot.lng }
-    }
+    setAnswer(null)
     try {
+      let position = {}
+      if (!network) {
+        let spot = place
+        if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
+          spot = await read()
+        }
+        if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) {
+          setError(NOT_PUNCHED)
+          return
+        }
+        position = { latitude: spot.lat, longitude: spot.lng }
+      }
       setAnswer(await punch.run(position))
       reload()
     } catch (failure) {
       setError(failure as UiError)
       if (network) reload() // the device may have left the office network
+    } finally {
+      pressing.current = false
     }
   }
 
