@@ -1259,6 +1259,86 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(got["totals"]["net"], sum(slip.net_pay for slip in slips))
 		self.assertEqual(got["totals"]["flags"][sheet.NO_BANK], 2)  # neither person has a bank record here
 
+	def _slip_before(self, person, net: float, docstatus: int = 1, month: str = "2026-12") -> None:
+		"""A slip of the month before with a made-up net pay, written straight to the table: only its net is read."""
+		frappe.get_doc(
+			{
+				"doctype": "Salary Slip",
+				"name": frappe.generate_hash(length=12),
+				"employee": person.employee,
+				"docstatus": docstatus,
+				"net_pay": net,
+				**rules.month_slips(COMPANY, month),
+			}
+		).db_insert()
+
+	def test_the_sheet_compares_the_net_pay_with_the_submitted_slips_of_the_month_before(self):
+		self._plan()
+		self._month()
+		self._go(rules.DRAFTED)
+		net = {p.employee: self._slip(p).net_pay for p in (self.official, self.part_time)}
+		self._slip_before(self.official, net[self.official.employee] - 400)
+		self._slip_before(self.official, 300)  # a second slip of the same person: added to the first
+		self._slip_before(self.official, 9000, docstatus=0)
+		self._slip_before(self.official, 9000, docstatus=2)
+		self._slip_before(self.official, 9000, month="2026-11")
+		self._slip_before(self.part_time, net[self.part_time.employee] * 2)
+		got = payrun.sheet_of(MONTH)
+		rows = {row["employee"]: row for row in got["rows"]}
+		steady, moved = rows[self.official.employee], rows[self.part_time.employee]
+		self.assertEqual((steady["previous_net"], steady["net_change"]), (steady["net"] - 100, 100))
+		self.assertNotIn(sheet.NET_CHANGED, steady["flags"])
+		self.assertEqual((moved["previous_net"], moved["net_change"]), (moved["net"] * 2, -moved["net"]))
+		self.assertIn(sheet.NET_CHANGED, moved["flags"])
+		self.assertEqual(got["totals"]["flags"][sheet.NET_CHANGED], 1)
+		self.assertEqual(got["missing"], [])
+
+	def test_the_sheet_lists_who_had_a_slip_the_month_before_and_has_none_now(self):
+		forgotten, leaver, left = (self._person(n, OFFICIAL, "progressive") for n in (3, 4, 5))
+		self._month()
+		self._go(rules.DRAFTED)
+		gone = [forgotten, leaver, left]
+		for slip in frappe.get_all(
+			"Salary Slip", self._filters(employee=["in", [p.employee for p in gone]]), pluck="name"
+		):
+			frappe.delete_doc("Salary Slip", slip, force=True)
+		for person in (self.official, *gone):
+			self._slip_before(person, 1000)
+		frappe.db.set_value("Employee", leaver.employee, "relieving_date", date(2027, 1, 15))
+		frappe.db.set_value("Employee", left.employee, "status", "Left")
+		self.assertEqual(
+			payrun.sheet_of(MONTH)["missing"], [{"id": forgotten.employee, "name": "Run Test 03"}]
+		)
+
+	def test_nothing_is_compared_without_submitted_slips_before_and_nobody_is_missing_before_the_slips(self):
+		self._month()
+		self._slip_before(self.official, 1000)
+		self.assertEqual(payrun.sheet_of(MONTH)["missing"], [])  # no slip of this month is made yet
+		frappe.db.delete("Salary Slip", {**rules.month_slips(COMPANY, "2026-12")})
+		self._slip_before(self.official, 1000, docstatus=0)
+		self._go(rules.DRAFTED)
+		got = payrun.sheet_of(MONTH)
+		self.assertEqual({(row["previous_net"], row["net_change"]) for row in got["rows"]}, {(None, None)})
+		self.assertEqual((got["totals"]["flags"][sheet.NET_CHANGED], got["missing"]), (0, []))
+
+	def test_the_figures_of_the_month_before_are_read_by_the_pay_roles_only(self):
+		self._month()
+		self._go(rules.DRAFTED)
+		self._slip_before(self.official, 97531)
+		denied = ("Employee", "System Manager", ledger_totals.LEDGER_ROLE, PAYER)
+		for number, role in enumerate(denied):
+			self._as(f"payroll-compare-denied-{number}@example.test", role)
+			with self.assertRaises(frappe.PermissionError):
+				payrun.sheet_of(MONTH)
+		for number, role in enumerate(("HR User", "VET HR Viewer", "VET Payroll Reader")):
+			self._as(f"payroll-compare-reader-{number}@example.test", role)
+			rows = {row["employee"]: row for row in payrun.sheet_of(MONTH)["rows"]}
+			self.assertEqual(rows[self.official.employee]["previous_net"], 97531)
+			# The stepper, which holds no amount, holds none of the month before either.
+			steps = frappe.as_json(payrun.month_steps(MONTH))
+			for word in ("97531", "previous_net", "net_change"):
+				self.assertNotIn(word, steps)
+
 	def test_every_salary_component_falls_in_a_group_of_the_sheet(self):
 		for _name, abbr, kind, extra in SALARY_COMPONENTS:
 			group = sheet.group_of("earnings" if kind == "Earning" else "deductions", abbr)

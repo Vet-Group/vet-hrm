@@ -19,6 +19,7 @@ from frappe.utils import getdate, nowdate
 from vet_hrm import vn_payroll
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
+from vet_hrm.notice_rules import previous_month
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll import run, sheet, statutory, stepper
@@ -211,7 +212,8 @@ def create_month(month: str, company: str = "") -> dict:
 
 
 def _sheet(month: str) -> dict:
-	"""The sheet of a month; the only frames that hold its amounts. Read without the permission rules of the slips and the
+	"""The sheet of a month and the change of each net pay from the submitted slips of the month before, with the people who
+	had one then and have none now (`missing`); the only frames that hold its amounts. Read without the permission rules of the slips and the
 	pay DocTypes: the caller passed `only_for(SALARY_ROLES)` and gets the fields of `payroll.sheet` only."""
 	doc = frappe.get_doc(DOCTYPE, month)
 	start, end = calendar.month_bounds(month)
@@ -225,11 +227,19 @@ def _sheet(month: str) -> dict:
 		order_by="parent, idx",
 	):
 		lines[detail.parent].append(sheet.line(detail))
+	now = sheet.net_by_person(slips)
+	before = sheet.net_by_person(
+		frappe.get_all(
+			SLIP,
+			{**rules.month_slips(doc.company, previous_month(start)), "docstatus": 1},
+			["employee", "net_pay"],
+		)
+	)
 	people = {
 		p.name: p
 		for p in frappe.get_all(
 			"Employee",
-			{"name": ["in", ids or [""]]},
+			{"name": ["in", [*{*ids, *before}] or [""]]},
 			["name", "date_of_joining", "relieving_date", "status", "custom_misa_code"],
 		)
 	}
@@ -258,15 +268,26 @@ def _sheet(month: str) -> dict:
 				history.get(slip.employee, []),
 				slip.employee in banked,
 			),
+			before.get(slip.employee),
+			now[slip.employee],
 		)
 		for slip in slips
 	]
-	return {"month": month, "status": doc.status, "rows": rows, "totals": sheet.totals(rows)}
+	# Before the slips of the month are made everyone would be missing.
+	missing = [e for e in before if now and e not in now and sheet.employed_through(people[e], end)]
+	return {
+		"month": month,
+		"status": doc.status,
+		"rows": rows,
+		"totals": sheet.totals(rows),
+		"missing": _people(missing),
+	}
 
 
 @frappe.whitelist(methods=["GET"])
 def sheet_of(month: str) -> dict:
-	"""The month's slips with their lines in groups, the totals and the flags of the unusual ones. Only the roles of
+	"""The month's slips with their lines in groups, the totals, the flags of the unusual ones and the comparison with the
+	month before. Only the roles of
 	`SALARY_ROLES` (checked before any pay is read), one Access Log row a read, never cached."""
 	frappe.only_for(SALARY_ROLES)
 	try:

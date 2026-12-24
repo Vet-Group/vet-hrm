@@ -1,9 +1,9 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
-import { monthInText, monthLabel, usePayrollMonths } from '../../lib/hr-api'
-import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, usePayrollSheet } from '../../lib/payrun'
-import type { PayrollSheet, SheetGroup, SheetRow } from '../../types/payrun'
+import { deskForm, monthInText, monthLabel, useHrPage, usePayrollMonths } from '../../lib/hr-api'
+import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, netChangeText, usePayrollSheet } from '../../lib/payrun'
+import type { PayrollSheet, PayrunRow, SheetGroup, SheetRow } from '../../types/payrun'
 import { Empty, Panel, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
@@ -49,12 +49,38 @@ export function HrPayrollSheet() {
       <QueryState query={query}>
         {(sheet) => (
           <>
+            <Missing people={sheet.missing} />
             <Flags sheet={sheet} flag={flag} onFlag={setFlag} />
             <SheetTable month={sheet.month} rows={flag ? sheet.rows.filter((row) => row.flags.includes(flag)) : sheet.rows} onClear={flag ? () => setFlag(null) : null} />
           </>
         )}
       </QueryState>
     </div>
+  )
+}
+
+/** Who had a slip the month before and has none now. The accounting payroll readers may not open a profile: they keep the names. */
+function Missing({ people }: { people: PayrunRow[] }) {
+  const hrPage = useHrPage()
+  if (!people.length) return null
+  const title = 'Có phiếu tháng trước, tháng này chưa có'
+  return (
+    <section aria-label={title} className="rounded-card border border-line bg-surface px-4 py-3">
+      <h2 className="m-0 text-[14px] font-semibold">{`${title}: ${formatNumber(people.length)}`}</h2>
+      <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-5 p-0 text-[13.5px]">
+        {people.map(({ id, name }) => (
+          <li key={id} className="min-w-0 break-words">
+            {hrPage ? (
+              <a href={deskForm('employee', id)} className="inline-flex items-center text-fg underline underline-offset-2 mobile:min-h-11">
+                {`${name} (${id})`}
+              </a>
+            ) : (
+              `${name} (${id})`
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -166,7 +192,10 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
                     {formatVnd(row.sums[group])}
                   </td>
                 ))}
-                <td className={`${TD} ${NUM} border-l border-divider font-medium`}>{formatVnd(row.net)}</td>
+                <td className={`${TD} ${NUM} border-l border-divider font-medium`}>
+                  {formatVnd(row.net)}
+                  <NetChange row={row} />
+                </td>
                 <td className={TD}>
                   <span className="flex flex-wrap gap-1">
                     {row.flags.map((flag) => (
@@ -205,6 +234,11 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
       </table>
     </Panel>
   )
+}
+
+function NetChange({ row }: { row: SheetRow }) {
+  const text = netChangeText(row.net_change)
+  return text ? <div className="text-right text-[12px] font-normal text-muted">{text}</div> : null
 }
 
 const LINE_GROUPS: SheetGroup[] = ['income', 'insurance', 'tax', 'other', 'taxable', 'employer']
@@ -267,6 +301,7 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
               <dt className="font-medium">Thực lĩnh</dt>
               <dd className={`m-0 ${NUM} font-medium`}>{formatVnd(row.net)}</dd>
             </dl>
+            <NetChange row={row} />
             <details className="mt-2">
               <summary className="cursor-pointer text-[13px] text-fg-2 mobile:py-3">{`Các khoản của ${row.employee_name}`}</summary>
               <Lines row={row} />

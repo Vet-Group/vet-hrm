@@ -1,4 +1,4 @@
-import { todayInVietnam, useQuery, type Query } from '@vet/ui'
+import { formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
 import type { PayrollSheet, PayrunMonth, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
@@ -96,6 +96,14 @@ export const FLAG_LABEL: Record<string, string> = {
   raise: 'Tăng lương',
   no_bank: 'Thiếu tài khoản ngân hàng',
   no_misa_code: 'Thiếu mã MISA',
+  net_changed: 'Thực lĩnh đổi nhiều',
+}
+
+/** How a person's net pay moved from the month before, in words; null when that month has no slip to compare. */
+export function netChangeText(change: number | null): string | null {
+  if (change === null) return null
+  if (change === 0) return 'không đổi so với tháng trước'
+  return `${change > 0 ? 'tăng' : 'giảm'} ${formatVnd(Math.abs(change))} so với tháng trước`
 }
 
 export const GROUP_LABEL: Record<string, string> = {

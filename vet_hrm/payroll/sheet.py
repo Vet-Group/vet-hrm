@@ -22,7 +22,10 @@ INCOME_TAX = ("TNCN", "TNCN10")
 TAXABLE_INCOME = "TNTT"
 
 NEW_JOINER, LEAVER, RAISE, NO_BANK, NO_MISA_CODE = "new_joiner", "leaver", "raise", "no_bank", "no_misa_code"
-FLAGS = (NEW_JOINER, LEAVER, RAISE, NO_BANK, NO_MISA_CODE)
+NET_CHANGED = "net_changed"
+FLAGS = (NEW_JOINER, LEAVER, RAISE, NO_BANK, NO_MISA_CODE, NET_CHANGED)
+# The change of a person's net pay from the month before, in percent of it, from which the slip is flagged.
+NET_CHANGE_PERCENT = 10
 
 LINE_FIELDS = ("abbr", "label", "amount", "group")
 ROW_FIELDS = (
@@ -37,6 +40,8 @@ ROW_FIELDS = (
 	"gross",
 	"deductions",
 	"net",
+	"previous_net",
+	"net_change",
 	"sums",
 	"lines",
 	"flags",
@@ -68,9 +73,32 @@ def line(detail) -> dict:
 	}
 
 
-def row(slip, lines: list[dict], flags: list[str]) -> dict:
+def net_by_person(slips) -> dict[str, float]:
+	"""The net pay of each employee: the slips of a person with several in the month are added together."""
+	nets: dict[str, float] = {}
+	for slip in slips:
+		nets[slip["employee"]] = nets.get(slip["employee"], 0) + slip["net_pay"]
+	return nets
+
+
+def employed_through(person, end: date) -> bool:
+	"""Whether the person is employed up to the last day of the month (`relieving_date`, else `status`)."""
+	return person["relieving_date"] >= end if person["relieving_date"] else person["status"] != "Left"
+
+
+def row(
+	slip, lines: list[dict], flags: list[str], previous_net: float | None = None, person_net: float = 0
+) -> dict:
 	"""One row of the sheet from a Salary Slip record and its lines: the person, the days, the count of dependants, the
-	slip's totals, the sum of each group and the lines."""
+	slip's totals, the sum of each group and the lines. `previous_net` is the person's net pay of the month before (None:
+	not compared) and `person_net` that of this month, over all the person's slips (`net_by_person`)."""
+	change = None if previous_net is None else person_net - previous_net
+	if (
+		change
+		and abs(change) * 100 >= NET_CHANGE_PERCENT * abs(previous_net)
+		and not {NEW_JOINER, LEAVER, RAISE} & set(flags)
+	):
+		flags = [*flags, NET_CHANGED]
 	sums = {
 		group: sum(item["amount"] for item in lines if item["group"] == group)
 		for group in (*GROUPS, *MEMO_GROUPS)
@@ -87,6 +115,8 @@ def row(slip, lines: list[dict], flags: list[str]) -> dict:
 		"gross": slip["gross_pay"],
 		"deductions": slip["total_deduction"],
 		"net": slip["net_pay"],
+		"previous_net": previous_net,
+		"net_change": change,
 		"sums": sums,
 		"lines": lines,
 		"flags": flags,

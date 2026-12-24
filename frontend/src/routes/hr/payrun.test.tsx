@@ -205,6 +205,50 @@ describe('Bảng lương', () => {
     expect(within(table).queryByText('Le Van Mau')).toBeNull()
     expect(within(table).getByText('Tran Thi Mau')).toBeTruthy()
   })
+
+  const compared = () => [
+    row({ previous_net: 500, net_change: 1200000, flags: ['net_changed'] }),
+    row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau', previous_net: 800, net_change: -100 }),
+    row({ slip: 'SAL-3', employee: 'HR-EMP-3', employee_name: 'Le Van Mau', previous_net: 700, net_change: 0 }),
+    row({ slip: 'SAL-4', employee: 'HR-EMP-4', employee_name: 'Pham Thi Mau' }),
+  ]
+
+  it.each([false, true])('says in words how each net pay moved from the month before (phone: %s)', (small) => {
+    phone(small)
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(compared())))
+    page(<HrPayrollSheet />)
+    expect(screen.getByText('tăng 1.200.000 ₫ so với tháng trước')).toBeTruthy()
+    expect(screen.getByText('giảm 100 ₫ so với tháng trước')).toBeTruthy()
+    expect(screen.getByText('không đổi so với tháng trước')).toBeTruthy()
+    expect(screen.getAllByText(/so với tháng trước/)).toHaveLength(3)
+  })
+
+  it('filters to the slips whose net pay moved a lot', () => {
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(compared())))
+    page(<HrPayrollSheet />)
+    fireEvent.click(screen.getByRole('button', { name: /Thực lĩnh đổi nhiều/ }))
+    const table = screen.getByRole('table', { name: 'Bảng lương' })
+    expect(within(table).getByText('Cộng: 1 phiếu')).toBeTruthy()
+    expect(within(table).getByText('Nguyen Van Mau')).toBeTruthy()
+  })
+
+  it('lists who had a slip the month before and has none now, each a link to the profile for who may open it', () => {
+    const missing = [{ id: 'HR-EMP-9', name: 'Hoang Van Mau' }]
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer({ ...sheet([row()]), missing }))
+    page(<HrPayrollSheet />)
+    const list = within(screen.getByRole('region', { name: 'Có phiếu tháng trước, tháng này chưa có' }))
+    expect(list.getAllByRole('listitem')).toHaveLength(1)
+    expect(list.getByRole('link', { name: 'Hoang Van Mau (HR-EMP-9)' }).getAttribute('href')).toBe(api.deskForm('employee', 'HR-EMP-9'))
+    cleanup()
+    vi.mocked(api.useHrPage).mockReturnValue(false)
+    page(<HrPayrollSheet />)
+    expect(screen.queryByRole('link', { name: /Hoang Van Mau/ })).toBeNull()
+    expect(screen.getByText('Hoang Van Mau (HR-EMP-9)')).toBeTruthy()
+    cleanup()
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row()])))
+    page(<HrPayrollSheet />)
+    expect(screen.queryByRole('region', { name: 'Có phiếu tháng trước, tháng này chưa có' })).toBeNull()
+  })
 })
 
 describe('an empty pay sheet', () => {
