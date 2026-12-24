@@ -49,6 +49,15 @@ def test_a_late_day_is_no_exception():
 	assert B.exception_reasons({"late": 1, "early": 1}, []) == []
 
 
+def test_a_request_outside_the_employment_dates_is_not_counted():
+	asked = [_request() | {"outside": True}]
+	assert B.uncounted({"request_cong": 0}, asked) is True
+	assert B.uncounted({"request_cong": 0}, [_request() | {"outside": False}]) is False
+	assert B.uncounted({"request_cong": 0}, []) is False
+	# The stored day has its credit (a month locked before the dates changed): the total holds it, so the board shows it.
+	assert B.uncounted({"request_cong": 1.0}, asked) is False
+
+
 def test_the_request_credit_of_a_month_is_the_sum_of_its_days():
 	assert B.request_total([{"request_cong": 0.5}, {"request_cong": 1.0}, {}]) == 1.5
 

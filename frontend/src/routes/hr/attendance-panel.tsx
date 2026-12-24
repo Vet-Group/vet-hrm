@@ -149,7 +149,7 @@ function Days({ days, day, fromBase }: { days: PersonDay[]; day: string | null; 
           {row.reasons.length ? <p className="m-0 text-[13px] text-danger-strong">{`Cần HR xem: ${row.reasons.map((reason) => REASON_LABEL[reason]).join(', ')}`}</p> : null}
           {row.requests.map((request, index) => (
             <p key={index} className="m-0 text-[13px] text-muted">
-              {`${request.type ?? 'Đơn riêng tư'}${request.session ? ` · ${request.session}` : ''} · ${formatNumber(request.cong)} công`}
+              {`${request.type ?? 'Đơn riêng tư'}${request.session ? ` · ${request.session}` : ''} · ${formatNumber(request.cong)} công${request.outside_employment ? ' (trước ngày vào làm hoặc sau ngày nghỉ việc)' : ''}`}
             </p>
           ))}
         </li>

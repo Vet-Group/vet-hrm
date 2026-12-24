@@ -448,4 +448,6 @@ export interface RequestPreview {
   cong?: number
   leave_days?: number
   leave_type?: string
+  /** How many days of the request are before the joining date or after the relieving date: they add no workday. */
+  outside_days?: number
 }

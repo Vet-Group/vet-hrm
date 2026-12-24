@@ -36,6 +36,12 @@ def chips(day: dict, requests: list[dict], leave_types: frozenset[str]) -> list[
 	return found
 
 
+def uncounted(day: dict, requests: list[dict]) -> bool:
+	"""Whether the engine left the requests of a day out: the day is outside the employment dates (`outside`). A stored
+	day that has their credit was counted before the dates changed, and its total holds it until it is computed again."""
+	return any(r["outside"] for r in requests) and not day.get("request_cong", 0) > 0
+
+
 def covers_day(requests: list[dict]) -> bool:
 	"""Whether the requests of a day, together, cover both of its halves (a request without a session is the whole day)."""
 	sessions = {r.get("session") for r in requests}
