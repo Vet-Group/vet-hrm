@@ -164,6 +164,15 @@ jobs:
       - name: Tests
         run: docker exec -e CI=Yes vet-ci-bench bench --site test_site run-tests --app vet_hrm
 
+      # Last: it puts the test site back to the version before vet-hrm#81, then upgrades it as a deploy does.
+      - name: Upgrade by migrate
+        run: |
+          docker exec vet-ci-bench bash -c "set -euo pipefail
+            upgrade=vet_hrm.tests.upgrade_designer_ot_prices
+            bench --site test_site execute \$upgrade.before
+            bench --site test_site migrate
+            bench --site test_site execute \$upgrade.after"
+
   lint:
     name: lint
     runs-on: ubuntu-latest
