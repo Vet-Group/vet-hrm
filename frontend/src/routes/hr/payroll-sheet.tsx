@@ -155,7 +155,10 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
             <th rowSpan={2} className={`${TH} text-right`}>Phụ thuộc</th>
             <th rowSpan={2} className={`${TH} text-right`}>{GROUP_LABEL.income}</th>
             <th colSpan={DEDUCTIONS.length} className={`${TH} border-l border-divider text-center`}>Khấu trừ</th>
-            <th rowSpan={2} className={`${TH} border-l border-divider text-right`}>Thực lĩnh</th>
+            <th rowSpan={2} className={`${TH} border-l border-divider text-right`}>
+              Thực lĩnh
+              <span className="block font-normal">so với tháng trước</span>
+            </th>
             <th rowSpan={2} className={TH}>Cờ</th>
           </tr>
           <tr>
@@ -170,7 +173,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
           {rows.map((row) => (
             <Fragment key={row.slip}>
               <tr className="border-t border-divider">
-                <td className={`${TD} ${STICKY}`}>
+                <td className={`${TD} ${STICKY} min-w-44`}>
                   <button
                     type="button"
                     aria-expanded={open === row.slip}
@@ -194,7 +197,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
                 ))}
                 <td className={`${TD} ${NUM} border-l border-divider font-medium`}>
                   {formatVnd(row.net)}
-                  <NetChange row={row} />
+                  <div className="text-[12px] font-normal text-muted">{netChangeText(row)}</div>
                 </td>
                 <td className={TD}>
                   <span className="flex flex-wrap gap-1">
@@ -236,11 +239,6 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
   )
 }
 
-function NetChange({ row }: { row: SheetRow }) {
-  const text = netChangeText(row)
-  return text ? <div className="text-right text-[12px] font-normal text-muted">{text}</div> : null
-}
-
 const LINE_GROUPS: SheetGroup[] = ['income', 'insurance', 'tax', 'other', 'taxable', 'employer']
 
 /** The lines of one slip under their groups; the last two groups are memo lines, out of the totals. */
@@ -263,6 +261,7 @@ function Lines({ row }: { row: SheetRow }) {
           </section>
         ) : null
       })}
+      {row.previous_net === null ? null : <p className="col-span-full m-0 text-[13px]">{`Thực lĩnh tháng trước: ${formatVnd(row.previous_net)}`}</p>}
     </div>
   )
 }
@@ -300,8 +299,13 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
               ))}
               <dt className="font-medium">Thực lĩnh</dt>
               <dd className={`m-0 ${NUM} font-medium`}>{formatVnd(row.net)}</dd>
+              {row.net_change === null ? null : (
+                <>
+                  <dt>So với tháng trước</dt>
+                  <dd className={`m-0 ${NUM}`}>{netChangeText(row)}</dd>
+                </>
+              )}
             </dl>
-            <NetChange row={row} />
             <details className="mt-2">
               <summary className="cursor-pointer text-[13px] text-fg-2 mobile:py-3">{`Các khoản của ${row.employee_name}`}</summary>
               <Lines row={row} />

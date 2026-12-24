@@ -222,14 +222,16 @@ describe('Bảng lương', () => {
     row({ slip: 'SAL-4', employee: 'HR-EMP-4', employee_name: 'Pham Thi Mau' }),
   ]
 
-  it.each([false, true])('says the net pay of the month before and how it moved (phone: %s)', (small) => {
+  it.each([false, true])('says how each net pay moved, and the amount of the month before beside its lines (phone: %s)', (small) => {
     phone(small)
     vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(compared())))
     page(<HrPayrollSheet />)
-    expect(screen.getByText('Tháng trước 10.000.000 ₫, tăng 1.200.000 ₫')).toBeTruthy()
-    expect(screen.getByText('Tháng trước 800 ₫, giảm 100 ₫')).toBeTruthy()
-    expect(screen.getByText('Tháng trước 700 ₫, không đổi')).toBeTruthy()
-    expect(screen.getAllByText(/^Tháng trước/)).toHaveLength(3)
+    expect(screen.getByText('Tăng 1.200.000 ₫')).toBeTruthy()
+    expect(screen.getByText('Giảm 100 ₫')).toBeTruthy()
+    expect(screen.getByText('Không đổi')).toBeTruthy()
+    expect(screen.getAllByText(/^(Tăng \d|Giảm|Không đổi)/)).toHaveLength(3)
+    if (!small) fireEvent.click(screen.getByRole('button', { name: 'Nguyen Van Mau' }))
+    expect(screen.getByText('Thực lĩnh tháng trước: 10.000.000 ₫')).toBeTruthy()
   })
 
   it('filters to the slips whose net pay moved a lot', () => {

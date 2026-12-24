@@ -917,9 +917,9 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
-  joiner, a leaver, a raise, a missing bank record or a missing MISA code. Beside each net pay stands the one of the
-  submitted slips of the month before and how it moved; a move of 10 % or more is flagged unless one of the first three
-  flags explains it. Who had a slip the month before, is still employed on the last day of this one and has no slip now
+  joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved
+  from the submitted slips of the month before (that amount is beside the lines of the slip); a move of 10 % or more is
+  flagged unless one of the first three flags explains it. Who had a slip the month before, is still employed on the last day of this one and has no slip now
   is listed by name (`missing`), once the month has slips. Only HR Manager, HR User, VET HR Viewer and VET Payroll Reader
   (`workspace.PAY_ROLES`; the ledger's own role reads totals only, through `ledger_totals`) may call it (`frappe.only_for` first, so any other role gets 403
   before any pay is read); each read writes one Access Log row (`Payroll sheet read`, naming the month before as well); the rows hold the fields of

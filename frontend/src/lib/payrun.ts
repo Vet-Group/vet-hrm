@@ -100,10 +100,10 @@ export const FLAG_LABEL: Record<string, string> = {
   net_changed: 'Thực lĩnh đổi nhiều',
 }
 
-/** The net pay of a person the month before and how it moved, in words; null when that month has no slip to compare. */
-export function netChangeText({ previous_net: before, net_change: change }: Pick<SheetRow, 'previous_net' | 'net_change'>): string | null {
-  if (before === null || change === null) return null
-  return `Tháng trước ${formatVnd(before)}, ${change === 0 ? 'không đổi' : `${change > 0 ? 'tăng' : 'giảm'} ${formatVnd(Math.abs(change))}`}`
+/** How the net pay of a person moved from the month before, in words; null when that month has no slip to compare. */
+export function netChangeText({ net_change: change }: Pick<SheetRow, 'net_change'>): string | null {
+  if (change === null) return null
+  return change === 0 ? 'Không đổi' : `${change > 0 ? 'Tăng' : 'Giảm'} ${formatVnd(Math.abs(change))}`
 }
 
 export const GROUP_LABEL: Record<string, string> = {
