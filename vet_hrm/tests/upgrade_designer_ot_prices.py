@@ -26,10 +26,18 @@ def _check(ok, message: str) -> None:
 def before() -> None:
 	_check(frappe.conf.allow_tests, "only a site that allows tests is put back to the older version")
 	_check(not frappe.db.has_column(RATE, "unit_price"), "the site already has the old column")
+	# A staging site allows tests too, and its prices would go with the table.
+	_check(not frappe.db.count(PRICE), "the site holds prices")
 	for item in (PRICED, UNPRICED):
+		frappe.db.delete(RATE, {"name": item})  # of an earlier run
 		frappe.get_doc({"doctype": RATE, "item": item}).insert(ignore_permissions=True)
 	# The older version had no price DocType, and its item list had the price as a field.
-	for doctype, field in (("DocField", "parent"), ("DocPerm", "parent"), ("DocType", "name")):
+	for doctype, field in (
+		("DocField", "parent"),
+		("DocPerm", "parent"),
+		("Custom DocPerm", "parent"),
+		("DocType", "name"),
+	):
 		frappe.db.delete(doctype, {field: PRICE})
 	frappe.get_doc(
 		{
@@ -50,7 +58,8 @@ def before() -> None:
 	)
 	frappe.db.delete("Patch Log", {"patch": PATCH})
 	frappe.db.sql_ddl(f"drop table `tab{PRICE}`")
-	frappe.db.sql_ddl(f"alter table `tab{RATE}` add column `unit_price` decimal(21,9) default null")
+	# As Frappe makes a Currency column: an item without a price holds 0, never null.
+	frappe.db.sql_ddl(f"alter table `tab{RATE}` add column `unit_price` decimal(21,9) not null default 0")
 	frappe.db.sql(f"update `tab{RATE}` set unit_price = 1234 where name = %s", PRICED)
 	frappe.clear_cache()
 
@@ -61,7 +70,9 @@ def after() -> None:
 	_check(not frappe.db.has_column(RATE, "unit_price"), "the old column is still there")
 	_check(not frappe.get_meta(RATE).has_field("unit_price"), "the item list still has the price field")
 	_check(frappe.db.get_value(PRICE, PRICED, "unit_price") == 1234, "the price was not moved")
-	_check(not frappe.db.exists(PRICE, UNPRICED), "an item without a price got a price row")
+	# Its row holds 0, which the payroll reads as no price.
+	_check(not frappe.db.get_value(PRICE, UNPRICED, "unit_price"), "an item without a price got one")
 	_check(frappe.db.exists(RATE, UNPRICED), "an item was lost")
-	readers = {row.role for row in frappe.get_meta(PRICE).permissions if row.read}
-	_check(readers == {"HR Manager", "HR User"}, "someone outside HR reads the prices")
+	readers = {(row.role, row.permlevel) for row in frappe.get_meta(PRICE).permissions if row.read}
+	wanted = {(role, level) for role in ("HR Manager", "HR User") for level in (0, 8)}
+	_check(readers == wanted, f"the prices are read by {sorted(readers)}")
