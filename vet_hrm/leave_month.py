@@ -75,7 +75,8 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 		filters={"status": ["in", ["Active", "Left"]]},
 	):
 		relieved = getdate(e.relieving_date) if e.relieving_date else None
-		if e.status == "Left" and not (relieved and relieved >= getdate(start)):
+		# The relieving day decides, not the status: HR may set Left days after it.
+		if relieved < getdate(start) if relieved else e.status == "Left":
 			continue
 		if e.custom_no_annual_leave:
 			counts["no_annual_leave"].append(e.name)
