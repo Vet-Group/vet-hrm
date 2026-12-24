@@ -110,6 +110,12 @@ def test_a_late_arrival_names_its_limit_and_only_annual_leave_raises_it():
 	assert offers(session) == {(LATE, True): 1.0}  # without annual leave the matrix pays the same quarter
 
 
+def test_a_late_arrival_in_the_minute_of_the_limit_is_told_with_its_seconds():
+	inputs = month([E.Punch(datetime(2027, 1, 4, 7, 31, 30)), *at(MON, *FULL[1:])])
+	[session] = told(inputs)["sessions"]
+	assert session["reasons"] == [{"code": "late", "at": "07:31:30", "limit": "07:31"}]
+
+
 def test_an_early_leave_names_its_limit():
 	[session] = told(month(at(MON, *FULL[:3], "16:10")))["sessions"]
 	assert session["reasons"] == [{"code": "early", "at": "16:10", "limit": "16:30"}]

@@ -124,7 +124,10 @@ def _reasons(rows: list, excuses: list, limits: tuple[int, int], settings: engin
 	if first.kind == OUT:
 		found.append(reason("no_in"))
 	elif first.klass == 2:
-		found.append(reason("late", first, limit=clock(limits[0])))
+		late = reason("late", first, limit=clock(limits[0]))
+		if late["at"] == late["limit"]:  # 07:31:30 is late, "07:31" is not
+			late["at"] = f"{first.punch.time:%H:%M:%S}"
+		found.append(late)
 	if not outs:
 		found.append(reason("no_out"))
 	elif outs[-1].klass == 2:
