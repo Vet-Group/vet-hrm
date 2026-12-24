@@ -5,11 +5,21 @@ and who reads the records (HR every record, an employee their own).
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_months, cint, flt, get_system_timezone, getdate, nowdate
+from frappe.utils import (
+	add_days,
+	add_months,
+	cint,
+	flt,
+	get_datetime,
+	get_system_timezone,
+	getdate,
+	nowdate,
+)
+from frappe.utils.scheduler import is_scheduler_inactive
 
 from vet_hrm.attendance import base_rules, calendar, engine
 from vet_hrm.lark_map import CUTOVER
-from vet_hrm.requests.rules import MATERNITY, MOTHERS_LEAVE
+from vet_hrm.requests.rules import APPROVED, MATERNITY, MOTHERS_LEAVE
 
 DOCTYPE = "VET Monthly Workday"
 SETTINGS = "VET HR Settings"
@@ -338,8 +348,20 @@ def is_locked(month: str) -> bool:
 	return bool(frappe.db.exists(DOCTYPE, {"month": month, "locked": 1}))
 
 
+# Per month, the latest approval the last committed recompute read: what was approved after it still waits. Not a clock:
+# a run reads the snapshot of its transaction, which may be older than the run. A parent of its own: a `set_global`
+# clears the whole site cache, the RECOMPUTED marks with it.
+# shortcut: two approvals that commit out of `decided_on` order around a run's snapshot count the earlier one as read;
+# that only hides the "after tonight's run" note until the run.
+SEEN_APPROVAL, MARKS = "vet_hrm_seen_approval_{}", "vet_hrm_workday"
+
+
 def _recompute(month: str) -> dict:
 	"""The body of `recompute`, for a caller that already holds the month write lock."""
+	# Read before the data, in the same transaction: the run sees every approval up to this one.
+	seen = frappe.db.get_value(
+		"VET HR Request", {"status": APPROVED}, "decided_on", order_by="decided_on desc"
+	)
 	start, end = calendar.month_bounds(month)
 	rules = settings()
 	counts = {"created": 0, "updated": 0, "unchanged": 0, "blocked": 0}
@@ -372,6 +394,7 @@ def _recompute(month: str) -> dict:
 		doc.set("days", days)
 		doc.save(ignore_permissions=True)
 		counts["updated"] += 1
+	frappe.db.set_default(SEEN_APPROVAL.format(month), str(seen or ""), MARKS)
 	return counts
 
 
@@ -408,14 +431,46 @@ def enqueue_recompute(month: str) -> None:
 	)
 
 
-def nightly() -> None:
-	"""Queue the recompute of the current month, and of the previous one while it has records and is not locked."""
-	today = getdate(nowdate())
+def _open_months(today) -> list[str]:
+	"""What the nightly run of `today` recomputes: the current month, and the previous one while it has records; never
+	a locked month."""
 	current, previous = calendar.month_of(today), calendar.month_of(getdate(add_months(today, -1)))
-	if frappe.db.exists(DOCTYPE, {"month": previous}) and not is_locked(previous):
-		enqueue_recompute(previous)
-	if not is_locked(current):
-		enqueue_recompute(current)
+	months = [previous] if frappe.db.exists(DOCTYPE, {"month": previous}) else []
+	return [month for month in [*months, current] if not is_locked(month)]
+
+
+def nightly() -> None:
+	"""Queue the recompute of the open months."""
+	for month in _open_months(getdate(nowdate())):
+		enqueue_recompute(month)
+
+
+def is_recomputed_tonight(month: str) -> bool:
+	"""Whether the coming nightly run, just after midnight, recomputes `month`."""
+	return month in _open_months(getdate(add_days(nowdate(), 1)))
+
+
+def awaits_tonight(employee: str, start, end, since) -> bool:
+	"""Whether what was approved at `since` for the days `start` to `end` still reaches the employee's workdays with the
+	coming nightly run: a month that run takes, not yet recomputed with that approval, whose record a run can change."""
+	if is_scheduler_inactive(verbose=False):
+		return False
+	day, last = getdate(start), getdate(end)
+	for month in dict.fromkeys(calendar.month_of(add_days(day, n)) for n in range((last - day).days + 1)):
+		if not is_recomputed_tonight(month):
+			continue
+		# The row itself, not the cached defaults: a read during the run would keep the old value cached.
+		seen = frappe.db.get_value(
+			"DefaultValue", {"parent": MARKS, "defkey": SEEN_APPROVAL.format(month)}, "defvalue"
+		)
+		if seen and get_datetime(seen) >= get_datetime(since):
+			continue
+		record = frappe.db.get_value(
+			DOCTYPE, {"employee": employee, "month": month}, ["lark", "blocked"], as_dict=True
+		)
+		if not record or (record.lark != LARK_COPY and not record.blocked):
+			return True
+	return False
 
 
 def _month(month: str) -> str:
