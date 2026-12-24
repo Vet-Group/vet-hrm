@@ -259,7 +259,14 @@ class TestMyDay(RequestsCase):
 
 	def record(self, locked: int = 0, days: tuple = ()) -> None:
 		doc = frappe.get_doc(
-			{"doctype": workday.DOCTYPE, "employee": self.requester, "month": "2027-01", "days": list(days)}
+			{
+				"doctype": workday.DOCTYPE,
+				"employee": self.requester,
+				"month": "2027-01",
+				"day_total": sum(row["day_final"] for row in days),
+				"holiday_credit": 0,
+				"days": list(days),
+			}
 		)
 		doc.flags.workday_calculation = True
 		doc.insert(ignore_permissions=True)
