@@ -246,6 +246,8 @@ plan; the requirements above are not. Automatic mid-month splitting is below.
   in the Base: the `CTCN` earning is the base of the salary row in force on the trip's start day over the month's
   standard days, times the credit, summed over the trips starting in the month and rounded once (taxable, outside the
   insurance). A trip of someone with no slip is listed (`sunday_trip_without_slip`). Not made in the 2026 parallel run.
+  Overtime, designer overtime and Sunday trips dated before the joining day or after the relieving day are listed
+  (`request_outside_employment`) and not paid until HR corrects the date or the request and runs the step again.
 - Designer overtime requests are filed and decided in the portal or the Desk: the requester picks items (names only)
   and whole quantities for one day; the screens never show or receive a unit price. Every employee may file one.
 - HR forces the insurance on or off per employee per month on the payroll month (`insurance_overrides`: mode, reason

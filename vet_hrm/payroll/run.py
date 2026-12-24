@@ -374,12 +374,15 @@ def _pay_date(person, end):
 	return min(end, person.relieving) if person.relieving else end
 
 
-def _design_overtime(month: str, by_employee: dict, add) -> dict[str, list[str]]:
+def _design_overtime(month: str, by_employee: dict, add, employed) -> dict[str, list[str]]:
 	"""Pay the month's approved designer overtime as `TCTK`: items times unit price times the coefficient of the day the
 	request starts. Returns the problems: employees with no slip, and employees with an item that has no unit price (no
 	row is made for them; the unit prices are filled in and the step runs again)."""
 	requests = {}
 	for request in requests_api.month_design_overtime(month):
+		person = by_employee.get(request["employee"])
+		if person and not employed(person, request["day"]):
+			continue
 		requests.setdefault(request["employee"], []).append((request["day_type"], request["items"]))
 	if not requests:
 		return {}
@@ -422,9 +425,21 @@ def prepare_inputs(month: str) -> dict:
 			_additional_salary(doc, person.employee, abbr, amount, currency, _pay_date(person, end))
 			counts[abbr] += 1
 
+	outside = set()
+
+	def employed(person, day) -> bool:
+		"""Whether a request of `day` is paid: outside the employment dates it is listed for HR instead, as the workday
+		engine gives it no credit. A month of the 2026 parallel run pays what the Base paid."""
+		if doc.parallel or person.joined <= day <= (person.relieving or day):
+			return True
+		outside.add(person.employee)
+		return False
+
 	by_employee = {person.employee: person for person in staff}
 	for person in staff:
-		entries = requests_api.month_overtime(person.employee, doc.month)
+		entries = [
+			e for e in requests_api.month_overtime(person.employee, doc.month) if employed(person, e[0])
+		]
 		if entries:
 			# Each entry is paid on the salary row in force on its day.
 			within, over = overtime.overtime_pay(
@@ -442,14 +457,15 @@ def prepare_inputs(month: str) -> dict:
 		add(person, rules.OLD_SALARY, salary)
 		add(person, rules.OLD_LUNCH, lunch)
 	if not doc.parallel:
-		for reason, ids in _design_overtime(doc.month, by_employee, add).items():
+		for reason, ids in _design_overtime(doc.month, by_employee, add, employed).items():
 			problems[reason] = ids
 		trips, unslipped_trips = {}, set()
 		for trip in requests_api.month_sunday_trips(doc.month):
-			if trip["employee"] in by_employee:
-				trips.setdefault(trip["employee"], []).append((trip["day"], trip["cong"]))
-			else:
+			person = by_employee.get(trip["employee"])
+			if not person:
 				unslipped_trips.add(trip["employee"])
+			elif employed(person, trip["day"]):
+				trips.setdefault(trip["employee"], []).append((trip["day"], trip["cong"]))
 		for employee, asked in sorted(trips.items()):
 			parts = by_employee[employee].parts
 			add(
@@ -461,6 +477,8 @@ def prepare_inputs(month: str) -> dict:
 			)
 		if unslipped_trips:
 			problems["sunday_trip_without_slip"] = sorted(unslipped_trips)
+	if outside:
+		problems["request_outside_employment"] = sorted(outside)
 	advances, unslipped = {}, set()
 	for advance in requests_api.month_advance_amounts(doc.month):
 		component = rules.ADVANCE_KINDS[advance.kind]
