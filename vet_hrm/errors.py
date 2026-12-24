@@ -9,7 +9,7 @@ class VetHrmError(frappe.ValidationError):
 
 
 class PayrollCurrencyError(Exception):
-	"""Pay in VND would reach the ledger as another currency. Not a ValidationError on purpose: hrms skips a slip that
+	"""A Payroll Entry would post pay the HR app must not post. Not a ValidationError on purpose: hrms skips a slip that
 	raises one and leaves a queued Payroll Entry "Queued" with no reason; any other error marks the entry "Failed"."""
 
 	http_status_code = 417

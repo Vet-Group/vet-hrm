@@ -1,4 +1,4 @@
-"""The MISA AMIS payroll sheet of one Payroll Entry: reads the submitted slips, builds the rows of `misa` and serves the
+"""The MISA AMIS payroll sheet of one payroll month: reads the submitted slips, builds the rows of `misa` and serves the
 .xlsx. It reads pay, so it needs the same read right as the pay fields themselves (level `PAY` of `access_fields`)."""
 
 from collections import defaultdict
@@ -10,9 +10,12 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from vet_hrm import vn_payroll
 from vet_hrm.access_fields import PAY
 from vet_hrm.errors import VetHrmError
-from vet_hrm.payroll import misa
+from vet_hrm.payroll import misa, stray_slips
+from vet_hrm.payroll import month as rules
 
 SLIP = "Salary Slip"
+# `run.DOCTYPE`; `run` imports this module.
+DOCTYPE = "VET Payroll Month"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -64,9 +67,12 @@ def _insured_wages(slips: list, joined: dict) -> dict:
 	}
 
 
-def slips_of(payroll_entry: str) -> list[dict]:
-	"""The inputs of `misa.row` for every submitted slip of `payroll_entry` the session user may read."""
-	filters = {"payroll_entry": payroll_entry, "docstatus": 1}
+def slips_of(month: str) -> list[dict]:
+	"""The inputs of `misa.row` for every submitted slip of payroll `month` the session user may read."""
+	company = frappe.db.get_value(DOCTYPE, month, "company")
+	of_month = rules.month_slips(company, month)
+	stray_slips.refuse(company, month)
+	filters = {**of_month, "docstatus": 1}
 	slips = frappe.get_list(
 		SLIP,
 		filters,
@@ -86,8 +92,12 @@ def slips_of(payroll_entry: str) -> list[dict]:
 	)
 	# A user permission may hide some slips: never a sheet short of people.
 	if len(slips) != frappe.db.count(SLIP, filters):
+		frappe.throw(_("No permission to read every slip of {0}.").format(month), frappe.PermissionError)
+	if drafts := frappe.db.count(SLIP, {**of_month, "docstatus": 0}):
 		frappe.throw(
-			_("No permission to read every slip of {0}.").format(payroll_entry), frappe.PermissionError
+			_("{0} slips of {1} are not submitted yet. Submit them, then export the file.").format(
+				drafts, month
+			)
 		)
 	if not slips:
 		return []
@@ -125,11 +135,11 @@ def slips_of(payroll_entry: str) -> list[dict]:
 BLOCKING = ("no_salary_assignment", "total_differs_from_gross_pay", "taxable_income_differs")
 
 
-def build(payroll_entry: str) -> tuple[list[dict], dict[str, list[str]]]:
-	"""(the sheet rows, the problems) of `payroll_entry`: problems map a reason to the employee ids it hits, never a value.
+def build(month: str) -> tuple[list[dict], dict[str, list[str]]]:
+	"""(the sheet rows, the problems) of payroll `month`: problems map a reason to the employee ids it hits, never a value.
 	A slip with no salary row, whose lines do not add up to its gross pay or whose taxable income no longer fits the
 	slip's dependants is a blocking problem; one without a MISA code is a row with an empty code."""
-	slips = slips_of(payroll_entry)
+	slips = slips_of(month)
 	problems = {
 		"no_misa_code": misa.missing_codes(slips),
 		"no_salary_assignment": sorted(s["employee"] for s in slips if s["si_base"] is None),
@@ -144,32 +154,34 @@ def build(payroll_entry: str) -> tuple[list[dict], dict[str, list[str]]]:
 
 
 @frappe.whitelist(methods=["GET"])
-def download(payroll_entry: str, allow_missing_code: int = 0) -> None:
-	"""The MISA "Bảng lương cố định" sheet of a Payroll Entry as an .xlsx. Refused, with the employee ids, while a slip has
+def download(month: str, allow_missing_code: int = 0) -> None:
+	"""The MISA "Bảng lương cố định" sheet of a payroll month from 2027 as an .xlsx. Refused, with the employee ids, while a slip has
 	no MISA code, no salary row, lines that do not add up or a taxable income that no longer fits, unless
 	`allow_missing_code` is 1 (the code cells of those slips are then empty; the others always refuse). GET because a plain link must download it: it only reads pay,
 	and writes one Access Log row."""
 	require_pay_reader()
-	frappe.has_permission("Payroll Entry", "read", payroll_entry, throw=True)
-	rows, problems = build(payroll_entry)
+	frappe.has_permission(DOCTYPE, "read", month, throw=True)
+	if rules.is_past(month):
+		raise VetHrmError(f"{DOCTYPE} {month}: a month of 2026 has no MISA export")
+	rows, problems = build(month)
 	if not rows and not problems:
-		raise VetHrmError(f"Payroll Entry {payroll_entry} has no submitted Salary Slip")
+		raise VetHrmError(f"{DOCTYPE} {month} has no submitted Salary Slip")
 	overridden = bool(problems) and bool(int(allow_missing_code)) and not set(BLOCKING) & set(problems)
 	if problems and not overridden:
 		raise VetHrmError(
-			f"Payroll Entry {payroll_entry}: "
+			f"{DOCTYPE} {month}: "
 			+ "; ".join(f"{reason}: {', '.join(ids)}" for reason, ids in problems.items())
 		)
 	content = misa.workbook_bytes(rows)
 	make_access_log(
-		doctype="Payroll Entry",
-		document=payroll_entry,
+		doctype=DOCTYPE,
+		document=month,
 		file_type="xlsx",
 		method="Export, missing codes allowed" if overridden else "Export",
 	)
 	frappe.local.response.update(
 		type="download",
-		filename=f"misa-payroll-{payroll_entry}.xlsx",
+		filename=f"misa-payroll-{month}.xlsx",
 		filecontent=content,
 		content_type=XLSX,
 		display_content_as="attachment",

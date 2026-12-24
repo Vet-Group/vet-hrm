@@ -34,7 +34,7 @@ export const RUN_ACTION: Record<string, { method: string; label: string; reason?
   draft_slips: { method: `${RUN}.draft_slips`, label: 'Lập phiếu lương' },
   publish: { method: `${RUN}.publish`, label: 'Công bố phiếu lương' },
   confirm: { method: `${RUN}.confirm`, label: 'Xác nhận kỳ lương' },
-  submit_slips: { method: `${RUN}.submit_slips`, label: 'Ghi sổ phiếu lương' },
+  submit_slips: { method: `${RUN}.submit_slips`, label: 'Chốt phiếu lương' },
   mark_paid: { method: `${RUN}.mark_paid`, label: 'Đánh dấu đã trả lương' },
   close: { method: `${RUN}.close`, label: 'Đóng tháng' },
   back_to_inputs: { method: `${RUN}.back_to_inputs`, label: 'Quay lại đầu vào', reason: true },
@@ -43,7 +43,7 @@ export const RUN_ACTION: Record<string, { method: string; label: string; reason?
 /** The steps that cannot be taken back as they were: what each does, asked before it runs. The others just run. */
 export const RUN_CONSEQUENCE: Record<string, string> = {
   publish: 'Nhân viên xem được phiếu lương của mình, xác nhận hoặc khiếu nại. Thông báo được gửi nếu HR đã bật.',
-  submit_slips: 'Phiếu lương được ghi sổ kèm bút toán lương. Sau đó không quay lại bước đầu vào được nữa.',
+  submit_slips: 'Phiếu lương được chốt, sau đó không quay lại bước đầu vào được nữa. Bước này không ghi sổ kế toán: kế toán ghi một bút toán tổng mỗi tháng.',
   mark_paid: 'Tháng chuyển sang Đã trả, không chuyển lại được. ERP không tự chuyển tiền: chỉ bấm khi đã chuyển khoản lương.',
   close: 'Tháng chuyển sang Đã đóng. Không có bước mở lại.',
 }
@@ -65,7 +65,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   maternity_without_leave: 'Hồ sơ ghi nghỉ thai sản nhưng chưa có đơn, công lễ đang tính 0',
   workday_not_locked: 'Chưa có bảng công đã khoá',
   no_draft_slips: 'Chưa có phiếu lương nháp',
-  slips_not_submitted: 'Phiếu lương chưa ghi sổ',
+  slips_not_submitted: 'Phiếu lương chưa chốt',
   no_bank_account: 'Thiếu tài khoản ngân hàng',
   no_salary_assignment: 'Không có dòng lương, không có phiếu',
   mid_month_structure_change: 'Đổi cấu trúc lương giữa tháng',

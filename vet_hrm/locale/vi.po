@@ -411,8 +411,8 @@ msgstr "Còn {0} trên {1} bản ghi công của tháng {2} chưa khoá. Mở b�
 msgid "Additional Salary rows of {0} were entered outside this pay period for employees {1}. Cancel those rows in the Desk, then run this step again."
 msgstr "Có khoản {0} nhập ngoài kỳ lương cho nhân viên {1}. Huỷ các khoản đó trong Desk rồi chạy lại bước này."
 
-msgid "Company {0} has no default payroll payable account or cost center. Set both on the company, then run this step again."
-msgstr "Công ty {0} chưa có tài khoản phải trả lương mặc định hoặc trung tâm chi phí. Cài đủ hai mục trên công ty rồi chạy lại bước này."
+msgid "The salary structures {0} are not in VND, so no slip was drafted. Ask the administrator to change their currency."
+msgstr "Cấu trúc lương {0} chưa để tiền tệ VND nên chưa lập phiếu nào. Báo người quản trị đổi tiền tệ."
 
 msgid "The inputs of the older salary rows are out of date for employees {0}. Run the step that prepares the inputs again."
 msgstr "Đầu vào của dòng lương cũ đã lỗi thời với nhân viên {0}. Chạy lại bước chuẩn bị đầu vào."
@@ -420,23 +420,23 @@ msgstr "Đầu vào của dòng lương cũ đã lỗi thời với nhân viên 
 msgid "Employees {0} have no locked workday record. Clear them on the attendance board and lock the month, then try again."
 msgstr "Nhân viên {0} chưa có bảng công đã khoá. Xử lý trên bảng công, khoá tháng rồi thử lại."
 
-msgid "{0} slips of {1} are already posted to the books, so the month cannot go back to the inputs. Ask accounting to correct them."
-msgstr "Đã có {0} phiếu lương của tháng {1} được ghi sổ nên không quay lại đầu vào được. Nhờ kế toán điều chỉnh."
+msgid "{0} slips of {1} are already submitted, so the month cannot go back to the inputs. Ask the administrator to correct them."
+msgstr "Đã chốt {0} phiếu lương của tháng {1} nên không quay lại đầu vào được. Nhờ người quản trị điều chỉnh."
 
-msgid "The slips of {0} are being posted. Wait a few minutes, then reload."
-msgstr "Phiếu lương tháng {0} đang được ghi sổ. Chờ vài phút rồi tải lại."
+msgid "The net pay of employees {0} is below zero, so no slip was submitted. Go back to the inputs and correct it."
+msgstr "Thực lĩnh của nhân viên {0} đang âm nên chưa chốt phiếu nào. Quay lại đầu vào để sửa."
 
-msgid "Posting the slips failed. Open Payroll Entry {0} in the Desk, read its error message, fix it and post again."
-msgstr "Ghi sổ phiếu lương thất bại. Mở Payroll Entry {0} trong Desk, đọc lỗi ghi ở đó, sửa rồi ghi sổ lại."
+msgid "{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
+msgstr "Còn {0} phiếu lương của tháng {1} chưa chốt. Chốt phiếu trước rồi mới đánh dấu đã trả."
 
-msgid "{0} slips of {1} are not posted to the books yet. Post the slips first, then mark the month as paid."
-msgstr "Còn {0} phiếu lương của tháng {1} chưa ghi sổ. Ghi sổ phiếu trước rồi mới đánh dấu đã trả."
+msgid "{0} slips of {1} are not submitted yet. Submit them, then export the file."
+msgstr "Còn {0} phiếu lương của tháng {1} chưa chốt. Chốt phiếu rồi mới xuất file."
+
+msgid "Salary slips {0} lie in {1} but were not made by its payroll steps, so they would be left out of the payment. Delete or cancel them; to correct a cancelled slip use Amend, not Duplicate. Then try again."
+msgstr "Phiếu lương {0} nằm trong tháng {1} nhưng không do các bước lập lương tạo ra, nên sẽ bị bỏ sót khi trả lương. Xoá hoặc huỷ các phiếu này; muốn sửa phiếu đã huỷ thì dùng Sửa đổi (Amend), không dùng Trùng lặp (Duplicate). Sau đó thử lại."
 
 msgid "Payroll for {0} cannot run: no reviewed payroll policy covers this month and company. Choose a month with a reviewed policy, or ask the administrator."
 msgstr "Không chạy được lương tháng {0}: chưa có chính sách lương đã duyệt cho tháng và công ty này. Chọn tháng đã có chính sách, hoặc báo người quản trị."
-
-msgid "Payroll Entry {0} does not match the month {1}. Ask the administrator to check it."
-msgstr "Payroll Entry {0} không khớp với tháng {1}. Báo người quản trị kiểm tra."
 
 msgid "No salary row of {0} applies from or before {1}."
 msgstr "Nhân viên {0} không có dòng lương nào áp dụng từ ngày {1} trở về trước. Thêm dòng lương rồi chạy lại bước này."
@@ -459,5 +459,5 @@ msgstr "Tháng {0} không còn ở bước của nút này. Tải lại trang r�
 msgid "The month {0} has no draft slip. Go back to the inputs and draft the slips again."
 msgstr "Tháng {0} chưa có phiếu lương nháp. Quay lại đầu vào rồi lập phiếu lại."
 
-msgid "The currency or exchange rate of Payroll Entry {0} is wrong for pay in VND, so nothing was posted. Ask the administrator to fix it."
-msgstr "Tiền tệ hoặc tỷ giá của Payroll Entry {0} không đúng với lương VND nên chưa ghi sổ gì. Báo người quản trị sửa."
+msgid "Payroll Entry {0} cannot submit this slip: it would post the pay to the books a second time. Delete its draft slips and use the steps of the payroll month."
+msgstr "Payroll Entry {0} không được chốt phiếu này vì sẽ ghi lương vào sổ lần thứ hai. Xoá các phiếu nháp của nó rồi chạy theo các bước của tháng lương."

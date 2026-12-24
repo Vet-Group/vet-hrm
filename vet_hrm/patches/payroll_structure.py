@@ -107,12 +107,14 @@ def _as_validation_message(function):
 @_as_validation_message
 def make_structures(company: str, day=None, region: int = vn_payroll.PAYROLL_REGION) -> list[str]:
 	"""The structures of both regimes for the rule period of `day` (default: the latest), submitted; an existing one
-	is left as it is. Returns their names."""
+	is left as it is. In VND, and for a period of 2026 in the company's currency. Returns their names."""
 	if company not in covered_companies():
 		raise vn_payroll.UnverifiedPayrollPolicy("Company is not enrolled in reviewed payroll scope.")
 	day = getdate(day) if day else vn_payroll.latest()
 	formulas = vn_payroll.formulas(day, region)
 	abbr, currency = frappe.db.get_value("Company", company, ["abbr", "default_currency"])
+	if not vn_payroll.is_past(day):
+		currency = "VND"
 	components = {a: (name, extra) for name, a, _kind, extra in SALARY_COMPONENTS}
 	for component_abbr in formulas:
 		component_name = components[component_abbr][0]

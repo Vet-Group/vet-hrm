@@ -191,10 +191,6 @@ def _confirm_payslip(month: str) -> dict:
 	# Locking reads, taken in the order of HR's steps (the month, then its slips): a publish, a return to the inputs or a
 	# submit that committed while this request waited is seen, never the snapshot from before.
 	status = frappe.db.get_value(PAYROLL_MONTH, month, "status", for_update=True)
-	entry = frappe.db.get_value(PAYROLL_MONTH, month, "payroll_entry")
-	# hrms submits more than 30 slips in the background from "Queued" on, without the month lock: no confirmation meanwhile.
-	if entry and frappe.db.get_value("Payroll Entry", entry, "status", for_update=True) == "Queued":
-		_refuse("closed")
 	slips = frappe.db.get_values(
 		SLIP,
 		{"employee": employee, "custom_vn_payroll_month": month, "docstatus": ["<", 2]},

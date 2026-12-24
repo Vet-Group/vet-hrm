@@ -54,12 +54,9 @@ def _month(month: str, permission: str = "read"):
 	return doc
 
 
-def slip_filters(doc) -> dict | None:
-	"""The slips of a month, not cancelled: those of its Payroll Entry, or in a month of 2026 the flagged ones. None while
-	a month has no Payroll Entry (an empty filter would match every slip without one)."""
-	if doc.parallel:
-		return {**run._past_slips(doc), "docstatus": ["<", 2]}
-	return {"payroll_entry": doc.payroll_entry, "docstatus": ["<", 2]} if doc.payroll_entry else None
+def slip_filters(doc) -> dict:
+	"""The slips of a month, not cancelled."""
+	return {**rules.month_slips(doc.company, doc.month), "docstatus": ["<", 2]}
 
 
 def _people(ids) -> list[dict]:
@@ -124,13 +121,11 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 				p.employee for p in staff if not (p.workday and p.workday.locked and not p.workday.blocked)
 			]
 			blockers += _problems({"workday_not_locked": open_days})
-	if status in (rules.DRAFTED, rules.PUBLISHED) and not run._slip_counts(doc.payroll_entry)["draft"]:
+	if status in (rules.DRAFTED, rules.PUBLISHED) and not run._slip_counts(doc)["draft"]:
 		blockers.append(stepper.item("no_draft_slips", [{"id": doc.name, "name": doc.month}]))
 	if status == rules.CONFIRMED:
-		drafts = frappe.get_all(SLIP, {"payroll_entry": doc.payroll_entry, "docstatus": 0}, pluck="employee")
-		slipped = frappe.get_all(
-			SLIP, {"payroll_entry": doc.payroll_entry, "docstatus": ["<", 2]}, pluck="employee"
-		)
+		drafts = frappe.get_all(SLIP, {**slip_filters(doc), "docstatus": 0}, pluck="employee")
+		slipped = frappe.get_all(SLIP, slip_filters(doc), pluck="employee")
 		banked = set(frappe.get_all(BANK, {"employee": ["in", slipped or [""]]}, pluck="employee"))
 		blockers += _problems({"slips_not_submitted": drafts})
 		# No bank record stops no step (the bank file lists them and may skip them): it is only reported.
@@ -151,8 +146,7 @@ def month_steps(month: str) -> dict:
 	except Exception as error:
 		# `_blockers` reads the staff with their pay: no traceback of it, logged with its locals, may carry an amount.
 		raise safe_error(error, DOCTYPE, month) from None
-	filters = slip_filters(doc)
-	slips = frappe.db.count(SLIP, filters) if filters else 0
+	slips = frappe.db.count(SLIP, slip_filters(doc))
 	can_run = run.HR_MANAGER in frappe.get_roles()
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
@@ -221,10 +215,7 @@ def _sheet(month: str) -> dict:
 	pay DocTypes: the caller passed `only_for(SALARY_ROLES)` and gets the fields of `payroll.sheet` only."""
 	doc = frappe.get_doc(DOCTYPE, month)
 	start, end = calendar.month_bounds(month)
-	filters = slip_filters(doc)
-	slips = (
-		frappe.get_all(SLIP, filters, list(SLIP_FIELDS), order_by="employee_name, name") if filters else []
-	)
+	slips = frappe.get_all(SLIP, slip_filters(doc), list(SLIP_FIELDS), order_by="employee_name, name")
 	names, ids = [s.name for s in slips], [s.employee for s in slips]
 	lines: dict[str, list[dict]] = {name: [] for name in names}
 	for detail in frappe.get_all(
