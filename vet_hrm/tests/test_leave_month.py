@@ -224,6 +224,19 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.run_month(as_of="2027-09-01")
 		self.assertEqual(flt(self.allocation(self.leaver).new_leaves_allocated), 2.0)
 
+	def test_someone_relieved_before_the_year_gets_no_allocation_while_the_status_is_still_active(self):
+		# Seven full years on 1 January 2027 is one seniority day, which is what the run would allocate.
+		frappe.db.set_value(
+			"Employee", self.long_official, {"date_of_joining": "2019-06-01", "relieving_date": "2026-12-30"}
+		)
+		report = self.run_month()
+		self.assertNotIn(self.long_official, report.get("create", []))
+		self.assertIsNone(self.allocation(self.long_official))
+		# Relieved on the first day of the year: still employed in it, so the seniority day is given.
+		frappe.db.set_value("Employee", self.long_official, "relieving_date", "2027-01-01")
+		self.run_month()
+		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), 1.0)
+
 	def test_nothing_is_made_before_the_cutover(self):
 		report = leave_month.run(as_of="2026-12-30")
 		self.assertEqual(report["mode"], "before the cutover")

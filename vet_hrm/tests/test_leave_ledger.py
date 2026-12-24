@@ -83,7 +83,7 @@ class TestLeaveLedger(IntegrationTestCase):
 				"transaction_name": ["like", f"{leave_ledger.MARK}:{leave_ledger.LATE}:%"],
 				"docstatus": 1,
 			},
-			["transaction_name", "leaves", "from_date", "to_date"],
+			["name", "transaction_name", "leaves", "from_date", "to_date"],
 		)
 
 	def test_an_approved_late_or_early_request_takes_a_quarter_day_and_gives_it_back(self):
@@ -115,6 +115,27 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.decide(second, rules.REJECTED)
 		self.assertAlmostEqual(self.balance(), 10.0, places=3)
 		self.assertEqual(self.late_rows(), [])
+
+	def test_the_nightly_run_repairs_the_rows_and_one_failing_employee_does_not_stop_the_others(self):
+		self.allocate(12)
+		self.request("2027-02-03")
+		failing = fake.make_employee("Ledger Failing", date_of_joining="2020-01-01")
+		self.allocate(12, failing)
+		frappe.db.delete(
+			"Leave Ledger Entry", {"name": self.late_rows()[0].name}
+		)  # as a crash would leave it
+		self.assertEqual(self.late_rows(), [])
+		sync = leave_ledger.sync
+
+		def fail_for_one(employee, *args, **kwargs):
+			if employee == failing:
+				raise frappe.ValidationError("made up")
+			return sync(employee, *args, **kwargs)
+
+		with patch.object(leave_ledger, "sync", fail_for_one), patch("frappe.log_error") as log:
+			leave_ledger.sync_all()
+		self.assertEqual([row.leaves for row in self.late_rows()], [-0.25])
+		self.assertEqual([call.kwargs["reference_name"] for call in log.call_args_list], [failing])
 
 	def test_a_request_of_2026_is_left_to_the_lark_import(self):
 		frappe.get_doc(
