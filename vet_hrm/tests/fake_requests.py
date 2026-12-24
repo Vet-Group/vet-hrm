@@ -59,7 +59,7 @@ def ensure_company() -> None:
 
 def give_holiday_lists(year: int) -> str:
 	"""Assign a list of `year` to every company that has none from that year, and name it: the lock of a month refuses a
-	company without one, and other test classes leave people in theirs. Not committed."""
+	company without one, and other test classes leave people in theirs. Not committed: not for a class that commits."""
 	name = f"VET HRM Lock Test {year}"
 	if not frappe.db.exists("Holiday List", name):
 		frappe.get_doc(

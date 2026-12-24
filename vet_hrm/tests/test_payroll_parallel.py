@@ -26,7 +26,7 @@ from vet_hrm.payroll import rehearsal_rules as R
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
-from vet_hrm.tests.fake_requests import ensure_role, give_holiday_lists, make_user
+from vet_hrm.tests.fake_requests import ensure_role, make_user
 from vet_hrm.tests.test_access import raw_insert
 from vet_hrm.tests.test_payroll_run import employment_type
 from vet_hrm.tests.test_workday import ensure_checkin_fields
@@ -107,7 +107,6 @@ class TestPayrollParallel(IntegrationTestCase):
 		ensure_company()
 		ensure_checkin_fields()
 		workday.install()
-		give_holiday_lists(2026)
 		cls.scope_patch = patch.dict(frappe.conf, {"vet_hrm_payroll_companies": [COMPANY]})
 		cls.scope_patch.start()
 		cls.addClassCleanup(cls.scope_patch.stop)
@@ -146,7 +145,13 @@ class TestPayrollParallel(IntegrationTestCase):
 		frappe.db.set_global(access.MARKER, nowdate())
 		self.rng = random.Random(9)
 		self.entries, self.advances = {}, []
+		employees = workday._employees
 		stubs = (
+			# Not the people other test classes left in companies without a holiday list: a list for them would stay, as
+			# this class commits.
+			patch.object(
+				workday, "_employees", lambda *month: [e for e in employees(*month) if e.company == COMPANY]
+			),
 			patch.object(workday, "assert_trusted_ingress"),
 			patch.object(workday, "_month_requests", lambda employee, month: []),
 			patch.object(workday, "_holidays", lambda employee, start, end: []),
