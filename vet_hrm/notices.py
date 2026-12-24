@@ -20,7 +20,7 @@ from vet_hrm import checkin
 from vet_hrm import confirm_rules as C
 from vet_hrm import notice_rules as N
 from vet_hrm.access_fields import PAYER
-from vet_hrm.attendance import calendar, workday
+from vet_hrm.attendance import calendar, engine, workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import approval
@@ -282,7 +282,7 @@ def send_reminder(slot: str, day: str) -> int:
 	for row in rows:
 		if (
 			row.get(CONFIRMED_USER) != row.user_id
-			or not getdate(row.date_of_joining) <= day <= getdate(row.relieving_date or day)
+			or not engine.employed_on(day, row.date_of_joining, row.relieving_date)
 			or row.name in away
 			or day in requests_api._holidays(row.name, day, day)
 		):
