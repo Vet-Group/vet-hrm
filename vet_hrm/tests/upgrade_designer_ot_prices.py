@@ -29,7 +29,6 @@ def before() -> None:
 	# A staging site allows tests too, and its prices would go with the table.
 	_check(not frappe.db.count(PRICE), "the site holds prices")
 	for item in (PRICED, UNPRICED):
-		frappe.db.delete(RATE, {"name": item})  # of an earlier run
 		frappe.get_doc({"doctype": RATE, "item": item}).insert(ignore_permissions=True)
 	# The older version had no price DocType, and its item list had the price as a field.
 	for doctype, field in (
@@ -76,3 +75,5 @@ def after() -> None:
 	readers = {(row.role, row.permlevel) for row in frappe.get_meta(PRICE).permissions if row.read}
 	wanted = {(role, level) for role in ("HR Manager", "HR User") for level in (0, 8)}
 	_check(readers == wanted, f"the prices are read by {sorted(readers)}")
+	for doctype in (PRICE, RATE):  # the made-up items go, so the site can take another run
+		frappe.db.delete(doctype, {"name": ["in", (PRICED, UNPRICED)]})
