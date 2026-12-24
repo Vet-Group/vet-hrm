@@ -776,6 +776,7 @@ class TestPayrollRun(IntegrationTestCase):
 		):
 			self._month()
 			self._go(rules.CONFIRMED)
+			run.submit_slips(MONTH)
 			frappe.db.set_value("Employee", employee, "date_of_joining", date(2027, 2, 1))
 			frappe.clear_document_cache("Employee", employee)
 			self._month(month)
