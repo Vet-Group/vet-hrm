@@ -280,6 +280,11 @@ def _employees(start, end) -> list:
 	]
 
 
+def employment_dates(employee: str) -> tuple:
+	"""The first and last day of employment, for `engine.employed_on`; None where the Employee has no such date."""
+	return frappe.db.get_value("Employee", employee, ["date_of_joining", "relieving_date"])
+
+
 def assert_trusted_ingress() -> None:
 	try:
 		from vet_hrm.checkin import assert_trusted_ingress as check

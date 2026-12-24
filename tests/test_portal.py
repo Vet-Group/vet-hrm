@@ -176,6 +176,8 @@ def portal(monkeypatch):
 	workday = types.ModuleType("vet_hrm.attendance.workday")
 	workday.DOCTYPE = "VET Monthly Workday"
 	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
+	fake.employment = (date(2025, 1, 1), None)
+	workday.employment_dates = lambda employee: fake.employment
 	service = types.ModuleType("vet_hrm.requests.self_service")
 	service.MAX_ROWS = 200
 	service.leave_figures = lambda employee, day=None: {
@@ -535,6 +537,51 @@ def test_the_request_preview_counts_the_workdays_and_the_leave_it_would_take(por
 		"Nghỉ phép (≤ 3 ngày)", "2027-01-03 00:00:00", "2027-01-04 23:59:59", "Cả ngày"
 	)
 	assert (answer["cong"], answer["leave_days"]) == (1.0, 1.0)
+
+
+def test_the_request_preview_adds_no_workday_outside_the_employment_dates_and_tells_the_leave_taken(portal):
+	module, fake = portal
+	fake.types["Giải trình công"] = types.SimpleNamespace(
+		name="Giải trình công",
+		disabled=0,
+		target_doctype="VET HR Request",
+		leave_type=None,
+		counts_as_workday=1,
+		cong_per_shift=None,
+		may_use_annual_leave=0,
+	)
+	fake.types["Đi trễ"] = types.SimpleNamespace(
+		name="Đi trễ",
+		disabled=0,
+		target_doctype="VET HR Request",
+		leave_type=None,
+		counts_as_workday=0,
+		cong_per_shift=None,
+		may_use_annual_leave=1,
+	)
+
+	def preview(kind, first=4, last=6, annual=None):
+		answer = module.my_request_preview(
+			kind, f"2027-01-{first:02d} 00:00:00", f"2027-01-{last:02d} 23:59:59", "Cả ngày", annual
+		)
+		return answer["cong"], answer["leave_days"], answer.get("outside_days")
+
+	leave = "Nghỉ phép (≤ 3 ngày)"
+	# Monday to Wednesday. The last day of employment counts, the day after it does not; the same for the first day.
+	fake.employment = (date(2025, 1, 1), date(2027, 1, 5))
+	assert preview(leave) == (2.0, 3.0, 1)
+	assert preview("Giải trình công") == (2.0, 0.0, 1)
+	fake.employment = (date(2027, 1, 5), None)
+	assert preview(leave) == (2.0, 3.0, 1)
+	assert preview("Đi trễ", 5, 5, 1) == (0.0, 0.25, 0)
+	for dates in ((date(2025, 1, 1), date(2027, 1, 3)), (date(2027, 1, 7), None)):
+		fake.employment = dates
+		assert preview(leave) == (0.0, 3.0, 3)
+		assert preview("Giải trình công") == (0.0, 0.0, 3)
+		assert preview("Đi trễ", 5, 5, 1) == (0.0, 0.25, 1)
+	# A Sunday of employment is a plain 0, not a request outside the dates.
+	fake.employment = (date(2025, 1, 1), None)
+	assert preview(leave, 3, 3) == (0.0, 0.0, 0)
 
 
 def test_the_punch_reads_the_last_punch_under_a_lock_on_the_own_employee(portal):
