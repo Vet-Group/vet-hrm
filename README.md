@@ -739,6 +739,8 @@ redirects there (`website_redirects`): it reads the position before the consent 
   and keeps a stored row fixed. This app keeps per-punch consent and no punching for a colleague (`before_insert`),
   HR-only saves of a stored punch with no change of who, when or which way (`before_validate`), and deletion only
   through `checkin.void` with a reason (`on_trash`).
+- The check-in card reads the position the quick way first (Wi-Fi and cell towers): enough when it lies inside the radius
+  with an error no larger than the radius. Otherwise GPS decides, which is slow inside a building. The server checks the radius again on every punch.
 - From the office's own network a person's punch needs no position: a desk computer has no GPS, and its browser guesses a
   place kilometres away. The site lists the offices' public addresses in its site config, `vet_hrm_office_networks` (a
   JSON list of addresses or ranges no wider than /29, or /56 for IPv6; `bench --site <site> set-config -p
@@ -911,8 +913,8 @@ minute per user. It builds the Employee Checkin with the server's time and the w
 only where no rule is in force) and nothing the client sends but the position; vet_erp then measures the
 distance to the office, refuses outside 200 m, takes the server's time again and clears the position (contract 1.21). The
 answer says the session, whether the punch was on time (`engine.check_of`) and the verdict on its place. The card reads the
-position once for its state and again on the press only when that read is older than 30 seconds; it computes the distance
-itself from the office's fence (`my_home` returns it only to a person who agreed, with the way of the next punch and the
+position when the page opens or is shown again, and on the press only when that read is older than 90 seconds; it computes
+the distance itself from the office's fence (`my_home` returns it only to a person who agreed, with the way of the next punch and the
 moment the card must ask again: when the way changes, or at midnight) to say why the button is disabled, and the
 server decides again. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
 

@@ -5,7 +5,10 @@ import { PORTAL_METHOD } from '../../lib/hr-api'
 import type { NoCreditWindow, PortalCheckin, PortalHome, PunchAnswer } from '../../types/hr'
 
 /** A position read this recently is the one a punch sends; an older one is read again first. */
-const FRESH_MS = 30_000
+const FRESH_MS = 90_000
+
+/** The press read the position again and could not use it. */
+const NOT_PUNCHED = 'Vị trí vừa đọc lại chưa dùng được. Khi nút chấm công sáng lên, hãy bấm lại.'
 
 const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
   on_time: 'Đúng giờ',
@@ -55,36 +58,63 @@ function ServerClock({
 
 /**
  * The check-in card: the server's time, one button for the next punch, where the device is against the office, and why
- * the button is disabled whenever it is. The position is read once for the card and once more if it is stale when the
- * button is pressed; the time of the punch is the server's, and the server checks the office again.
+ * the button is disabled whenever it is. The position is read when the page opens or is shown again, and once more if it is
+ * stale when the button is pressed; the time of the punch is the server's, and the server checks the office again.
  */
 export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => void }) {
   const checkin = home.checkin
   const fence = checkin?.fence
   const [place, setPlace] = useState<Place>({ state: 'reading' })
   const [answer, setAnswer] = useState<PunchAnswer | null>(null)
-  const [error, setError] = useState<UiError | null>(null)
+  const [error, setError] = useState<UiError | typeof NOT_PUNCHED | null>(null)
   const punch = useMutation<{ latitude?: number; longitude?: number }, PunchAnswer>(PORTAL_METHOD.punch)
   const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
   const ready = Boolean(checkin?.active && checkin.open && checkin.consent)
   const network = checkin?.office_network ?? false
-  const [lat, lng] = [fence?.lat, fence?.lng]
+  const [lat, lng, radius] = [fence?.lat, fence?.lng, fence?.radius_m]
+
+  /** The newest read wins; an older one still counts while the card has no position, and a failed one takes none away. */
+  const settle = (id: number, found: Place) =>
+    setPlace((had) => (had.state !== 'ready' ? (id === reads.current || found.state === 'ready' ? found : had) : id === reads.current && found.state === 'ready' ? found : had))
+  const inside = place.state === 'ready' && radius !== undefined && place.distance_m <= radius
+  const askAgain = useRef(() => {})
+  useEffect(() => {
+    askAgain.current = () => {
+      if (!inside) reload()
+    }
+  })
 
   useEffect(() => {
     if (!ready || network) return
-    const id = ++reads.current
-    void readPlace(lat === undefined || lng === undefined ? undefined : { lat, lng }).then((found) => {
-      if (id === reads.current) setPlace(found)
-    })
-  }, [ready, network, lat, lng])
+    const quietRead = () => {
+      const id = ++reads.current
+      void readPlace(lat === undefined || lng === undefined || radius === undefined ? undefined : { lat, lng, radius_m: radius }).then((found) => settle(id, found))
+    }
+    quietRead()
+    // Coming back to the page: the person may have arrived, or joined the office network, since.
+    const onShow = () => {
+      if (document.visibilityState !== 'visible') return
+      setPlace((had) => (had.state === 'ready' ? had : { state: 'reading' }))
+      askAgain.current()
+      quietRead()
+    }
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [ready, network, lat, lng, radius])
 
   const read = async () => {
     const id = ++reads.current
     setPlace({ state: 'reading' })
     const found = await readPlace(fence)
-    if (id === reads.current) setPlace(found)
+    settle(id, found)
     return found
+  }
+
+  /** The button also asks the server: the person may have joined the office network without leaving the page. */
+  const readAgain = () => {
+    reload()
+    return read()
   }
 
   async function agree(version: string) {
@@ -106,7 +136,10 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
       if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
         spot = await read()
       }
-      if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) return
+      if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) {
+        setError(NOT_PUNCHED)
+        return
+      }
       position = { latitude: spot.lat, longitude: spot.lng }
     }
     try {
@@ -138,7 +171,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 </Button>
               </Box>
             ) : null}
-            {ready && checkin ? <PlaceRow checkin={checkin} place={place} onRead={read} /> : null}
+            {ready && checkin ? <PlaceRow checkin={checkin} place={place} onRead={readAgain} /> : null}
             {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : null}
             <Button
               variant="primary"
@@ -154,7 +187,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 {block}
               </p>
             ) : null}
-            {error ? <ErrorNotice error={error} /> : null}
+            {error === NOT_PUNCHED ? <Notice tone="danger" title="Chưa chấm công">{NOT_PUNCHED}</Notice> : error ? <ErrorNotice error={error} /> : null}
             {answer ? <Feedback answer={answer} /> : null}
           </section>
         )
