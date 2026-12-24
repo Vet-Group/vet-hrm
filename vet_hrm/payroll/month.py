@@ -64,6 +64,7 @@ INSURANCE_ON, INSURANCE_OFF = "Ép có", "Ép không"
 OVERRIDES_OPEN = (DRAFT, LOCKED, INPUTS)
 # The problems only the inputs step finds: the later reports keep them.
 INPUT_PROBLEMS = (
+	"overtime_without_slip",
 	"design_overtime_without_slip",
 	"design_overtime_without_price",
 	"sunday_trip_without_slip",
