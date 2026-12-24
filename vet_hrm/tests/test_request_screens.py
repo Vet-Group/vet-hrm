@@ -4,10 +4,13 @@ decider of the current step decides, a health type and its reason stay with HR a
 ever answered. Each test is rolled back to a savepoint."""
 
 import json
+from unittest.mock import patch
 
 import frappe
+from frappe.utils import add_days, nowdate
 
 from vet_hrm import checkin, workspace
+from vet_hrm.attendance import workday
 from vet_hrm.requests import approval, rules
 from vet_hrm.requests import self_service as screens
 from vet_hrm.tests import fake_requests as fake
@@ -202,6 +205,74 @@ class TestDecisions(ScreensCase):
 		self.assertEqual(self.todos(name), set())
 		history = self.as_user(REQUESTER, screens.request_detail, name)["history"]
 		self.assertEqual([event["action"] for event in history], ["created", "sent", "approved", "approved"])
+
+	def recompute_requester_only(self) -> None:
+		"""Let the real recompute and lock run here, on the requester's record alone."""
+		workday.install()
+		employee = frappe.db.get_value(REQUEST, {"name": self.explanation}, "employee")
+		employees = workday._employees
+		stubs = (
+			patch.object(workday, "assert_trusted_ingress"),
+			patch.object(workday, "get_system_timezone", lambda: workday.TIMEZONE),
+			patch.object(workday, "_holidays", lambda employee, start, end: []),
+			patch.object(
+				workday, "_employees", lambda *month: [e for e in employees(*month) if e.name == employee]
+			),
+			patch.object(workday, "is_scheduler_inactive", lambda verbose: False),
+			patch.object(workday, "is_recomputed_tonight", lambda month: month in self.open_months),
+		)
+		for stub in stubs:
+			stub.start()
+			self.addCleanup(stub.stop)
+
+	def approve_explanation(self) -> None:
+		self.as_user(MANAGER, screens.decide, self.explanation, "approve")
+		answer = self.as_user(HR, screens.decide, self.explanation, "approve")
+		self.assertEqual(answer["status"], rules.APPROVED)
+
+	def tonight(self) -> bool:
+		return self.as_user(REQUESTER, screens.request_detail, self.explanation)["workday_tonight"]
+
+	def test_an_approved_explanation_waits_until_a_run_has_read_its_approval(self):
+		self.explanation, self.open_months = self.file(), ["2027-01"]
+		self.recompute_requester_only()
+		workday.recompute("2027-01")  # a run before the approval brings nothing of it
+		self.assertFalse(self.tonight())  # still waiting
+		self.approve_explanation()
+		self.assertTrue(self.tonight())
+		# No run since: the day after, it still waits.
+		frappe.db.set_value(REQUEST, self.explanation, "decided_on", add_days(nowdate(), -1))
+		self.assertTrue(self.tonight())
+		self.open_months = []
+		self.assertFalse(self.tonight())  # locked, or too old for the nightly run
+		self.open_months = ["2027-01"]
+		workday.recompute("2027-01")
+		self.assertFalse(self.tonight())
+		frappe.db.set_value(REQUEST, self.explanation, "decided_on", None)  # carried over from Lark
+		self.assertFalse(self.tonight())
+
+	def test_an_explanation_locked_into_its_month_does_not_wait_after_an_unlock(self):
+		self.explanation, self.open_months = self.file(), ["2027-01"]
+		self.recompute_requester_only()
+		workday.recompute("2027-01")
+		self.approve_explanation()
+		workday.lock("2027-01")
+		workday.unlock("2027-01", "made-up reason")
+		self.assertFalse(self.tonight())
+
+	def test_days_over_two_months_wait_for_the_run_of_either(self):
+		self.explanation, self.open_months = self.file(), ["2027-01", "2027-02"]
+		self.recompute_requester_only()
+		self.approve_explanation()
+		employee, since = frappe.db.get_value(REQUEST, self.explanation, ["employee", "decided_on"])
+
+		def waits() -> bool:
+			return workday.awaits_tonight(employee, "2027-01-31", "2027-02-01", since)
+
+		workday.recompute("2027-01")
+		self.assertTrue(waits())  # February has not read the approval
+		workday.recompute("2027-02")
+		self.assertFalse(waits())
 
 	def test_a_rejection_needs_a_reason(self):
 		name = self.file()

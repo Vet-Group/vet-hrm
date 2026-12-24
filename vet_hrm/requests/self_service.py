@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
 
 from vet_hrm import checkin, leave_ledger
+from vet_hrm.attendance import workday
 from vet_hrm.identity import employee_of
 from vet_hrm.payroll import design_overtime
 from vet_hrm.requests import approval, design_items
@@ -441,6 +442,16 @@ def _steps(doc) -> list[dict]:
 	return steps
 
 
+def _workday_tonight(doc) -> bool:
+	"""Whether an approved explanation of the punches still waits for the nightly recompute to reach the workdays."""
+	return bool(
+		doc.request_type == "Giải trình công"
+		and doc.status == R.APPROVED
+		and doc.decided_on  # a request carried over from Lark has none
+		and workday.awaits_tonight(doc.employee, doc.start_at, doc.end_at, doc.decided_on)
+	)
+
+
 @frappe.whitelist(methods=["GET"])
 def request_detail(name: str) -> dict:
 	"""One request or advance for a reader of it: what it asks, where it waits, what happened, and what the reader may
@@ -490,6 +501,7 @@ def request_detail(name: str) -> dict:
 		"decided_by": _full_name(doc.decided_by),
 		"decided_on": doc.decided_on,
 		"steps": _steps(doc),
+		"workday_tonight": _workday_tonight(doc),
 		"leave_application": doc.leave_application if hr else None,
 		"overtime": _overtime(doc) if knows_type else None,
 		# Item and quantity alone, never a price.

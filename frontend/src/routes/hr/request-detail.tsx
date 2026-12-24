@@ -127,6 +127,7 @@ function DecisionBox({ doc, onDone }: { doc: RequestDetail; onDone: (message: st
           {/* The steps below name the step it waits on; a request without them says it here. */}
           <RequestStatus status={doc.status} {...(doc.steps?.some((step) => step.state === 'current') ? {} : { waitingOn: doc.waiting_on, approver: doc.approver_name })} />
         </div>
+        {doc.workday_tonight ? <Notice tone="info" title="Công sẽ cập nhật sau lượt tính đêm nay" /> : null}
         <ChangeBlock title="Đơn" fields={asked(doc)} />
         {doc.over_balance ? (
           doc.over_balance.balance === null ? (

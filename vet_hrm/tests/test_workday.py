@@ -403,6 +403,43 @@ class TestWorkday(IntegrationTestCase):
 			workday.nightly()
 			self.assertEqual(queued, ["2027-02"])
 
+	def test_tonight_is_the_run_of_the_next_day(self):
+		workday.recompute(MONTH)
+		for today, tonight in (("2027-01-31", True), ("2027-02-27", True), ("2027-02-28", False)):
+			with patch.object(workday, "nowdate", lambda today=today: today):
+				self.assertEqual(workday.is_recomputed_tonight(MONTH), tonight, today)
+		workday.lock(MONTH)
+		with patch.object(workday, "nowdate", lambda: "2027-01-31"):
+			self.assertFalse(workday.is_recomputed_tonight(MONTH))
+
+	def test_only_a_record_a_run_can_change_waits_for_tonight(self):
+		def waits(inactive: bool = False) -> bool:
+			with (
+				patch.object(workday, "is_scheduler_inactive", lambda verbose: inactive),
+				patch.object(workday, "nowdate", lambda: "2027-01-05"),
+			):
+				return workday.awaits_tonight(self.own, "2027-01-04", "2027-01-04", now_datetime())
+
+		self.assertTrue(waits())  # no record yet: the run creates it
+		workday.recompute(MONTH)
+		self.assertTrue(waits())  # that run read no approval
+		self.assertFalse(waits(inactive=True))  # paused or disabled: no run comes
+		name = self.record(self.own).name
+		frappe.db.set_value(workday.DOCTYPE, name, "blocked", 1)
+		self.assertFalse(waits())
+		frappe.db.set_value(workday.DOCTYPE, name, {"blocked": 0, "lark": workday.LARK_COPY})
+		self.assertFalse(waits())
+
+	def test_a_failing_recompute_leaves_no_mark(self):
+		with patch.object(workday, "compute_for", side_effect=frappe.ValidationError("made-up failure")):
+			with self.assertRaises(frappe.ValidationError):
+				workday.recompute(MONTH)
+		self.assertFalse(
+			frappe.db.exists(
+				"DefaultValue", {"parent": workday.MARKS, "defkey": workday.SEEN_APPROVAL.format(MONTH)}
+			)
+		)
+
 	def test_punch_times_reach_the_engine_by_time_and_creation(self):
 		punch(self.own, "2027-01-04 11:35:00")
 		punch(self.own, "2027-01-04 07:20:00")
