@@ -96,3 +96,8 @@ def test_a_value_that_is_a_marker_text_is_not_shown():
 		{"source": "41", "line": "4M_Truy thu (nếu có)", "value": 5.0},
 	]
 	assert [row["label"] for section in P.sections(lines) for row in section["lines"]] == ["Truy thu"]
+
+
+def test_the_two_overtime_lines_are_told_apart_by_their_tax():
+	assert P.COMPONENTS["Tang ca"] == "Tăng ca (miễn thuế)"
+	assert P.COMPONENTS["Tang ca vuot gioi han"] == "Tăng ca (tính thuế)"
