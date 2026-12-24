@@ -1,11 +1,17 @@
 """The old annual leave that expires on 31 March and is paid out in the March payroll (Base 26.A1): per employee, what
 is left of the days carried into the year once the leave taken in the carry's period is counted, as hrms itself works
 the expiry out. Days only, never an amount: HR types the days and the unit price in the payroll. The rows stay right
-after 31 March, because the expiry entry of hrms does not change the carried entry they read."""
+after 31 March, because the expiry entry of hrms does not change the carried entry they read.
+
+`left_on` is the other leave to pay out: what somebody who leaves the company has not taken by the last day."""
 
 import frappe
-from frappe.utils import cint, flt, getdate, nowdate
-from hrms.hr.doctype.leave_application.leave_application import get_leaves_for_period
+from frappe.utils import add_days, cint, flt, getdate, nowdate
+from hrms.hr.doctype.leave_application.leave_application import (
+	get_leave_allocation_records,
+	get_leave_balance_on,
+	get_leaves_for_period,
+)
 
 from vet_hrm import leave_ledger
 from vet_hrm import notice_rules as N
@@ -60,3 +66,22 @@ def rows(year: int | None = None) -> list[dict]:
 				}
 			)
 	return sorted(paid, key=lambda row: (-row["days"], row["employee_name"] or ""))
+
+
+def left_on(employee: str, last_day) -> float:
+	"""The annual leave not taken when the employment ends on `last_day`, the days carried into the year included until they
+	expire; 0 without an allocation on that day. hrms takes the leave of the whole year off its balance, so the leave that
+	was booked after the last day, and will not be taken, is given back.
+
+	shortcut: the half days `leave_ledger` gave back for the Saturdays of such a later leave can still be in the balance;
+	exact once HR cancels the leave."""
+	allocation = get_leave_allocation_records(employee, last_day, ANNUAL_LEAVE).get(ANNUAL_LEAVE)
+	if not allocation:
+		return 0.0
+	end = allocation.to_date
+	balance = get_leave_balance_on(
+		employee, ANNUAL_LEAVE, last_day, end, consider_all_leaves_in_the_allocation_period=True
+	)
+	if getdate(last_day) < getdate(end):
+		balance -= get_leaves_for_period(employee, ANNUAL_LEAVE, add_days(last_day, 1), end)  # below zero
+	return flt(balance, 2)

@@ -4,6 +4,8 @@
 export interface PayrunRow {
   id: string
   name: string
+  /** Days of annual leave left, for `leaver_with_leave_left`. */
+  days?: number
 }
 
 /** A problem and the rows it opens: `count` is the number of `rows`. */
@@ -68,6 +70,9 @@ export interface SheetRow {
   gross: number
   deductions: number
   net: number
+  /** The person's net pay in the submitted slips of the month before; null when there is none to compare. */
+  previous_net: number | null
+  net_change: number | null
   sums: Record<SheetGroup, number>
   lines: SheetLine[]
   flags: string[]
@@ -85,6 +90,8 @@ export interface PayrollSheet {
     slips: number
     flags: Record<string, number>
   }
+  /** Who had a submitted slip the month before, is still employed and has none in this month. */
+  missing: PayrunRow[]
 }
 
 export interface StatutoryRow {

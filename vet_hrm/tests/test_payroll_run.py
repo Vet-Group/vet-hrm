@@ -36,6 +36,7 @@ from vet_hrm.payroll import (
 )
 from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.payroll import month as rules
+from vet_hrm.requests.rules import ANNUAL_LEAVE
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
@@ -497,6 +498,80 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertFalse(frappe.db.count("Salary Slip", self._filters()))
 		run.draft_slips(MONTH)
 		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+
+	def _problems(self) -> dict:
+		return json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))["problems"]
+
+	def test_the_problems_of_the_inputs_stay_listed_until_the_inputs_run_again(self):
+		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
+		listed = {"sunday_trip_without_slip": ["HR-EMP-00000"]}
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.DRAFTED)
+		self.assertEqual(self._problems(), listed)
+		run.back_to_inputs(MONTH, "A made-up input changed.")
+		self.assertEqual(self._problems(), listed)
+		run.prepare_inputs(MONTH)
+		self.assertEqual(self._problems(), {})
+
+	def test_the_problems_of_the_inputs_stay_listed_on_a_paid_month(self):
+		trips = [{"employee": "HR-EMP-00000", "day": date(2027, 1, 10), "cong": 1}]
+		self._month()
+		with patch.object(run.requests_api, "month_sunday_trips", lambda month: trips):
+			self._go(rules.CONFIRMED)
+		run.submit_slips(MONTH)
+		run.mark_paid(MONTH)
+		self.assertEqual(self._problems(), {"sunday_trip_without_slip": ["HR-EMP-00000"]})
+
+	def test_a_failed_draft_keeps_the_latest_problems_of_the_inputs(self):
+		self._month()
+		self._go(rules.INPUTS)
+		listed = {"sunday_trip_without_slip": ["HR-EMP-00000"]}
+
+		def fail(doc):
+			# The inputs ran again in another session while the job was working.
+			frappe.db.set_value(run.DOCTYPE, MONTH, "report", json.dumps({"rows": {}, "problems": listed}))
+			raise VetHrmError("Made up.")
+
+		with (
+			patch.object(run, "_draft", fail),
+			patch.object(frappe.db, "rollback"),
+			patch.object(frappe.db, "commit"),
+			self.assertRaises(VetHrmError),
+		):
+			run.draft_slips_job(month=MONTH)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual((report["failed"], report["problems"]), ("Made up.", listed))
+
+	def test_the_rows_of_someone_relieved_before_the_month_stop_the_draft_step(self):
+		employee = self.official.employee
+		self.entries[employee] = [(date(2027, 1, 5), 60, 0, "NT")]
+		self._month()
+		self._go(rules.INPUTS)
+		frappe.db.set_value("Employee", employee, "relieving_date", date(2026, 12, 31))
+		frappe.clear_document_cache("Employee", employee)
+		with self.assertRaises(VetHrmError) as caught:
+			run._draft(frappe.get_doc(run.DOCTYPE, MONTH))
+		self.assertIn(employee, str(caught.exception))
+		run.prepare_inputs(MONTH)
+		self.assertFalse(self._rows(self.official))
+
+	def test_a_relieving_date_entered_after_the_inputs_stops_the_draft_step(self):
+		employee = self.official.employee
+		self.entries[employee] = [(date(2027, 1, 25), 60, 0, "NT")]
+		self._month()
+		self._go(rules.INPUTS)
+		frappe.db.set_value("Employee", employee, "relieving_date", date(2027, 1, 17))
+		frappe.clear_document_cache("Employee", employee)
+		doc = frappe.get_doc(run.DOCTYPE, MONTH)
+		with self.assertRaises(VetHrmError) as caught:
+			run._draft(doc)
+		self.assertIn(employee, str(caught.exception))
+		run.prepare_inputs(MONTH)
+		self.assertNotIn(TC, self._rows(self.official))
+		run.draft_slips(MONTH)
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+		self.assertEqual(self._problems()["request_outside_employment"], [employee])
 
 	def _raise_on(self, person, day: date) -> frappe._dict:
 		"""A made-up raise of `person` from `day`, on the same structure; returns the row it replaces and the new one."""
@@ -1199,6 +1274,57 @@ class TestPayrollRun(IntegrationTestCase):
 			self._as(f"payroll-run-maternity-{number}@example.test", role)
 			self.assertEqual(told(), [])
 
+	def test_hr_is_told_who_leaves_in_the_month_with_annual_leave_left_and_how_many_days(self):
+		leaver, later, without = (self._person(number, OFFICIAL, "progressive") for number in (3, 4, 5))
+		for person, days in ((self.official, 9), (leaver, 3.5), (later, 4)):
+			frappe.get_doc(
+				{
+					"doctype": "Leave Allocation",
+					"employee": person.employee,
+					"leave_type": ANNUAL_LEAVE,
+					"from_date": START,
+					"to_date": date(2027, 12, 31),
+					"new_leaves_allocated": days,
+					"docstatus": 1,
+				}
+			).insert(ignore_permissions=True)
+		for person, day in ((leaver, END), (later, date(2027, 2, 1)), (without, date(2027, 1, 20))):
+			frappe.db.set_value("Employee", person.employee, "relieving_date", day)
+		self._month()
+
+		def told() -> list:
+			got = payrun.month_steps(MONTH)
+			self.assertNotIn(
+				"leaver_with_leave_left", [b["code"] for s in got["steps"] for b in s["blockers"]]
+			)
+			return [w for w in got["warnings"] if w["code"] == "leaver_with_leave_left"]
+
+		self._as("payroll-run-leaver-hr@example.test", "HR User")
+		rows = [{"id": leaver.employee, "name": "Run Test 03", "days": 3.5}]
+		self.assertEqual(told(), [{"code": "leaver_with_leave_left", "count": 1, "rows": rows}])
+		# A leave balance is HR's to read, not the other readers' of pay.
+		for number, role in enumerate(("VET HR Viewer", "VET Payroll Reader")):
+			self._as(f"payroll-run-leaver-{number}@example.test", role)
+			self.assertEqual(told(), [])
+		# HR who may not read the leaver still gets the steps, without the leaver.
+		frappe.set_user("Administrator")
+		limited = make_user("payroll-run-leaver-limited@example.test", "HR User")
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": limited,
+				"allow": "Employee",
+				"for_value": self.official.employee,
+			}
+		).insert(ignore_permissions=True)
+		frappe.set_user(limited)
+		self.assertEqual(told(), [])
+		# Nothing in ERP says what the pay of a paid month covered: the days are not asked for a second time.
+		frappe.set_user("Administrator")
+		self.assertEqual(len(told()), 1)
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.PAID)
+		self.assertEqual(told(), [])
+
 	def test_the_stepper_is_read_by_the_hr_roles_and_started_by_the_hr_manager_only(self):
 		self._month()
 		self._as("payroll-run-steps-hr@example.test", "HR User")
@@ -1258,6 +1384,89 @@ class TestPayrollRun(IntegrationTestCase):
 		slips = frappe.get_all("Salary Slip", self._filters(), ["net_pay"])
 		self.assertEqual(got["totals"]["net"], sum(slip.net_pay for slip in slips))
 		self.assertEqual(got["totals"]["flags"][sheet.NO_BANK], 2)  # neither person has a bank record here
+
+	def _slip_before(self, person, net: float, docstatus: int = 1, month: str = "2026-12") -> None:
+		"""A slip of the month before with a made-up net pay, written straight to the table: only its net is read."""
+		frappe.get_doc(
+			{
+				"doctype": "Salary Slip",
+				"name": frappe.generate_hash(length=12),
+				"employee": person.employee,
+				"docstatus": docstatus,
+				"net_pay": net,
+				**rules.month_slips(COMPANY, month),
+			}
+		).db_insert()
+
+	def test_the_sheet_compares_the_net_pay_with_the_submitted_slips_of_the_month_before(self):
+		self._plan()
+		self._month()
+		self._go(rules.DRAFTED)
+		net = {p.employee: self._slip(p).net_pay for p in (self.official, self.part_time)}
+		self._slip_before(self.official, net[self.official.employee] - 400)
+		self._slip_before(self.official, 300)  # a second slip of the same person: added to the first
+		self._slip_before(self.official, 9000, docstatus=0)
+		self._slip_before(self.official, 9000, docstatus=2)
+		self._slip_before(self.official, 9000, month="2026-11")
+		self._slip_before(self.part_time, net[self.part_time.employee] * 2)
+		got = payrun.sheet_of(MONTH)
+		rows = {row["employee"]: row for row in got["rows"]}
+		steady, moved = rows[self.official.employee], rows[self.part_time.employee]
+		self.assertEqual((steady["previous_net"], steady["net_change"]), (steady["net"] - 100, 100))
+		self.assertNotIn(sheet.NET_CHANGED, steady["flags"])
+		self.assertEqual((moved["previous_net"], moved["net_change"]), (moved["net"] * 2, -moved["net"]))
+		self.assertIn(sheet.NET_CHANGED, moved["flags"])
+		self.assertEqual(got["totals"]["flags"][sheet.NET_CHANGED], 1)
+		self.assertEqual(got["missing"], [])
+
+	def test_the_sheet_lists_who_had_a_slip_the_month_before_and_has_none_now(self):
+		forgotten, leaver, left = (self._person(n, OFFICIAL, "progressive") for n in (3, 4, 5))
+		self._month()
+		self._go(rules.DRAFTED)
+		gone = [forgotten, leaver, left]
+		for slip in frappe.get_all(
+			"Salary Slip", self._filters(employee=["in", [p.employee for p in gone]]), pluck="name"
+		):
+			frappe.delete_doc("Salary Slip", slip, force=True)
+		for person in (self.official, *gone):
+			self._slip_before(person, 1000)
+		frappe.db.set_value("Employee", leaver.employee, "relieving_date", date(2027, 1, 15))
+		frappe.db.set_value("Employee", left.employee, "status", "Left")
+		self.assertEqual(
+			payrun.sheet_of(MONTH)["missing"], [{"id": forgotten.employee, "name": "Run Test 03"}]
+		)
+
+	def test_nothing_is_compared_without_submitted_slips_before_and_nobody_is_missing_before_the_slips(self):
+		self._month()
+		self._slip_before(self.official, 1000)
+		self.assertEqual(payrun.sheet_of(MONTH)["missing"], [])  # no slip of this month is made yet
+		frappe.db.delete("Salary Slip", {**rules.month_slips(COMPANY, "2026-12")})
+		self._slip_before(self.official, 1000, docstatus=0)
+		self._go(rules.DRAFTED)
+		got = payrun.sheet_of(MONTH)
+		self.assertEqual({(row["previous_net"], row["net_change"]) for row in got["rows"]}, {(None, None)})
+		self.assertEqual((got["totals"]["flags"][sheet.NET_CHANGED], got["missing"]), (0, []))
+
+	def test_the_figures_of_the_month_before_are_read_by_the_pay_roles_only(self):
+		self._month()
+		self._go(rules.DRAFTED)
+		self._slip_before(self.official, 97531)
+		denied = ("Employee", "System Manager", ledger_totals.LEDGER_ROLE, PAYER)
+		for number, role in enumerate(denied):
+			self._as(f"payroll-compare-denied-{number}@example.test", role)
+			with self.assertRaises(frappe.PermissionError):
+				payrun.sheet_of(MONTH)
+		for number, role in enumerate(("HR User", "VET HR Viewer", "VET Payroll Reader")):
+			self._as(f"payroll-compare-reader-{number}@example.test", role)
+			rows = {row["employee"]: row for row in payrun.sheet_of(MONTH)["rows"]}
+			self.assertEqual(rows[self.official.employee]["previous_net"], 97531)
+			# The stepper, which holds no amount, holds none of the month before either.
+			steps = frappe.as_json(payrun.month_steps(MONTH))
+			for word in ("97531", "previous_net", "net_change"):
+				self.assertNotIn(word, steps)
+		# Who audits the month before finds these reads too.
+		read = {"reference_document": MONTH, "method": ["like", "%2026-12%"]}
+		self.assertEqual(frappe.db.count("Access Log", read), 3)
 
 	def test_every_salary_component_falls_in_a_group_of_the_sheet(self):
 		for _name, abbr, kind, extra in SALARY_COMPONENTS:
