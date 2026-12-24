@@ -245,6 +245,15 @@ describe('the check-in card', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('reads the position again when the person comes back to the page', async () => {
+    at(1.01, 100)
+    card(home())
+    expect(await screen.findByText(/Ngoài phạm vi 200 m/)).toBeTruthy()
+    at(1.0003, 100)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+  })
+
   it('says why when the device cannot say where it is, and when punching is not open', async () => {
     card(home())
     expect(await screen.findByText(/không đọc được vị trí, nên không chấm công được/)).toBeTruthy()

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PortalCheckin } from '../types/hr'
-import { clockText, dayText, distanceMeters, parseStamp, punchBlock, type Place } from './checkin'
+import { clockText, dayText, distanceMeters, parseStamp, punchBlock, readPlace, type Place } from './checkin'
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
 const NOW = parseStamp('2027-01-04 09:30:00')
@@ -67,5 +67,65 @@ describe('why the punch button is disabled', () => {
 
   it('names the account first, so a person without one is never told to agree or move', () => {
     expect(block({ employee: false, checkin: checkin({ consent: false }), place: { state: 'denied' } })).toContain('chưa gắn với hồ sơ nhân viên')
+  })
+})
+
+describe('reading the position', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  type Ok = (found: { coords: { latitude: number; longitude: number; accuracy: number } }) => void
+  type Fail = (failure: { code: number; PERMISSION_DENIED: number }) => void
+  /** Starts a read; answers the callbacks of its quick and its precise measure, and what the read has resolved to so far. */
+  const start = () => {
+    const asked: Record<'quick' | 'precise', { ok: Ok; fail: Fail } | undefined> = { quick: undefined, precise: undefined }
+    const getCurrentPosition = (ok: Ok, fail: Fail, options: PositionOptions) => {
+      asked[options.enableHighAccuracy ? 'precise' : 'quick'] = { ok, fail }
+    }
+    vi.stubGlobal('navigator', { geolocation: { getCurrentPosition } })
+    let got: Place | undefined
+    void readPlace(FENCE).then((place) => (got = place))
+    const say = (which: 'quick' | 'precise', latitude: number, accuracy: number) => asked[which]?.ok({ coords: { latitude, longitude: 100, accuracy } })
+    const refuse = (which: 'quick' | 'precise', code: number) => asked[which]?.fail({ code, PERMISSION_DENIED: 1 })
+    const result = async () => {
+      await new Promise((done) => setTimeout(done))
+      return got
+    }
+    return { say, refuse, result }
+  }
+
+  it('takes a quick measure inside the radius without waiting for GPS', async () => {
+    const read = start()
+    read.say('quick', 1.0003, 40)
+    expect(await read.result()).toMatchObject({ state: 'ready', distance_m: 33 })
+  })
+
+  it.each([
+    ['too rough', 1.0003, 900],
+    ['outside', 1.01, 40],
+  ])('waits for GPS when the quick measure is %s', async (_why, latitude, accuracy) => {
+    const read = start()
+    read.say('quick', latitude, accuracy)
+    expect(await read.result()).toBeUndefined()
+    read.say('precise', 1.0004, 10)
+    expect(await read.result()).toMatchObject({ state: 'ready', lat: 1.0004 })
+  })
+
+  it('never lets a rough quick measure stand in for a GPS that failed', async () => {
+    const read = start()
+    read.say('quick', 1.0003, 900)
+    read.refuse('precise', 3)
+    expect(await read.result()).toEqual({ state: 'failed' })
+  })
+
+  it('says how far away the device is when only the quick measure knows', async () => {
+    const read = start()
+    read.refuse('precise', 3)
+    read.say('quick', 1.01, 40)
+    expect(await read.result()).toMatchObject({ state: 'ready', lat: 1.01 })
+  })
+
+  it('says at once that the browser blocks the position', async () => {
+    const read = start()
+    read.refuse('quick', 1)
+    expect(await read.result()).toEqual({ state: 'denied' })
   })
 })

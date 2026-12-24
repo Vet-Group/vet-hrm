@@ -733,6 +733,9 @@ redirects there (`website_redirects`): it reads the position before the consent 
   and keeps a stored row fixed. This app keeps per-punch consent and no punching for a colleague (`before_insert`),
   HR-only saves of a stored punch with no change of who, when or which way (`before_validate`), and deletion only
   through `checkin.void` with a reason (`on_trash`).
+- The check-in card reads the position in two ways at once: a quick one (Wi-Fi and cell towers) and GPS, which is slow
+  inside a building. The quick one is enough when it lies inside the radius with an error no larger than the radius;
+  otherwise GPS decides. The server checks the radius again on every punch.
 - From the office's own network a person's punch needs no position: a desk computer has no GPS, and its browser guesses a
   place kilometres away. The site lists the offices' public addresses in its site config, `vet_hrm_office_networks` (a
   JSON list of addresses or ranges no wider than /29, or /56 for IPv6; `bench --site <site> set-config -p

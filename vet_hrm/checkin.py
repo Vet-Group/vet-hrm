@@ -52,7 +52,7 @@ PUNCH_PAGE = "/workspace/hr/my/home"  # hooks.py repeats it as a literal; /hr/..
 NOTICE_VERSION = "2026-12-24"
 NOTICE = (
 	"Chấm công trên VET ERP cần vị trí để xác nhận bạn đang ở nơi làm việc. Điện thoại chỉ đọc vị trí khi bạn mở "
-	"trang chấm công, đọc lại vị trí hoặc chấm công, và chỉ gửi đi khi bạn chấm công. Về vị trí, VET ERP chỉ lưu "
+	"hoặc quay lại trang chấm công, đọc lại vị trí hoặc chấm công, và chỉ gửi đi khi bạn chấm công. Về vị trí, VET ERP chỉ lưu "
 	"khoảng cách và kết quả kiểm tra, không lưu tọa độ. Khi thiết bị đang dùng mạng của văn phòng, VET ERP đối "
 	"chiếu địa chỉ mạng (IP) của thiết bị với địa chỉ của văn phòng và không đọc vị trí: lần chấm được ghi là trong phạm "
 	"vi, khoảng cách 0 m, kèm dấu qua mạng văn phòng; bản ghi chấm công không lưu địa chỉ IP. Nếu bạn không dùng vị "

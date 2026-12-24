@@ -5,7 +5,7 @@ import { PORTAL_METHOD } from '../../lib/hr-api'
 import type { NoCreditWindow, PortalCheckin, PortalHome, PunchAnswer } from '../../types/hr'
 
 /** A position read this recently is the one a punch sends; an older one is read again first. */
-const FRESH_MS = 30_000
+const FRESH_MS = 120_000
 
 const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
   on_time: 'Đúng giờ',
@@ -55,8 +55,8 @@ function ServerClock({
 
 /**
  * The check-in card: the server's time, one button for the next punch, where the device is against the office, and why
- * the button is disabled whenever it is. The position is read once for the card and once more if it is stale when the
- * button is pressed; the time of the punch is the server's, and the server checks the office again.
+ * the button is disabled whenever it is. The position is read when the page opens or is shown again, and once more if it is
+ * stale when the button is pressed; the time of the punch is the server's, and the server checks the office again.
  */
 export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => void }) {
   const checkin = home.checkin
@@ -69,15 +69,25 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
   const ready = Boolean(checkin?.active && checkin.open && checkin.consent)
   const network = checkin?.office_network ?? false
-  const [lat, lng] = [fence?.lat, fence?.lng]
+  const [lat, lng, radius] = [fence?.lat, fence?.lng, fence?.radius_m]
 
   useEffect(() => {
     if (!ready || network) return
-    const id = ++reads.current
-    void readPlace(lat === undefined || lng === undefined ? undefined : { lat, lng }).then((found) => {
-      if (id === reads.current) setPlace(found)
-    })
-  }, [ready, network, lat, lng])
+    const quietRead = () => {
+      const id = ++reads.current
+      void readPlace(lat === undefined || lng === undefined || radius === undefined ? undefined : { lat, lng, radius_m: radius }).then((found) => {
+        // A failed read does not take away the position the card has.
+        if (id === reads.current) setPlace((had) => (found.state === 'ready' || had.state !== 'ready' ? found : had))
+      })
+    }
+    quietRead()
+    // Coming back to the page opens it again: the person may have arrived since.
+    const onShow = () => {
+      if (document.visibilityState === 'visible') quietRead()
+    }
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [ready, network, lat, lng, radius])
 
   const read = async () => {
     const id = ++reads.current

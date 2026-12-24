@@ -40,7 +40,7 @@ export const dayText = (moment: Date): string =>
 const NO_PLACE = {
   denied: 'Trình duyệt đang chặn vị trí. Cho phép vị trí cho trang này, rồi bấm Đọc lại vị trí.',
   unavailable: 'Thiết bị hoặc trình duyệt này không đọc được vị trí, nên không chấm công được.',
-  failed: 'Không đọc được vị trí. Bấm Đọc lại vị trí.',
+  failed: 'Không đọc được vị trí. Nếu đang ở văn phòng, hãy nối Wi-Fi của văn phòng rồi tải lại trang; hoặc ra chỗ thoáng và bấm Đọc lại vị trí.',
 } as const
 
 /**
@@ -81,18 +81,39 @@ export function punchBlock({
   return null
 }
 
-/** Reads the position once. Resolves with what the device said, or why it could not. */
-export function readPlace(fence: { lat: number; lng: number } | undefined): Promise<Place> {
+/** A position the device measured this recently is taken as it is, instead of a new measure. */
+const CACHED_MS = 30_000
+
+/**
+ * Reads the position once. Two measures start together: the quick one (Wi-Fi and cell towers, about a second) and the
+ * precise one (GPS, slow inside a building). The quick one is enough when it puts the device inside the radius with an
+ * error no larger than the radius; otherwise the precise one decides, and a quick one that sure is used when GPS fails.
+ */
+export function readPlace(fence: { lat: number; lng: number; radius_m: number } | undefined): Promise<Place> {
   const geolocation = typeof navigator === 'undefined' ? undefined : navigator.geolocation
   if (!geolocation) return Promise.resolve({ state: 'unavailable' })
+  const measure = (enableHighAccuracy: boolean, timeout: number) =>
+    new Promise<{ place: Place; sure: boolean }>((resolve) => {
+      geolocation.getCurrentPosition(
+        ({ coords }) => {
+          const here = { lat: coords.latitude, lng: coords.longitude }
+          const place: Place = { state: 'ready', ...here, distance_m: fence ? distanceMeters(here, fence) : 0, read_at: performance.now() }
+          resolve({ place, sure: fence !== undefined && coords.accuracy <= fence.radius_m })
+        },
+        (failure) => resolve({ place: { state: failure.code === failure.PERMISSION_DENIED ? 'denied' : 'failed' }, sure: false }),
+        { enableHighAccuracy, timeout, maximumAge: CACHED_MS },
+      )
+    })
+  const quick = measure(false, 10_000)
+  const precise = measure(true, 15_000)
   return new Promise((resolve) => {
-    geolocation.getCurrentPosition(
-      (found) => {
-        const here = { lat: found.coords.latitude, lng: found.coords.longitude }
-        resolve({ state: 'ready', ...here, distance_m: fence ? distanceMeters(here, fence) : 0, read_at: performance.now() })
-      },
-      (failure) => resolve({ state: failure.code === failure.PERMISSION_DENIED ? 'denied' : 'failed' }),
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
-    )
+    void quick.then(({ place, sure }) => {
+      if (place.state === 'denied' || (place.state === 'ready' && sure && fence && place.distance_m <= fence.radius_m)) resolve(place)
+    })
+    void precise.then(async (found) => {
+      if (found.place.state === 'ready') return resolve(found.place)
+      const other = await quick
+      resolve(other.sure ? other.place : found.place)
+    })
   })
 }
