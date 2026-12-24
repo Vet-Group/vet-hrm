@@ -62,6 +62,7 @@ export function punchBlock({
   busy: boolean
 }): string | null {
   if (!employee || !checkin) return 'Tài khoản của bạn chưa gắn với hồ sơ nhân viên đang làm. Báo HR để gắn tài khoản.'
+  if (checkin.past_last_day) return 'Đã qua ngày làm việc cuối, không chấm công được nữa.'
   if (!checkin.active) return 'Hồ sơ nhân viên của bạn không ở trạng thái đang làm, nên không chấm công được. Báo HR.'
   if (!checkin.open) return 'Chấm công chưa mở. Báo HR để mở chấm công.'
   if (!checkin.consent) return 'Bạn cần đồng ý thông báo về vị trí trước khi chấm công.'

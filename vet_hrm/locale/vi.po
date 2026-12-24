@@ -167,6 +167,10 @@ msgstr "Bảng lương chưa được xác minh"
 msgid "Proportional"
 msgstr "Theo tỷ lệ"
 
+#, python-brace-format
+msgid "The workdays of {0} cannot be locked: no Holiday List covers the month for {1}, so their holidays would not be paid. Make a Holiday List for these dates, assign it (Holiday List Assignment), then lock again."
+msgstr "Chưa khoá được công tháng {0}: không có lịch nghỉ lễ phủ hết tháng cho {1}, nên ngày lễ của họ sẽ không được tính công. Hãy tạo Lịch nghỉ lễ cho khoảng ngày này, gán lịch (Holiday List Assignment), rồi khoá lại."
+
 msgid "Recompute the month before locking it."
 msgstr "Hãy tính lại công của tháng trước khi khoá."
 

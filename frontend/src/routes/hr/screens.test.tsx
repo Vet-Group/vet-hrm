@@ -40,7 +40,7 @@ const summary: HrRequestSummary = {
   oldest_pending_days: 6,
 }
 const noAbsences: Absences = { today: [], upcoming: [] }
-const noUpcoming: Upcoming = { probation: [], contract: [], joiners: [] }
+const noUpcoming: Upcoming = { probation: [], contract: [], left_active: [], joiners: [], holiday_year: null }
 
 describe('the overview', () => {
   const data: HrOverviewData = {
@@ -135,26 +135,70 @@ describe('the overview, upcoming dates', () => {
     vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
   })
 
-  it('lists the dates with a link to the employee, dd/mm and the days left, and hides empty groups', () => {
+  it('lists the dates with a link to the employee, dd/mm/yyyy and the days left, and hides empty groups', () => {
     vi.mocked(api.useHrUpcoming).mockReturnValue(
       answer<Upcoming>({
         probation: [due('Nguyen Van A', '2026-12-19', 0), due('Tran Thi B', '2027-01-10', 22)],
         contract: [],
+        left_active: [],
         joiners: [due('Le Van C', '2026-12-01', -18), due('Pham Thi D', '2026-12-28', 9)],
+        holiday_year: null,
       }),
     )
     page(<HrOverview />)
     const panel = screen.getByRole('region', { name: 'Hạn sắp tới' })
     expect(within(panel).queryByRole('list', { name: 'Hết hợp đồng' })).toBeNull()
     expect(within(within(panel).getByRole('list', { name: 'Hết thử việc' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Nguyen Van A · Kho - VET19/12 · hôm nay',
-      'Tran Thi B · Kho - VET10/01 · còn 22 ngày',
+      'Nguyen Van A · Kho - VET19/12/2026 · hôm nay',
+      'Tran Thi B · Kho - VET10/01/2027 · còn 22 ngày',
     ])
     expect(within(within(panel).getByRole('list', { name: 'Người mới' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Le Van C · Kho - VET01/12',
-      'Pham Thi D · Kho - VET28/12 · sắp vào · còn 9 ngày',
+      'Le Van C · Kho - VET01/12/2026',
+      'Pham Thi D · Kho - VET28/12/2026 · sắp vào · còn 9 ngày',
     ])
     expect(within(panel).getByRole('link', { name: 'Nguyen Van A' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-Nguyen%20Van%20A')
+  })
+
+  it('says in words that a contract has ended or a last working day has passed', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(
+      answer<Upcoming>({
+        ...noUpcoming,
+        contract: [due('Nguyen Van A', '2026-12-09', -10), due('Tran Thi B', '2027-01-08', 20)],
+        left_active: [due('Le Van C', '2026-12-18', -1)],
+      }),
+    )
+    page(<HrOverview />)
+    const panel = within(screen.getByRole('region', { name: 'Hạn sắp tới' }))
+    const items = (name: string) => within(panel.getByRole('list', { name })).getAllByRole('listitem').map((item) => item.textContent)
+    expect(items('Hết hợp đồng')).toEqual(['Nguyen Van A · Kho - VET09/12/2026 · đã hết 10 ngày', 'Tran Thi B · Kho - VET08/01/2027 · còn 20 ngày'])
+    expect(items('Đã qua ngày nghỉ việc, hồ sơ vẫn đang làm')).toEqual(['Le Van C · Kho - VET18/12/2026 · quá 1 ngày'])
+  })
+
+  it('says that a fixed-term contract lacks its end date', () => {
+    const noEnd = { ...due('Nguyen Van A', '', 0), date: null, days: null }
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, contract: [noEnd] }))
+    page(<HrOverview />)
+    const list = within(screen.getByRole('region', { name: 'Hạn sắp tới' })).getByRole('list', { name: 'Hết hợp đồng' })
+    expect(within(list).getByRole('listitem').textContent).toBe('Nguyen Van A · Kho - VETthiếu ngày kết thúc')
+  })
+
+  it('says that the person may not see the contracts, and not that nothing is due', () => {
+    for (const others of [{}, { left_active: [due('Le Van C', '2026-12-18', -1)] }]) {
+      vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, ...others, contract: null }))
+      page(<HrOverview />)
+      const panel = within(screen.getByRole('region', { name: 'Hạn sắp tới' }))
+      expect(panel.getByText('Hết hợp đồng: bạn không có quyền xem hợp đồng.')).toBeTruthy()
+      expect(panel.queryByText('Không có hạn nào trong 45 ngày tới.')).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('names the year that has no holiday list yet and opens the assignments', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, holiday_year: 2027 }))
+    page(<HrOverview />)
+    const panel = within(screen.getByRole('region', { name: 'Hạn sắp tới' }))
+    expect(within(panel.getByRole('list', { name: 'Lịch nghỉ lễ' })).getByRole('link', { name: 'Chưa gán lịch nghỉ lễ năm 2027' }).getAttribute('href')).toBe('/desk/holiday-list-assignment')
+    expect(panel.queryByText('Không có hạn nào trong 45 ngày tới.')).toBeNull()
   })
 
   it('says so when no date is coming up', () => {

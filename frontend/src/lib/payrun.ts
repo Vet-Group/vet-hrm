@@ -60,6 +60,8 @@ export function newMonthOptions(today: string = todayInVietnam()): string[] {
 /** What a problem is, in words (a code the screen does not know is shown as it is). */
 export const PROBLEM_LABEL: Record<string, string> = {
   policy_unverified: 'Tháng chưa có chính sách đã duyệt',
+  holiday_list_missing: 'Chưa gán lịch nghỉ lễ cho tháng, ngày lễ sẽ không được tính công',
+  employee_holiday_list_missing: 'Lịch nghỉ lễ riêng của nhân viên không phủ hết tháng',
   workday_blocked: 'Bảng công bị chặn vì chấm công chưa xác minh',
   inputs_entered_outside_the_run: 'Đầu vào nhập ngoài kỳ lương, cần huỷ trước',
   maternity_without_leave: 'Hồ sơ ghi nghỉ thai sản nhưng chưa có đơn, công lễ đang tính 0',

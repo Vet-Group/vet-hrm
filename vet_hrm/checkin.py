@@ -346,6 +346,10 @@ def give_consent(version: str) -> dict:
 	return {"version": NOTICE_VERSION, "given": True}
 
 
+def refuse_past_last_day() -> None:
+	frappe.throw(_("Đã qua ngày làm việc cuối, không chấm công được nữa."), frappe.PermissionError)
+
+
 def on_office_network() -> bool:
 	"""Whether this request comes from an office network the site lists. The address is the one the site's proxy saw, so
 	a client cannot choose it. A desk computer has no GPS: its browser guesses a place kilometres away."""
@@ -362,8 +366,8 @@ def _refuse_position(doc):
 @save_guard
 def refuse_punch_for_others(doc, method=None):
 	"""Before the insert: a person punches only for their own employee (HR for anyone), and for their own only after
-	agreeing to the current location notice. Until the trusted ingress is in place only HR Manager inserts, never with a
-	position or a certificate."""
+	agreeing to the current location notice and up to their last working day. Until the trusted ingress is in place only HR
+	Manager inserts, never with a position or a certificate."""
 	if cint(doc.get(BY_NETWORK)):  # `portal.my_punch` alone sets it, once the punch is stored
 		frappe.throw(
 			_("Ghi trực tiếp không được xác nhận nguồn hay vị trí chấm công."), frappe.PermissionError
@@ -378,6 +382,11 @@ def refuse_punch_for_others(doc, method=None):
 			),
 			frappe.PermissionError,
 		)
+	last_day = frappe.db.get_value("Employee", doc.employee, "relieving_date") if own else None
+	if last_day and getdate(last_day) < getdate(
+		now_datetime()
+	):  # HR may set the date before anyone changes the status
+		refuse_past_last_day()
 	if ingress_problems() or not frappe.db.get_single_value("HR Settings", MOBILE):
 		_refuse_certification(doc)
 		_refuse_position(doc)

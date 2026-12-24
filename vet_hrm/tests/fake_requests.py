@@ -57,6 +57,43 @@ def ensure_company() -> None:
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- a test fixture shared by the classes
 
 
+def give_holiday_lists(year: int) -> str:
+	"""Assign a list of `year` to every company that has none from that year, and name it: the lock of a month refuses a
+	company without one, and other test classes leave people in theirs. Not committed: not for a class that commits."""
+	name = f"VET HRM Lock Test {year}"
+	if not frappe.db.exists("Holiday List", name):
+		frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": name,
+				"from_date": f"{year}-01-01",
+				"to_date": f"{year}-12-31",
+				"holidays": [{"holiday_date": f"{year}-01-01", "description": "Tết Dương lịch"}],
+			}
+		).insert(ignore_permissions=True)
+	has = frappe.get_all(
+		"Holiday List Assignment",
+		{"docstatus": 1, "from_date": ["between", [f"{year}-01-01", f"{year}-12-31"]]},
+		pluck="assigned_to",
+	)
+	for company in frappe.get_all("Company", {"name": ["not in", has or [""]]}, pluck="name"):
+		assign_holiday_list(company, name, f"{year}-01-01", "Company")
+	return name
+
+
+def assign_holiday_list(who: str, holiday_list: str, day: str, kind: str = "Employee") -> None:
+	frappe.get_doc(
+		{
+			"doctype": "Holiday List Assignment",
+			"applicable_for": kind,
+			"assigned_to": who,
+			"holiday_list": holiday_list,
+			"from_date": day,
+			"docstatus": 1,
+		}
+	).insert(ignore_permissions=True)
+
+
 def ensure_role(role: str) -> str:
 	if not frappe.db.exists("Role", role):
 		frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(

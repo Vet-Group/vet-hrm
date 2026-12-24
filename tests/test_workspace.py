@@ -4,6 +4,7 @@
 """
 
 import importlib
+import operator
 import sys
 import types
 from datetime import date, datetime, timedelta
@@ -32,6 +33,8 @@ class _Frappe(types.ModuleType):
 		self.gated = []
 		self.roles = ["HR User"]
 		self.utils = types.SimpleNamespace(now_datetime=lambda: NOW)
+		self.contracts = []
+		self.list_ends = {}  # company -> the last day of its Holiday List; one not named here has a list for ever
 
 	def whitelist(self, **kwargs):
 		def decorate(function):
@@ -56,6 +59,8 @@ class _Frappe(types.ModuleType):
 
 	def get_list(self, doctype, **kwargs):
 		self.calls.append((doctype, kwargs))
+		if doctype == "VET Employment Contract":
+			return [dict(row) for row in self.contracts]
 		return self.rows(kwargs) if callable(self.rows) else self.rows
 
 	def throw(self, message, exc=Exception):
@@ -68,6 +73,10 @@ def workspace(monkeypatch):
 	monkeypatch.setitem(sys.modules, "frappe", fake)
 	monkeypatch.delitem(sys.modules, "vet_hrm.workspace", raising=False)
 	module = importlib.import_module("vet_hrm.workspace")
+	workday = types.SimpleNamespace(
+		holiday_gaps=lambda people, start, end: [who for who in people if fake.list_ends.get(who, end) < end]
+	)
+	monkeypatch.setattr(importlib.import_module("vet_hrm.attendance"), "workday", workday, raising=False)
 	module.frappe = fake
 	yield module
 	sys.modules.pop("vet_hrm.workspace", None)
@@ -81,6 +90,7 @@ def _listed(module):
 		*module.EMPLOYEE_FIELDS,
 		*module.PROBATION_FIELDS,
 		*module.CONTRACT_FIELDS,
+		*module.LEFT_FIELDS,
 		*module.JOINER_FIELDS,
 	}
 
@@ -375,15 +385,24 @@ def _employee(name, **dates):
 	return {"name": name, "employee_name": name, "department": "Kho", "status": "Active", **dates}
 
 
+OPERATORS = {
+	"=": operator.eq,
+	">=": operator.ge,
+	"<=": operator.le,
+	"<": operator.lt,
+	"in": lambda have, value: have in value,
+}
+
+
 def _matches(row, filters):
 	for field, op, value in filters:
 		have = row.get(field)
 		if op == "is":
 			ok = not have if value == "not set" else bool(have)
 		elif have is None:
-			ok = False
+			ok = op in ("<", "<=")  # Frappe reads an empty date as the earliest one
 		else:
-			ok = {"=": have == value, ">=": have >= value, "<=": have <= value}[op]
+			ok = OPERATORS[op](have, value)
 		if not ok:
 			return False
 	return True
@@ -393,8 +412,10 @@ def _upcoming(workspace, employees):
 	"""The answer of `upcoming` over `employees`, with `get_list` applying the filters it was given."""
 	workspace.frappe.rows = lambda kwargs: [
 		{field: row.get(field) for field in kwargs["fields"]}
-		for row in sorted(employees, key=lambda r: r.get(kwargs["order_by"].split()[0]) or date.max)
-		if _matches(row, kwargs["filters"])
+		for row in sorted(
+			employees, key=lambda r: r.get(kwargs.get("order_by", "name").split()[0]) or date.max
+		)
+		if "group_by" not in kwargs and _matches(row, kwargs["filters"])
 	]
 	return workspace.upcoming()
 
@@ -423,18 +444,137 @@ def test_the_probation_window_is_today_to_thirty_days_and_skips_a_confirmed_prob
 	}
 
 
-def test_the_contract_window_is_today_to_forty_five_days(workspace):
+def _contract(employee, start, end, kind="Có thời hạn", document="Hợp đồng lao động"):
+	"""A contract from `start` to `end` days from today."""
+	today = NOW.date()
+	return {
+		"employee": employee,
+		"contract_type": kind,
+		"document_kind": document,
+		"start_date": today + timedelta(days=start),
+		"end_date": None if end is None else today + timedelta(days=end),
+	}
+
+
+def _contract_ends(workspace, *contracts, **values):
+	workspace.frappe.contracts = list(contracts)
+	people = sorted({row["employee"] for row in contracts})
+	answer = _upcoming(workspace, [_employee(name, **values) for name in people])
+	return [(row["name"], row["days"]) for row in answer["contract"]]
+
+
+def test_the_contract_window_is_thirty_days_back_to_forty_five_ahead_soonest_first(workspace):
+	ends = {"b": 45, "a": 0, "late": 46, "ended": -30, "long ended": -31}
+	contracts = [_contract(name, -400, end) for name, end in ends.items()]
+	assert _contract_ends(workspace, *contracts) == [("ended", -30), ("a", 0), ("b", 45)]
+	assert workspace.upcoming()["contract"][1] == {
+		"name": "a",
+		"employee_name": "a",
+		"department": "Kho",
+		"date": NOW.date(),
+		"days": 0,
+	}
+	assert _contract_ends(workspace, *contracts, status="Left") == []
+
+
+@pytest.mark.parametrize(
+	("newer", "shown"),
+	[
+		(("Có thời hạn", "Hợp đồng lao động", 300), False),
+		(("Không thời hạn", "", None), False),
+		(("Không thời hạn", "Hợp đồng lao động", 20), False),
+		(("Có thời hạn", "Quyết định", 300), False),
+		(("Có thời hạn", "Phụ lục hợp đồng", 300), True),
+		(("Thay đổi mức đóng BHXH", "", None), True),
+		(("Thay đổi chức vụ", "Quyết định", None), True),
+		((None, "Quyết định", None), True),
+		((None, None, None), False),
+	],
+)
+def test_a_newer_contract_replaces_the_one_that_ends_and_an_addendum_does_not(workspace, newer, shown):
+	kind, document, end = newer
+	contracts = [_contract("a", -10, end, kind, document), _contract("a", -400, 20)]
+	assert _contract_ends(workspace, *contracts) == ([("a", 20)] if shown else [])
+
+
+def test_a_contract_signed_ahead_is_the_successor_and_an_older_one_hides_nothing(workspace):
+	assert _contract_ends(workspace, _contract("a", -400, 20), _contract("a", 21, 386)) == []
+	assert _contract_ends(workspace, _contract("a", -800, 40), _contract("a", -400, 20)) == [("a", 20)]
+
+
+def test_a_fixed_term_contract_without_an_end_date_is_listed_after_the_dated_ones(workspace):
+	contracts = [
+		_contract("no end", -400, None),
+		_contract("dated", -400, 20),
+		_contract("open", -400, None, "Không thời hạn"),
+		_contract("renewed", -400, None),
+		_contract("renewed", -10, 300),
+	]
+	assert _contract_ends(workspace, *contracts) == [("dated", 20), ("no end", None)]
+	assert workspace.upcoming()["contract"][1]["date"] is None
+
+
+def test_who_may_not_read_contracts_gets_none_and_no_error(workspace):
+	workspace.frappe.contracts = [_contract("a", -400, 20)]
+	workspace.frappe.readable = False
+	workspace.frappe.rows = []
+	assert workspace.upcoming()["contract"] is None
+	assert "VET Employment Contract" not in {doctype for doctype, _ in workspace.frappe.calls}
+
+
+def test_the_contracts_shown_are_capped_after_the_replaced_ones_are_out(workspace):
+	many = [_contract(f"{n:03d}", -400, 20) for n in range(workspace.UPCOMING_LIMIT + 5)]
+	replaced = [
+		_contract(f"r{n:03d}", start, end) for n in range(150) for start, end in ((-400, 5), (6, 300))
+	]
+	assert _contract_ends(workspace, *replaced, *many) == [
+		(f"{n:03d}", 20) for n in range(workspace.UPCOMING_LIMIT)
+	]
+
+
+def test_who_is_past_the_last_working_day_and_still_active_is_listed(workspace):
 	today = NOW.date()
 	answer = _upcoming(
 		workspace,
 		[
-			_employee("b", contract_end_date=today + timedelta(days=45)),
-			_employee("a", contract_end_date=today),
-			_employee("late", contract_end_date=today + timedelta(days=46)),
-			_employee("past", contract_end_date=today - timedelta(days=1)),
+			_employee("yesterday", relieving_date=today - timedelta(days=1)),
+			_employee("today", relieving_date=today),
+			_employee("tomorrow", relieving_date=today + timedelta(days=1)),
+			_employee("long ago", relieving_date=today - timedelta(days=200)),
+			_employee("left", relieving_date=today - timedelta(days=1), status="Left"),
+			_employee("stays"),
 		],
 	)
-	assert [(row["name"], row["days"]) for row in answer["contract"]] == [("a", 0), ("b", 45)]
+	assert [(row["name"], row["days"]) for row in answer["left_active"]] == [
+		("long ago", -200),
+		("yesterday", -1),
+	]
+
+
+@pytest.mark.parametrize(
+	("today", "last_day", "year"),
+	[
+		(date(2026, 11, 30), date(2026, 12, 31), None),
+		(date(2026, 12, 1), date(2026, 12, 31), 2027),
+		(date(2026, 12, 1), date(2027, 12, 31), None),
+		(date(2027, 1, 2), date(2026, 12, 31), 2027),
+		(date(2027, 1, 2), date(2027, 12, 31), None),
+	],
+	ids=["November", "December", "December with a list", "still none in January", "January with a list"],
+)
+def test_from_december_the_next_year_without_a_holiday_list_is_named(workspace, today, last_day, year):
+	workspace.frappe.list_ends["VET"] = last_day
+	workspace.frappe.utils.now_datetime = lambda: datetime(today.year, today.month, today.day, 9)
+	workspace.frappe.rows = lambda kwargs: [{"company": "VET"}] if kwargs["fields"] == ["company"] else []
+	assert workspace.upcoming()["holiday_year"] == year
+
+
+def test_a_gap_in_the_last_days_of_this_year_does_not_hide_the_next_year(workspace):
+	workspace.frappe.list_ends["VET"] = date(2026, 12, 30)
+	workspace.frappe.rows = lambda kwargs: [{"company": "VET"}] if kwargs["fields"] == ["company"] else []
+	for month, year in ((12, 2027), (11, 2026)):
+		workspace.frappe.utils.now_datetime = lambda month=month: datetime(2026, month, 1, 9)
+		assert workspace.upcoming()["holiday_year"] == year
 
 
 def test_the_joiners_are_this_month_and_the_next_fourteen_days(workspace):
@@ -452,17 +592,25 @@ def test_the_joiners_are_this_month_and_the_next_fourteen_days(workspace):
 
 def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 	workspace.frappe.rows = []
-	assert workspace.upcoming() == {"probation": [], "contract": [], "joiners": []}
-	assert len(workspace.frappe.calls) == 3
-	for doctype, kwargs in workspace.frappe.calls:
-		assert doctype == "Employee"
+	assert workspace.upcoming() == {
+		"probation": [],
+		"contract": [],
+		"left_active": [],
+		"joiners": [],
+		"holiday_year": None,
+	}
+	employees = [kwargs for doctype, kwargs in workspace.frappe.calls if doctype == "Employee"]
+	for kwargs in employees:
 		assert ["status", "=", "Active"] in kwargs["filters"]
 		assert kwargs["limit_page_length"] == workspace.UPCOMING_LIMIT
-	assert [kwargs["fields"] for _, kwargs in workspace.frappe.calls] == [
+	assert [kwargs["fields"] for kwargs in employees] == [
 		list(workspace.PROBATION_FIELDS),
-		list(workspace.CONTRACT_FIELDS),
+		list(workspace.LEFT_FIELDS),
 		list(workspace.JOINER_FIELDS),
+		["company"],
 	]
+	(others,) = [call for call in workspace.frappe.calls if call[0] != "Employee"]
+	assert (others[0], others[1]["fields"]) == ("VET Employment Contract", list(workspace.CONTRACT_FIELDS))
 	assert not {"date_of_birth", "birthday"} & _listed(workspace)
 
 
