@@ -380,6 +380,7 @@ describe('the check-in card', () => {
 
   it.each([
     ['a refusal of the server, and loads the punches again', { kind: 'server', status: 417, title: 'Máy chủ từ chối', detail: 'Bạn vừa chấm công lúc 09:30:05.' }, 1],
+    ['a server that is restarting, and keeps the card', { kind: 'server', status: 502, title: 'Máy chủ báo lỗi', detail: null }, 0],
     ['a lost answer, and keeps the card', { kind: 'offline', status: 0, title: 'Mất kết nối', detail: null }, 0],
   ])('sends the person to the punches of today after %s', async (_name, failure, reloads) => {
     at(1.0003, 100)

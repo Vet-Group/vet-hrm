@@ -154,9 +154,10 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     } catch (failure) {
       const refused = failure as UiError
       setError({ ...refused, punch: true })
-      // The server answered: show the punches it has, and whether the device left the office network. Without an answer
-      // the reload would fail too and replace the card.
-      if (refused.kind !== 'offline' && refused.kind !== 'session') reload()
+      // The server refused: show the punches it has, and whether the device left the office network. When it is down or
+      // out of reach the reload would fail too and replace the card.
+      const down = refused.kind === 'offline' || refused.status >= 500
+      if (!down && refused.kind !== 'session') reload()
     }
   }
 
@@ -217,7 +218,7 @@ function PunchFailure({ error }: { error: UiError }) {
     <Notice tone="danger" title={error.title}>
       {error.detail}
       <span className="mt-1 block" data-http-status={error.status || undefined}>
-        Tải lại trang rồi xem mục Lượt chấm hôm nay. Chưa có lượt vừa bấm thì hãy bấm lại.
+        Xem mục Lượt chấm hôm nay, tải lại trang nếu cần. Chưa có lượt vừa bấm thì hãy bấm lại.
       </span>
     </Notice>
   )
