@@ -356,6 +356,28 @@ describe('the check-in card', () => {
     expect(asked).toHaveLength(3)
   })
 
+  it('takes the press made on the office network while an earlier press still reads the position', async () => {
+    const asked = device()
+    const clock = vi.spyOn(performance, 'now')
+    clock.mockReturnValue(0)
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 0, office_network: true })
+    const at = (network: boolean) => <MemoryRouter><CheckinCard home={home({ checkin: checkin({ office_network: network }) })} reload={() => {}} /></MemoryRouter>
+    const { rerender } = render(at(false))
+    await act(async () => asked[0]?.ok(1.0003))
+    const old = new MouseEvent('click', { bubbles: true })
+    Object.defineProperty(old, 'timeStamp', { value: 100_000 })
+    fireEvent(button(), old)
+    await waitFor(() => expect(asked).toHaveLength(2))
+    rerender(at(true))
+    await enabled()
+    fireEvent.click(button())
+    await waitFor(() => expect(run).toHaveBeenCalledWith({}))
+    await act(async () => asked[1]?.fail())
+    await act(async () => asked[2]?.fail())
+    expect(run).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Chưa chấm công')).toBeNull()
+  })
+
   it('punches without a position once the server sees the office network', async () => {
     device()
     run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 0, office_network: true })

@@ -128,12 +128,11 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     }
   }
 
-  /** A press that is still reading the position; the button may light up again meanwhile. */
-  const pressing = useRef(false)
+  /** The latest press wins: the button may light up again while an earlier press still reads the position. */
+  const presses = useRef(0)
   async function press(now: Date, at: number) {
     if (!checkin || punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy }) !== null) return
-    if (pressing.current) return
-    pressing.current = true
+    const id = ++presses.current
     setError(null)
     setAnswer(null)
     try {
@@ -142,6 +141,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
         let spot = place
         if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
           spot = await read()
+          if (id !== presses.current) return
         }
         if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) {
           setError(NOT_PUNCHED)
@@ -154,8 +154,6 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     } catch (failure) {
       setError(failure as UiError)
       if (network) reload() // the device may have left the office network
-    } finally {
-      pressing.current = false
     }
   }
 
