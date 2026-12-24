@@ -101,7 +101,7 @@ COMPONENTS = {
 	"Phu cap nha o": "Phụ cấp nhà ở",
 	"Phu cap khac": "Phụ cấp khác",
 	"Tang ca": "Tăng ca (miễn thuế)",
-	"Tang ca vuot gioi han": "Tăng ca (tính thuế)",
+	"Tang ca vuot gioi han": "Tăng ca (chịu thuế)",
 	"Tang ca thiet ke": "Tăng ca thiết kế",
 	"Cong tac chu nhat": "Công tác Chủ nhật",
 	"Luong theo cong LS cu": "Lương theo công (dòng lương cũ)",
