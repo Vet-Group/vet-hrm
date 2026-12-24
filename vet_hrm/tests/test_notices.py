@@ -100,6 +100,18 @@ class TestPunchReminders(NoticesCase):
 		notices.send_reminder("morning_in", "2027-01-07")  # the next day, nothing keeps them away
 		self.assertIn(REQUESTER, self.pushed_to())
 
+	def test_someone_whose_approved_leave_hr_has_not_posted_yet_is_not_reminded(self):
+		self.switch(notices.PUNCH)
+		leave, name = self.approved_leave(from_date=self.DAY, to_date=self.DAY)
+		# The portal files the draft as Open, and it stays so until HR posts it: only its request says it is approved.
+		frappe.db.set_value("Leave Application", leave.name, "status", "Open")
+		notices.send_reminder("morning_in", self.DAY)
+		self.assertTrue(self.pushed_to())  # the others are reminded
+		self.assertNotIn(REQUESTER, self.pushed_to())
+		self.act(HR, approval.cancel, REQUEST, name)
+		notices.send_reminder("morning_out", self.DAY)
+		self.assertIn(REQUESTER, self.pushed_to())
+
 	def test_no_reminder_with_the_switch_off_on_a_sunday_a_holiday_or_before_check_in_opens(self):
 		self.assertEqual(notices.send_reminder("morning_in", self.DAY), 0)
 		self.switch(notices.PUNCH)
