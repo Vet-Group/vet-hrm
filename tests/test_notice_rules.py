@@ -28,6 +28,7 @@ def test_every_reminder_is_scheduled_by_the_hooks_with_its_cron_line():
 	for slot, hour, minute, saturday in N.PUNCH_SLOTS:
 		assert cron[N.cron(hour, minute, saturday)] == [f"vet_hrm.notices.remind_{slot}"]
 	assert cron["35 9 25 3 *"] == ["vet_hrm.notices.remind_leave_payout"]
+	assert cron["* * * * *"] == ["vet_hrm.notices.remind_waiting"]
 
 
 @pytest.mark.parametrize("slot", [row[0] for row in N.PUNCH_SLOTS])

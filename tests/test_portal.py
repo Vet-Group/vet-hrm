@@ -52,6 +52,7 @@ class _Frappe(types.ModuleType):
 		self.marked = []
 		self.consent = "v1"
 		self.status = "Active"
+		self.relieving = None
 		self.opened = True
 		self.insert_error = None
 		self.saturdays = lambda start, end: [
@@ -93,7 +94,7 @@ class _Frappe(types.ModuleType):
 		if doctype == "VET Checkin Consent":
 			return self.consent
 		if doctype == "Employee":
-			return self.status
+			return (self.status, self.relieving) if isinstance(field, list) else self.status
 		if doctype == "Employee Checkin":
 			return _Row(time=NOW, log_type="IN", custom_vet_location_ok=1, custom_vet_distance_m=33)
 		return None
@@ -171,6 +172,7 @@ def portal(monkeypatch):
 	checkin.ingress_problems = lambda: []
 	checkin.BY_NETWORK = "custom_vet_office_network"
 	checkin.on_office_network = lambda: fake.at_office
+	checkin.refuse_past_last_day = lambda: fake.throw("past the last day", fake.PermissionError)
 	workday = types.ModuleType("vet_hrm.attendance.workday")
 	workday.DOCTYPE = "VET Monthly Workday"
 	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
@@ -445,6 +447,27 @@ def test_the_punch_is_refused_for_an_employee_who_is_not_active(portal):
 	assert fake.inserted == []
 
 
+@pytest.mark.parametrize(
+	("last_day", "allowed"),
+	[(date(2027, 1, 3), False), (date(2027, 1, 4), True), (date(2027, 1, 5), True)],
+	ids=["left yesterday", "last working day", "leaves tomorrow"],
+)
+def test_the_punch_ends_with_the_last_working_day_while_the_profile_is_still_active(
+	portal, monkeypatch, last_day, allowed
+):
+	module, fake = portal
+	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
+	fake.relieving = last_day
+	assert module.my_home()["checkin"]["active"] is allowed
+	if allowed:
+		module.my_punch(10.0, 100.0)
+	else:
+		with pytest.raises(fake.PermissionError, match="past the last day"):
+			module.my_punch(10.0, 100.0)
+	assert module.my_home()["checkin"]["past_last_day"] is not allowed
+	assert bool(fake.inserted) is allowed
+
+
 def test_the_punch_is_refused_while_punching_is_closed(portal, monkeypatch):
 	module, fake = portal
 	monkeypatch.setattr(sys.modules["vet_hrm.checkin"], "ingress_problems", lambda: ["no office"])
@@ -693,7 +716,8 @@ def test_the_card_says_when_the_employee_is_not_active(portal):
 	module, fake = portal
 	assert module.my_home()["checkin"]["active"] is True
 	fake.status = "Suspended"
-	assert module.my_home()["checkin"]["active"] is False
+	card = module.my_home()["checkin"]
+	assert (card["active"], card["past_last_day"]) == (False, False)
 
 
 def test_the_payslip_card_keeps_the_2026_history_until_the_erp_payroll_publishes_a_slip(portal):

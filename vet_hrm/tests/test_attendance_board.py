@@ -30,6 +30,7 @@ class TestAttendanceBoard(RequestsCase):
 		fake.make_user(MANAGER_USER, "HR Manager")
 		fake.make_user(HR_USER, "HR User")
 		cls.late, cls.missing, cls.clean = cls.requester, cls.other, cls.hr
+		fake.give_holiday_lists(2027)
 
 	def setUp(self):
 		super().setUp()

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import add_days, get_datetime, now_datetime, nowdate
 from hrms.hr.doctype.leave_application.leave_application import get_number_of_leave_days
 
 from vet_hrm import checkin, portal
@@ -162,6 +162,20 @@ class TestPortalPunch(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			portal.my_punch(*NEAR)
 		self.assertEqual(self.count(self.me), 0)
+
+	def test_an_active_profile_punches_up_to_its_last_working_day(self):
+		self.agree(self.staff)
+		for days, allowed in ((-1, False), (0, True), (1, True)):
+			frappe.db.set_value("Employee", self.me, "relieving_date", add_days(nowdate(), days))
+			self.assertEqual(portal.my_home()["checkin"]["active"], allowed, days)
+			frappe.db.delete("Employee Checkin", {"employee": self.me})  # the minute between two punches
+			if allowed:
+				portal.my_punch(*NEAR)
+			else:
+				with self.assertRaisesRegex(frappe.PermissionError, "ngày làm việc cuối"):
+					portal.my_punch(*NEAR)
+			self.assertEqual(self.count(self.me), int(allowed), days)
+		self.assertEqual(frappe.db.get_value("Employee", self.me, "status"), "Active")
 
 	def test_a_second_user_reads_only_their_own_home(self):
 		self.agree(self.staff)

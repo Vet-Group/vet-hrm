@@ -9,9 +9,9 @@ import frappe
 
 from vet_hrm import leave_payout, notices
 from vet_hrm import notice_rules as N
-from vet_hrm.requests import approval, rules
+from vet_hrm.requests import approval, my_work, rules
 from vet_hrm.tests.test_request_approvals import ApprovalCase
-from vet_hrm.tests.test_requests import HR, MANAGER, REQUEST, REQUESTER
+from vet_hrm.tests.test_requests import HR, HR_MANAGER, MANAGER, REQUEST, REQUESTER
 
 SETTINGS = "VET HR Settings"
 
@@ -38,7 +38,7 @@ class NoticesCase(ApprovalCase):
 class TestSwitches(NoticesCase):
 	def test_every_switch_is_off_by_default(self):
 		meta = frappe.get_meta(SETTINGS)
-		for name in (notices.PUNCH, notices.DECISION, notices.PAYOUT):
+		for name in (notices.PUNCH, notices.DECISION, notices.WAITING, notices.PAYOUT):
 			self.assertEqual(str(meta.get_field(name).default), "0", name)
 
 
@@ -64,6 +64,135 @@ class TestDecisionNotices(NoticesCase):
 		user, title, body, url = self.push.call_args.args
 		self.assertEqual((user, title, body), (REQUESTER, "Đơn của bạn bị từ chối", "Đi trễ"))
 		self.assertEqual(url, f"/workspace/hr/my/requests/{name}")
+
+
+class TestWaitingNotices(NoticesCase):
+	JOB = "vet_hrm.notices.send_waiting"
+
+	def setUp(self):
+		super().setUp()
+		for user in (MANAGER, HR):
+			self.window_ends(user)
+		frappe.cache.delete(frappe.cache.make_key(notices.WAITING_LATER))
+
+	def window_ends(self, user: str) -> None:
+		frappe.cache.delete(frappe.cache.make_key(notices.waiting_job(user)))
+
+	def sent(self, **values) -> str:
+		"""A request that waits on MANAGER."""
+		doc = self.request(**({"kind": "Đi trễ"} | values))
+		with mock.patch("frappe.enqueue"):
+			self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		return doc.name
+
+	def queued(self, action, *args, **kwargs) -> dict:
+		"""user -> request of the pushes `action` queued for the end of its transaction."""
+		with mock.patch("frappe.enqueue") as enqueue:
+			action(*args, **kwargs)
+		jobs = [call.kwargs for call in enqueue.call_args_list if call.args[:1] == (self.JOB,)]
+		self.assertTrue(all(job["enqueue_after_commit"] and job["queue"] == "notify" for job in jobs))
+		self.assertEqual(len({job["user"] for job in jobs}), len(jobs))
+		return {job["user"]: job["request"] for job in jobs}
+
+	def test_nothing_is_queued_while_the_switch_is_off(self):
+		doc = self.request()
+		self.assertEqual(self.queued(self.act, REQUESTER, approval.send, REQUEST, doc.name), {})
+		self.switch(notices.WAITING)
+		job = {"user": MANAGER, "request": doc.name}
+		self.switch(notices.WAITING, 0)
+		self.assertFalse(notices.send_waiting(**job))  # turned off after the job was queued
+		self.push.assert_not_called()
+
+	def test_each_new_decider_is_told_once_and_a_later_save_tells_nobody(self):
+		self.switch(notices.WAITING)
+		doc = self.request(
+			kind="Tăng ca", session=None, start_at="2027-01-04 18:00:00", end_at="2027-01-04 20:00:00"
+		)
+		sent = self.queued(self.act, REQUESTER, approval.send, REQUEST, doc.name)
+		self.assertEqual(sent, {MANAGER: doc.name})
+		doc.reload()
+		self.assertEqual(self.queued(my_work.sync, doc), {})
+		step = self.queued(self.act, MANAGER, approval.approve, REQUEST, doc.name)
+		self.assertEqual(step.get(HR), doc.name)
+		self.assertNotIn(MANAGER, step)
+		self.assertEqual(self.queued(self.act, HR, approval.approve, REQUEST, doc.name), {})
+
+	def test_the_person_whose_own_action_made_it_wait_is_not_told(self):
+		self.switch(notices.WAITING)
+		doc = self.request(as_user=HR, employee=self.manager)  # no approver above: HR decides
+		step = self.queued(self.act, HR, approval.send, REQUEST, doc.name)
+		self.assertNotIn(HR, step)
+		self.assertIn(HR_MANAGER, step)
+
+	def test_the_text_is_the_same_for_a_health_request_and_several_at_once_are_one_push(self):
+		self.switch(notices.WAITING)
+		health = self.sent(kind="Nghỉ khám sức khoẻ định kỳ", session=rules.FULL_DAY)
+		other = self.sent()
+		self.assertTrue(notices.send_waiting(MANAGER, health))
+		self.push.assert_called_once_with(
+			MANAGER,
+			"Có đơn chờ bạn duyệt",
+			"Mở để xem và quyết định.",
+			f"/workspace/hr/requests/{health}",
+		)
+		self.assertFalse(notices.send_waiting(MANAGER, other))
+		self.assertEqual(self.push.call_count, 1)
+		frappe.db.set_value("ToDo", {"reference_name": other}, "allocated_to", HR)
+		self.assertTrue(notices.send_waiting(HR, other))  # another person has their own
+		self.assertEqual(self.pushed_to(), {MANAGER, HR})
+
+	def test_a_queue_that_refuses_the_job_does_not_undo_the_request(self):
+		self.switch(notices.WAITING)
+		doc = self.request(kind="Đi trễ")
+		with (
+			mock.patch("frappe.enqueue", side_effect=frappe.QueueOverloaded),
+			mock.patch.object(notices, "log_error_without_locals") as log,
+		):
+			notices.waiting(MANAGER, doc.name)
+		log.assert_called_once()
+		self.assertNotIn(MANAGER, log.call_args.args[0])
+
+	def test_a_request_inside_the_window_is_one_push_once_it_is_over(self):
+		self.switch(notices.WAITING)
+		first, second, third = self.sent(), self.sent(), self.sent()
+		self.assertTrue(notices.send_waiting(MANAGER, first))
+		self.act(MANAGER, approval.approve, REQUEST, first)
+		self.assertFalse(notices.send_waiting(MANAGER, second))
+		self.assertFalse(notices.send_waiting(MANAGER, third))
+		self.assertEqual(notices.remind_waiting(), 0)  # five minutes are not over
+		self.assertEqual(self.push.call_count, 1)
+		self.window_ends(MANAGER)
+		self.assertEqual(notices.remind_waiting(), 1)
+		self.assertEqual(self.push.call_count, 2)
+		self.window_ends(MANAGER)
+		self.assertEqual(notices.remind_waiting(), 0)  # told once
+
+	def test_what_was_settled_inside_the_window_is_not_told_after_it(self):
+		self.switch(notices.WAITING)
+		first, second = self.sent(), self.sent()
+		notices.send_waiting(MANAGER, first)
+		notices.send_waiting(MANAGER, second)
+		for name in (first, second):
+			self.act(MANAGER, approval.approve, REQUEST, name)
+		self.window_ends(MANAGER)
+		self.assertEqual(notices.remind_waiting(), 0)
+		self.assertEqual(self.push.call_count, 1)
+
+	def test_a_settled_request_is_not_told_and_opens_no_window(self):
+		self.switch(notices.WAITING)
+		settled, waits = self.sent(), self.sent()
+		self.act(MANAGER, approval.approve, REQUEST, settled)
+		self.assertFalse(notices.send_waiting(MANAGER, settled))
+		self.push.assert_not_called()
+		self.assertTrue(notices.send_waiting(MANAGER, waits))
+
+	def test_a_push_that_failed_opens_no_window(self):
+		self.switch(notices.WAITING)
+		first, second = self.sent(), self.sent()
+		self.push.return_value = False
+		self.assertFalse(notices.send_waiting(MANAGER, first))
+		self.push.return_value = True
+		self.assertTrue(notices.send_waiting(MANAGER, second))
 
 
 class TestPunchReminders(NoticesCase):
@@ -99,6 +228,19 @@ class TestPunchReminders(NoticesCase):
 		self.assertNotIn(REQUESTER, self.pushed_to())
 		notices.send_reminder("morning_in", "2027-01-07")  # the next day, nothing keeps them away
 		self.assertIn(REQUESTER, self.pushed_to())
+
+	def test_someone_outside_their_employment_dates_is_not_reminded(self):
+		self.switch(notices.PUNCH)
+		for slot, values, reminded in (
+			("morning_in", {"relieving_date": "2027-01-04"}, False),
+			("morning_out", {"relieving_date": self.DAY}, True),
+			("afternoon_in", {"relieving_date": None, "date_of_joining": "2027-01-06"}, False),
+			("afternoon_out", {"date_of_joining": self.DAY}, True),
+		):
+			frappe.db.set_value("Employee", self.requester, values)
+			self.push.reset_mock()
+			notices.send_reminder(slot, self.DAY)
+			self.assertEqual(REQUESTER in self.pushed_to(), reminded, slot)
 
 	def test_someone_whose_approved_leave_hr_has_not_posted_yet_is_not_reminded(self):
 		self.switch(notices.PUNCH)

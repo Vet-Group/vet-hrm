@@ -145,7 +145,13 @@ class TestPayrollParallel(IntegrationTestCase):
 		frappe.db.set_global(access.MARKER, nowdate())
 		self.rng = random.Random(9)
 		self.entries, self.advances = {}, []
+		employees = workday._employees
 		stubs = (
+			# Not the people other test classes left in companies without a holiday list: a list for them would stay, as
+			# this class commits.
+			patch.object(
+				workday, "_employees", lambda *month: [e for e in employees(*month) if e.company == COMPANY]
+			),
 			patch.object(workday, "assert_trusted_ingress"),
 			patch.object(workday, "_month_requests", lambda employee, month: []),
 			patch.object(workday, "_holidays", lambda employee, start, end: []),

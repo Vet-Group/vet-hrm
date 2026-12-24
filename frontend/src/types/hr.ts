@@ -35,19 +35,23 @@ export interface UpcomingRow {
   name: string
   employee_name: string
   department: string | null
-  /** The date of the item (end of probation, end of contract, joining day). */
-  date: string
-  /** Days from today to `date`; negative for a joiner who started earlier this month. */
-  days: number
+  /** The date of the item (end of probation, end of contract, last working day, joining day); null: a fixed-term contract without its end date. */
+  date: string | null
+  /** Days from today to `date`; negative once it has passed. */
+  days: number | null
 }
 
 export interface Upcoming {
   /** Probation that ends in the next 30 days and is not confirmed yet. */
   probation: UpcomingRow[]
-  /** Contracts that end in the next 45 days. */
-  contract: UpcomingRow[]
+  /** The newest contract of a person, when it ends in the next 45 days, ended in the last 30 or lacks its end date; null: may not read contracts. */
+  contract: UpcomingRow[] | null
+  /** Past the last working day while the profile is still active. */
+  left_active: UpcomingRow[]
   /** Joined this month, or joining in the next 14 days. */
   joiners: UpcomingRow[]
+  /** The year a company still needs a holiday list for: from December the next one first, else this one; null when none does. */
+  holiday_year: number | null
 }
 
 export interface HrRequestSummary {
@@ -350,8 +354,10 @@ export interface NoCreditWindow {
 }
 
 export interface PortalCheckin {
-  /** false: the Employee is not Active (suspended, inactive), so the button stays disabled. */
+  /** false: the Employee is not Active (suspended, inactive) or past the last working day, so the button stays disabled. */
   active: boolean
+  /** The profile is still Active, but the last working day has passed. */
+  past_last_day: boolean
   open: boolean
   /** The way the next punch is recorded as, as the server's engine reads it at this moment. */
   way: 'IN' | 'OUT'

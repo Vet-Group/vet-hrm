@@ -115,7 +115,8 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - From 2027 a public holiday inside an approved mother's maternity leave earns no workday (social insurance pays the leave). While the profile
   says maternity leave and no leave is filed, no holiday is paid either, and the pay run lists the person before the workdays are locked.
 - Holiday List: Sundays as weekly offs (`weekly_off`), public holidays without it, and a Holiday List Assignment for the
-  company; the overtime multiplier depends on that flag.
+  company; the overtime multiplier depends on that flag. The workdays of a month are not locked while the list in force
+  for somebody, their own or their company's, does not cover the days they are employed in it.
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
@@ -688,7 +689,7 @@ Three notices replace Base workflows (30.A1-A4, 37.W2, 26.A1). They go out as We
 `vet_erp.contract.notices.push` to the people who subscribed in the Workspace; nothing goes to Lark. Each has a switch
 in **VET HR Settings**, **off by default on every site**, to turn on when the Base workflow it replaces is off (the
 runbook of the cutover lists them): `punch_reminders` (07:15 and 11:30 Monday to Saturday, 12:45 and 16:30 Monday to
-Friday; not on Sundays or company holidays, not before check-in opens on 2027-01-01, and not to someone on approved leave or a business trip for that part of the day), `decision_notices` (the person
+Friday; not on Sundays or company holidays, not after a person's last working day, not before check-in opens on 2027-01-01, and not to someone on approved leave or a business trip for that part of the day), `decision_notices` (the person
 who filed a request hears it was approved or rejected, kind of request only, never a reason or an amount) and
 `leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). The
 reminders are cron lines of `hooks.py` that queue one job on the `notify` queue (job id per day and slot, so a repeat
@@ -703,6 +704,12 @@ day, or at 12:00 anyway, with a note to HR Manager that the recompute was not do
 a reminder to those who have not confirmed and the count of them to the payer and HR Manager roles, and once, when the
 last slip of a month is confirmed, a note to the same roles. Each goes once a month, names the kind of thing and the
 month only (no workday total, no amount), and opens the portal page of the record.
+
+A fifth switch, `approver_notices`, tells a person that a request waits for their decision: one push when
+`requests.my_work.sync` opens a new ToDo for them, after commit, with the same neutral text for every request (no type,
+person, reason or amount) and the page the bell opens. A person gets at most one push in five minutes: what arrives in
+between is one more push once they are over (`notices.remind_waiting`, a cron line of every minute), if something still
+waits on them then. A request settled before its push is not told, nor is the person whose own action made it wait.
 
 ## Confirmation of the workdays and the payslip
 

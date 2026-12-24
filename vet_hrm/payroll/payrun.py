@@ -98,6 +98,15 @@ def _policy_problem(doc) -> list[dict]:
 	return []
 
 
+def _holiday_problems(doc) -> list[dict]:
+	"""What the lock of the workdays refuses the month for: each company without a Holiday List for it, and the employees
+	whose own list does not cover it."""
+	found = workday.holiday_problems(doc.month)
+	companies = [{"id": name, "name": name} for name in found.pop("holiday_list_missing", [])]
+	problems = [stepper.item("holiday_list_missing", companies)] if companies else []
+	return problems + _problems(found)
+
+
 def _leavers_with_leave(doc) -> list[dict]:
 	"""Who leaves in the month with annual leave not taken by the last day, and how many days: the employer pays them
 	(Labour Code 2019, article 113.3). Told to HR only, who read the leave balances, of the people the user may read, and
@@ -124,6 +133,7 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 	if status in (rules.DRAFT, rules.LOCKED, rules.INPUTS):
 		blockers += _policy_problem(doc)
 	if status == rules.DRAFT:
+		blockers += _holiday_problems(doc)
 		blocked = frappe.get_all(run.WORKDAY, {"month": doc.month, "blocked": 1}, pluck="employee")
 		blockers += _problems({"workday_blocked": blocked})
 		# Before the workdays are locked: their holidays are not paid until HR files the leave with its dates.
