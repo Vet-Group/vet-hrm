@@ -697,6 +697,8 @@ set) as its hrms carry-forward, which expires after 31 March, plus the seniority
 accrual is not part of it. A dry-run only reads; `apply=1, confirm="<site>"` on or after 1 January, with a dump at most
 48 hours old, sets the Leave Type's carry-forward expiry, creates the Leave Period per company when missing and the
 allocations. A rerun creates nothing and sets the carried days again where the Base balance changed (before 31 March).
+Someone relieved before 1 January gets nothing even with the status still Active (`relieved_before_year`); an
+allocation they already hold is not touched.
 With `"source": "erp"` the carried days are ERP's own closing balance of the year before (the hrms balance on 31/12, so
 the Leave Applications of the year count) and no dump is needed; the default `"source": "lark"` keeps the Base's.
 `bench --site <site> execute vet_hrm.leave_opening.compare --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` only reads
