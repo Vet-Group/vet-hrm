@@ -93,12 +93,13 @@ UNPAID_LEAVE = "Nghỉ việc riêng không hưởng lương"
 # paid on the payroll as the component `TCTK`. Not overtime by the hour: `is_overtime` stays 0.
 BUSINESS_TRIP = "Nghỉ đi công tác"
 DESIGN_OVERTIME = "Tăng ca thiết kế"
+EXPLANATION = "Giải trình công"
 
 REQUEST_TYPES = (
 	# Every overtime request: the leader first, then HR (owner, 2026-12-19).
 	_type("Tăng ca", GROUP_5, _QH, is_overtime=1),
 	_type(DESIGN_OVERTIME, GROUP_5, _QH),
-	_type("Giải trình công", GROUP_5, _QH, counts_as_workday=1, voids_punch=1),
+	_type(EXPLANATION, GROUP_5, _QH, counts_as_workday=1, voids_punch=1),
 	# A late arrival or an early leave that takes annual leave goes on to HR as well (Base 37.2, from 2026-10).
 	_type("Đi trễ", GROUP_5, QLTT, may_use_annual_leave=1, chain_with_annual_leave=_QH),
 	_type("Về sớm", GROUP_5, QLTT, may_use_annual_leave=1, chain_with_annual_leave=_QH),
@@ -150,7 +151,7 @@ MAX_LEAVE_DAYS = {HALF_DAY_LEAVE: 0.5, SHORT_LEAVE: 3}
 # A late arrival or an early leave names one day and one of these sessions (37 form of the Base).
 POINT_SESSIONS = (MORNING, AFTERNOON)
 # Requests that name one day: the late and early ones (one session) and the explanation of a day's punches.
-ONE_DAY_TYPES = frozenset({*LATE_EARLY_TYPES, "Giải trình công"})
+ONE_DAY_TYPES = frozenset({*LATE_EARLY_TYPES, EXPLANATION})
 # The longest span of a request filed now (carried Lark requests keep theirs).
 MAX_SPAN_DAYS = 366
 
@@ -269,6 +270,30 @@ def request_days(
 				credit = session_cong(session, cong_per_shift, day) if counts else 0.0
 			rows.append((day, round(credit, 3)))
 	return sorted(rows)
+
+
+def _day_row(day, session, label, counts, voids, annual, cong) -> dict:
+	return {
+		"date": day,
+		"session": session,
+		"type": label,
+		"counts_as_workday": int(bool(counts)),
+		"voids_punch": int(bool(voids)),
+		"uses_annual_leave": int(bool(annual)),
+		"cong": cong,
+	}
+
+
+def hr_request_day(day: date, session: str | None, label: str, voids_punch, annual, cong: float) -> dict:
+	"""One day of an approved request as attendance reads it, `cong` from `request_days`. As in the Base (35.W1.1) a
+	request voids the punches it covers only when it pays công of its own."""
+	return _day_row(day, session, label, cong > 0, voids_punch and cong > 0, annual, cong)
+
+
+def leave_day(day: date, session: str, label: str, paid: bool, annual: bool) -> dict:
+	"""One day of an approved leave as attendance reads it."""
+	cong = session_cong(session, None, day) if paid else 0.0
+	return _day_row(day, session, label, paid, paid and cong > 0, annual, cong)
 
 
 def overtime_minutes(start: datetime, end: datetime) -> tuple[int, int] | None:

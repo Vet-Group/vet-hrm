@@ -954,6 +954,16 @@ punches and four summary cards, each count the rows of the screen it opens), "C�
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
 filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).
 
+A month the ERP computes lists every past working day in "Công của tôi", also one without a punch or a request (no Sunday,
+no holiday, no day outside the employment dates, not today); a month before the cutover of 2027-01-01 stays as it is stored. A day that counts
+less than a full one is marked in words and the filter "Chưa đủ công (n)" (`short=1`) shows only those. A date opens the
+day (`day=YYYY-MM-DD` in the address, `my_day(date)`): its punches and what the engine made of each, why a session is short
+with the times of the rule in force, and its requests. Under a short session stand the requests that repair it.
+`attendance/explain.py` names the candidates of a reason, and `engine.compute`, run once more with the request approved,
+decides whether it is offered and what the day would count, so there is no second copy of a rule. A session with a waiting
+request, a type the person may not file and a locked month get no button. The button opens the form with
+`?type=&day=&session=&annual=1`; the form ignores a value it would not offer.
+
 The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an account without an active Employee, without
 the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR
 Settings), for a position that is not one, and twice within a minute, and Frappe's rate limiter holds it to five calls a

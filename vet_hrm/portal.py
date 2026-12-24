@@ -19,18 +19,20 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 
 from vet_hrm import checkin, confirm, leave_rules, self_2026, vet_contract
-from vet_hrm.attendance import engine, workday
+from vet_hrm.attendance import engine, explain, workday
 from vet_hrm.errors import safe_error
+from vet_hrm.lark_map import CUTOVER
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import refuse_annual_leave, work_saturdays
-from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_figures
+from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_days_if_filed, leave_figures
 
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
 ALLOCATION, LEDGER = "Leave Allocation", "Leave Ledger Entry"
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+DAY = re.compile(r"2[0-9]{3}-[0-9]{2}-[0-9]{2}")
 # A second punch within this time of the last one is a double tap, not a second punch.
 PUNCH_GAP_SECONDS = 60
 # One person taps a few times a minute at most (a retry, a second tab); the gap above refuses the rest by itself.
@@ -113,11 +115,7 @@ def _no_credit(moment, settings, punches: list = ()) -> dict | None:
 		punched, verdict = engine.check_of(get_datetime(row.time), bool(row.custom_vet_location_ok), settings)
 		if punched == session and verdict not in ("no_credit", "wrong_location"):
 			return None
-	return {"session": session, "last_in": _clock(last_in), "out_from": _clock(out_from)}
-
-
-def _clock(minutes: int) -> str:
-	return f"{minutes // 60:02d}:{minutes % 60:02d}"
+	return {"session": session, "last_in": explain.clock(last_in), "out_from": explain.clock(out_from)}
 
 
 def _refuse_account() -> None:
@@ -361,7 +359,178 @@ def _workday(employee: str, month: str) -> dict:
 			workday.DOCTYPE, {"employee": employee, "month": month}, ["lark", "lark_total"], as_dict=True
 		)
 		answer["lark_total"] = flt(values.lark_total) if values and values.lark else None
+	# A month before the cutover was worked by the rules of the Base: its rows stay as they are stored, and no day is judged.
+	if answer["found"] and month >= str(CUTOVER)[:7] and not answer["totals"]["blocked"]:
+		answer["days"] = _marked_days(employee, month, answer["days"])
 	return answer
+
+
+# Without a rule in force, or with a check-in HR still has to review, nothing can be said about a day.
+UNEXPLAINED = (ValueError, KeyError)
+
+
+def _inputs(employee: str, month: str) -> dict:
+	try:
+		return workday.month_inputs(employee, month, *workday.employment_dates(employee))
+	except workday.BlockedMonth as blocked:
+		raise ValueError("unverified check-ins") from blocked
+
+
+def _marked_days(employee: str, month: str, rows: list) -> list:
+	"""The day rows of a month ERP computes, with every past working day in it: one nobody punched has no stored row. On
+	each of them `short` says that it counts less than it can and `leave` that an approved absence without pay is on it;
+	`uncounted` is a day whose first punch or request came after the last run, so its 0 is not a result yet."""
+	try:
+		settings, inputs = workday.settings(), _inputs(employee, month)
+		today = getdate(nowdate())
+		past = [day for day in R.days(*R.month_bounds(month)) if day < today]
+		reach = explain.reach(inputs, settings, past)
+	except UNEXPLAINED:
+		return rows
+	known = {punch.time.date() for punch in inputs["punches"]} | {r.date for r in inputs["requests"]}
+	by_date = {row["date"]: row for row in rows}
+	for day, can in reach.items():
+		row = by_date.get(str(day))
+		if not row:
+			row = by_date[str(day)] = {
+				"date": str(day),
+				**dict.fromkeys(self_2026.DAY_FLOATS, 0.0),
+				**dict.fromkeys(self_2026.DAY_FLAGS, False),
+				"no_punch": day not in known,
+				"uncounted": day in known,
+			}
+		row["short"] = not row.get("uncounted") and row["day_final"] < can.total
+		row["leave"] = can.away
+	return [by_date[day] for day in sorted(by_date)]
+
+
+@frappe.whitelist(methods=["GET"])
+def my_day(date: str) -> dict:
+	"""One day ("YYYY-MM-DD") of the session user, explained from today's data: the punches with what the engine made of
+	each, the requests on the day, and, for a past day that counts less than it can, why each short session is short and
+	the requests that would raise it. `closed`: the month is locked, so nothing is offered. `explained` is false where the
+	engine has nothing to say (a day before the cutover, which is Lark's, no rule in force, a check-in HR has to review).
+	Writes nothing."""
+	employee = _own()
+	try:
+		day = datetime.strptime(date, "%Y-%m-%d").date() if DAY.fullmatch(date) else None
+	except ValueError:
+		day = None
+	if not day:
+		frappe.throw(_("The day is written YYYY-MM-DD."), frappe.ValidationError)
+	if not employee:
+		return {"employee": False, "date": date}
+	return _safe(_explained_day, employee, day)
+
+
+def _explained_day(employee: str, day) -> dict:
+	month = str(day)[:7]
+	kinds = {
+		kind.name: kind
+		for kind in frappe.get_all(
+			REQUEST_TYPE,
+			fields=[
+				"name",
+				"disabled",
+				"target_doctype",
+				"leave_type",
+				"counts_as_workday",
+				"voids_punch",
+				"cong_per_shift",
+				"may_use_annual_leave",
+			],
+		)
+	}
+	requests = _day_requests(employee, day)
+	answer = {
+		"employee": True,
+		"date": str(day),
+		"closed": workday.is_locked(month),
+		"explained": False,
+		"final": None,
+		"off": None,
+		"punches": [],
+		"sessions": [],
+		"requests": requests,
+	}
+	if day < CUTOVER:
+		return answer
+	waiting = [
+		(row["type"], row["session"])
+		for row in requests
+		if row["state"] != "approved" and _changes_a_day(kinds.get(row["type"]))
+	]
+
+	def leave_days(offer: dict) -> float | None:
+		if answer["closed"]:
+			return None
+		return leave_days_if_filed(kinds[offer["type"]], employee, day, offer["session"], offer["annual"])
+
+	try:
+		inputs = _inputs(employee, month)
+		past = day < getdate(nowdate())
+		answer |= explain.explain(inputs, workday.settings(), day, past, kinds, waiting, leave_days)
+	except UNEXPLAINED:
+		return answer
+	answer["explained"] = True
+	# An approved leave without a request of its own (posted straight to the ledger) is on the day all the same.
+	listed = {row["type"] for row in requests if row["state"] == "approved"}
+	answer["requests"] += [
+		{"name": None, "type": row.type, "session": row.session, "state": "approved"}
+		for row in inputs["requests"]
+		if row.date == day and row.type not in listed
+	]
+	return answer
+
+
+def _changes_a_day(kind) -> bool:
+	return bool(kind) and (
+		kind.target_doctype == R.LEAVE_APPLICATION
+		or bool(kind.counts_as_workday)
+		or kind.name in engine.LATE_EARLY_TYPES
+	)
+
+
+def _day_requests(employee: str, day) -> list[dict]:
+	"""The own requests that cover `day` and are not refused: "waiting" for a decision, "approved", or "posting", an
+	approved leave HR has not submitted yet, which counts nothing until then. A leave of several days is a half day on one
+	of them only, the one its Leave Application names; a leave HR cancelled is on no day."""
+	rows = frappe.get_all(
+		REQUEST,
+		filters={
+			"employee": employee,
+			"status": ["in", [R.PENDING, R.APPROVED]],
+			"start_at": ["<=", f"{day} 23:59:59"],
+			"end_at": [">=", f"{day} 00:00:00"],
+		},
+		fields=["name", "request_type", "session", "status", "leave_application"],
+		order_by="start_at asc, creation asc",
+	)
+	names = [row.leave_application for row in rows if row.leave_application]
+	leaves = {
+		leave.name: leave
+		for leave in (
+			frappe.get_all(
+				R.LEAVE_APPLICATION,
+				filters={"name": ["in", names], "employee": employee},
+				fields=["name", "docstatus", "half_day", "half_day_date"],
+			)
+			if names
+			else []
+		)
+	}
+	asked = []
+	for row in rows:
+		session, state = row.session, "waiting" if row.status == R.PENDING else "approved"
+		if leave := leaves.get(row.leave_application):
+			if leave.docstatus == 2:
+				continue
+			if state == "approved" and leave.docstatus == 0:
+				state = "posting"
+			if not (leave.half_day and getdate(leave.half_day_date) == day):
+				session = R.FULL_DAY
+		asked.append({"name": row.name, "type": row.request_type, "session": session, "state": state})
+	return asked
 
 
 # ---------------------------------------------------------------- annual leave

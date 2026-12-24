@@ -13,7 +13,7 @@ from hrms.hr.doctype.leave_application.leave_application import get_number_of_le
 from vet_hrm import checkin, portal
 from vet_hrm.attendance import engine, workday
 from vet_hrm.patches import checkin_setup
-from vet_hrm.requests import rules
+from vet_hrm.requests import rules, self_service
 from vet_hrm.tests.test_checkin import (
 	FAR,
 	NEAR,
@@ -23,7 +23,8 @@ from vet_hrm.tests.test_checkin import (
 	make_user,
 	open_ingress,
 )
-from vet_hrm.tests.test_requests import REQUESTER, RequestsCase
+from vet_hrm.tests.test_requests import OTHER, REQUESTER, RequestsCase
+from vet_hrm.tests.test_workday import ensure_checkin_fields, punch
 
 
 class TestPortalPunch(IntegrationTestCase):
@@ -238,3 +239,226 @@ class TestRequestPreview(RequestsCase):
 			"Employee", self.requester, {"relieving_date": None, "date_of_joining": "2027-01-05"}
 		)
 		self.assertEqual(preview(rules.SHORT_LEAVE), (2, taken, 1))
+
+
+class TestMyDay(RequestsCase):
+	"""One day explained to its owner, on stored punches, requests and rules. The clock is Tuesday 12 January 2027; the
+	holiday list of the company has 1 January."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		ensure_checkin_fields()
+		workday.install()
+
+	def setUp(self):
+		super().setUp()
+		# How a punch is admitted is tested in test_checkin.py: the inserts here run the hooks of the core apps alone.
+		hooks = dict(frappe.get_doc_hooks())
+		hooks["Employee Checkin"] = {
+			event: [h for h in handlers if h.startswith(("frappe.", "erpnext.", "hrms."))]
+			for event, handlers in hooks.get("Employee Checkin", {}).items()
+		}
+		for stub in (
+			patch.object(frappe.local, "doc_events_hooks", hooks, create=True),
+			patch.object(portal, "nowdate", lambda: "2027-01-12"),
+		):
+			stub.start()
+			self.addCleanup(stub.stop)
+
+	def day(self, day: str, user: str = REQUESTER) -> dict:
+		frappe.set_user(user)
+		try:
+			return portal.my_day(day)
+		finally:
+			frappe.set_user("Administrator")
+
+	def record(self, locked: int = 0, days: tuple = ()) -> None:
+		doc = frappe.get_doc(
+			{
+				"doctype": workday.DOCTYPE,
+				"employee": self.requester,
+				"month": "2027-01",
+				"day_total": sum(row["day_final"] for row in days),
+				"holiday_credit": 0,
+				"days": list(days),
+			}
+		)
+		doc.flags.workday_calculation = True
+		doc.insert(ignore_permissions=True)
+		doc.db_set("locked", locked, update_modified=False)
+
+	def test_a_late_morning_is_explained_with_the_request_that_repairs_it(self):
+		for clock in ("07:45:00", "11:35:00", "12:55:00", "16:35:00"):
+			punch(self.requester, f"2027-01-04 {clock}")
+		answer = self.day("2027-01-04")
+		self.assertEqual((answer["explained"], answer["closed"], answer["final"]), (True, False, 0.75))
+		self.assertEqual([p["verdict"] for p in answer["punches"]], ["late", "on_time", "on_time", "on_time"])
+		[session] = answer["sessions"]
+		self.assertEqual(session["reasons"], [{"code": "late", "at": "07:45", "limit": "07:31"}])
+		[offer] = session["offers"]
+		self.assertEqual(
+			offer,
+			{"type": "Đi trễ", "session": "Sáng", "annual": True, "day_final": 1.0, "leave_days": 0.25},
+		)
+
+	def test_an_offer_filed_and_approved_counts_what_it_said(self):
+		"""The hypothetical request and the stored one go through the same rules."""
+		[session] = self.day("2027-01-04")["sessions"]
+		offer = next(o for o in session["offers"] if o["type"] == rules.EXPLANATION)
+		doc = self.request(
+			session=offer["session"], start_at="2027-01-04 00:00:00", end_at="2027-01-04 00:00:00"
+		)
+		self.decide(doc, status=rules.PENDING, waiting_on=rules.QLTT)
+		self.decide(doc, status=rules.APPROVED, waiting_on=None)
+		answer = self.day("2027-01-04")
+		self.assertEqual((answer["final"], answer["sessions"]), (offer["day_final"], []))
+		self.assertEqual([r["state"] for r in answer["requests"]], ["approved"])
+
+	def file(self, offer: dict, start: str, end: str | None = None) -> str:
+		"""The request the form files when it is opened from `offer`."""
+		frappe.set_user(REQUESTER)
+		try:
+			return self_service.file_request(
+				offer["type"],
+				f"{start} 00:00:00",
+				f"{end or start} 23:59:59",
+				offer["session"],
+				int(offer["annual"]),
+				"made-up reason",
+			)["name"]
+		finally:
+			frappe.set_user("Administrator")
+
+	def offered(self, day: str) -> dict:
+		"""The offers of `day` by session, as (type, days of annual leave), each filed for real and taken back."""
+		sessions = self.day(day)["sessions"]
+		self.assertEqual(frappe.get_message_log(), [])  # a refusal is not a message for the person
+		for offer in (offer for session in sessions for offer in session["offers"]):
+			frappe.db.savepoint("offer")
+			self.assertTrue(self.file(offer, day), offer)
+			frappe.db.rollback(save_point="offer")
+		frappe.clear_messages()
+		return {s["session"]: [(o["type"], o["leave_days"]) for o in s["offers"]] for s in sessions}
+
+	def test_nothing_is_offered_to_a_person_who_is_suspended(self):
+		frappe.db.set_value("Employee", self.requester, "status", "Suspended")
+		[session] = self.day("2027-01-04")["sessions"]
+		self.assertEqual((session["session"], session["offers"]), ("Cả ngày", []))
+
+	def test_every_offer_that_is_shown_can_be_filed(self):
+		for clock in ("07:45:00", "11:10:00", "12:55:00"):  # late and early, then no check-out
+			punch(self.requester, f"2027-01-05 {clock}")
+		explain, whole, half = (rules.EXPLANATION, 0), (rules.SHORT_LEAVE, 1), (rules.HALF_DAY_LEAVE, 0.5)
+		self.assertEqual(self.offered("2027-01-04"), {"Cả ngày": [explain, whole]})
+		self.assertEqual(
+			self.offered("2027-01-05"), {"Sáng": [("Đi trễ", 0.25), ("Về sớm", 0.25)], "Chiều": [explain]}
+		)
+		self.assertEqual(self.offered("2027-01-09"), {"Sáng": [explain, half]})
+
+	def test_a_leave_next_to_other_leave_is_offered_as_the_type_that_covers_both(self):
+		"""Filing adds up leave that runs on: a second half day is more than the half-day type covers, a fourth day more
+		than the type of up to three."""
+		self.file({"type": rules.HALF_DAY_LEAVE, "session": "Sáng", "annual": True}, "2027-01-04")
+		self.assertEqual(
+			self.offered("2027-01-04"),
+			{"Sáng": [], "Chiều": [(rules.EXPLANATION, 0), (rules.SHORT_LEAVE, 0.5)]},
+		)
+		self.file(
+			{"type": rules.SHORT_LEAVE, "session": "Cả ngày", "annual": True}, "2027-01-06", "2027-01-08"
+		)
+		self.assertEqual(
+			self.offered("2027-01-09"), {"Sáng": [(rules.EXPLANATION, 0), (rules.OVER_3_DAYS, 0.5)]}
+		)
+
+	def test_a_waiting_leave_to_a_saturday_covers_its_other_days_whole(self):
+		"""Filing names the Saturday of a range as its half day: that is not the session of the days before."""
+		self.file(
+			{"type": rules.SHORT_LEAVE, "session": "Cả ngày", "annual": True}, "2027-01-07", "2027-01-09"
+		)
+		for day, session in (("2027-01-07", "Cả ngày"), ("2027-01-08", "Cả ngày"), ("2027-01-09", "Sáng")):
+			answer = self.day(day)
+			self.assertEqual([r["session"] for r in answer["requests"]], [session], day)
+			self.assertEqual([(s["session"], s["offers"]) for s in answer["sessions"]], [(session, [])], day)
+
+	def test_annual_leave_before_an_allocation_with_carried_days_is_not_offered(self):
+		"""hrms refuses it: the days were carried into the allocation already."""
+		frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"from_date": "2027-02-01",
+				"to_date": "2027-12-31",
+				"new_leaves_allocated": 12,
+				"carry_forward": 1,
+			}
+		).insert().submit()
+		self.assertEqual(self.offered("2027-01-04"), {"Cả ngày": [(rules.EXPLANATION, 0)]})
+		with self.assertRaises(frappe.ValidationError):
+			self.file({"type": rules.SHORT_LEAVE, "session": "Cả ngày", "annual": True}, "2027-01-04")
+
+	def test_a_day_is_the_session_users_own_and_nobody_elses(self):
+		punch(self.other, "2027-01-04 07:20:00")
+		self.assertEqual(self.day("2027-01-04")["punches"], [])
+		self.assertEqual(len(self.day("2027-01-04", OTHER)["punches"]), 1)
+		with self.assertRaises(TypeError):
+			portal.my_day("2027-01-04", employee=self.other)
+		with self.assertRaises(frappe.ValidationError):
+			self.day("2027-01-04' or 1=1")
+		self.assertEqual(self.day("2027-01-04", "Administrator"), {"employee": False, "date": "2027-01-04"})
+
+	def test_a_waiting_request_filed_by_the_person_replaces_the_offers(self):
+		frappe.set_user(REQUESTER)
+		filed = self_service.file_request(
+			rules.HALF_DAY_LEAVE, "2027-01-04 00:00:00", "2027-01-04 23:59:59", "Sáng", 1, "made-up reason"
+		)
+		answer = self.day("2027-01-04")
+		self.assertEqual(
+			answer["requests"],
+			[{"name": filed["name"], "type": rules.HALF_DAY_LEAVE, "session": "Sáng", "state": "waiting"}],
+		)
+		morning, afternoon = answer["sessions"]
+		self.assertEqual((morning["waiting"], morning["offers"]), ([rules.HALF_DAY_LEAVE], []))
+		self.assertTrue(afternoon["offers"])
+
+	def test_annual_leave_is_not_offered_to_someone_who_has_none(self):
+		frappe.db.set_value("Employee", self.requester, "custom_no_annual_leave", 1)
+		[session] = self.day("2027-01-04")["sessions"]
+		self.assertEqual([o["type"] for o in session["offers"]], [rules.EXPLANATION])
+		self.assertEqual(frappe.get_message_log(), [])
+
+	def test_a_locked_month_offers_nothing(self):
+		self.record(locked=1)
+		answer = self.day("2027-01-04")
+		self.assertTrue(answer["closed"])
+		[session] = answer["sessions"]
+		self.assertEqual((session["reasons"], session["offers"]), ([{"code": "no_punch"}], []))
+
+	def test_a_saturday_a_sunday_a_holiday_and_a_day_before_joining(self):
+		[session] = self.day("2027-01-09")["sessions"]
+		self.assertEqual((session["session"], session["full"]), ("Sáng", 0.5))
+		self.assertEqual({o["day_final"] for o in session["offers"]}, {0.5})
+		frappe.db.set_value("Employee", self.requester, "date_of_joining", "2027-01-05")
+		for day, off in (
+			("2027-01-10", "sunday"),
+			("2027-01-01", "not_employed"),
+			("2027-01-04", "not_employed"),
+		):
+			answer = self.day(day)
+			self.assertEqual((answer["off"], answer["sessions"]), (off, []), day)
+		self.assertEqual(self.day("2027-01-01", OTHER)["off"], "holiday")
+		self.assertEqual(self.day("2027-01-12")["sessions"], [])  # today is not over
+
+	def test_the_month_lists_every_past_working_day_once(self):
+		self.record(days=({"date": "2027-01-04", "day_final": 1, "morning": 0.5, "afternoon": 0.5},))
+		frappe.db.set_value("Employee", self.requester, "date_of_joining", "2027-01-02")
+		punch(self.requester, "2027-01-11 07:20:00")  # after the last run of the night
+		frappe.set_user(REQUESTER)
+		days = {row["date"][-2:]: row for row in portal.my_workday("2027-01")["days"]}
+		self.assertEqual(list(days), ["02", "04", "05", "06", "07", "08", "09", "11"])
+		self.assertEqual(
+			[day for day, row in days.items() if row["short"]], ["02", "05", "06", "07", "08", "09"]
+		)
+		self.assertTrue(days["05"]["no_punch"])
+		self.assertTrue(days["11"]["uncounted"])

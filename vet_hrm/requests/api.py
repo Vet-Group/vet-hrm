@@ -21,18 +21,6 @@ def _holidays(employee: str, start, end) -> set:
 	return {getdate(d) for d in dates}
 
 
-def _row(day, session, label, counts, voids, annual, cong) -> dict:
-	return {
-		"date": day,
-		"session": session,
-		"type": label,
-		"counts_as_workday": int(bool(counts)),
-		"voids_punch": int(bool(voids)),
-		"uses_annual_leave": int(bool(annual)),
-		"cong": cong,
-	}
-
-
 def month_requests(employee: str, month) -> list[dict]:
 	"""Approved request-days of the month, sorted by date: (date, session, type, counts_as_workday, voids_punch,
 	uses_annual_leave, cong), from VET HR Requests (overtime aside) and approved Leave Applications."""
@@ -93,7 +81,6 @@ def month_requests(employee: str, month) -> list[dict]:
 		kind = kinds.get(doc.request_type) or frappe._dict()
 		if kind.is_overtime or doc.request_type == R.DESIGN_OVERTIME:
 			continue
-		# As in the Base (35.W1.1) a request voids the punches it covers only when it pays công of its own.
 		for day, cong in R.request_days(
 			start,
 			end,
@@ -105,14 +92,8 @@ def month_requests(employee: str, month) -> list[dict]:
 			doc.override_cong,
 		):
 			rows.append(
-				_row(
-					day,
-					doc.session,
-					doc.request_type,
-					cong > 0,
-					kind.voids_punch and cong > 0,
-					doc.uses_annual_leave,
-					cong,
+				R.hr_request_day(
+					day, doc.session, doc.request_type, kind.voids_punch, doc.uses_annual_leave, cong
 				)
 			)
 	for leave in leaves:
@@ -123,11 +104,8 @@ def month_requests(employee: str, month) -> list[dict]:
 			if day.weekday() == R.SUNDAY or day in holidays:
 				continue
 			session = (leave.custom_session or R.MORNING) if day == half else R.FULL_DAY
-			cong = R.session_cong(session, None, day) if paid else 0.0
 			label = leave.custom_request_type or leave.leave_type
-			rows.append(
-				_row(day, session, label, paid, paid and cong > 0, leave.leave_type == "Phép năm", cong)
-			)
+			rows.append(R.leave_day(day, session, label, paid, leave.leave_type == R.ANNUAL_LEAVE))
 	return sorted(rows, key=lambda row: row["date"])
 
 

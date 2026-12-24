@@ -1,6 +1,7 @@
 import { formatDate, formatNumber, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
   Absences,
+  DayOffer,
   EmployeeList,
   HrOverviewData,
   HrRequestRow,
@@ -11,6 +12,7 @@ import type {
   MyLeave,
   MyPayslips,
   MyRequests,
+  MyDay,
   MyWorkdayMonth,
   MyWorkdays,
   PayrollMonths,
@@ -75,6 +77,7 @@ export const PORTAL_METHOD = {
   home: `${PORTAL}.my_home`,
   punch: `${PORTAL}.my_punch`,
   workday: `${PORTAL}.my_workday`,
+  day: `${PORTAL}.my_day`,
   leave: `${PORTAL}.my_leave`,
   preview: `${PORTAL}.my_request_preview`,
   consent: 'vet_hrm.checkin.give_consent',
@@ -111,6 +114,10 @@ export const HR_PATH = {
 
 /** The request form with a leave on annual leave chosen (`SHORT_LEAVE` of `vet_hrm/requests/rules.py`); the person may still change the type. */
 export const newLeavePath = `${HR_PATH.newRequest}?${new URLSearchParams({ type: 'Nghỉ phép (≤ 3 ngày)' })}`
+
+/** The request form opened on what a day needs: its type, day, session and whether it takes annual leave. */
+export const dayRequestPath = (day: string, { type, session, annual }: DayOffer): string =>
+  `${HR_PATH.newRequest}?${new URLSearchParams({ type, day, session, ...(annual ? { annual: '1' } : {}) })}`
 
 /** The page of one request: the requester's own, or the page its deciders and HR open. */
 export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
@@ -191,6 +198,8 @@ export const useMyHome = (): Query<PortalHome> => useQuery(PORTAL_METHOD.home, u
 
 export const useMyDays = (month: string | null): Query<MyWorkdayMonth> =>
   useQuery(PORTAL_METHOD.workday, month ? { month } : undefined, true, { keepPrevious: true })
+
+export const useMyDay = (date: string): Query<MyDay> => useQuery(PORTAL_METHOD.day, { date })
 
 export const useMyLeave = (year: string | null): Query<MyLeave> =>
   useQuery(PORTAL_METHOD.leave, year ? { year } : undefined, true, { keepPrevious: true })

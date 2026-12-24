@@ -1,4 +1,4 @@
-import type { PortalCheckin } from '../types/hr'
+import type { PortalCheckin, PunchAnswer } from '../types/hr'
 
 /** Where the device is, as the card knows it: being read, read (with the distance to the office), or why it is not. */
 export type Place =
@@ -112,3 +112,13 @@ export async function readPlace(fence: { lat: number; lng: number; radius_m: num
   const precise = await measure({ enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 })
   return precise.place.state !== 'ready' && quick.sure ? quick.place : precise.place
 }
+
+export const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
+  on_time: 'Đúng giờ',
+  late: 'Đi trễ',
+  early: 'Về sớm',
+  no_credit: 'Lần chấm này không tính công',
+  wrong_location: 'Sai vị trí',
+}
+
+export const LOG_LABEL = { IN: 'Vào', OUT: 'Ra' } as const

@@ -20,6 +20,7 @@ import {
 import { REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestPreview, useRequestTypes } from '../../lib/hr-api'
 import type { RequestType, RequestTypes } from '../../types/hr'
 import { useLeaveGuard } from './leave-guard'
+import { dayOf } from './period-filter'
 import { Panel } from './table'
 
 const SESSIONS = ['Cả ngày', 'Sáng', 'Chiều'] as const
@@ -111,14 +112,34 @@ function groups(data: RequestTypes): [string, RequestType[]][] {
   return [...found.entries()]
 }
 
+/** The sessions the form offers for a type that names one. Only a late arrival or an early leave (annual leave) and a half
+ *  day of leave are a morning or an afternoon; an explanation may take the day. */
+const sessionsOf = (kind: RequestType | null): readonly [string, ...string[]] =>
+  kind && (kind.at_one_time ? kind.may_use_annual_leave : kind.max_days === 0.5) ? HALF_DAY_SESSIONS : SESSIONS
+
+/** The form as the address asks for it (`?type=&day=&session=&annual=1`): a type the person may not file is left out, and
+ *  so is every value the form would not offer for it. */
+function askedFor(data: RequestTypes, params: URLSearchParams): Values {
+  const kind = data.types.find((row) => row.name === params.get('type'))
+  if (!kind) return EMPTY
+  const values = { ...EMPTY, choice: `${TYPE}${kind.name}` }
+  const leave = kind.target_doctype === 'Leave Application'
+  if (!leave && !kind.at_one_time) return values
+  const day = dayOf(params) ?? ''
+  const session = params.get('session') ?? ''
+  return {
+    ...values,
+    ...(leave ? { from: day } : { day }),
+    session: sessionsOf(kind).includes(session) ? session : '',
+    annual: params.get('annual') === '1' && kind.may_use_annual_leave === 1 ? true : null,
+  }
+}
+
 function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boolean }) {
   const navigate = useNavigate()
-  // A screen that opens the form for one type names it (`?type=`); a type the person may not file is left out.
   const [params] = useSearchParams()
-  const [values, setValues] = useState<Values>(() => {
-    const asked = data.types.find((row) => row.name === params.get('type'))
-    return asked ? { ...EMPTY, choice: `${TYPE}${asked.name}` } : EMPTY
-  })
+  const [opened] = useState<Values>(() => askedFor(data, params))
+  const [values, setValues] = useState<Values>(opened)
   const [error, setError] = useState<UiError | null>(null)
   const [tried, setTried] = useState(false)
   const fileRequest = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.file)
@@ -132,14 +153,15 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const oneDay = leave && values.from !== '' && (halfDay || values.to === '' || values.to === values.from)
   // A late arrival or an early leave names a day and a morning or an afternoon, like a half day of leave.
   const atOneTime = kind?.at_one_time === true
-  // Only a late arrival or an early leave (annual leave) is a morning or an afternoon; an explanation may take the day.
-  const oneTimeSessions = kind?.may_use_annual_leave ? HALF_DAY_SESSIONS : SESSIONS
+  const oneTimeSessions = sessionsOf(kind)
   const oneTimeSession = values.session || oneTimeSessions[0]
   const annual = values.annual ?? leave
   const usesAnnualLeave = annual && (kind?.may_use_annual_leave === 1)
   const busy = fileRequest.busy || fileAdvance.busy
   const hasItems = kind?.has_items === true
-  useLeaveGuard(Boolean(values.from || values.to || values.start || values.end || values.day || values.reason || values.amount) || values.items.some((row) => row.item !== ''))
+  // What the address filled in is not typed: leaving it behind loses nothing.
+  const typed = (['from', 'to', 'start', 'end', 'day', 'reason', 'amount'] as const).some((field) => values[field] !== '' && values[field] !== opened[field])
+  useLeaveGuard(typed || values.items.some((row) => row.item !== ''))
 
   /** Another type keeps what was typed: the date moves to the field the new type reads it from. */
   function choose(choice: string) {
@@ -334,7 +356,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         </Field>
       ) : null}
 
-      <PreviewLine params={preview} />
+      <PreviewLine params={preview} excused={atOneTime && usesAnnualLeave ? kind?.name : undefined} />
 
       {chain.length ? (
         <Panel label="Người duyệt">
@@ -411,8 +433,9 @@ function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; ro
   )
 }
 
-/** "Tính 1 công, trừ 1 ngày phép năm": what the server says the request would count if it were approved. */
-function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
+/** "Tính 1 công, trừ 1 ngày phép năm": what the server says the request would count if it were approved. A late arrival
+ *  or an early leave with annual leave (`excused`) adds no workday of its own: it repairs the session's, given its punches. */
+function PreviewLine({ params, excused }: { params: Record<string, unknown> | null; excused?: string }) {
   const query = useRequestPreview(params)
   const data = query.data
   if (!params || query.loading || !data?.employee || data.cong === undefined) return null
@@ -421,7 +444,9 @@ function PreviewLine({ params }: { params: Record<string, unknown> | null }) {
   const text =
     cong === 0 && leaveDays === 0
       ? 'Đơn này không cộng công và không trừ phép.'
-      : `Đơn này cộng ${formatNumber(cong)} công${leaveDays > 0 ? `, trừ ${formatNumber(leaveDays)} ngày ${(data.leave_type ?? 'phép năm').toLowerCase()}` : ''}.`
+      : cong === 0 && excused && !data.outside_days
+        ? `Đơn này trừ ${formatNumber(leaveDays)} ngày phép năm để bù phần công bị trừ vì ${excused.toLowerCase()}. Buổi đó vẫn cần lần chấm vào và chấm ra hợp lệ.`
+        : `Đơn này cộng ${formatNumber(cong)} công${leaveDays > 0 ? `, trừ ${formatNumber(leaveDays)} ngày ${(data.leave_type ?? 'phép năm').toLowerCase()}` : ''}.`
   const outside = data.outside_days ? ` ${formatNumber(data.outside_days)} ngày trước ngày vào làm hoặc sau ngày nghỉ việc không cộng công.` : ''
   return (
     <Box tone="info" role="status" aria-label="Xem trước">

@@ -9,6 +9,14 @@ export function periodOf(params: URLSearchParams): { year: string | null; month:
   return { year: month?.slice(0, 4) ?? year, month }
 }
 
+/** The day in the address (`?day=2027-01-05`), when there is such a day. */
+export function dayOf(params: URLSearchParams): string | null {
+  const day = params.get('day') ?? ''
+  const read = /^20\d{2}-\d{2}-\d{2}$/.test(day) ? new Date(`${day}T00:00:00Z`) : null
+  // An impossible day is either no date at all or another day (30 February reads as 2 March).
+  return read && !Number.isNaN(read.getTime()) && read.toISOString().startsWith(day) ? day : null
+}
+
 /** `params` with one period instead of the other: a month, a whole year, or neither. The other filters stay. */
 export function withPeriod(params: URLSearchParams, year: string, month: string): URLSearchParams {
   const next = new URLSearchParams(params)
