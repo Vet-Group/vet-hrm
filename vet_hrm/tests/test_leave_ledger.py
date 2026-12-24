@@ -405,3 +405,107 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.assertAlmostEqual(paid[self.employee], shown, places=3)
 		# Without the give-back the report would pay half a day less than the Base's count.
 		self.assertGreater(leave_ledger.window_giveback(self.employee, "2027-01-01"), 0)
+
+
+class TestLeaveLedgerTwoTransactions(IntegrationTestCase):
+	"""Two database connections on one employee. The fixtures are committed so both see them, and deleted after."""
+
+	allocate = TestLeaveLedger.allocate
+	request = TestLeaveLedger.request
+	decide = TestLeaveLedger.decide
+	late_rows = TestLeaveLedger.late_rows
+
+	def setUp(self):
+		super().setUp()
+		fake.ensure_company()
+		had_department = frappe.db.exists("Department", {"department_name": fake.DEPARTMENT_NAME})
+		self.made: list[str] = []
+		self.jobs: list[tuple[str, dict]] = []
+		enqueue = frappe.enqueue
+
+		def hold(method, *args, **kwargs):
+			if not str(method).startswith("vet_hrm.leave_ledger."):
+				return enqueue(method, *args, **kwargs)
+			self.jobs.append((method, kwargs))
+
+		patched = patch("frappe.enqueue", hold)
+		patched.start()
+		self.addCleanup(patched.stop)
+		self.addCleanup(self.delete_made, had_department)
+
+	def person(self, first_name: str) -> str:
+		self.made.append(fake.make_employee(first_name, date_of_joining="2020-01-01"))
+		return self.made[-1]
+
+	def run_jobs(self) -> None:
+		"""As a worker would: each held job, then its commit."""
+		queue_options = ("queue", "job_id", "deduplicate", "enqueue_after_commit")
+		jobs, self.jobs = self.jobs, []
+		for method, kwargs in jobs:
+			frappe.get_attr(method)(**{k: v for k, v in kwargs.items() if k not in queue_options})
+			frappe.db.commit()
+
+	def delete_made(self, had_department) -> None:
+		frappe.db.rollback()
+		for employee in self.made:
+			if requests := frappe.get_all("VET HR Request", {"employee": employee}, pluck="name"):
+				frappe.db.delete("Version", {"ref_doctype": "VET HR Request", "docname": ["in", requests]})
+			for doctype in ("VET HR Request", "Leave Ledger Entry", "Leave Allocation"):
+				frappe.db.delete(doctype, {"employee": employee})
+			frappe.delete_doc(
+				"Employee", employee, force=True, ignore_permissions=True, delete_permanently=True
+			)
+		if not had_department:
+			frappe.delete_doc(
+				"Department", fake.department(), force=True, ignore_permissions=True, delete_permanently=True
+			)
+		frappe.db.commit()
+
+	def test_two_approvals_at_once_take_the_only_quarter_day_once(self):
+		self.employee = self.person("Ledger Two Writers")
+		self.allocate(0.25)
+		first, second = (self.request(day, status=rules.PENDING) for day in ("2027-02-01", "2027-02-02"))
+		frappe.db.commit()
+		self.jobs.clear()
+		# As production runs: without the snapshot isolation of MariaDB 11.6+, no error stops the stale writer.
+		frappe.db.sql("set session innodb_snapshot_isolation = off")
+		self.addCleanup(frappe.db.sql, "set session innodb_snapshot_isolation = default")
+		self.assertEqual(
+			self.late_rows(), []
+		)  # this transaction has read, as a request has before the ledger
+
+		with self.primary_connection(), self.secondary_connection():
+			self.decide(first, rules.APPROVED)
+			frappe.db.commit()
+		self.decide(second, rules.APPROVED)
+		frappe.db.commit()
+		queued = [kwargs for _, kwargs in self.jobs]
+		self.run_jobs()
+
+		self.assertEqual(
+			[row.transaction_name for row in self.late_rows()],
+			[f"{leave_ledger.MARK}:{leave_ledger.LATE}:{first}"],
+		)
+		# A job queued before its commit could run before the other writer's rows are there.
+		self.assertTrue(all(kwargs["enqueue_after_commit"] for kwargs in queued))
+
+	def test_the_nightly_run_lets_go_of_one_employee_before_the_next(self):
+		first, second = sorted(self.person(name) for name in ("Ledger Night One", "Ledger Night Two"))
+		for employee in (first, second):
+			self.allocate(1, employee)
+		frappe.db.commit()
+		sync, locked_by_another = leave_ledger.sync, []
+
+		def probe(employee):
+			if employee == second:
+				with self.primary_connection(), self.secondary_connection():
+					row = frappe.db.get_value("Employee", first, "name", for_update=True, skip_locked=True)
+					locked_by_another.append(row is None)
+					frappe.db.rollback()
+			return sync(employee) if employee in (first, second) else []
+
+		leave_ledger.nightly()
+		with patch.object(leave_ledger, "sync", probe):
+			self.run_jobs()
+
+		self.assertEqual(locked_by_another, [False])
