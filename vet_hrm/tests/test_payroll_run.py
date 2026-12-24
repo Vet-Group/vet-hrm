@@ -802,7 +802,8 @@ class TestPayrollRun(IntegrationTestCase):
 		run.submit_slips(MONTH)
 		slip = self._slip(self.official)
 		slip.cancel()
-		copy = frappe.copy_doc(slip)
+		copy = frappe.copy_doc(slip, ignore_no_copy=False)  # as Desk's Duplicate
+		copy.docstatus = 0  # Desk does this; copy_doc keeps it inside a test
 		copy.insert(ignore_permissions=True)
 		self.assertFalse(copy.custom_vn_payroll_month)
 		for step in (run.submit_slips, run.mark_paid, misa_export.slips_of):
@@ -814,6 +815,7 @@ class TestPayrollRun(IntegrationTestCase):
 		copy.delete(ignore_permissions=True)
 
 		amended = frappe.copy_doc(slip)
+		amended.docstatus = 0
 		amended.amended_from = slip.name
 		amended.custom_vn_payroll_month = MONTH  # Desk's Amend keeps the fields a copy drops
 		amended.insert(ignore_permissions=True)

@@ -72,12 +72,6 @@ def slips_of(month: str) -> list[dict]:
 	company = frappe.db.get_value(DOCTYPE, month, "company")
 	of_month = rules.month_slips(company, month)
 	stray_slips.refuse(company, month)
-	if drafts := frappe.db.count(SLIP, {**of_month, "docstatus": 0}):
-		frappe.throw(
-			_("{0} slips of {1} are not submitted yet. Submit them, then export the file.").format(
-				drafts, month
-			)
-		)
 	filters = {**of_month, "docstatus": 1}
 	slips = frappe.get_list(
 		SLIP,
@@ -99,6 +93,12 @@ def slips_of(month: str) -> list[dict]:
 	# A user permission may hide some slips: never a sheet short of people.
 	if len(slips) != frappe.db.count(SLIP, filters):
 		frappe.throw(_("No permission to read every slip of {0}.").format(month), frappe.PermissionError)
+	if drafts := frappe.db.count(SLIP, {**of_month, "docstatus": 0}):
+		frappe.throw(
+			_("{0} slips of {1} are not submitted yet. Submit them, then export the file.").format(
+				drafts, month
+			)
+		)
 	if not slips:
 		return []
 	employees = {
