@@ -911,15 +911,21 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 - "Kỳ lương" (`month_steps`, GET, the pay roles): the eight steps of a month (the existing statuses of
   `VET Payroll Month`, `payroll/stepper.py`), what blocks the open step and what the last step only reported, each as a
   count with the employees it opens (no amount; blocked workdays link to the attendance board for who may open it, and
-  missing bank accounts to "Bảng lương"), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
+  missing bank accounts to "Bảng lương"), for HR Manager and HR User only who leaves in the month with annual leave not
+  taken and how many days (`leave_payout.left_on`, until the month is paid; it stops no step; until 31 March the days
+  hold the ones carried from the year before, which the report `VET Leave Payout` lists for the March payroll too: pay
+  them once), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
-  joiner, a leaver, a raise, a missing bank record or a missing MISA code. Only HR Manager, HR User, VET HR Viewer and VET Payroll Reader
+  joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved
+  from the submitted slips of the month before (that amount is beside the lines of the slip); a move of 10 % or more is
+  flagged unless one of the first three flags explains it. Who had a slip the month before, is still employed on the last day of this one and has no slip now
+  is listed by name (`missing`), once the month has slips. Only HR Manager, HR User, VET HR Viewer and VET Payroll Reader
   (`workspace.PAY_ROLES`; the ledger's own role reads totals only, through `ledger_totals`) may call it (`frappe.only_for` first, so any other role gets 403
-  before any pay is read); each read writes one Access Log row (`Payroll sheet read`); the rows hold the fields of
+  before any pay is read); each read writes one Access Log row (`Payroll sheet read`, naming the month before as well); the rows hold the fields of
   `payroll/sheet.py` only; the answer is `Cache-Control: private, no-store`.
 - "Thuế và bảo hiểm luật định" (`statutory_rules`, GET): the rows of `vn_pit.RULES`, `vn_payroll.RULES`, the overtime
   rules and the verified periods, each with its dates and the legal source recorded in code (`payroll/statutory.py`).

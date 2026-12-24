@@ -210,7 +210,10 @@ function Problem({ month, problem }: { month: string; problem: PayrunProblem }) 
       </summary>
       <ul className="m-0 mt-2 list-none p-0 text-[13px] text-fg-2">
         {problem.rows.map((row) => (
-          <li key={row.id}>{row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}</li>
+          <li key={row.id}>
+            {row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}
+            {row.days ? `: còn ${formatNumber(row.days)} ngày` : ''}
+          </li>
         ))}
       </ul>
     </details>
@@ -231,8 +234,8 @@ function Problems({ month, steps, warnings }: { month: string; steps: PayrunStep
         </section>
       ) : null}
       {warnings.length ? (
-        <section aria-label="Việc bước vừa chạy báo lại" className="flex flex-col gap-2">
-          <h2 className="m-0 text-[14px] font-semibold">Bước vừa chạy báo lại</h2>
+        <section aria-label="Việc cần xem lại" className="flex flex-col gap-2">
+          <h2 className="m-0 text-[14px] font-semibold">Cần xem lại, không chặn bước này</h2>
           {warnings.map((problem) => (
             <Problem key={problem.code} month={month} problem={problem} />
           ))}

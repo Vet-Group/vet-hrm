@@ -89,6 +89,54 @@ def test_flags_mark_a_joiner_a_leaver_a_raise_and_a_missing_bank_or_code():
 	assert sheet.flags(quiet, START, END, [(date(2026, 3, 1), 5)], True) == []
 
 
+def compared(previous, net, flags=()):
+	"""The row of a person whose slips add up to `net` now and to `previous` the month before."""
+	return sheet.row(slip(random.Random(1), net_pay=net), [], list(flags), previous, net)
+
+
+def test_the_change_of_the_net_pay_is_flagged_from_the_share_on_and_in_both_directions():
+	assert sheet.NET_CHANGE_PERCENT == 10
+	for net, flagged in ((1099, False), (1100, True), (901, False), (900, True), (1000, False)):
+		built = compared(1000, net)
+		assert (built["previous_net"], built["net_change"]) == (1000, net - 1000)
+		assert (sheet.NET_CHANGED in built["flags"]) == flagged, net
+	assert sheet.NET_CHANGED in compared(0, 500)["flags"]
+	assert compared(0, 0)["flags"] == []
+
+
+def test_a_change_a_joiner_a_leaver_or_a_raise_explains_is_not_flagged_but_still_shown():
+	for reason in (sheet.NEW_JOINER, sheet.LEAVER, sheet.RAISE):
+		built = compared(1000, 3000, [reason])
+		assert (built["flags"], built["net_change"]) == ([reason], 2000)
+	assert compared(1000, 3000, [sheet.NO_BANK])["flags"] == [sheet.NO_BANK, sheet.NET_CHANGED]
+
+
+def test_a_person_without_a_slip_the_month_before_is_not_compared():
+	built = compared(None, 1000)
+	assert (built["previous_net"], built["net_change"], built["flags"]) == (None, None, [])
+
+
+def test_the_slips_of_a_split_month_are_added_together():
+	slips = [
+		{"employee": "E1", "net_pay": 400},
+		{"employee": "E2", "net_pay": 700},
+		{"employee": "E1", "net_pay": 600},
+	]
+	assert sheet.net_by_person(slips) == {"E1": 1000, "E2": 700}
+	assert sheet.net_by_person([]) == {}
+
+
+def test_a_person_is_employed_the_whole_month_up_to_a_last_day_on_or_after_its_end():
+	for relieving, status, employed in (
+		(None, "Active", True),
+		(None, "Left", False),
+		(date(2027, 1, 30), "Active", False),
+		(END, "Left", True),
+		(date(2027, 2, 10), "Active", True),
+	):
+		assert sheet.employed_through({"relieving_date": relieving, "status": status}, END) == employed
+
+
 def test_a_row_that_starts_before_the_month_or_pays_less_is_no_raise():
 	assert not sheet.raised([(date(2026, 12, 20), 9), (date(2026, 1, 1), 5)], START, END)
 	assert not sheet.raised([(date(2027, 1, 15), 4), (date(2026, 1, 1), 5)], START, END)
