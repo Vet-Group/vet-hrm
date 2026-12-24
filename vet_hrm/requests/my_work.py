@@ -7,6 +7,7 @@ An advance gets one too; its deciders open it from the request page into the Des
 
 import frappe
 
+from vet_hrm import notices
 from vet_hrm.requests import approval
 from vet_hrm.requests import rules as R
 
@@ -19,7 +20,7 @@ def _waiting(doc) -> set[str]:
 
 def sync(doc) -> None:
 	"""Open a ToDo for each person `doc` now waits on and close the others, as documents (the request's `_assign`
-	follows)."""
+	follows). A new ToDo is also told on the phone, when HR turned that on."""
 	if doc.doctype not in (approval.REQUEST, approval.ADVANCE):
 		return
 	want = _waiting(doc)
@@ -53,3 +54,4 @@ def sync(doc) -> None:
 		todo.insert(ignore_permissions=True)
 		# Frappe lets a ToDo's owner change it: the person whose action opened it must not edit the next approver's work.
 		frappe.db.set_value("ToDo", todo.name, "owner", "Administrator", update_modified=False)
+		notices.waiting(user, doc.name)

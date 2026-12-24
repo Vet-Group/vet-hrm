@@ -695,6 +695,11 @@ a reminder to those who have not confirmed and the count of them to the payer an
 last slip of a month is confirmed, a note to the same roles. Each goes once a month, names the kind of thing and the
 month only (no workday total, no amount), and opens the portal page of the record.
 
+A fifth switch, `approver_notices`, tells a person that a request waits for their decision: one push when
+`requests.my_work.sync` opens a new ToDo for them, after commit, with the same neutral text for every request (no type,
+person, reason or amount) and the page the bell opens. Requests that arrive within five minutes are one push. The person
+whose own action made the request wait is not told.
+
 ## Confirmation of the workdays and the payslip
 
 From 2027-01 (the months before are the Base's) a person confirms their own workday month and payslip in the employee
