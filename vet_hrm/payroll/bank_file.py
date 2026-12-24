@@ -11,6 +11,8 @@ SHEET = "Chuyển lương"
 # A second sheet, after the transfer sheet, names the employees whose slip they have not confirmed (HR decides; it blocks
 # nothing, and the bank reads the first sheet).
 UNCONFIRMED_SHEET = "Chưa xác nhận"
+# The same for the employees whose pay HR withholds: they have no row in the transfer sheet.
+WITHHELD_SHEET = "Đang giữ lương"
 # The three parts of the bank record a transfer needs, in the sheet's order.
 BANK_PARTS = ("bank", "account", "holder")
 
@@ -43,9 +45,9 @@ def rows(slips: list[dict], banks: dict[str, dict]) -> tuple[list[dict], dict[st
 	return out, {reason: ids for reason, ids in problems.items() if ids}
 
 
-def workbook_bytes(sheet_rows: list[dict], unconfirmed: list[str] = ()) -> bytes:
-	"""An .xlsx with `COLUMNS` in row 1 and one row per entry, then the sheet of the `unconfirmed` employee ids when there
-	are any. Text stays text: an account number keeps its leading zeros and a holder starting with "=" is never a
+def workbook_bytes(sheet_rows: list[dict], unconfirmed: list[str] = (), withheld: list[str] = ()) -> bytes:
+	"""An .xlsx with `COLUMNS` in row 1 and one row per entry, then a sheet of the `unconfirmed` and one of the `withheld`
+	employee ids, each when there are any. Text stays text: an account number keeps its leading zeros and a holder starting with "=" is never a
 	formula."""
 	from openpyxl import Workbook  # frappe ships it; the pure tests skip what needs it
 	from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -65,10 +67,12 @@ def workbook_bytes(sheet_rows: list[dict], unconfirmed: list[str] = ()) -> bytes
 		for cell in cells:
 			if isinstance(cell.value, str):
 				cell.data_type = "s"
-	if unconfirmed:
-		extra = book.create_sheet(UNCONFIRMED_SHEET)
+	for title, employees in ((UNCONFIRMED_SHEET, unconfirmed), (WITHHELD_SHEET, withheld)):
+		if not employees:
+			continue
+		extra = book.create_sheet(title)
 		extra.append([COLUMNS[0]])
-		for employee in unconfirmed:
+		for employee in employees:
 			extra.append([employee])
 			extra.cell(row=extra.max_row, column=1).data_type = "s"
 	buffer = io.BytesIO()

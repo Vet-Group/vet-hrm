@@ -13,6 +13,7 @@ from unittest.mock import patch
 import frappe
 from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, add_months
 from hrms.payroll.doctype.payroll_entry.payroll_entry import submit_salary_slips_for_employees
 from openpyxl import load_workbook
 
@@ -800,6 +801,56 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertIn(last, str(caught.exception))
 		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
 
+	def test_a_slip_whose_amounts_changed_since_the_draft_stops_every_submit(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		last = max((self.official, self.part_time), key=lambda person: person.employee)
+		net_pay = self._slip(last).net_pay
+		frappe.get_doc(
+			{
+				"doctype": "Additional Salary",
+				"employee": last.employee,
+				"salary_component": TC,
+				"company": COMPANY,
+				"currency": "VND",
+				"payroll_date": END,
+				"amount": fake.amount(self.rng),
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertIn(last.employee, str(caught.exception))
+		self.assertIn("draft the slips again", str(caught.exception))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+		self.assertEqual(self._slip(last).net_pay, net_pay)
+
+	def test_an_input_cancelled_since_the_draft_stops_every_submit(self):
+		self._month()
+		self._go(rules.INPUTS)
+		extra = frappe.get_doc(
+			{
+				"doctype": "Additional Salary",
+				"employee": self.part_time.employee,
+				"salary_component": TC,
+				"company": COMPANY,
+				"currency": "VND",
+				"payroll_date": END,
+				"amount": fake.amount(self.rng),
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		for step in (run.draft_slips, run.publish, run.confirm):
+			step(MONTH)
+		slip = self._slip(self.part_time)
+		self.assertIn(extra.name, [row.additional_salary for row in [*slip.earnings, *slip.deductions]])
+		extra.cancel()
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertIn(self.part_time.employee, str(caught.exception))
+		self.assertIn("draft the slips again", str(caught.exception))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+
 	def test_a_negative_net_pay_stops_every_submit(self):
 		self._month()
 		self._go(rules.CONFIRMED)
@@ -1028,6 +1079,41 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(VetHrmError) as nothing:
 			run.download_bank_file(MONTH, allow_missing=1)
 		self.assertIn("nothing to transfer", str(nothing.exception))
+
+	def test_a_withheld_pay_is_listed_and_never_in_the_bank_file(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		# From the 10th: the cycle fits no calendar month, so hrms itself would hold nothing.
+		start = add_days(calendar.month_bounds(MONTH)[0], 9)
+		end = add_days(add_months(start, 1), -1)
+		frappe.get_doc(
+			{
+				"doctype": "Salary Withholding",
+				"employee": self.part_time.employee,
+				"company": COMPANY,
+				"posting_date": end,
+				"from_date": start,
+				"to_date": end,
+				"number_of_withholding_cycles": 1,
+				"cycles": [{"from_date": start, "to_date": end}],
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		transfer = self._download("Administrator")
+		self.assertEqual([row[0] for row in transfer[1:]], [self.official.employee])
+		sheets = load_workbook(io.BytesIO(frappe.local.response["filecontent"]))
+		self.assertEqual(
+			list(sheets[bank_file.WITHHELD_SHEET].iter_rows(min_row=2, values_only=True)),
+			[(self.part_time.employee,)],
+		)
+		rows, problems = run.bank_rows(frappe.get_doc(run.DOCTYPE, MONTH))
+		self.assertEqual([row[bank_file.COLUMNS[0]] for row in rows], [self.official.employee])
+		self.assertEqual(problems, {"withheld": [self.part_time.employee]})
+		run.mark_paid(MONTH)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"], {"withheld": [self.part_time.employee]})
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()

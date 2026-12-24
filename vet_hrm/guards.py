@@ -149,17 +149,27 @@ def _amounts(slip) -> tuple:
 	)
 
 
+def slip_changed(employee: str) -> VetHrmError:
+	"""What HR reads when a slip cannot be submitted as it was drafted."""
+	return VetHrmError(
+		_(
+			"The inputs or amounts of the slip of employee {0} changed since it was drafted, so it was not submitted. Go back to the inputs and draft the slips again."
+		).format(employee)
+	)
+
+
 @save_guard
 def refuse_confirmed_slip_change(doc, method=None):
 	"""Save guard of a Salary Slip: HR does not edit the figures of a draft slip the employee has confirmed (they would
-	stay "accepted"); going back to the inputs discards the drafts, which makes new, unconfirmed ones."""
+	stay "accepted"); going back to the inputs discards the drafts, which makes new, unconfirmed ones. The submit is held
+	to the same figures for every slip of a payroll month, confirmed or not: hrms computes the slip again there, and an
+	Additional Salary added since the draft would change what the employee was shown."""
 	before = doc.get_doc_before_save()
-	if (
-		before
-		and before.get("custom_vn_confirmed_on")
-		and not doc.docstatus
-		and _amounts(before) != _amounts(doc)
-	):
+	if not before or _amounts(before) == _amounts(doc):
+		return
+	if doc.docstatus and doc.get("custom_vn_payroll_month"):
+		raise slip_changed(doc.employee)
+	if before.get("custom_vn_confirmed_on"):
 		frappe.throw(_("The employee confirmed this slip: go back to the inputs to change it."))
 
 

@@ -26,6 +26,7 @@ from vet_hrm import vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error
+from vet_hrm.guards import slip_changed
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
 from vet_hrm.payroll import (
 	bank_file,
@@ -728,7 +729,7 @@ def draft_slips_job(month: str, lang: str | None = None) -> None:
 		_draft(doc)
 	except Exception as error:
 		frappe.db.rollback()
-		failure = error if isinstance(error, VetHrmError) else safe_error(error, DOCTYPE, month)
+		failure = safe_error(error, DOCTYPE, month)
 		frappe.db.set_value(
 			DOCTYPE, month, "report", json.dumps({"failed": str(failure)}, ensure_ascii=False)
 		)
@@ -869,13 +870,18 @@ def submit_slips(month: str) -> dict:
 			_submit_quietly(frappe.get_doc(SLIP, draft.name))
 		except Exception as error:
 			frappe.db.rollback(save_point="vet_hrm_submit_slips")
+			if isinstance(
+				error, frappe.CancelledLinkError
+			):  # an input cancelled since the draft: Frappe refuses it
+				error = slip_changed(draft.employee)
 			raise safe_error(error, SLIP, draft.employee) from None
 	return _slip_counts(doc)
 
 
 @frappe.whitelist(methods=["POST"])
 def mark_paid(month: str) -> dict:
-	"""HR has paid the bank file: every slip must be submitted."""
+	"""HR has paid the bank file: every slip must be submitted. The report keeps who had no transfer because HR withholds
+	the pay."""
 	doc = _open(month, rules.CONFIRMED)
 	stray_slips.refuse(doc.company, doc.month)
 	counts = _slip_counts(doc)
@@ -885,7 +891,8 @@ def mark_paid(month: str) -> dict:
 				"{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
 			).format(counts["draft"], _month_text(doc.name))
 		)
-	_move(doc, rules.PAID, {"slips": counts})
+	withheld = _withheld(doc)
+	_move(doc, rules.PAID, {"slips": counts, **({"problems": {"withheld": withheld}} if withheld else {})})
 	return counts
 
 
@@ -896,6 +903,29 @@ def close(month: str) -> None:
 
 
 # ---------------------------------------------------------------- payment file
+
+
+def _withheld(doc) -> list[str]:
+	"""The employees of the month's slips whose pay HR withholds. Asked of the Salary Withholding itself (a slip submitted
+	before it does not carry the status) and by overlap: a cycle that starts within a month fits no month exactly, and
+	hrms would then hold nothing."""
+	start, end = calendar.month_bounds(doc.month)
+	held = frappe.get_all(
+		"Salary Withholding",
+		[
+			["docstatus", "=", 1],
+			[
+				"employee",
+				"in",
+				frappe.get_all(SLIP, rules.month_slips(doc.company, doc.month), pluck="employee"),
+			],
+			["Salary Withholding Cycle", "from_date", "<=", end],
+			["Salary Withholding Cycle", "to_date", ">=", start],
+			["Salary Withholding Cycle", "is_salary_released", "=", 0],
+		],
+		pluck="employee",
+	)
+	return sorted(set(held))
 
 
 def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
@@ -917,6 +947,8 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 	# The payer gets the whole month's transfer by design, so the slips are read without the slip permission.
 	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 1}
 	slips = frappe.get_all(SLIP, where, ["employee", "net_pay"])
+	withheld = _withheld(doc)
+	slips = [slip for slip in slips if slip.employee not in withheld]
 	records = frappe.get_list(
 		BANK_DOCTYPE, {"employee": ["in", [s.employee for s in slips]]}, ["employee", *BANK_FIELDS.values()]
 	)
@@ -931,6 +963,8 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 		problems["no_bank"] = [e for e in problems.get("no_bank", []) if e not in duplicate]
 		problems = {reason: ids for reason, ids in problems.items() if ids}
 		problems["duplicate_bank"] = sorted(duplicate)
+	if withheld:
+		problems["withheld"] = withheld
 	return rows, problems
 
 
@@ -938,13 +972,15 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 def download_bank_file(month: str, allow_missing: int = 0) -> None:
 	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. Refused,
 	with the employee ids, while an employee has no complete bank record or nothing to transfer, unless `allow_missing` is
-	1 (those employees then have no row). GET because a plain link must download it: it writes one Access Log row."""
+	1 (those employees then have no row). An employee whose pay HR withholds has no row either and blocks nothing: a sheet
+	of its own names them. GET because a plain link must download it: it writes one Access Log row."""
 	frappe.only_for((HR_MANAGER, PAYER))
 	doc = frappe.get_doc(DOCTYPE, month)
 	_refuse_unverified(doc)
 	if doc.status not in (rules.CONFIRMED, rules.PAID):
 		frappe.throw(_("The bank file needs the month in {0} or {1}.").format(rules.CONFIRMED, rules.PAID))
 	rows, problems = bank_rows(doc)
+	withheld = problems.pop("withheld", [])
 	if problems and not int(allow_missing):
 		raise VetHrmError(
 			f"{DOCTYPE} {doc.name}: "
@@ -953,14 +989,15 @@ def download_bank_file(month: str, allow_missing: int = 0) -> None:
 	if not rows:
 		raise VetHrmError(f"{DOCTYPE} {doc.name} has nothing to transfer")
 	waiting = unconfirmed(doc)
-	content = bank_file.workbook_bytes(rows, waiting)
+	content = bank_file.workbook_bytes(rows, waiting, withheld)
 	make_access_log(
 		doctype=DOCTYPE,
 		document=doc.name,
 		file_type="xlsx",
 		method="Export bank file"
 		+ (", missing allowed" if problems else "")
-		+ (", with unconfirmed slips" if waiting else ""),
+		+ (", with unconfirmed slips" if waiting else "")
+		+ (", without withheld pay" if withheld else ""),
 	)
 	frappe.local.response.update(
 		type="download",
