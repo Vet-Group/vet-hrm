@@ -4,7 +4,7 @@ import { HR_PATH, monthInText, monthLabel, useMyDays, useMyWorkdays } from '../.
 import type { MyWorkdayMonth, WorkdayMonth } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
 import { DayRows } from './day-table'
-import { PeriodFilter, periodOf, withPeriod } from './period-filter'
+import { PeriodFilter, dayOf, periodOf, withPeriod } from './period-filter'
 import { Empty, Panel } from './table'
 
 const ASK_HR = 'Nếu bạn nghĩ dữ liệu bị thiếu, báo HR kèm tháng cần kiểm tra.'
@@ -12,8 +12,31 @@ const ASK_HR = 'Nếu bạn nghĩ dữ liệu bị thiếu, báo HR kèm tháng 
 /** "Công của tôi": the day rows and the total of one month, or the totals of every month of a year. */
 export function HrMyDays() {
   const [params, setParams] = useSearchParams()
-  const { year, month } = periodOf(params)
+  const period = periodOf(params)
+  const day = dayOf(params)
+  // A link to one day needs no month of its own.
+  const month = period.month ?? (period.year ? null : (day?.slice(0, 7) ?? null))
+  const year = month?.slice(0, 4) ?? period.year
   const query = useMyDays(month)
+  const set = (name: 'day' | 'short', value: string | null) =>
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous)
+        if (value) next.set(name, value)
+        else next.delete(name)
+        return next
+      },
+      { replace: true },
+    )
+  const setPeriod = (nextYear: string, nextMonth: string) =>
+    setParams(
+      (previous) => {
+        const next = withPeriod(previous, nextYear, nextMonth)
+        next.delete('day')
+        return next
+      },
+      { replace: true },
+    )
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader title="Công của tôi" />
@@ -25,9 +48,18 @@ export function HrMyDays() {
                 year={year ?? data.month.slice(0, 4)}
                 month={month ?? (year ? null : data.month)}
                 years={data.months.map((listed) => listed.slice(0, 4))}
-                onChange={(nextYear, nextMonth) => setParams((previous) => withPeriod(previous, nextYear, nextMonth), { replace: true })}
+                onChange={setPeriod}
               />
-              {year && !month ? <Year year={year} /> : <Month data={data} reload={query.reload} />}
+              {year && !month ? <Year year={year} /> : (
+                <Month
+                  data={data}
+                  reload={query.reload}
+                  day={day}
+                  onDay={(date) => set('day', date)}
+                  shortOnly={params.get('short') === '1'}
+                  onShortOnly={(only) => set('short', only ? '1' : null)}
+                />
+              )}
             </>
           ) : (
             <Panel label="Công của tôi">
@@ -87,7 +119,21 @@ function YearRow({ row }: { row: WorkdayMonth }) {
   )
 }
 
-function Month({ data, reload }: { data: MyWorkdayMonth; reload: () => void }) {
+function Month({
+  data,
+  reload,
+  day,
+  onDay,
+  shortOnly,
+  onShortOnly,
+}: {
+  data: MyWorkdayMonth
+  reload: () => void
+  day: string | null
+  onDay: (date: string | null) => void
+  shortOnly: boolean
+  onShortOnly: (only: boolean) => void
+}) {
   if (!data.found || !data.totals)
     return (
       <Panel label={monthLabel(data.month)}>
@@ -95,6 +141,8 @@ function Month({ data, reload }: { data: MyWorkdayMonth; reload: () => void }) {
       </Panel>
     )
   const totals = data.totals
+  const short = data.days.filter((row) => row.short)
+  const rows = shortOnly ? short : data.days
   return (
     <>
       <section aria-label={`Tổng ${monthInText(data.month)}`} className="flex flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3">
@@ -114,9 +162,21 @@ function Month({ data, reload }: { data: MyWorkdayMonth; reload: () => void }) {
           <p className="m-0 text-[13px] text-warn">{`Tháng này đang chờ vì còn ${totals.unverified_checkins} lần chấm công chưa xác thực. Báo HR để xác thực.`}</p>
         ) : null}
       </section>
+      {short.length || shortOnly ? (
+        <button
+          type="button"
+          aria-pressed={shortOnly}
+          onClick={() => onShortOnly(!shortOnly)}
+          className="inline-flex min-h-11 items-center self-start rounded-pill border border-line bg-surface px-4 text-[13px] text-fg aria-pressed:border-fg aria-pressed:font-medium"
+        >
+          {`Chưa đủ công (${formatNumber(short.length)})`}
+        </button>
+      ) : null}
       <Panel label={`Công từng ngày ${monthInText(data.month)}`}>
-        {data.days.length ? (
-          <DayRows days={data.days} label={`Công từng ngày ${monthInText(data.month)}`} />
+        {rows.length ? (
+          <DayRows days={rows} label={`Công từng ngày ${monthInText(data.month)}`} open={day} onOpen={onDay} />
+        ) : shortOnly ? (
+          <Empty>Không có ngày nào chưa đủ công.</Empty>
         ) : (
           <Empty>{`Tháng này chỉ có tổng công, không có chi tiết từng ngày. ${ASK_HR}`}</Empty>
         )}

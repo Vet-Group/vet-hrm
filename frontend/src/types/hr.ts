@@ -245,6 +245,14 @@ export interface WorkdayDay {
   wrong_location: boolean
   no_credit: boolean
   holiday: boolean
+  /** The rest is set on the working days of a month ERP computes. The day counts less than it can. */
+  short?: boolean
+  /** An approved absence without a workday is on the day. */
+  leave?: boolean
+  /** A working day with no punch and no request: ERP stores no row for it. */
+  no_punch?: boolean
+  /** Its first punch or request came after the last run, so the 0 is not a result yet. */
+  uncounted?: boolean
 }
 
 export interface WorkdayMonthDetail {
@@ -408,6 +416,51 @@ export interface MyWorkdayMonth extends WorkdayMonthDetail {
   months: string[]
   /** The Base's own total of a month of 2026 beside ERP's; null where there is none. */
   lark_total: number | null
+}
+
+/** Why a session is short; `at` and `limit` are times of the day, as the rule in force that day has them. */
+export interface DayReason {
+  code: 'no_punch' | 'wrong_location' | 'not_counted' | 'window' | 'late' | 'early' | 'no_in' | 'no_out' | 'without_leave'
+  at?: string
+  limit?: string
+  out_from?: string
+  type?: string
+}
+
+/** A request that would raise the day, with what the day would count once it is approved. */
+export interface DayOffer {
+  type: string
+  session: string
+  annual: boolean
+  leave_days: number
+  day_final: number
+}
+
+export interface DaySession {
+  session: string
+  cong: number
+  full: number
+  reasons: DayReason[]
+  /** The types of the requests on their way that cover the session: nothing is offered beside them. */
+  waiting: string[]
+  offers: DayOffer[]
+}
+
+export type DayVerdict = NonNullable<PunchAnswer['verdict']> | 'extra' | 'not_counted' | 'no_effect'
+
+/** One own day, explained from today's data (`portal.my_day`). */
+export interface MyDay {
+  employee: boolean
+  date: string
+  /** The month is locked: nothing can be filed for it any more. */
+  closed: boolean
+  /** false: the engine has nothing to say of the day. */
+  explained: boolean
+  final: number | null
+  off: 'sunday' | 'holiday' | 'not_employed' | null
+  punches: { time: string; way: 'IN' | 'OUT'; verdict: DayVerdict }[]
+  sessions: DaySession[]
+  requests: { name: string | null; type: string; session: string | null; state: 'waiting' | 'posting' | 'approved' }[]
 }
 
 export interface MyLeaveBalance {

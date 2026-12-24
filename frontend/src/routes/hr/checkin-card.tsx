@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, ErrorNotice, Notice, useMutation, type UiError } from '@vet/ui'
-import { clockText, dayText, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
+import { LOG_LABEL, VERDICT_LABEL, clockText, dayText, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
 import type { NoCreditWindow, PortalCheckin, PortalHome, PunchAnswer } from '../../types/hr'
 
@@ -9,16 +9,6 @@ const FRESH_MS = 90_000
 
 /** The press read the position again and could not use it. */
 const NOT_PUNCHED = 'Vị trí vừa đọc lại chưa dùng được. Khi nút chấm công sáng lên, hãy bấm lại.'
-
-const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
-  on_time: 'Đúng giờ',
-  late: 'Đi trễ',
-  early: 'Về sớm',
-  no_credit: 'Lần chấm này không tính công',
-  wrong_location: 'Sai vị trí',
-}
-
-const LOG_LABEL = { IN: 'Vào', OUT: 'Ra' } as const
 
 /**
  * The server's clock, ticking from the stamp of the answer; it is remounted on every new answer, so it never drifts.
