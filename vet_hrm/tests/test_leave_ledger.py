@@ -467,7 +467,7 @@ class TestLeaveLedgerTwoTransactions(IntegrationTestCase):
 		first, second = (self.request(day, status=rules.PENDING) for day in ("2027-02-01", "2027-02-02"))
 		frappe.db.commit()
 		self.jobs.clear()
-		# As production runs: without the snapshot isolation of MariaDB 11.6+, no error stops the stale writer.
+		# The stale writer must be corrected also where MariaDB 11.6+ snapshot isolation is off.
 		frappe.db.sql("set session innodb_snapshot_isolation = off")
 		self.addCleanup(frappe.db.sql, "set session innodb_snapshot_isolation = default")
 		self.assertEqual(
