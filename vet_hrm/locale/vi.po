@@ -468,6 +468,9 @@ msgstr "Lương tháng {0} còn phiếu lương nháp. Chốt hoặc xoá các p
 msgid "Payroll of {0} has no submitted salary slip."
 msgstr "Lương tháng {0} chưa có phiếu lương đã chốt."
 
+msgid "Payroll of {0} has a cancelled salary slip without a replacement. Ask HR to amend or delete it, then try again."
+msgstr "Lương tháng {0} có phiếu lương đã huỷ mà chưa có phiếu thay thế. Nhờ nhân sự lập lại hoặc xoá phiếu đó rồi thử lại."
+
 msgid "Payroll of {0} is not confirmed, paid or closed. Ask HR to finish its payroll steps."
 msgstr "Lương tháng {0} chưa được xác nhận, đánh dấu đã trả hay đóng. Nhờ nhân sự làm xong các bước lập lương."
 

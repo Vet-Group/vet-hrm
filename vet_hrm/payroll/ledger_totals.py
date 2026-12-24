@@ -110,12 +110,14 @@ def _slip_month(month: str) -> list[tuple[str, str, dict[str, int]]]:
 	slips = (
 		frappe.get_all(
 			"Salary Slip",
-			{**payroll_month.month_slips(run.company, month), "docstatus": ["<", 2]},
-			["name", "docstatus", "department", "currency", "net_pay"],
+			payroll_month.month_slips(run.company, month),
+			["name", "employee", "docstatus", "department", "currency", "net_pay"],
 		)
 		if run
 		else []
 	)
+	cancelled = {slip.employee for slip in slips if slip.docstatus == 2}
+	slips = [slip for slip in slips if slip.docstatus < 2]
 	if any(not slip.docstatus for slip in slips):
 		raise VetHrmError(
 			_("Payroll of {0} still has draft salary slips. Submit or delete them, then try again.").format(
@@ -124,6 +126,13 @@ def _slip_month(month: str) -> list[tuple[str, str, dict[str, int]]]:
 		)
 	if not slips:
 		raise VetHrmError(_("Payroll of {0} has no submitted salary slip.").format(shown))
+	# A slip cancelled to be corrected: without its replacement the totals would miss a person.
+	if cancelled - {slip.employee for slip in slips}:
+		raise VetHrmError(
+			_(
+				"Payroll of {0} has a cancelled salary slip without a replacement. Ask HR to amend or delete it, then try again."
+			).format(shown)
+		)
 	# A slip submitted in Desk before HR confirmed the month is not a final figure.
 	if run.status not in (payroll_month.CONFIRMED, payroll_month.PAID, payroll_month.CLOSED):
 		raise VetHrmError(

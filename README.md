@@ -466,8 +466,8 @@ A month of 2026, from the closed Lark months (`VET Lark Payslip`):
 
 A month from 2027 on, from the submitted Salary Slips of the payroll month:
 
-- Refused, with no partial answer: a draft slip of the month remains, there is no submitted slip, the payroll month is
-  not `Confirmed`, `Paid` or `Closed`, a slip the payroll steps did not make lies in the month, a slip is not in VND, a
+- Refused, with no partial answer: a draft slip of the month remains, there is no submitted slip, a person's slip was
+  cancelled and has no replacement (amend it, or delete it when the person gets no pay), the payroll month is not `Confirmed`, `Paid` or `Closed`, a slip the payroll steps did not make lies in the month, a slip is not in VND, a
   component with an amount has no group, an amount is not whole dong, or a slip does not add up: `gross_salary + bonus -
   employee_insurance - pit_base - advance_deduction - other_deduction = net_pay`. No message names a slip.
 - The groups are `SLIP_GROUPS` of `payroll/ledger_totals_rules.py`, by the abbreviations of the salary components; the
@@ -475,8 +475,7 @@ A month from 2027 on, from the submitted Salary Slips of the payroll month:
   employer's own costs, outside that sum; `union_levy` has no rows before 2027. `pit_base` is the tax withheld on the
   slip, not `provisional`.
 - The department is the one stored on the slip, so a later transfer does not move a booked month.
-- A slip cancelled and not amended is not counted, and a change after the journal was posted is not flagged: compare the
-  totals with the posted journal before correcting.
+- A change after the journal was posted is not flagged: compare the totals with the posted journal before correcting.
 
 Who reads profiles: ERPNext lets the role Employee (and hrms's Employee Self Service) read every Employee record. An
 apply is refused with `employee_read_unrestricted: <count> user(s)` while any enabled user outside HR Manager, HR User

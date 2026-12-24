@@ -741,6 +741,26 @@ class TestPayrollRun(IntegrationTestCase):
 		refused("is not confirmed, paid or closed")
 		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.PAID)
 		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
+		frappe.db.set_value(run.DOCTYPE, MONTH, "status", rules.CLOSED)
+		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
+
+		first = slips[0]
+		line = next(row for row in first.earnings if row.amount)
+		for doctype, name, field, value, text in (
+			("Salary Slip", first.name, "docstatus", 2, "has a cancelled salary slip without a replacement"),
+			("Salary Slip", first.name, "currency", "USD", "in another currency than VND"),
+			("Salary Slip", first.name, "net_pay", first.net_pay + 1, "does not add up to its net pay"),
+			("Salary Slip", first.name, "net_pay", first.net_pay + 0.5, "not in whole dong"),
+			("Salary Detail", line.name, "abbr", "NOGROUP", "belongs to no ledger group"),
+		):
+			with self.subTest(field=field, value=value):
+				before = frappe.db.get_value(doctype, name, field)
+				frappe.db.set_value(doctype, name, field, value)
+				message = refused(text)
+				self.assertNotIn(first.name, message)
+				self.assertNotIn(self.official.employee, message)
+				frappe.db.set_value(doctype, name, field, before)
+		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
 		frappe.db.set_value("Salary Slip", slips[0].name, "custom_vn_payroll_month", None)
 		message = refused("its payroll steps did not make")
 		self.assertNotIn(slips[0].name, message)
