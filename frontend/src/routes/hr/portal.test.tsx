@@ -327,6 +327,84 @@ describe('the check-in card', () => {
     await act(async () => asked[2]?.fail())
     expect(run).toHaveBeenCalledOnce()
     expect(screen.getByText('Chưa chấm công')).toBeTruthy()
+    expect(screen.queryByText(/Đã chấm công vào/)).toBeNull() // the answer of the earlier press
+    fireEvent.click(screen.getByRole('button', { name: 'Đọc lại vị trí' }))
+    expect(screen.queryByText('Chưa chấm công')).toBeNull()
+  })
+
+  it('sends one punch when the button is pressed again while the first press still reads the position', async () => {
+    const asked = device()
+    const clock = vi.spyOn(performance, 'now')
+    clock.mockReturnValue(0)
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 33 })
+    card(home())
+    await act(async () => asked[0]?.ok(1.0003))
+    clock.mockReturnValue(100_000)
+    show() // the quiet read asks first, the press after it
+    const press = () => {
+      const event = new MouseEvent('click', { bubbles: true })
+      Object.defineProperty(event, 'timeStamp', { value: 100_000 })
+      fireEvent(button(), event)
+    }
+    press()
+    await waitFor(() => expect(asked).toHaveLength(3))
+    await act(async () => asked[1]?.ok(1.0003))
+    await enabled()
+    press()
+    await act(async () => asked[2]?.ok(1.0003))
+    await waitFor(() => expect(run).toHaveBeenCalledOnce())
+    expect(asked).toHaveLength(3)
+  })
+
+  it('takes the press made on the office network while an earlier press still reads the position', async () => {
+    const asked = device()
+    const clock = vi.spyOn(performance, 'now')
+    clock.mockReturnValue(0)
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 0, office_network: true })
+    const at = (network: boolean) => <MemoryRouter><CheckinCard home={home({ checkin: checkin({ office_network: network }) })} reload={() => {}} /></MemoryRouter>
+    const { rerender } = render(at(false))
+    await act(async () => asked[0]?.ok(1.0003))
+    const old = new MouseEvent('click', { bubbles: true })
+    Object.defineProperty(old, 'timeStamp', { value: 100_000 })
+    fireEvent(button(), old)
+    await waitFor(() => expect(asked).toHaveLength(2))
+    rerender(at(true))
+    await enabled()
+    fireEvent.click(button())
+    await waitFor(() => expect(run).toHaveBeenCalledWith({}))
+    await act(async () => asked[1]?.fail())
+    await act(async () => asked[2]?.fail())
+    expect(run).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Chưa chấm công')).toBeNull()
+  })
+
+  it.each([
+    ['a refusal of the server, and loads the punches again', { kind: 'server', status: 417, title: 'Máy chủ từ chối', detail: 'Bạn vừa chấm công lúc 09:30:05.' }, 1],
+    ['a server that is restarting, and keeps the card', { kind: 'server', status: 502, title: 'Máy chủ báo lỗi', detail: null }, 0],
+    ['a lost answer, and keeps the card', { kind: 'offline', status: 0, title: 'Mất kết nối', detail: null }, 0],
+  ])('sends the person to the punches of today after %s', async (_name, failure, reloads) => {
+    at(1.0003, 100)
+    run.mockRejectedValue(failure)
+    const reload = vi.fn()
+    render(<MemoryRouter><CheckinCard home={home()} reload={reload} /></MemoryRouter>)
+    await enabled()
+    fireEvent.click(button())
+    expect(await screen.findByText(failure.title)).toBeTruthy()
+    expect(screen.getByText(/Lượt chấm hôm nay/)).toBeTruthy()
+    expect(screen.queryByText(/Chưa có gì được ghi/)).toBeNull() // the punch before it, or this one, may be saved
+    expect(reload).toHaveBeenCalledTimes(reloads)
+  })
+
+  it('punches without a position once the server sees the office network', async () => {
+    device()
+    run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 0, office_network: true })
+    const at = (network: boolean) => <MemoryRouter><CheckinCard home={home({ checkin: checkin({ office_network: network }) })} reload={() => {}} /></MemoryRouter>
+    const { rerender } = render(at(false))
+    expect((button() as HTMLButtonElement).disabled).toBe(true)
+    rerender(at(true))
+    await enabled()
+    fireEvent.click(button())
+    await waitFor(() => expect(run).toHaveBeenCalledWith({}))
   })
 
   it('says why when the device cannot say where it is, and when punching is not open', async () => {

@@ -41,9 +41,9 @@ describe('why the punch button is disabled', () => {
     ['a punch in progress', { busy: true }, 'Đang chấm công'],
     ['a punch a moment ago', { checkin: checkin({ punches: [{ time: '2027-01-04 09:29:30', log_type: 'IN', location_ok: true }] }) }, 'Chờ 30 giây'],
     ['a position being read', { place: { state: 'reading' } as Place }, 'Đang đọc vị trí'],
-    ['a position the browser refuses', { place: { state: 'denied' } as Place }, 'đang chặn vị trí'],
-    ['a device without positions', { place: { state: 'unavailable' } as Place }, 'không đọc được vị trí'],
-    ['a position that failed', { place: { state: 'failed' } as Place }, 'Không đọc được vị trí'],
+    ['a position the browser refuses', { place: { state: 'denied' } as Place }, 'hoặc nối mạng của văn phòng'],
+    ['a device without positions', { place: { state: 'unavailable' } as Place }, 'Không nối được thì hãy chấm công bằng điện thoại khi ở văn phòng'],
+    ['a position that failed', { place: { state: 'failed' } as Place }, 'hãy chấm công bằng điện thoại ở chỗ thoáng'],
     ['a position outside the office', { place: { ...inside, distance_m: 1100 } as Place }, 'ngoài phạm vi 200 m'],
   ])('says so for %s', (_name, over, words) => {
     expect(block(over)).toContain(words)
@@ -57,7 +57,7 @@ describe('why the punch button is disabled', () => {
   })
 
   it('sends a person at an office computer to the phone', () => {
-    expect(block({ place: { ...inside, distance_m: 5882 } as Place })).toContain('hãy chấm công bằng điện thoại')
+    expect(block({ place: { ...inside, distance_m: 5882 } as Place })).toContain('Đang ở văn phòng mà vẫn báo sai thì hãy chấm công bằng điện thoại ở chỗ thoáng')
   })
 
   it('lets a punch through again once the minute has passed', () => {
