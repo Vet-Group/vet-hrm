@@ -445,7 +445,7 @@ def compute(
 		morning = _round(sum(r["score"] for r in on_day if r["session"] == MORNING))
 		afternoon = _round(sum(r["score"] for r in on_day if r["session"] == AFTERNOON))
 		request_cong = 0.0
-		if day.weekday() != SUNDAY and day not in holiday_set:
+		if day.weekday() != SUNDAY and day not in holiday_set and employed(day):
 			request_cong = _round(sum(r.cong for r in by_day.get(day, ()) if r.counts_as_workday))
 		saturday_cap = day.weekday() == SATURDAY and day >= settings.saturday_cap_from
 		cap = settings.saturday_day_cap if saturday_cap else DAY_CAP
