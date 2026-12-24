@@ -417,6 +417,9 @@ msgstr "Cấu trúc lương {0} chưa để tiền tệ VND nên chưa lập phi
 msgid "The inputs of the older salary rows are out of date for employees {0}. Run the step that prepares the inputs again."
 msgstr "Đầu vào của dòng lương cũ đã lỗi thời với nhân viên {0}. Chạy lại bước chuẩn bị đầu vào."
 
+msgid "The relieving date of employees {0} changed after the inputs were prepared. Unlock their workdays, recompute and lock them, then run the step that prepares the inputs again."
+msgstr "Ngày nghỉ việc của nhân viên {0} đã đổi sau khi chuẩn bị đầu vào. Mở khoá, tính lại rồi khoá bảng công của họ, sau đó chạy lại bước chuẩn bị đầu vào."
+
 msgid "Employees {0} have no locked workday record. Clear them on the attendance board and lock the month, then try again."
 msgstr "Nhân viên {0} chưa có bảng công đã khoá. Xử lý trên bảng công, khoá tháng rồi thử lại."
 
