@@ -15,11 +15,12 @@ from frappe import _
 from vet_hrm import access_fields
 from vet_hrm.requests import rules
 
-REQUEST, ADVANCE, PAYROLL_MONTH, EMPLOYEE = (
+REQUEST, ADVANCE, PAYROLL_MONTH, EMPLOYEE, CONTRACT = (
 	"VET HR Request",
 	"VET Salary Advance",
 	"VET Payroll Month",
 	"Employee",
+	"VET Employment Contract",
 )
 
 MAX_LIMIT = 200
@@ -43,15 +44,21 @@ PAY_ROLES = (*SPACE_ROLES, "VET Payroll Reader")
 ABSENCE_TYPES = tuple(t["request_type"] for t in rules.REQUEST_TYPES if t["leave_type"])
 UPCOMING_DAYS = 7
 ABSENCE_LIMIT = 100
-# Employee dates the "Hạn sắp tới" panel looks ahead to: a probation review and a contract renewal need weeks of notice
+# Dates the "Hạn sắp tới" panel looks ahead to: a probation review and a contract renewal need weeks of notice
 # (they are decided with the manager), a new joiner only needs the next two weeks to prepare for.
 PROBATION_DAYS = 30
 CONTRACT_DAYS = 45
+# A contract that ended this recently with no other after it is still shown: the person works on without one.
+CONTRACT_ENDED_DAYS = 30
 JOINER_DAYS = 14
 UPCOMING_LIMIT = 100
 UPCOMING_BASE = ("name", "employee_name", "department")
 PROBATION_FIELDS = (*UPCOMING_BASE, "scheduled_confirmation_date")
-CONTRACT_FIELDS = (*UPCOMING_BASE, "contract_end_date")
+LEFT_FIELDS = (*UPCOMING_BASE, "relieving_date")
+CONTRACT_FIELDS = ("employee", "contract_type", "document_kind", "start_date", "end_date")
+# Options of VET Employment Contract: what never ends, and the papers that change a contract and are none themselves.
+OPEN_ENDED, ADDENDUM, DECISION = "Không thời hạn", "Phụ lục hợp đồng", "Quyết định"
+CONTRACT_CHANGES = ("Thay đổi chức vụ", "Thay đổi mức đóng BHXH")
 JOINER_FIELDS = (*UPCOMING_BASE, "date_of_joining")
 # A pending request that has waited longer than this is flagged (owner, 2026-12-19).
 OVERDUE = timedelta(days=3)
@@ -278,6 +285,40 @@ def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict]:
 	return rows
 
 
+def _is_contract(row: dict) -> bool:
+	"""Whether the paper is a contract: not an addendum, a change of one, or a decision that names no contract type."""
+	if row["document_kind"] == ADDENDUM or row["contract_type"] in CONTRACT_CHANGES:
+		return False
+	return bool(row["contract_type"]) or row["document_kind"] != DECISION
+
+
+def _contract_ends(today) -> list[dict]:
+	"""Active employees whose newest contract by start date ends in the next days or ended in the last ones, soonest first;
+	none for who may not read contracts."""
+	if not frappe.has_permission(CONTRACT, "read"):
+		return []
+	newest: dict[str, tuple] = {}
+	for row in frappe.get_list(CONTRACT, fields=list(CONTRACT_FIELDS), limit_page_length=0):
+		if _is_contract(row):
+			end = None if row["contract_type"] == OPEN_ENDED else row["end_date"]
+			dates = (row["start_date"], end or date.max)
+			newest[row["employee"]] = max(dates, newest.get(row["employee"], dates))
+	first, last = today - timedelta(days=CONTRACT_ENDED_DAYS), today + timedelta(days=CONTRACT_DAYS)
+	ends = {employee: end for employee, (_start, end) in newest.items() if first <= end <= last}
+	if not ends:
+		return []
+	rows = frappe.get_list(
+		EMPLOYEE,
+		filters=[["status", "=", "Active"], ["name", "in", list(ends)]],
+		fields=list(UPCOMING_BASE),
+		limit_page_length=0,
+	)
+	for row in rows:
+		row["date"] = ends[row["name"]]
+		row["days"] = (row["date"] - today).days
+	return sorted(rows, key=lambda row: (row["date"], row["name"]))[:UPCOMING_LIMIT]
+
+
 def _holiday_year(today) -> int | None:
 	"""The year to make a Holiday List for: this one, or from 1 December the next, when the list in force for a company
 	with active staff ends before the year does."""
@@ -299,8 +340,9 @@ def _holiday_year(today) -> int | None:
 
 @frappe.whitelist(methods=["GET"])
 def upcoming() -> dict:
-	"""Probation reviews and contract ends that fall in the next days, the joiners of this month and the next days, and
-	the year that still needs a Holiday List."""
+	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who is past the last
+	working day with a profile still Active, the joiners of this month and the next days, and the year that still needs a
+	Holiday List."""
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().date()
 
@@ -316,7 +358,11 @@ def upcoming() -> dict:
 			],
 			today,
 		),
-		"contract": _upcoming(CONTRACT_FIELDS, between("contract_end_date", today, CONTRACT_DAYS), today),
+		"contract": _contract_ends(today),
+		# `is set`: Frappe reads an empty date as earlier than any day.
+		"left_active": _upcoming(
+			LEFT_FIELDS, [["relieving_date", "is", "set"], ["relieving_date", "<", today]], today
+		),
 		"joiners": _upcoming(
 			JOINER_FIELDS, between("date_of_joining", today.replace(day=1), JOINER_DAYS), today
 		),

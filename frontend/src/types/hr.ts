@@ -35,17 +35,19 @@ export interface UpcomingRow {
   name: string
   employee_name: string
   department: string | null
-  /** The date of the item (end of probation, end of contract, joining day). */
+  /** The date of the item (end of probation, end of contract, last working day, joining day). */
   date: string
-  /** Days from today to `date`; negative for a joiner who started earlier this month. */
+  /** Days from today to `date`; negative once it has passed. */
   days: number
 }
 
 export interface Upcoming {
   /** Probation that ends in the next 30 days and is not confirmed yet. */
   probation: UpcomingRow[]
-  /** Contracts that end in the next 45 days. */
+  /** The newest contract of a person, when it ends in the next 45 days or ended in the last 30. */
   contract: UpcomingRow[]
+  /** Past the last working day while the profile is still active. */
+  left_active: UpcomingRow[]
   /** Joined this month, or joining in the next 14 days. */
   joiners: UpcomingRow[]
   /** The year a company still needs a holiday list for: this one, or from December the next; null when none does. */

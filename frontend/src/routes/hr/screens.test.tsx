@@ -40,7 +40,7 @@ const summary: HrRequestSummary = {
   oldest_pending_days: 6,
 }
 const noAbsences: Absences = { today: [], upcoming: [] }
-const noUpcoming: Upcoming = { probation: [], contract: [], joiners: [], holiday_year: null }
+const noUpcoming: Upcoming = { probation: [], contract: [], left_active: [], joiners: [], holiday_year: null }
 
 describe('the overview', () => {
   const data: HrOverviewData = {
@@ -135,11 +135,12 @@ describe('the overview, upcoming dates', () => {
     vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
   })
 
-  it('lists the dates with a link to the employee, dd/mm and the days left, and hides empty groups', () => {
+  it('lists the dates with a link to the employee, dd/mm/yyyy and the days left, and hides empty groups', () => {
     vi.mocked(api.useHrUpcoming).mockReturnValue(
       answer<Upcoming>({
         probation: [due('Nguyen Van A', '2026-12-19', 0), due('Tran Thi B', '2027-01-10', 22)],
         contract: [],
+        left_active: [],
         joiners: [due('Le Van C', '2026-12-01', -18), due('Pham Thi D', '2026-12-28', 9)],
         holiday_year: null,
       }),
@@ -148,14 +149,29 @@ describe('the overview, upcoming dates', () => {
     const panel = screen.getByRole('region', { name: 'Hạn sắp tới' })
     expect(within(panel).queryByRole('list', { name: 'Hết hợp đồng' })).toBeNull()
     expect(within(within(panel).getByRole('list', { name: 'Hết thử việc' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Nguyen Van A · Kho - VET19/12 · hôm nay',
-      'Tran Thi B · Kho - VET10/01 · còn 22 ngày',
+      'Nguyen Van A · Kho - VET19/12/2026 · hôm nay',
+      'Tran Thi B · Kho - VET10/01/2027 · còn 22 ngày',
     ])
     expect(within(within(panel).getByRole('list', { name: 'Người mới' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Le Van C · Kho - VET01/12',
-      'Pham Thi D · Kho - VET28/12 · sắp vào · còn 9 ngày',
+      'Le Van C · Kho - VET01/12/2026',
+      'Pham Thi D · Kho - VET28/12/2026 · sắp vào · còn 9 ngày',
     ])
     expect(within(panel).getByRole('link', { name: 'Nguyen Van A' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-Nguyen%20Van%20A')
+  })
+
+  it('says in words that a contract has ended or a last working day has passed', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(
+      answer<Upcoming>({
+        ...noUpcoming,
+        contract: [due('Nguyen Van A', '2026-12-09', -10), due('Tran Thi B', '2027-01-08', 20)],
+        left_active: [due('Le Van C', '2026-12-18', -1)],
+      }),
+    )
+    page(<HrOverview />)
+    const panel = within(screen.getByRole('region', { name: 'Hạn sắp tới' }))
+    const items = (name: string) => within(panel.getByRole('list', { name })).getAllByRole('listitem').map((item) => item.textContent)
+    expect(items('Hết hợp đồng')).toEqual(['Nguyen Van A · Kho - VET09/12/2026 · đã hết 10 ngày', 'Tran Thi B · Kho - VET08/01/2027 · còn 20 ngày'])
+    expect(items('Đã qua ngày nghỉ việc, hồ sơ vẫn đang làm')).toEqual(['Le Van C · Kho - VET18/12/2026 · quá 1 ngày'])
   })
 
   it('names the year that has no holiday list yet and opens the assignments', () => {
