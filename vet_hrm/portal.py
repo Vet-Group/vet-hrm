@@ -654,8 +654,9 @@ def my_request_preview(
 	uses_annual_leave: int | None = None,
 ) -> dict:
 	"""What a request of the session user would count if it were filed and approved: the workdays it adds and the days of
-	annual leave it takes. A day outside the employment dates counts neither, and `outside_employment` says that the whole
-	request is. Reads nothing of the person but their holiday list and employment dates; writes nothing."""
+	annual leave it takes. A day outside the employment dates adds no workday; `outside_days` counts them, and their leave
+	is told because the leave ledger takes it. Reads nothing of the person but their holiday list and employment dates;
+	writes nothing."""
 	employee = _own()
 	if not employee:
 		return {"employee": False}
@@ -703,7 +704,7 @@ def my_request_preview(
 def _preview(employee: str, kind, first, last, session: str | None, annual: bool) -> dict:
 	holidays = requests_api._holidays(employee, first, last)
 	dates = workday.employment_dates(employee)
-	employed = {day for day in R.days(first, last) if engine.employed_on(day, *dates)}
+	outside = {day for day in R.days(first, last) if not engine.employed_on(day, *dates)}
 	cong = leave_days = 0.0
 	if kind.target_doctype == R.LEAVE_APPLICATION:
 		leave_type = R.filing_leave_type(kind.leave_type, annual)
@@ -716,10 +717,10 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 		half_day = first if half else (saturdays[0] if saturdays else None)
 		half_saturdays = {d for d in saturdays if d >= leave_rules.HALF_SATURDAY_FROM}
 		for day in R.days(first, last):
-			if day not in employed or day.weekday() == R.SUNDAY or day in holidays:
+			if day.weekday() == R.SUNDAY or day in holidays:
 				continue
 			credit = R.session_cong(session if half and day == first else R.FULL_DAY, None, day)
-			cong += credit if paid else 0.0
+			cong += credit if paid and day not in outside else 0.0
 			whole = 0.5 if day == half_day or day in half_saturdays else 1.0
 			leave_days += whole if leave_type == R.ANNUAL_LEAVE else 0.0
 	else:
@@ -731,15 +732,15 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 				for day, credit in R.request_days(
 					first, last, month, session, earns, kind.cong_per_shift, holidays
 				)
-				if day in employed
+				if day not in outside
 			)
 			month = (month + timedelta(days=32)).replace(day=1)
-		if annual and first in employed and kind.name in engine.LATE_EARLY_TYPES:
+		if annual and kind.name in engine.LATE_EARLY_TYPES:
 			leave_days = LATE_EARLY_LEAVE_DAY
 	return {
 		"employee": True,
 		"cong": round(cong, engine.PLACES),
 		"leave_days": round(leave_days, engine.PLACES),
 		"leave_type": R.ANNUAL_LEAVE,
-		"outside_employment": not employed,
+		"outside_days": len(outside),
 	}

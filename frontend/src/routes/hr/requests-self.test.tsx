@@ -331,12 +331,12 @@ describe('the request form', () => {
     expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này cộng 0,5 công, trừ 0,5 ngày phép năm.')
   })
 
-  it('says that a request lies outside the employment dates instead of a bare 0', () => {
-    vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview>({ employee: true, cong: 0, leave_days: 0, leave_type: 'Phép năm', outside_employment: true }))
+  it('says how many days lie outside the employment dates, and the leave the request still takes', () => {
+    vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview>({ employee: true, cong: 0, leave_days: 0.5, leave_type: 'Phép năm', outside_days: 1 }))
     page(<HrRequestForm />, '/', '/')
     choose('type:Nghỉ phép nửa ngày')
     fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
-    expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này trước ngày vào làm hoặc sau ngày nghỉ việc nên không cộng công và không trừ phép.')
+    expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này cộng 0 công, trừ 0,5 ngày phép năm. 1 ngày trước ngày vào làm hoặc sau ngày nghỉ việc không cộng công.')
   })
 
   it('lists items and quantities of designer overtime for one day, with no time and no price', async () => {

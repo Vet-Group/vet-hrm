@@ -11,14 +11,17 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  # A pull request in draft runs no job, as in erp; marking it ready for review starts the run.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 env:
   HRMS_REF: v16.61.0
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The empty run of a draft gets a group of its own, so a late one never cancels the run that "ready" started.
+  group: ci-${{ github.event.pull_request.draft && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -27,6 +30,7 @@ permissions:
 jobs:
   tests:
     name: tests
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -175,6 +179,7 @@ jobs:
 
   lint:
     name: lint
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -189,6 +194,7 @@ jobs:
   # VET_ERP_DIR points the tests, the types and the lint rules at it (ADR-14 of erp).
   frontend:
     name: frontend
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

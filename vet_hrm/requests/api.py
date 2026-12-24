@@ -109,19 +109,23 @@ def month_requests(employee: str, month) -> list[dict]:
 	return sorted(rows, key=lambda row: row["date"])
 
 
-def month_overtime(employee: str, month) -> list[tuple]:
-	"""Approved overtime of the month, dated by its start: (date, day minutes, night minutes, day type NL/CN/NT)."""
+def _approved_overtime(month) -> dict:
+	"""The filters of the approved overtime requests dated by their start in the month."""
 	first, last = R.month_bounds(month)
 	overtime_types = frappe.get_all(TYPE, filters={"is_overtime": 1}, pluck="name")
+	return {
+		"status": R.APPROVED,
+		"request_type": ["in", overtime_types or [""]],
+		"start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
+	}
+
+
+def month_overtime(employee: str, month) -> list[tuple]:
+	"""Approved overtime of the month, dated by its start: (date, day minutes, night minutes, day type NL/CN/NT)."""
 	rows = []
 	for doc in frappe.get_all(
 		REQUEST,
-		filters={
-			"employee": employee,
-			"status": R.APPROVED,
-			"request_type": ["in", overtime_types or [""]],
-			"start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
-		},
+		filters={"employee": employee, **_approved_overtime(month)},
 		fields=["start_at", "end_at"],
 		order_by="start_at asc",
 	):
@@ -130,6 +134,17 @@ def month_overtime(employee: str, month) -> list[tuple]:
 			day = start.date()
 			rows.append((day, *minutes, R.day_type(day, _holidays(employee, day, day))))
 	return rows
+
+
+def month_overtime_employees(month) -> set[str]:
+	"""Who has approved overtime of the month long enough to be paid (`month_overtime` gives it), of everyone."""
+	return {
+		row.employee
+		for row in frappe.get_all(
+			REQUEST, filters=_approved_overtime(month), fields=["employee", "start_at", "end_at"]
+		)
+		if R.overtime_minutes(get_datetime(row.start_at), get_datetime(row.end_at))
+	}
 
 
 def month_sunday_trips(month) -> list[dict]:

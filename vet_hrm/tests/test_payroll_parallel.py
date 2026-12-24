@@ -21,7 +21,7 @@ from vet_hrm import access_fields as A
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.patches import payroll_structure, payroll_vnd_currency
 from vet_hrm.payroll import month as rules
-from vet_hrm.payroll import parallel, rehearsal, run
+from vet_hrm.payroll import overtime, parallel, rehearsal, run
 from vet_hrm.payroll import rehearsal_rules as R
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
@@ -35,7 +35,7 @@ COMPANY, ABBR = "VET HRM Parallel Test Company", "VHPL"
 HOLIDAYS = "VET HRM Parallel Test 2026"
 FIRST, SECOND = "2026-03", "2026-08"  # one month of each rule period
 OFFICIAL, PART_TIME = "VET HRM Parallel Test Official", "VET HRM Parallel Test Part-time"
-TC, TU = "Tang ca", "Tam ung luong"
+TC, TCVG, TU = "Tang ca", "Tang ca vuot gioi han", "Tam ung luong"
 # Everything a ledger, a staff member or a mailbox would show of a payroll: the run adds no row to any of them.
 UNTOUCHED = (
 	"Journal Entry",
@@ -267,6 +267,29 @@ class TestPayrollParallel(IntegrationTestCase):
 		slip = next(s for s in self._slips(FIRST) if s.employee == self.official.employee)
 		earnings = frappe.get_doc("Salary Slip", slip.name).earnings
 		self.assertIn(TC, {row.salary_component for row in earnings})
+
+	def test_the_yearly_overtime_limit_counts_every_earlier_minute_and_no_missing_slip_is_listed(self):
+		employee = self.official.employee
+		entries = {
+			FIRST: [(date(2026, 3, 10), overtime.YEAR_LIMIT_MINUTES, 0, "NT")],
+			SECOND: [(date(2026, 8, 4), 60, 0, "NT")],
+		}
+		frappe.db.set_value("Employee", employee, "date_of_joining", date(2026, 4, 1))
+		frappe.clear_document_cache("Employee", employee)
+		with (
+			patch.object(
+				run.requests_api,
+				"month_overtime",
+				lambda who, asked: entries.get(asked, []) if who == employee else [],
+			),
+			patch.object(run.requests_api, "month_overtime_employees") as listed,
+		):
+			self._run(SECOND, apply=1)
+		listed.assert_not_called()
+		slip = next(s for s in self._slips(SECOND) if s.employee == employee)
+		components = {row.salary_component for row in frappe.get_doc("Salary Slip", slip.name).earnings}
+		self.assertIn(TCVG, components)
+		self.assertNotIn(TC, components)
 
 	def test_the_amounts_follow_the_caps_of_the_rule_period_of_the_month(self):
 		"""An insurance salary above the January to June cap but at the July cap: March is capped at the first, August at

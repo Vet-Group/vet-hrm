@@ -246,9 +246,12 @@ plan; the requirements above are not. Automatic mid-month splitting is below.
   in the Base: the `CTCN` earning is the base of the salary row in force on the trip's start day over the month's
   standard days, times the credit, summed over the trips starting in the month and rounded once (taxable, outside the
   insurance). A trip of someone with no slip is listed (`sunday_trip_without_slip`). Not made in the 2026 parallel run.
+  Approved overtime of someone with no slip is listed too (`overtime_without_slip`), not in the 2026 parallel run.
   Overtime, designer overtime and Sunday trips of someone with a slip, dated before the joining day or after the
   relieving day, are listed (`request_outside_employment`) and not paid until HR corrects the date or the request and
-  runs the step again. A corrected employment date changes the workdays too: unlock, recompute and lock them first.
+  runs the step again. Such overtime of an earlier month does not count toward the yearly overtime limit either
+  (the 2026 parallel run counts all of it); a month before a rehire that has a submitted slip does count.
+  A corrected employment date changes the workdays too: unlock, recompute and lock them first.
   From 2027 the problems of the inputs stay listed after the slips are drafted. A relieving date changed after the inputs stops the
   drafting when a row of the run carries the old date.
 - Designer overtime requests are filed and decided in the portal or the Desk: the requester picks items (names only)
@@ -845,8 +848,9 @@ Where the app differs from the Base on purpose:
   punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
   Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch
   outside the employment dates.
-- The attendance board shows an approved request outside the employment dates with 0 workday and the reason, and the
-  request preview of the portal counts no workday and no leave for those days.
+- The attendance board shows an approved request outside the employment dates with 0 workday and the reason. The
+  request preview of the portal counts no workday for those days and says how many they are; it still tells their
+  leave, which hrms takes.
 - Check-ins must have trusted server provenance. The check-in module owns `custom_vet_source` (self/hr/import),
   `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks only that employee's
   month (the record is marked blocked with the count of such check-ins, and a month with a blocked record cannot be
