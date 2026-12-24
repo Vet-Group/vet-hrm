@@ -5,7 +5,8 @@ None of these methods takes an Employee: each reads or writes for the Employee w
 user (`identity.employee_of`), so a person never reaches another's record, whatever the roles of the account. A left
 employee, or an account without an Employee, reads nothing and punches nothing. Every answer is one person's, so none is
 cached. The punch takes a position (none from the office network) and nothing else: the time is the server's, the way
-(in or out) follows the last punch of the day, and where and by whom is certified in the save (vet_erp, child-app contract 1.21, and `checkin`).
+(in or out) follows the last punch of the day, and where and by whom is certified in the save (vet_erp, child-app
+contract 1.21, and `checkin`).
 """
 
 import math
