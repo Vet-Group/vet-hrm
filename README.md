@@ -912,6 +912,12 @@ payroll months, the pay-run screens and employees. The screens are in `frontend/
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
+The overview starts with the work of today (`today`): one row per kind of work, late requests and what stops the pay first,
+and each count is the number of rows of the screen or panel the row opens. A reader gets only the kinds they may act on;
+a kind that fails is named on the screen and does not take the others away. Two parts go one step further than the lists,
+for the readers of those fields only: how many slips of the month have no bank account or MISA code (the count, for who
+may open the pay sheet), and who loses a family deduction this month or the next (`upcoming`, for who reads permission
+level 7: the employee, the date and how many dependants, never the dependant).
 `tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.

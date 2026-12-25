@@ -24,6 +24,9 @@ class _Frappe(types.ModuleType):
 	class ValidationError(Exception):
 		pass
 
+	class PermissionError(Exception):
+		pass
+
 	def __init__(self):
 		super().__init__("frappe")
 		self.calls = []
@@ -34,6 +37,8 @@ class _Frappe(types.ModuleType):
 		self.roles = ["HR User"]
 		self.utils = types.SimpleNamespace(now_datetime=lambda: NOW)
 		self.contracts = []
+		self.dependants = []
+		self.logged = []
 		self.list_ends = {}  # company -> the last day of its Holiday List; one not named here has a list for ever
 
 	def whitelist(self, **kwargs):
@@ -62,6 +67,18 @@ class _Frappe(types.ModuleType):
 		if doctype == "VET Employment Contract":
 			return [dict(row) for row in self.contracts]
 		return self.rows(kwargs) if callable(self.rows) else self.rows
+
+	def get_all(self, doctype, **kwargs):
+		self.calls.append((doctype, kwargs))
+		assert doctype == "VET Employee Dependant"
+		return [
+			{field: row[field] for field in kwargs["fields"]}
+			for row in self.dependants
+			if _matches({"parenttype": "Employee", **row}, kwargs["filters"])
+		]
+
+	def log_error(self, title, message, defer_insert=False):
+		self.logged.append((title, message, defer_insert))
 
 	def throw(self, message, exc=Exception):
 		raise exc(message)
@@ -112,7 +129,7 @@ def test_the_secret_fields_are_known(workspace):
 
 def test_every_method_is_get_only(workspace):
 	for name in (
-		"overview",
+		"today",
 		"request_list",
 		"request_summary",
 		"absences",
@@ -149,29 +166,6 @@ def test_the_status_and_the_search_become_filters(workspace):
 	assert workspace.frappe.calls[-1][1]["filters"] == [["employee_name", "like", "%Nguyen%"]]
 
 
-def test_the_overview_reads_no_pay_doctype_and_no_payroll_field_but_month_and_status(workspace):
-	workspace.overview()
-	assert {doctype for doctype, _ in workspace.frappe.calls} == {
-		"VET Payroll Month",
-		"VET HR Request",
-		"VET Salary Advance",
-		"Employee",
-	}
-	payroll = next(kwargs for doctype, kwargs in workspace.frappe.calls if doctype == "VET Payroll Month")
-	assert payroll["fields"] == ["name", "month", "status"]
-
-
-def test_the_overview_leaves_out_what_the_user_may_not_read(workspace):
-	workspace.frappe.readable = False
-	assert workspace.overview() == {
-		"requests_pending": None,
-		"advances_pending": None,
-		"employees_active": None,
-		"latest_payroll_month": None,
-	}
-	assert not workspace.frappe.calls
-
-
 def test_the_payroll_list_has_counts_by_status(workspace):
 	workspace.frappe.rows = [{"status": "Paid", "n": 3}]
 	answer = workspace.payroll_list()
@@ -183,7 +177,7 @@ def test_every_method_refuses_a_user_without_an_hr_role(workspace):
 	assert set(workspace.SPACE_ROLES) == {"HR Manager", "HR User", "VET HR Viewer"}
 	workspace.frappe.space_user = False
 	for method in (
-		workspace.overview,
+		workspace.today,
 		workspace.request_list,
 		workspace.payroll_list,
 		workspace.employee_list,
@@ -518,7 +512,7 @@ def test_who_may_not_read_contracts_gets_none_and_no_error(workspace):
 	workspace.frappe.contracts = [_contract("a", -400, 20)]
 	workspace.frappe.readable = False
 	workspace.frappe.rows = []
-	assert workspace.upcoming()["contract"] is None
+	assert set(workspace.upcoming().values()) == {None}
 	assert "VET Employment Contract" not in {doctype for doctype, _ in workspace.frappe.calls}
 
 
@@ -564,17 +558,18 @@ def test_who_is_past_the_last_working_day_and_still_active_is_listed(workspace):
 )
 def test_from_december_the_next_year_without_a_holiday_list_is_named(workspace, today, last_day, year):
 	workspace.frappe.list_ends["VET"] = last_day
-	workspace.frappe.utils.now_datetime = lambda: datetime(today.year, today.month, today.day, 9)
 	workspace.frappe.rows = lambda kwargs: [{"company": "VET"}] if kwargs["fields"] == ["company"] else []
-	assert workspace.upcoming()["holiday_year"] == year
+	assert workspace._holiday_year(today) == year
+	work = workspace._holiday_work(today)
+	assert [(entry["count"], entry["year"]) for entry in work] == ([(1, year)] if year else [])
+	assert all(entry["urgent"] == (year == today.year) for entry in work)
 
 
 def test_a_gap_in_the_last_days_of_this_year_does_not_hide_the_next_year(workspace):
 	workspace.frappe.list_ends["VET"] = date(2026, 12, 30)
 	workspace.frappe.rows = lambda kwargs: [{"company": "VET"}] if kwargs["fields"] == ["company"] else []
 	for month, year in ((12, 2027), (11, 2026)):
-		workspace.frappe.utils.now_datetime = lambda month=month: datetime(2026, month, 1, 9)
-		assert workspace.upcoming()["holiday_year"] == year
+		assert workspace._holiday_year(date(2026, month, 1)) == year
 
 
 def test_the_joiners_are_this_month_and_the_next_fourteen_days(workspace):
@@ -596,8 +591,8 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 		"probation": [],
 		"contract": [],
 		"left_active": [],
+		"dependants": [],
 		"joiners": [],
-		"holiday_year": None,
 	}
 	employees = [kwargs for doctype, kwargs in workspace.frappe.calls if doctype == "Employee"]
 	for kwargs in employees:
@@ -607,9 +602,12 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 		list(workspace.PROBATION_FIELDS),
 		list(workspace.LEFT_FIELDS),
 		list(workspace.JOINER_FIELDS),
-		["company"],
 	]
-	(others,) = [call for call in workspace.frappe.calls if call[0] != "Employee"]
+	others, dependants = [call for call in workspace.frappe.calls if call[0] != "Employee"]
+	assert (dependants[0], dependants[1]["fields"]) == (
+		"VET Employee Dependant",
+		["parent", "registered_to"],
+	)
 	assert (others[0], others[1]["fields"]) == ("VET Employment Contract", list(workspace.CONTRACT_FIELDS))
 	assert not {"date_of_birth", "birthday"} & _listed(workspace)
 
@@ -630,3 +628,126 @@ def test_the_employee_list_says_how_many_match_with_the_same_filters(workspace):
 	assert workspace.employee_list(search="Mau") == {"rows": [], "total": 230}
 	(_, listed), (_, counted) = workspace.frappe.calls[-2:]
 	assert counted["filters"] == listed["filters"]
+
+
+def _dependant(employee, end, start=date(2026, 1, 1)):
+	return {
+		"parent": employee,
+		"registered_from": start,
+		"registered_to": end,
+		"full_name": "Secret Child",
+		"birth_date": date(2020, 1, 1),
+	}
+
+
+def test_the_deductions_that_end_this_month_or_the_next_are_counted_by_person_and_day(workspace):
+	workspace.frappe.dependants = [
+		_dependant("a", date(2026, 12, 31)),
+		_dependant("a", date(2026, 12, 31)),
+		_dependant("a", date(2027, 1, 31)),
+		_dependant("b", date(2026, 12, 1)),
+		_dependant("b", date(2026, 11, 30)),
+		_dependant("b", date(2027, 2, 1)),
+		_dependant("b", date(2026, 12, 31), start=None),  # counts in no month
+		_dependant("b", None),
+		_dependant("left", date(2026, 12, 31)),
+	]
+	rows = _upcoming(workspace, [_employee("a"), _employee("b"), _employee("left", status="Left")])[
+		"dependants"
+	]
+	assert [(row["name"], row["date"], row["days"], row["count"]) for row in rows] == [
+		("b", date(2026, 12, 1), -18, 1),
+		("a", date(2026, 12, 31), 12, 2),
+		("a", date(2027, 1, 31), 43, 1),
+	]
+	assert set(rows[0]) == {"name", "employee_name", "department", "date", "days", "count"}
+
+
+def test_only_hr_reads_that_a_deduction_ends(workspace):
+	workspace.frappe.dependants = [_dependant("a", date(2026, 12, 31))]
+	workspace.frappe.roles = ["VET HR Viewer"]
+	assert _upcoming(workspace, [_employee("a")])["dependants"] is None
+	assert "VET Employee Dependant" not in {doctype for doctype, _ in workspace.frappe.calls}
+
+
+def _today(workspace, monkeypatch, **work):
+	"""The answer of `today` for HR over made-up parts: name -> its entries, or the error it raises."""
+
+	def part(found):
+		def read(_day):
+			if isinstance(found, Exception):
+				raise found
+			return found
+
+		return read
+
+	monkeypatch.setattr(workspace, "HR_WORK", {name: part(found) for name, found in work.items()})
+	return workspace.today()
+
+
+def test_the_work_of_today_puts_late_requests_then_the_urgent_then_the_rest_in_their_order(
+	workspace, monkeypatch
+):
+	entry = workspace._work
+	work = {
+		"attendance": entry("attendance", 2),
+		"left_active": entry("left_active", 1, True),
+		"contract": entry("contract", 0, True),
+		"probation": entry("probation", 3),
+		"requests": entry("requests", 5, True),
+		"advances": entry("advances", 1),
+	}
+	answer = _today(workspace, monkeypatch, **work)
+	assert [row["key"] for row in answer["work"]] == [
+		"requests",
+		"left_active",
+		"attendance",
+		"probation",
+		"advances",
+	]
+	work["requests"] = entry("requests", 5)
+	answer = _today(workspace, monkeypatch, **work)
+	assert [row["key"] for row in answer["work"]][-2:] == ["requests", "advances"]
+
+
+def test_a_refused_part_is_left_out_and_a_broken_one_is_named_and_logged_without_its_message(
+	workspace, monkeypatch
+):
+	answer = _today(
+		workspace,
+		monkeypatch,
+		attendance=workspace.frappe.PermissionError("no"),
+		pay=RuntimeError("net pay 12345678"),
+		advances=workspace._work("advances", 1),
+	)
+	assert [row["key"] for row in answer["work"]] == ["advances"]
+	assert answer["failed"] == ["pay"]
+	[(title, message, deferred)] = workspace.frappe.logged
+	assert title == "RuntimeError in the work of today: pay"
+	assert "12345678" not in title + message
+	assert deferred  # a GET request rolls back what it wrote
+
+
+def test_a_viewer_is_told_of_the_requests_alone(workspace, monkeypatch):
+	summary = {
+		"by_status": {"Pending": 4},
+		"pending_overdue": 1,
+		"overdue_days": 3,
+		"oldest_pending_days": 6,
+	}
+	monkeypatch.setattr(workspace, "request_summary", lambda: summary)
+	workspace.frappe.roles = ["VET HR Viewer"]
+	assert workspace.today() == {
+		"work": [
+			{
+				"key": "requests",
+				"count": 4,
+				"urgent": True,
+				"overdue": 1,
+				"overdue_days": 3,
+				"oldest_days": 6,
+			}
+		],
+		"failed": [],
+	}
+	assert not workspace.frappe.calls

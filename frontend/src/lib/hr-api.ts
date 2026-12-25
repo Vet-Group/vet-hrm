@@ -3,9 +3,9 @@ import type {
   Absences,
   DayOffer,
   EmployeeList,
-  HrOverviewData,
   HrRequestRow,
   HrRequestSummary,
+  HrToday,
   LeaveToSubmit,
   MyIncome,
   MyDirectLeaves,
@@ -36,7 +36,7 @@ const API = 'vet_hrm.workspace'
 
 /** Server methods of the space (`vet_hrm/workspace.py`). */
 export const HR_METHOD = {
-  overview: `${API}.overview`,
+  today: `${API}.today`,
   requests: `${API}.request_list`,
   requestSummary: `${API}.request_summary`,
   absences: `${API}.absences`,
@@ -158,7 +158,7 @@ export const EMPLOYEE_STATUS_LABEL: Record<string, string> = {
 /** The label of a status, or the status itself when the screen does not know it. */
 export const statusLabel = (labels: Record<string, string>, status: string): string => labels[status] ?? status
 
-export const useHrOverview = (): Query<HrOverviewData> => useQuery(HR_METHOD.overview, undefined)
+export const useHrToday = (): Query<HrToday> => useQuery(HR_METHOD.today, undefined)
 
 /** The rows a page of "Đơn từ" adds. */
 export const REQUEST_PAGE = 50

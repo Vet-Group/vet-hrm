@@ -1,12 +1,15 @@
-"""Read methods of the HR space of the Workspace (ADR-14): the numbers of the overview and the lists of requests,
-payroll months and employees.
+"""Read methods of the HR space of the Workspace (ADR-14): the work and the dates of the overview and the lists of
+requests, payroll months and employees.
 
-Every read goes through `frappe.get_list`, so the permission rules and query conditions of vet_hrm apply as they do in
+Every list goes through `frappe.get_list`, so the permission rules and query conditions of vet_hrm apply as they do in
 the Desk. The field lists below are the whole answer: no salary, pay, bank or personal field, no amount, and nothing of
-a payroll month but its name, month, status and counts. Pay DocTypes and the health notes are never read. A test keeps
-the lists apart from `vet_hrm.access_fields.FIELDS`.
+a payroll month but its name, month, status and counts. The health notes are never read; of the pay DocTypes only who
+has a slip and who has a bank record (`_pay_work`), and of the dependants only whose deduction ends when, for HR alone.
+A test keeps the lists apart from `vet_hrm.access_fields.FIELDS`.
 """
 
+import traceback
+from collections import Counter
 from datetime import date, timedelta
 
 import frappe
@@ -22,6 +25,7 @@ REQUEST, ADVANCE, PAYROLL_MONTH, EMPLOYEE, CONTRACT = (
 	"Employee",
 	"VET Employment Contract",
 )
+DEPENDANT, WORKDAY = "VET Employee Dependant", "VET Monthly Workday"
 
 MAX_LIMIT = 200
 # A page of "Đơn từ". "Tải thêm" asks for a page more; the ceiling on pages is far above what HR lists.
@@ -99,27 +103,6 @@ def _count(doctype: str, filters: list) -> int | None:
 		return None
 	rows = frappe.get_list(doctype, filters=filters, fields=[{"COUNT": "*", "as": "n"}], limit_page_length=1)
 	return rows[0]["n"] if rows else 0
-
-
-@frappe.whitelist(methods=["GET"])
-def overview() -> dict:
-	"""Counts for the overview cards (None where the user may not read the DocType) and the latest payroll month."""
-	frappe.only_for(SPACE_ROLES)
-	latest = None
-	if frappe.has_permission(PAYROLL_MONTH, "read"):
-		rows = frappe.get_list(
-			PAYROLL_MONTH,
-			fields=["name", "month", "status"],
-			order_by="month desc",
-			limit_page_length=1,
-		)
-		latest = rows[0] if rows else None
-	return {
-		"requests_pending": _count(REQUEST, [["status", "=", PENDING]]),
-		"advances_pending": _count(ADVANCE, [["status", "=", PENDING]]),
-		"employees_active": _count(EMPLOYEE, [["status", "=", "Active"]]),
-		"latest_payroll_month": latest,
-	}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -271,8 +254,11 @@ def employee_list(status: str = "Active", search: str = "", limit: int = MAX_LIM
 	return {"rows": rows, "total": _count(EMPLOYEE, filters)}
 
 
-def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict]:
-	"""Active employees matching `filters`, soonest first, with the one date of `fields` as `date` and `days` from today."""
+def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict] | None:
+	"""Active employees matching `filters`, soonest first, with the one date of `fields` as `date` and `days` from today.
+	None for who may not read employees (the role `VET HR Viewer` alone)."""
+	if not frappe.has_permission(EMPLOYEE, "read"):
+		return None
 	rows = frappe.get_list(
 		EMPLOYEE,
 		filters=[["status", "=", "Active"], *filters],
@@ -296,8 +282,8 @@ def _is_contract(row: dict) -> bool:
 def _contract_ends(today) -> list[dict] | None:
 	"""Active employees whose newest contract by start date ends in the next days or ended in the last ones, soonest first,
 	then those whose newest one is fixed-term without an end date (`date` and `days` None: the DocType allows it, and an
-	import can leave it out). None for who may not read contracts."""
-	if not frappe.has_permission(CONTRACT, "read"):
+	import can leave it out). None for who may not read contracts or employees."""
+	if not all(frappe.has_permission(doctype, "read") for doctype in (CONTRACT, EMPLOYEE)):
 		return None
 	newest: dict[str, tuple] = {}
 	for row in frappe.get_list(CONTRACT, fields=list(CONTRACT_FIELDS), limit_page_length=0):
@@ -345,33 +331,229 @@ def _holiday_year(today) -> int | None:
 	return None
 
 
+def _between(field: str, start, end) -> list:
+	return [[field, ">=", start], [field, "<=", end]]
+
+
+def _probation(today) -> list[dict] | None:
+	"""Whose probation ends in the next days and is not confirmed yet."""
+	window = _between("scheduled_confirmation_date", today, today + timedelta(days=PROBATION_DAYS))
+	return _upcoming(PROBATION_FIELDS, [*window, ["final_confirmation_date", "is", "not set"]], today)
+
+
+def _left_active(today) -> list[dict] | None:
+	"""Who is past the last working day with a profile still Active."""
+	# `is set`: Frappe reads an empty date as earlier than any day.
+	return _upcoming(LEFT_FIELDS, [["relieving_date", "is", "set"], ["relieving_date", "<", today]], today)
+
+
+def _dependants(today) -> list[dict] | None:
+	"""Active employees with a family deduction that ends this month or the next, soonest first: `count` dependants of a
+	person end on `date`. Nothing else of a dependant leaves here. None for who may not read their field level."""
+	may_read = set(frappe.get_roles()) & set(access_fields.LEVEL_ROLES[access_fields.PII])
+	if not may_read or not frappe.has_permission(EMPLOYEE, "read"):
+		return None
+	first = today.replace(day=1)
+	last = (first + timedelta(days=62)).replace(day=1) - timedelta(days=1)
+	ends = Counter(
+		(row["parent"], row["registered_to"])
+		for row in frappe.get_all(
+			DEPENDANT,
+			filters=[
+				["parenttype", "=", EMPLOYEE],
+				["registered_from", "is", "set"],  # a row without a start counts in no month
+				*_between("registered_to", first, last),
+			],
+			fields=["parent", "registered_to"],
+		)
+	)
+	if not ends:
+		return []
+	people = {
+		row["name"]: row
+		for row in frappe.get_list(
+			EMPLOYEE,
+			filters=[
+				["status", "=", "Active"],
+				["name", "in", sorted({employee for employee, _end in ends})],
+			],
+			fields=list(UPCOMING_BASE),
+			limit_page_length=0,
+		)
+	}
+	rows = [
+		{**people[employee], "date": end, "days": (end - today).days, "count": count}
+		for (employee, end), count in ends.items()
+		if employee in people
+	]
+	return sorted(rows, key=lambda row: (row["date"], row["name"]))[:UPCOMING_LIMIT]
+
+
 @frappe.whitelist(methods=["GET"])
 def upcoming() -> dict:
 	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who is past the last
-	working day with a profile still Active, the joiners of this month and the next days, and the year that still needs a
-	Holiday List."""
+	working day with a profile still Active, the family deductions that end this month or the next, and the joiners of
+	this month and the next days. A part is None for who may not read it."""
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().date()
-
-	def between(field: str, start, days: int) -> list:
-		return [[field, ">=", start], [field, "<=", today + timedelta(days=days)]]
-
+	joined = _between("date_of_joining", today.replace(day=1), today + timedelta(days=JOINER_DAYS))
 	return {
-		"probation": _upcoming(
-			PROBATION_FIELDS,
-			[
-				*between("scheduled_confirmation_date", today, PROBATION_DAYS),
-				["final_confirmation_date", "is", "not set"],
-			],
-			today,
-		),
+		"probation": _probation(today),
 		"contract": _contract_ends(today),
-		# `is set`: Frappe reads an empty date as earlier than any day.
-		"left_active": _upcoming(
-			LEFT_FIELDS, [["relieving_date", "is", "set"], ["relieving_date", "<", today]], today
-		),
-		"joiners": _upcoming(
-			JOINER_FIELDS, between("date_of_joining", today.replace(day=1), JOINER_DAYS), today
-		),
-		"holiday_year": _holiday_year(today),
+		"left_active": _left_active(today),
+		"dependants": _dependants(today),
+		"joiners": _upcoming(JOINER_FIELDS, joined, today),
 	}
+
+
+# ---------------------------------------------------------------- "Việc hôm nay"
+
+
+def _work(key: str, count: int, urgent: bool = False, **facts) -> list[dict]:
+	"""One piece of work with how many wait, or none when nobody does."""
+	return [{"key": key, "count": count, "urgent": urgent, **facts}] if count else []
+
+
+def _requests_work(_today) -> list[dict]:
+	# One entry, not one more for the late ones: the count is the rows of the list it opens, which has no such filter.
+	waiting = request_summary()
+	return _work(
+		"requests",
+		waiting["by_status"].get(PENDING, 0),
+		waiting["pending_overdue"] > 0,
+		overdue=waiting["pending_overdue"],
+		overdue_days=waiting["overdue_days"],
+		oldest_days=waiting["oldest_pending_days"],
+	)
+
+
+def _attendance_work(today) -> list[dict]:
+	"""An entry for each open month with people whose unverified punches keep it from being locked."""
+	rows = frappe.get_list(
+		WORKDAY,
+		filters=[["blocked", "=", 1], ["locked", "=", 0]],
+		fields=["month", {"COUNT": "*", "as": "n"}],
+		group_by="month",
+		order_by="month asc",
+		limit_page_length=MAX_LIMIT,
+	)
+	this_month = today.isoformat()[:7]
+	return [
+		entry
+		for row in rows
+		for entry in _work("attendance", row["n"], row["month"] < this_month, month=row["month"])
+	]
+
+
+def _left_active_work(today) -> list[dict]:
+	rows = _left_active(today) or []
+	return _work("left_active", len(rows), True, days=-rows[0]["days"] if rows else None)
+
+
+def _contract_work(today) -> list[dict]:
+	days = [row["days"] for row in _contract_ends(today) or []]
+	ended, no_end = sum(d is not None and d < 0 for d in days), days.count(None)
+	ahead = [d for d in days if d is not None and d >= 0]
+	return _work(
+		"contract",
+		len(days),
+		bool(ended or no_end),
+		ended=ended,
+		no_end=no_end,
+		days=min(ahead, default=None),
+	)
+
+
+def _probation_work(today) -> list[dict]:
+	rows = _probation(today) or []
+	days = rows[0]["days"] if rows else None
+	return _work("probation", len(rows), days == 0, days=days)
+
+
+def _pay_work(_today) -> list[dict]:
+	"""The slips of the payroll month in progress whose person has no bank record or no MISA code: the slips and the two
+	flags of the pay sheet (`payrun._sheet`), so the counts are the rows its filter shows. Employee ids only."""
+	from vet_hrm.payroll import month as pay
+	from vet_hrm.payroll import payrun
+
+	months = frappe.get_list(
+		PAYROLL_MONTH,
+		filters=[
+			["status", "in", [pay.DRAFTED, pay.PUBLISHED, pay.CONFIRMED, pay.PAID]],
+			["parallel", "=", 0],
+		],
+		fields=["name", "month", "status", "company"],
+		order_by="month desc",
+		limit_page_length=1,
+	)
+	if not months:
+		return []
+	[doc] = months
+	slips = frappe.get_all(payrun.SLIP, payrun.slip_filters(doc), pluck="employee")
+	people = ["in", slips or [""]]
+	banked = set(frappe.get_all(payrun.BANK, {"employee": people}, pluck="employee"))
+	coded = set(frappe.get_all(EMPLOYEE, {"name": people, "custom_misa_code": ["is", "set"]}, pluck="name"))
+	# Once the month is paid a missing account holds nothing up; the MISA file is made after the payment.
+	no_bank = 0 if doc["status"] == pay.PAID else sum(employee not in banked for employee in slips)
+	return [
+		*_work("no_bank", no_bank, doc["status"] == pay.CONFIRMED, month=doc["month"]),
+		*_work("no_misa_code", sum(employee not in coded for employee in slips), month=doc["month"]),
+	]
+
+
+def _holiday_work(today) -> list[dict]:
+	year = _holiday_year(today)
+	return _work("holiday_list", int(year is not None), year == today.year, year=year)
+
+
+def _leave_work(_today) -> list[dict]:
+	from vet_hrm.requests import approval
+
+	rows = approval.leave_awaiting_submit()  # the rows of `leave_to_submit`, the earliest leave first
+	return _work("leave_to_submit", len(rows), from_date=rows[0]["from_date"] if rows else None)
+
+
+def _advances_work(_today) -> list[dict]:
+	return _work("advances", _count(ADVANCE, [["status", "=", PENDING]]) or 0)
+
+
+# The most urgent first. A viewer decides requests (the board's step) and only reads the rest, which is HR's work.
+REQUESTS_WORK = {"requests": _requests_work}
+HR_WORK = {
+	"attendance": _attendance_work,
+	"left_active": _left_active_work,
+	"contract": _contract_work,
+	"probation": _probation_work,
+	"pay": _pay_work,
+	"holiday_list": _holiday_work,
+	"leave_to_submit": _leave_work,
+	**REQUESTS_WORK,
+	"advances": _advances_work,
+}
+
+
+@frappe.whitelist(methods=["GET"])
+def today() -> dict:
+	"""What waits for the reader today: `work`, one entry per piece of work with something in it, the urgent ones first,
+	each with the count of the screen or panel it opens; `failed`, the parts that could not be read (an Error Log each),
+	so one broken part neither takes the page away nor passes for "nothing waits"."""
+	frappe.only_for(SPACE_ROLES)
+	day = frappe.utils.now_datetime().date()
+	work, failed = [], []
+	for name, waiting in (HR_WORK if _is_hr() else REQUESTS_WORK).items():
+		try:
+			work += waiting(day)
+		except frappe.PermissionError:
+			continue  # not this reader's
+		except Exception as error:
+			failed.append(name)
+			# The frames alone: a message or a local of the pay part could name a person or an amount.
+			frames = "".join(traceback.format_tb(error.__traceback__))
+			frappe.log_error(
+				title=f"{type(error).__name__} in the work of today: {name}",
+				message=frames,
+				defer_insert=True,
+			)
+	# Late requests come before everything else, the others keep their place.
+	work.sort(key=lambda entry: (not entry["urgent"], entry["urgent"] and entry["key"] != "requests"))
+	return {"work": work, "failed": failed}

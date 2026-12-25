@@ -39,19 +39,45 @@ export interface UpcomingRow {
   date: string | null
   /** Days from today to `date`; negative once it has passed. */
   days: number | null
+  /** Family deductions only: how many dependants of the person end on `date`. */
+  count?: number
 }
 
+/** The groups of "Hạn sắp tới"; null: the person may not read that part. */
 export interface Upcoming {
   /** Probation that ends in the next 30 days and is not confirmed yet. */
-  probation: UpcomingRow[]
-  /** The newest contract of a person, when it ends in the next 45 days, ended in the last 30 or lacks its end date; null: may not read contracts. */
+  probation: UpcomingRow[] | null
+  /** The newest contract of a person, when it ends in the next 45 days, ended in the last 30 or lacks its end date. */
   contract: UpcomingRow[] | null
   /** Past the last working day while the profile is still active. */
-  left_active: UpcomingRow[]
+  left_active: UpcomingRow[] | null
+  /** Family deductions that end this month or the next: one row per person and day, nothing of the dependant. */
+  dependants: UpcomingRow[] | null
   /** Joined this month, or joining in the next 14 days. */
-  joiners: UpcomingRow[]
-  /** The year a company still needs a holiday list for: from December the next one first, else this one; null when none does. */
-  holiday_year: number | null
+  joiners: UpcomingRow[] | null
+}
+
+/** One piece of work that waits (`vet_hrm.workspace.today`), with the count of the screen or panel it opens. */
+export type TodayWork = { count: number; urgent: boolean } & (
+  | { key: 'requests'; overdue: number; overdue_days: number; oldest_days: number }
+  /** People with unverified punches in an open month. */
+  | { key: 'attendance'; month: string }
+  /** `days`: past the last working day, of who has waited longest. */
+  | { key: 'left_active'; days: number }
+  /** `days`: to the next one that ends; null when all have ended or lack the date. */
+  | { key: 'contract'; ended: number; no_end: number; days: number | null }
+  | { key: 'probation'; days: number }
+  | { key: 'no_bank' | 'no_misa_code'; month: string }
+  | { key: 'holiday_list'; year: number }
+  | { key: 'leave_to_submit'; from_date: string }
+  | { key: 'advances' }
+)
+
+export interface HrToday {
+  /** The urgent ones first. */
+  work: TodayWork[]
+  /** The parts the server could not read: what they hold is missing from `work`. */
+  failed: string[]
 }
 
 export interface HrRequestSummary {
@@ -88,14 +114,6 @@ export interface EmployeeRow {
   designation: string | null
   status: string
   date_of_joining: string | null
-}
-
-/** A count is null where the person may not read the DocType. */
-export interface HrOverviewData {
-  requests_pending: number | null
-  advances_pending: number | null
-  employees_active: number | null
-  latest_payroll_month: Pick<PayrollMonthRow, 'name' | 'month' | 'status'> | null
 }
 
 /** One row of "Đơn từ của tôi" (`vet_hrm.requests.self_service.my_requests`): a request or an advance, never an amount. */
