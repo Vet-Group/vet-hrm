@@ -16,6 +16,8 @@ export interface BoardTotals {
 export interface BoardPerson {
   employee: string
   employee_name: string
+  /** Null: none set, or the reader may not read employees. */
+  department: string | null
   locked: boolean
   blocked: boolean
   /** A month of the Lark Base: its total only, no day rows. */
