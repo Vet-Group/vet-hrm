@@ -327,14 +327,22 @@ class TestWorkday(IntegrationTestCase):
 		workday.recompute(MONTH)
 		record = self.record(self.own)
 		record.set("days", [])
-		for date_, final in (("2027-01-04", 1), ("2027-01-05", 0.5)):
-			record.append("days", {"date": date_, "day_cap": 1, "day_final": final, "no_credit": 1})
+		both = {"morning": 0.25, "afternoon": 0.5, "day_final": 0.75}
+		for date_, day in (
+			("2027-01-04", {"day_final": 1}),
+			("2027-01-05", {"day_final": 0.5}),
+			("2027-01-06", both),
+		):
+			record.append("days", {"date": date_, "day_cap": 1, "no_credit": 1, **day})
 		for row in record.days:
 			row.db_insert()
 		for _again in range(2):
 			day_without_credit_flag.execute()
 			stored = {str(d.date): (d.no_credit, d.day_final) for d in self.record(self.own).days}
-			self.assertEqual((stored["2027-01-04"], stored["2027-01-05"]), ((0, 1), (1, 0.5)))
+			self.assertEqual(
+				[stored[f"2027-01-0{n}"] for n in (4, 5, 6)],
+				[(0, 1), (1, 0.5), (0, 0.75)],
+			)
 
 	def test_an_employee_reads_only_their_own_record(self):
 		workday.recompute(MONTH)

@@ -481,6 +481,7 @@ def compute(
 				),
 				wrong_location=any(r["klass"] == 0 for r in on_day),
 				no_credit=final < cap
+				and not paid_holiday
 				and any((r["no_credit"] or r["kind"] == KTC) and r["session"] not in settled for r in on_day),
 				holiday=day in holiday_set,
 				holiday_credit=(0.5 if saturday_cap else 1.0) if paid_holiday else 0.0,

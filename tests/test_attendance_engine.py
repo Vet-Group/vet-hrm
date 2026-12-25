@@ -330,6 +330,20 @@ def test_a_day_is_marked_without_credit_only_when_a_session_lost_it():
 	):
 		assert not run([*ticked, *full[2:]], [request]).days[0].no_credit
 	assert run([*ticked, *full[2:]]).days[0].no_credit
+	# A late request does not save an arrival in the window; a request of the whole day covers both sessions.
+	assert run([stray, *full[1:]], [late(MON, E.MORNING)]).days[0].no_credit
+	for whole in (None, "", E.FULL_DAY):
+		trip = E.RequestDay(MON, whole, "Nghỉ đi công tác", True, cong=1.0)
+		assert not run([stray], [trip]).days[0].no_credit
+
+
+def test_a_saturday_with_its_half_day_and_a_paid_holiday_are_not_marked_without_credit():
+	saturday = MON + timedelta(days=5)
+	punches = [at(saturday, "07:20"), at(saturday, "09:20"), at(saturday, "11:35")]
+	assert not run(punches).days[0].no_credit
+	assert run(punches[1:]).days[0].no_credit
+	holiday = run([at(MON, "09:20")], holidays=[MON]).days[0]
+	assert (holiday.holiday_credit, holiday.no_credit) == (1.0, False)
 
 
 def test_only_the_first_valid_punch_of_a_session_carries_the_score():
