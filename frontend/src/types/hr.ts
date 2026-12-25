@@ -39,19 +39,45 @@ export interface UpcomingRow {
   date: string | null
   /** Days from today to `date`; negative once it has passed. */
   days: number | null
+  /** Family deductions only: how many dependants of the person end on `date`. */
+  count?: number
 }
 
+/** The groups of "Hạn sắp tới"; null: the person may not read that part. */
 export interface Upcoming {
   /** Probation that ends in the next 30 days and is not confirmed yet. */
-  probation: UpcomingRow[]
-  /** The newest contract of a person, when it ends in the next 45 days, ended in the last 30 or lacks its end date; null: may not read contracts. */
+  probation: UpcomingRow[] | null
+  /** The newest contract of a person, when it ends in the next 45 days, ended in the last 30 or lacks its end date. */
   contract: UpcomingRow[] | null
   /** Past the last working day while the profile is still active. */
-  left_active: UpcomingRow[]
+  left_active: UpcomingRow[] | null
+  /** Family deductions that end this month or the next: one row per person and day, nothing of the dependant. */
+  dependants: UpcomingRow[] | null
   /** Joined this month, or joining in the next 14 days. */
-  joiners: UpcomingRow[]
-  /** The year a company still needs a holiday list for: from December the next one first, else this one; null when none does. */
-  holiday_year: number | null
+  joiners: UpcomingRow[] | null
+}
+
+/** One piece of work that waits (`vet_hrm.workspace.today`), with the count of the screen or panel it opens. */
+export type TodayWork = { count: number; urgent: boolean } & (
+  | { key: 'requests'; overdue: number; overdue_days: number; oldest_days: number }
+  /** People with unverified punches in an open month. */
+  | { key: 'attendance'; month: string }
+  /** `days`: past the last working day, of who has waited longest. */
+  | { key: 'left_active'; days: number }
+  /** `days`: to the next one that ends; null when all have ended or lack the date. */
+  | { key: 'contract'; ended: number; no_end: number; days: number | null }
+  | { key: 'probation'; days: number }
+  | { key: 'no_bank' | 'no_misa_code'; month: string }
+  | { key: 'holiday_list'; year: number }
+  | { key: 'leave_to_submit'; from_date: string }
+  | { key: 'advances' }
+)
+
+export interface HrToday {
+  /** The urgent ones first. */
+  work: TodayWork[]
+  /** The parts the server could not read: what they hold is missing from `work`. */
+  failed: string[]
 }
 
 export interface HrRequestSummary {
@@ -90,14 +116,6 @@ export interface EmployeeRow {
   date_of_joining: string | null
 }
 
-/** A count is null where the person may not read the DocType. */
-export interface HrOverviewData {
-  requests_pending: number | null
-  advances_pending: number | null
-  employees_active: number | null
-  latest_payroll_month: Pick<PayrollMonthRow, 'name' | 'month' | 'status'> | null
-}
-
 /** One row of "Đơn từ của tôi" (`vet_hrm.requests.self_service.my_requests`): a request or an advance, never an amount. */
 export interface MyRequestRow {
   doctype: 'VET HR Request' | 'VET Salary Advance'
@@ -112,6 +130,8 @@ export interface MyRequestRow {
   waiting_on: string | null
   /** The direct manager the first step waits on, when one is named. */
   approver_name: string | null
+  /** The step a pending request waits on, of how many; null when it waits on none. */
+  progress?: { step: number; steps: number } | null
   creation: string
 }
 
@@ -170,6 +190,44 @@ export interface RequestEvent {
   note?: string | null
 }
 
+/** Where a request stands among those that wait on the reader, oldest first. */
+export interface RequestQueue {
+  position: number
+  total: number
+  previous: string | null
+  next: string | null
+}
+
+/** One absence of a colleague in the weeks around a request: never its type, its reason or its name. The days are cut to the days shown. */
+export interface TeamAbsence {
+  employee_name: string
+  from: string
+  to: string
+  /** The half of the day, only for an absence of one day that is no Saturday: there it would tell a paid leave from a sick one. */
+  session: 'Sáng' | 'Chiều' | null
+  status: 'Pending' | 'Approved'
+}
+
+/** Who else of the requester's team is away in the weeks around an absence. */
+export interface RequestTeam {
+  /** The days shown: the weeks around the request, 14 days at most. */
+  from: string
+  to: string
+  /** The people of the team, the requester among them. */
+  size: number
+  /** There are more absences than `away` lists. */
+  more: boolean
+  away: TeamAbsence[]
+}
+
+/** The answer to a decision (`decide`). */
+export interface RequestDecision {
+  status: string
+  message: string
+  /** The next request the person may decide; null: none was found. */
+  next?: string | null
+}
+
 /** One request or advance for a reader of it (`request_detail`). */
 export interface RequestDetail {
   doctype: 'VET HR Request' | 'VET Salary Advance'
@@ -209,6 +267,9 @@ export interface RequestDetail {
   items?: DesignItem[] | null
   /** For who decides: the request asks more annual leave than is left (the balance the portal shows; null: not opened yet). */
   over_balance?: { balance: number | null; asked: number } | null
+  /** Both for who may decide the request now, else null. */
+  queue?: RequestQueue | null
+  team?: RequestTeam | null
 }
 
 /** An approved leave HR has still to post to the ledger (`leave_to_submit`). */
