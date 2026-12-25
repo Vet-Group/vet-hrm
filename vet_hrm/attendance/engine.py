@@ -458,6 +458,13 @@ def compute(
 			day in holiday_set and day.weekday() != SUNDAY and employed(day) and day not in unpaid_holidays
 		)
 		day_facts = [f for (d, _s), f in facts.items() if d == day]
+		final = _round(min(morning + afternoon + request_cong, cap))
+		# A stray punch next to one that earned the session, or one a request stands for, costs the person nothing.
+		settled = {s for s, score in ((MORNING, morning), (AFTERNOON, afternoon)) if score} | {
+			s
+			for s in (MORNING, AFTERNOON)
+			if any(_covers(r, s) and r.type not in LATE_EARLY_TYPES for r in by_day.get(day, ()))
+		}
 		days.append(
 			Day(
 				date=day,
@@ -466,14 +473,15 @@ def compute(
 				punch_total=_round(morning + afternoon),
 				request_cong=request_cong,
 				cap=cap,
-				final=_round(min(morning + afternoon + request_cong, cap)),
+				final=final,
 				late=any(f["late"] for f in day_facts),
 				early=any(f["early"] for f in day_facts),
 				forgot_out=any(
 					short(f) and f["first"]["kind"] == IN and not f["first"]["no_credit"] for f in day_facts
 				),
 				wrong_location=any(r["klass"] == 0 for r in on_day),
-				no_credit=any(r["no_credit"] or r["kind"] == KTC for r in on_day),
+				no_credit=final < cap
+				and any((r["no_credit"] or r["kind"] == KTC) and r["session"] not in settled for r in on_day),
 				holiday=day in holiday_set,
 				holiday_credit=(0.5 if saturday_cap else 1.0) if paid_holiday else 0.0,
 			)

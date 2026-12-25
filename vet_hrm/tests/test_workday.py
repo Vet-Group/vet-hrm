@@ -11,7 +11,7 @@ from frappe.utils import getdate, now_datetime
 
 from vet_hrm.attendance import base_rules, engine, workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
-from vet_hrm.patches import base_matrix_default
+from vet_hrm.patches import base_matrix_default, day_without_credit_flag
 from vet_hrm.requests.rules import MATERNITY, MOTHERS_LEAVE
 from vet_hrm.tests.fake_requests import assign_holiday_list, give_holiday_lists
 from vet_hrm.tests.test_lark_import import COMPANY, ensure_company, make_user
@@ -322,6 +322,19 @@ class TestWorkday(IntegrationTestCase):
 		doc.manual_extra = 1
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()
+
+	def test_the_patch_unmarks_only_the_stored_days_with_their_full_credit(self):
+		workday.recompute(MONTH)
+		record = self.record(self.own)
+		record.set("days", [])
+		for date_, final in (("2027-01-04", 1), ("2027-01-05", 0.5)):
+			record.append("days", {"date": date_, "day_cap": 1, "day_final": final, "no_credit": 1})
+		for row in record.days:
+			row.db_insert()
+		for _again in range(2):
+			day_without_credit_flag.execute()
+			stored = {str(d.date): (d.no_credit, d.day_final) for d in self.record(self.own).days}
+			self.assertEqual((stored["2027-01-04"], stored["2027-01-05"]), ((0, 1), (1, 0.5)))
 
 	def test_an_employee_reads_only_their_own_record(self):
 		workday.recompute(MONTH)

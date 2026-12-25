@@ -80,3 +80,6 @@ vet_hrm.patches.payroll_vnd_currency
 # --- check-in by the office network (begin) ---
 vet_hrm.patches.checkin_office_network_field
 # --- check-in by the office network (end) ---
+# --- day without credit (begin) ---
+vet_hrm.patches.day_without_credit_flag
+# --- day without credit (end) ---
