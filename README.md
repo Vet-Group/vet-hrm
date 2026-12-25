@@ -927,7 +927,7 @@ accounting voucher from the imported sheet, so there is no voucher file.
 
 ## Workspace space "Nhân sự"
 
-The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with these screens: overview, requests,
+The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with these screens: overview, requests, leave calendar,
 payroll months, the pay-run screens and employees. The screens are in `frontend/` and are compiled into the Workspace shell when the erp image
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
@@ -955,6 +955,15 @@ and waiting or approved only, never the type or the reason. A health check count
 absence of one day that is no Saturday: the session of any other differs between paid and sick leave. After a decision the
 screen opens the `next` request that `decide` answers with: one the person may still decide.
 
+The leave calendar (`requests/team_calendar.month_absences`, GET, `month` and for HR `department`) shows who is away on each
+day of a month. The HR roles read everyone or a department (`/hr/team-calendar`, menu key `hr.ops`); a direct manager reads
+the active employees who report to them and nobody else (`/hr/my/team`, from a card of the personal home page that only a
+manager gets), from last month to three months ahead; everyone else is refused, `VET HR Viewer` too. Both get names, days, half
+days and waiting or approved, never the type, the reason or the request. The length of an absence still shows, month by month,
+and a long one is easy to guess; so a reader who is not HR is not told of a request that waits on steps without the direct
+manager (maternity, suspended contract) before it is approved. The rules of one absence are shared with `team` above
+(`team_calendar.absences_between`). A month tells at most 500 absences and 500 people, and says `more` when cut.
+
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 
 Three more screens, listed under the keys `hr.pay` and `hr.page` (`hr.pay` is for the accounting payroll readers, who do not
@@ -970,6 +979,20 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
+  Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
+  lương" while the month is Confirmed or Paid. Somebody with only the role VET Payroll Payer cannot open this screen today:
+  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, the same refusals as
+  `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
+  out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
+  who has no row (no complete account, two records, nothing to pay), and what only deserves a look: an account number given
+  for several people (the digits are compared; one entry per account), an account number with anything but digits, spaces,
+  dots and dashes, a net pay the pay sheet flags as moved, a first pay (or no slip the month before), who works in the month
+  and has no submitted slip, a slip not confirmed, a pay HR withholds. Each reason lists employee ids and names, never an
+  account, a bank or one person's amount; each read writes one Access Log row that names the month before as well. The
+  screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
+  somebody has no row, a question names them first: `download_bank_file(month, left_out)` makes the file only when
+  `left_out` (a JSON list of employee ids) is exactly the people without a row. The button "Bank transfer file" of the Desk
+  form opens this screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
   joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved
@@ -987,7 +1010,7 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
 holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
-punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
+punches and four summary cards (five for a direct manager), each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
 "Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month and how many approval steps a waiting one has passed, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
 (`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and

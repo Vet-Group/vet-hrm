@@ -265,6 +265,15 @@ def team_window(first: date, last: date) -> tuple[date, date]:
 	return first, min(last, first + timedelta(days=TEAM_DAYS - 1))
 
 
+def absence_shown(start: date, end: date, session: str | None, first: date, last: date) -> dict:
+	"""What a colleague may be told of an absence of `start` to `end` in the days `first` to `last`: its days cut to
+	those, and the half of the day it takes when it is of one day, else None. A leave with a Saturday in it names a
+	morning when it is paid and none when it is sick, maternity or unpaid, so the session there would tell the two
+	apart."""
+	half = session in (MORNING, AFTERNOON) and start == end and start.weekday() != SATURDAY
+	return {"from": max(start, first), "to": min(end, last), "session": session if half else None}
+
+
 def session_cong(session: str | None, cong_per_shift: float | None, day: date) -> float:
 	"""Workday credit of one day of a request: the type's credit of a session, else half a day for a morning or an
 	afternoon and a whole day otherwise; a Saturday is a half day from SATURDAY_HALF_FROM and a whole one before."""

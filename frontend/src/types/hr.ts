@@ -244,6 +244,29 @@ export interface RequestTeam {
   away: TeamAbsence[]
 }
 
+/** A month of who is away (`team_calendar.month_absences`): HR's view of everyone or a department, or a direct manager's team. */
+export interface TeamCalendar {
+  month: string
+  /** The months the reader may open; null for HR, who may open any. */
+  first_month: string | null
+  last_month: string | null
+  /** HR without a department: `people` lists only those with an absence. */
+  everyone: boolean
+  /** What HR may choose; null for a direct manager. */
+  departments: string[] | null
+  /** The active people of the view, listed or not. */
+  size: number
+  /** There are more people or absences than `people` lists. */
+  more: boolean
+  holidays: { date: string; label: string }[]
+  people: TeamCalendarPerson[]
+}
+
+export interface TeamCalendarPerson {
+  employee_name: string
+  absences: Omit<TeamAbsence, 'employee_name'>[]
+}
+
 /** The answer to a decision (`decide`). */
 export interface RequestDecision {
   status: string
@@ -489,6 +512,8 @@ export interface PortalHome {
     leave_left: number | null
     requests_waiting: number
     payslip: { count: number; latest: string | null }
+    /** The people a direct manager's calendar shows; 0 for anyone else. */
+    team?: number
   }
 }
 

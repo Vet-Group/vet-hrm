@@ -9,7 +9,8 @@ from vet_hrm.errors import VetHrmError
 from vet_hrm.payroll import month as rules
 
 
-def refuse(company: str, month: str) -> None:
+def names(company: str, month: str) -> list[str]:
+	"""The stray slips of a month. A slip's name holds the employee id."""
 	start, end = calendar.month_bounds(month)
 	slips = frappe.get_all(
 		"Salary Slip",
@@ -18,15 +19,19 @@ def refuse(company: str, month: str) -> None:
 		order_by="name",
 	)
 	of_run = rules.month_slips(company, month)
-	stray = [
+	return [
 		slip.name
 		for slip in slips
 		if slip.custom_vn_payroll_month != month
 		or bool(slip.custom_vn_paid_via_lark) != bool(of_run["custom_vn_paid_via_lark"])
 	]
-	if stray:
-		raise VetHrmError(
+
+
+def refuse(company: str, month: str) -> None:
+	if stray := names(company, month):
+		frappe.throw(
 			_(
 				"Salary slips {0} lie in {1} but were not made by its payroll steps, so they would be left out of the payment. Delete or cancel them; to correct a cancelled slip use Amend, not Duplicate. Then try again."
-			).format(", ".join(stray), f"{month[5:]}/{month[:4]}")
+			).format(", ".join(stray), f"{month[5:]}/{month[:4]}"),
+			VetHrmError,
 		)

@@ -6,6 +6,8 @@ Overtime and advance records are stubbed with made-up lists; their own tests cov
 import io
 import json
 import random
+import re
+import sys
 from collections import defaultdict
 from datetime import date
 from unittest.mock import patch
@@ -944,7 +946,8 @@ class TestPayrollRun(IntegrationTestCase):
 				frappe.db.set_value(doctype, name, field, before)
 		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
 		frappe.db.set_value("Salary Slip", slips[0].name, "custom_vn_payroll_month", None)
-		message = refused("its payroll steps did not make")
+		frappe.clear_messages()
+		message = refused("its payroll steps did not make") + frappe.as_json(frappe.get_message_log())
 		self.assertNotIn(slips[0].name, message)
 		self.assertNotIn(self.official.employee, message)
 
@@ -1118,6 +1121,7 @@ class TestPayrollRun(IntegrationTestCase):
 			with self.subTest(step=step.__name__), self.assertRaises(VetHrmError) as caught:
 				step(MONTH)
 			self.assertIn(copy.name, str(caught.exception))
+			self.assertIn(copy.name, frappe.get_message_log()[-1]["message"])  # what the screen shows
 		with self.assertRaises(VetHrmError):
 			run.bank_rows(frappe.get_doc(run.DOCTYPE, MONTH))
 		copy.delete(ignore_permissions=True)
@@ -1178,10 +1182,10 @@ class TestPayrollRun(IntegrationTestCase):
 			doc.save()
 		self.assertEqual(self._status(), rules.DRAFT)
 
-	def _bank_records(self) -> dict[str, dict]:
+	def _bank_records(self, *more) -> dict[str, dict]:
 		"""A fake bank record per employee; returns employee -> bank, account, holder as the sheet must show them."""
 		expected = {}
-		for person in (self.official, self.part_time):
+		for person in (self.official, self.part_time, *more):
 			record = fake_run.bank(self.rng, person.employee)
 			if not frappe.db.exists("Bank", record["bank"]):
 				frappe.get_doc({"doctype": "Bank", "bank_name": record["bank"]}).insert(
@@ -1199,12 +1203,12 @@ class TestPayrollRun(IntegrationTestCase):
 			expected[person.employee] = record
 		return expected
 
-	def _download(self, user: str):
+	def _download(self, user: str, *left_out: str):
 		frappe.set_user(user)
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.local.response.clear()
 		frappe.local.response_headers.clear()
-		run.download_bank_file(MONTH)
+		run.download_bank_file(MONTH, left_out=json.dumps(left_out))
 		frappe.set_user("Administrator")
 		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
 		return list(sheet.iter_rows(values_only=True))
@@ -1248,29 +1252,52 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			run.download_bank_file(MONTH)
 
-	def test_an_employee_without_a_bank_record_blocks_the_file_unless_allowed(self):
+	def test_an_employee_without_a_bank_record_blocks_the_file_unless_named(self):
 		self._month()
 		self._go(rules.CONFIRMED)
 		run.submit_slips(MONTH)
 		with self.assertRaises(VetHrmError) as caught:
 			run.download_bank_file(MONTH)
 		self.assertIn(self.official.employee, str(caught.exception))
+		# What the screen shows.
+		self.assertEqual(frappe.get_message_log()[-1]["message"], str(caught.exception))
 		with self.assertRaises(VetHrmError) as nothing:
-			run.download_bank_file(MONTH, allow_missing=1)
+			self._download("Administrator", self.official.employee, self.part_time.employee)
 		self.assertIn("nothing to transfer", str(nothing.exception))
 
-	def test_a_withheld_pay_is_listed_and_never_in_the_bank_file(self):
+	def test_the_file_leaves_out_exactly_the_people_the_check_named(self):
 		self._month()
 		self._go(rules.CONFIRMED)
-		self._bank_records()
+		official, part_time = self.official.employee, self.part_time.employee
+		account = self._bank_records()[official]["account"]
 		run.submit_slips(MONTH)
-		# From the 10th: the cycle fits no calendar month, so hrms itself would hold nothing.
+		frappe.db.set_value("VET Employee Bank", official, "bank_account_no", "")
+		self.assertEqual(self._check()[1]["no_bank"], [official])
+		# Before the download the named one gets an account and somebody else loses theirs.
+		frappe.db.set_value("VET Employee Bank", official, "bank_account_no", account)
+		frappe.db.set_value("VET Employee Bank", part_time, "bank_account_no", "")
+		with self.assertRaises(VetHrmError) as caught:
+			self._download("Administrator", official)
+		self.assertRegex(str(caught.exception), rf"{part_time} have no row .*{official} are on the list")
+		exports = {"reference_document": MONTH, "method": ["like", "Export bank file, with people left out%"]}
+		self.assertEqual(frappe.db.count("Access Log", exports), 0)
+
+		got, found = self._check()
+		rows = self._download("Administrator", *found["no_bank"])[1:]
+		self.assertEqual([row[0] for row in rows], [official])
+		self.assertEqual((got["people"], got["total"]), (len(rows), sum(row[4] for row in rows)))
+		self.assertEqual(got["with_slip"], 2)
+		self.assertEqual(frappe.db.count("Access Log", exports), 1)
+
+	def _withhold(self, person) -> None:
+		"""HR withholds the pay of the person from the 10th: the cycle fits no calendar month, so hrms itself would hold
+		nothing."""
 		start = add_days(calendar.month_bounds(MONTH)[0], 9)
 		end = add_days(add_months(start, 1), -1)
 		frappe.get_doc(
 			{
 				"doctype": "Salary Withholding",
-				"employee": self.part_time.employee,
+				"employee": person.employee,
 				"company": COMPANY,
 				"posting_date": end,
 				"from_date": start,
@@ -1280,6 +1307,13 @@ class TestPayrollRun(IntegrationTestCase):
 				"docstatus": 1,
 			}
 		).insert(ignore_permissions=True)
+
+	def test_a_withheld_pay_is_listed_and_never_in_the_bank_file(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		self._withhold(self.part_time)
 		transfer = self._download("Administrator")
 		self.assertEqual([row[0] for row in transfer[1:]], [self.official.employee])
 		sheets = load_workbook(io.BytesIO(frappe.local.response["filecontent"]))
@@ -1293,6 +1327,201 @@ class TestPayrollRun(IntegrationTestCase):
 		run.mark_paid(MONTH)
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
 		self.assertEqual(report["problems"], {"withheld": [self.part_time.employee]})
+
+	def _check(self) -> tuple[dict, dict[str, list[str]]]:
+		"""The check before the bank file, and the employee ids of each reason in it."""
+		got = run.bank_file_check(MONTH)
+		found = {}
+		for problem in [*got["blockers"], *got["warnings"]]:
+			self.assertEqual(problem["count"], len(problem["rows"]))
+			self.assertTrue(all(set(row) == {"id", "name"} for row in problem["rows"]))
+			found[problem["code"]] = [row["id"] for row in problem["rows"]]
+		return got, found
+
+	def test_the_check_before_the_bank_file_names_people_and_holds_no_account_and_nobodys_pay(self):
+		gone = self._person(3, OFFICIAL, "progressive")
+		self._month()
+		self._go(rules.CONFIRMED)
+		frappe.delete_doc("Salary Slip", self._slip(gone).name, force=True)
+		records = self._bank_records(gone)
+		run.submit_slips(MONTH)
+		official, part_time = self.official.employee, self.part_time.employee
+		# The same account, typed in two ways and at a bank of another name.
+		account = records[official]["account"]
+		typed = f"{account[:4]} {account[4:8]}.{account[8:]}"
+		frappe.db.set_value("VET Employee Bank", part_time, "bank_account_no", typed)
+		net = {person.employee: self._slip(person).net_pay for person in (self.official, self.part_time)}
+		self._slip_before(self.official, net[official] * 2)
+		self._slip_before(gone, 1000)
+
+		got, found = self._check()
+		self.assertEqual(
+			found,
+			{
+				"shared_account": sorted((official, part_time)),
+				"net_changed": [official],
+				"first_pay": [part_time],
+				"no_slip": [gone.employee],
+				"unconfirmed": sorted((official, part_time)),
+			},
+		)
+		self.assertEqual((got["blockers"], got["people"], got["with_slip"]), ([], 2, 2))
+		self.assertEqual(got["total"], sum(net.values()))
+		self.assertEqual(got["previous_total"], net[official] * 2 + 1000)
+		self.assertEqual(got["change"], got["total"] - got["previous_total"])
+		self.assertEqual(got["change_percent"], sheet.NET_CHANGE_PERCENT)
+		names = {row["id"]: row["name"] for problem in got["warnings"] for row in problem["rows"]}
+		self.assertEqual(names[gone.employee], "Run Test 03")
+		text = frappe.as_json(got)
+		for value in (typed, *(value for record in records.values() for value in record.values())):
+			self.assertNotIn(value, text)
+		self.assertFalse({str(int(amount)) for amount in net.values()} & set(re.findall(r"\d+", text)))
+
+		with patch.object(bank_file, "shared_accounts", return_value=[[official], [part_time]]):
+			shared = [p for p in run.bank_file_check(MONTH)["warnings"] if p["code"] == "shared_account"]
+		self.assertEqual(
+			[[row["id"] for row in problem["rows"]] for problem in shared], [[official], [part_time]]
+		)
+
+		def flagged() -> list[str]:
+			return [
+				row["employee"] for row in payrun.sheet_of(MONTH)["rows"] if "net_changed" in row["flags"]
+			]
+
+		self.assertEqual(flagged(), [official])
+		# What the pay sheet explains is a change on neither screen.
+		frappe.db.set_value("Employee", official, "date_of_joining", START)
+		self.assertEqual((flagged(), self._check()[1].get("net_changed")), ([], None))
+
+	def test_the_check_names_a_cancelled_slip_and_a_slip_without_pay(self):
+		cancelled = self._person(3, OFFICIAL, "progressive")
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records(cancelled)
+		run.submit_slips(MONTH)
+		self._slip(cancelled).cancel()
+		frappe.db.set_value("Salary Slip", self._slip(self.part_time).name, "net_pay", 0)
+		got, found = self._check()
+		self.assertEqual(found["no_slip"], [cancelled.employee])
+		self.assertEqual(found["no_net_pay"], [self.part_time.employee])
+		self.assertEqual((got["people"], got["with_slip"]), (1, 2))
+
+	def test_the_check_names_who_has_no_row_in_the_bank_file_and_why(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		frappe.db.set_value("VET Employee Bank", self.official.employee, "bank_account_no", " ")
+		self._withhold(self.part_time)
+		got, found = self._check()
+		self.assertEqual([problem["code"] for problem in got["blockers"]], ["no_bank"])
+		self.assertEqual(found["no_bank"], [self.official.employee])
+		self.assertEqual(found["withheld"], [self.part_time.employee])
+		self.assertEqual((got["people"], got["total"]), (0, 0))
+		self.assertEqual((got["previous_total"], got["change"]), (None, None))  # no slips the month before
+
+	def test_the_check_is_read_by_who_may_have_the_bank_file_and_each_read_is_logged(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		denied = ("Employee", "HR User", "VET HR Viewer", "VET Payroll Reader", "System Manager")
+		for number, role in enumerate(denied):
+			self._as(f"payroll-bank-check-denied-{number}@example.test", role)
+			with self.assertRaises(frappe.PermissionError):
+				run.bank_file_check(MONTH)
+			frappe.set_user("Administrator")
+		reads = {"reference_document": MONTH, "method": ["like", "Bank file check%2026-12"]}
+		self.assertEqual(frappe.db.count("Access Log", reads), 0)
+		for number, role in enumerate(("HR Manager", PAYER)):
+			self._as(f"payroll-bank-check-reader-{number}@example.test", role)
+			frappe.local.response_headers.clear()
+			self.assertEqual(run.bank_file_check(MONTH)["people"], 2)
+			self.assertEqual(frappe.local.response_headers["Cache-Control"], "private, no-store")
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.count("Access Log", reads), 2)
+
+	def test_who_pays_without_being_hr_compares_only_with_a_month_that_had_a_file(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		self._slip_before(self.official, 1000)
+		before = {"doctype": run.DOCTYPE, "name": "2026-12", "month": "2026-12", "company": COMPANY}
+		frappe.get_doc({**before, "status": rules.LARK_CLOSED}).db_insert()
+		for number, (role, status, total) in enumerate(
+			(
+				("HR Manager", rules.LARK_CLOSED, 1000),
+				(PAYER, rules.LARK_CLOSED, None),
+				(PAYER, rules.CLOSED, 1000),
+			)
+		):
+			frappe.db.set_value(run.DOCTYPE, "2026-12", "status", status)
+			self._as(f"payroll-bank-compare-{number}@example.test", role)
+			self.assertEqual(run.bank_file_check(MONTH)["previous_total"], total)
+			frappe.set_user("Administrator")
+
+	def test_the_check_refuses_what_the_bank_file_refuses_and_logs_no_refused_read(self):
+		self._month()
+		self._go(rules.PUBLISHED)
+		logs = frappe.db.count("Access Log", {"reference_document": MONTH})
+
+		def refused(error=frappe.ValidationError):
+			for read in (run.bank_file_check, run.download_bank_file):
+				frappe.clear_messages()
+				with self.subTest(read=read.__name__), self.assertRaises(error):
+					read(MONTH)
+				self.assertTrue(frappe.get_message_log(), "the reader is not told why")
+
+		refused()  # not confirmed
+		run.confirm(MONTH)
+		self._bank_records()
+		refused()  # the slips are drafts
+		run.submit_slips(MONTH)
+		with patch.object(vn_payroll, "VERIFIED_POLICIES", ()):
+			refused()
+		with patch("frappe.model.meta.Meta.get_permlevel_access", return_value=[]):
+			refused(frappe.PermissionError)
+		self.assertEqual(frappe.db.count("Access Log", {"reference_document": MONTH}), logs)
+		self.assertEqual(run.bank_file_check(MONTH)["people"], 2)
+
+	def _assert_a_failure_tells_no_secret(self, read, inside, title: str) -> None:
+		"""`read` fails in the function `inside` (a patch) with a message that quotes `self.secrets`: neither what is
+		logged nor what is raised holds one. The secrets are on `self`: a traceback prints the locals of this frame too."""
+		logged = []
+
+		def log_error(**row):
+			logged.append((row, sys.exc_info()[1]))  # the error tracker takes the error being handled
+
+		with (
+			patch.dict(frappe.local.conf, {"developer_mode": 1}),  # only then does a traceback hold locals
+			patch.object(*inside, side_effect=ValueError(" ".join(self.secrets))),
+			patch.object(frappe, "log_error", log_error),
+		):
+			try:
+				read(MONTH)
+			except VetHrmError as error:
+				self.assertEqual(str(error), f"ValueError on {run.DOCTYPE} {MONTH}")
+				self.assertEqual((error.__cause__, error.__context__), (None, None))
+				# What Frappe logs for an error that leaves a request, before vet_erp cleans the row.
+				left = frappe.get_traceback(with_context=True)
+			else:
+				self.fail("the failure was swallowed")
+		# Deferred: a row written now would go with the rollback of the read.
+		self.assertEqual(logged, [({"title": title, "message": "ValueError", "defer_insert": True}, None)])
+		self.assertIn("VetHrmError", left)
+		self.assertIn("with the net pay of 2026-12", left)  # a local of the read: they are printed
+		self.assertEqual([secret for secret in self.secrets if secret in left], [])
+
+	def test_a_failure_inside_the_check_leaves_no_account_and_no_pay_in_the_error_log(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self.secrets = [self._bank_records()[self.official.employee]["account"]]
+		run.submit_slips(MONTH)
+		self.secrets.append(str(int(self._slip(self.official).net_pay)))
+		self._assert_a_failure_tells_no_secret(
+			run.bank_file_check, (bank_file, "summary"), f"ValueError in the bank file check of {MONTH}"
+		)
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()
@@ -1465,6 +1694,20 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			payrun.month_steps(MONTH)
 
+	def test_the_stepper_says_whether_the_reader_may_have_the_bank_file_of_a_confirmed_month(self):
+		self._month()
+		self._go(rules.PUBLISHED)
+		self.assertFalse(payrun.month_steps(MONTH)["can_download_bank_file"])
+		run.confirm(MONTH)
+		self.assertTrue(payrun.month_steps(MONTH)["can_download_bank_file"])
+		reader = make_user("payroll-run-steps-reader@example.test", "VET Payroll Reader")
+		payer = make_user("payroll-run-steps-payer@example.test", "VET Payroll Reader", PAYER)
+		self.addCleanup(frappe.set_user, "Administrator")
+		for user, may in ((reader, False), (payer, True)):
+			frappe.set_user(user)
+			got = payrun.month_steps(MONTH)
+			self.assertEqual((got["can_run"], got["can_download_bank_file"]), (False, may))
+
 	def test_the_milestone_dates_are_set_by_the_hr_manager_and_a_late_one_is_marked(self):
 		self._month()
 		dates = {
@@ -1517,13 +1760,15 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(got["totals"]["flags"][sheet.NO_BANK], 2)  # neither person has a bank record here
 
 	def _slip_before(self, person, net: float, docstatus: int = 1, month: str = "2026-12") -> None:
-		"""A slip of the month before with a made-up net pay, written straight to the table: only its net is read."""
+		"""A slip of the month before with a made-up net pay, written straight to the table: only its net and its last
+		day are read."""
 		frappe.get_doc(
 			{
 				"doctype": "Salary Slip",
 				"name": frappe.generate_hash(length=12),
 				"employee": person.employee,
 				"docstatus": docstatus,
+				"end_date": calendar.month_bounds(month)[1],
 				"net_pay": net,
 				**rules.month_slips(COMPANY, month),
 			}
@@ -1598,6 +1843,14 @@ class TestPayrollRun(IntegrationTestCase):
 		# Who audits the month before finds these reads too.
 		read = {"reference_document": MONTH, "method": ["like", "%2026-12%"]}
 		self.assertEqual(frappe.db.count("Access Log", read), 3)
+
+	def test_a_failure_inside_the_pay_sheet_leaves_no_pay_in_the_error_log(self):
+		self._month()
+		self._go(rules.DRAFTED)
+		self.secrets = [str(int(self._slip(self.official).net_pay))]
+		self._assert_a_failure_tells_no_secret(
+			payrun.sheet_of, (sheet, "totals"), f"ValueError in the payroll sheet of {MONTH}"
+		)
 
 	def test_every_salary_component_falls_in_a_group_of_the_sheet(self):
 		for _name, abbr, kind, extra in SALARY_COMPONENTS:

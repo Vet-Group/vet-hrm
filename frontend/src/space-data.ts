@@ -25,6 +25,8 @@ export const SPACE = {
     { id: 'hr-my-income', label: 'Thu nhập', path: '/hr/my/thu-nhap', features: ['hr.self'] },
     { id: 'hr-overview', label: 'Tổng quan', path: '/hr/overview', features: ['hr.page'] },
     { id: 'hr-requests', label: 'Đơn từ', path: '/hr/requests', features: ['hr.page'] },
+    // Not `hr.page`: the board and the viewers are refused. A direct manager opens the same screen from the home of the portal.
+    { id: 'hr-team-calendar', label: 'Lịch nghỉ', path: '/hr/team-calendar', features: ['hr.ops'] },
     { id: 'hr-attendance', label: 'Bảng công', path: '/hr/attendance', features: ['hr.page'] },
     // The pay screens: `hr.pay` opens them to the accounting payroll readers; `hr.page` keeps them for HR and the board until erp declares the key.
     { id: 'hr-payroll', label: 'Kỳ lương', path: '/hr/payroll', features: ['hr.pay', 'hr.page'] },
