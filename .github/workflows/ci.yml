@@ -28,11 +28,13 @@ permissions:
   contents: read
 
 jobs:
-  # The bench tests run in three parts, each on a bench of its own. Frappe gives every module to one part, by the
-  # seconds of .github/test-timings.json (read from the log of a run; a module it does not name counts as the median of
-  # the others), so an old file makes the parts uneven but leaves no test out. What needs no part runs in the first.
+  # The bench tests run in parts, each on a bench of its own. Frappe gives every module to one part, by the seconds of
+  # .github/test-timings.json (the time between two class headings in the log of a run). A module it does not name counts
+  # as the median of the others, so an old file makes the parts uneven but leaves no test out. Steps that need no split
+  # run in part 1 only. A test that disturbs a module of another part shows only in the child-apps job of erp, which runs
+  # the whole suite on one site.
   tests:
-    name: tests (${{ matrix.part }}/3)
+    name: tests (${{ matrix.part }}/${{ strategy.job-total }})
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -179,7 +181,7 @@ jobs:
       - name: Tests
         run: |
           docker exec -e CI=Yes vet-ci-bench bench --site test_site run-tests --app vet_hrm \
-            --shard ${{ matrix.part }}/3 \
+            --shard ${{ matrix.part }}/${{ strategy.job-total }} \
             --timings-path /home/frappe/frappe-bench/apps/vet_hrm/.github/test-timings.json
 
       # Last: it puts the test site back to the version before vet-hrm#81, then upgrades it as a deploy does.
