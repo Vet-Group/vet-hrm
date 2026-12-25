@@ -675,10 +675,11 @@ def _check_pay_dates(doc, staff: list, end) -> None:
 
 
 def _on_leave_all_month(employees, month: str) -> set[str]:
-	"""Who of `employees` has one approved leave without pay over the whole month: nothing to pay is right for them."""
-	start, end = calendar.month_bounds(month)
+	"""Who of `employees` has one approved leave without pay over the whole month: nothing to pay is right for them. A
+	Sunday at either end of the month may stay out of it, as no Sunday is a working day."""
+	days = [day for day in calendar.days_of(month) if day.weekday() != calendar.SUNDAY]
 	unpaid = frappe.get_all("Leave Type", {"is_lwp": 1}, pluck="name")
-	covers = {"from_date": ["<=", start], "to_date": [">=", end], "status": "Approved", "docstatus": 1}
+	covers = {"from_date": ["<=", days[0]], "to_date": [">=", days[-1]], "status": "Approved", "docstatus": 1}
 	people = {"employee": ["in", list(employees) or [""]], "leave_type": ["in", unpaid or [""]]}
 	return set(frappe.get_all("Leave Application", people | covers, pluck="employee"))
 

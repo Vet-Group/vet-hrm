@@ -1466,8 +1466,17 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertIn(f"{mother.employee} have no row", str(unnamed.exception))
 		rows = self._download("Administrator", mother.employee, unseen.employee)[1:]
 		self.assertEqual({row[0] for row in rows}, {self.official.employee, self.part_time.employee})
-		# A day short of the month, or a leave the company pays, explains no slip of zero.
-		for change in ({"to_date": date(2027, 1, 30)}, {"leave_type": ANNUAL_LEAVE}, {"status": "Rejected"}):
+		# The month ends on a Sunday: a leave that ends the day before covers every working day of it.
+		frappe.db.set_value("Leave Application", leave.name, "to_date", date(2027, 1, 30))
+		self.assertEqual(self._check()[1]["on_leave"], [mother.employee])
+		# A working day short at either end, a leave the company pays or one that is not in force explains no slip of zero.
+		for change in (
+			{"to_date": date(2027, 1, 29)},
+			{"from_date": date(2027, 1, 2)},
+			{"leave_type": ANNUAL_LEAVE},
+			{"status": "Rejected"},
+			{"docstatus": 0},
+		):
 			frappe.db.set_value("Leave Application", leave.name, change)
 			self.assertEqual(self._check()[1]["no_net_pay"], sorted((mother.employee, unseen.employee)))
 			frappe.db.set_value(
