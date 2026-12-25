@@ -9,7 +9,7 @@ function valueOf(row: StatutoryRow): string {
   if (row.value === null) return 'Chưa xác minh'
   if (row.unit === 'vnd') return formatVnd(Number(row.value))
   if (row.unit === 'rate') return `${formatNumber(Number(row.value) * 100)}%`
-  if (row.unit === 'text') return String(row.value ?? '')
+  if (row.unit === 'text') return String(row.value ?? '').split(', ').map((code) => ruleLabel(code, null)).join(', ')
   return `${formatNumber(Number(row.value))}${UNIT_SUFFIX[row.unit] ?? ''}`
 }
 
