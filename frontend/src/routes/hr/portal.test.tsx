@@ -474,6 +474,17 @@ describe('the home', () => {
     expect(within(cards[3]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
   })
 
+  it('has a card of the calendar of the team for a direct manager only', () => {
+    const cards = { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null } }
+    vi.mocked(api.useMyHome).mockReturnValue(answer(home({ cards: { ...cards, team: 6 } })))
+    const { rerender } = render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    const card = screen.getByRole('link', { name: /Lịch nghỉ của nhóm/ })
+    expect([card.getAttribute('href'), within(card).getByText('6')]).toEqual(['/hr/my/team', expect.anything()])
+    vi.mocked(api.useMyHome).mockReturnValue(answer(home({ cards: { ...cards, team: 0 } })))
+    rerender(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    expect(screen.queryByRole('link', { name: /Lịch nghỉ/ })).toBeNull()
+  })
+
   it('shows a dash and the short text, not 0 days, on the leave card while ERP has no allocation', () => {
     vi.mocked(api.useMyHome).mockReturnValue(
       answer(home({ cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null } } })),

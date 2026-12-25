@@ -22,6 +22,8 @@ const HrPayrollRules = desk('HrPayrollRules')
 const HrPayrollSheet = desk('HrPayrollSheet')
 const HrRequests = desk('HrRequests')
 const HrSettings = desk('HrSettings')
+/** A file of its own: a direct manager opens it from the portal without the screens of HR. */
+const HrTeamCalendar = lazy(async () => ({ default: (await import('./routes/hr/team-calendar')).HrTeamCalendar }))
 
 /**
  * The screens of the HR space (ADR-14): the Workspace shell compiles this module into its build and mounts it at
@@ -42,6 +44,7 @@ export default function HrSpace() {
         <Route path="requests/new" element={<HrRequestForm />} />
         <Route path="requests/:name" element={<HrRequestDetail />} />
         <Route path="thu-nhap" element={<HrMyIncome />} />
+        <Route path="team" element={<HrTeamCalendar />} />
         <Route path="2026" element={<Old2026 />} />
       </Route>
       <Route path="overview" element={<HrOverview />} />
@@ -50,6 +53,7 @@ export default function HrSpace() {
       <Route path="requests/to-submit" element={<HrLeaveToSubmit />} />
       {/* The decision box: the bell and My Work open a request here (`self_service.request_route`). */}
       <Route path="requests/:name" element={<HrRequestDetail />} />
+      <Route path="team-calendar" element={<HrTeamCalendar />} />
       <Route path="attendance" element={<HrAttendanceBoard />} />
       <Route path="payroll" element={<HrPayroll />} />
       <Route path="pay-sheet" element={<HrPayrollSheet />} />

@@ -21,6 +21,7 @@ import type {
   RequestPreview,
   RequestDetail,
   RequestTypes,
+  TeamCalendar,
   Upcoming,
 } from '../types/hr'
 
@@ -62,6 +63,9 @@ export const REQUEST_METHOD = {
   cancel: `${APPROVAL}.cancel`,
 } as const
 
+/** Who is away in a month (`vet_hrm/requests/team_calendar.py`): for HR and the direct managers, refused to anyone else. */
+export const TEAM_CALENDAR_METHOD = 'vet_hrm.requests.team_calendar.month_absences'
+
 const SELF_2026 = 'vet_hrm.self_2026'
 
 /** Server methods of a person's 2026 history (`vet_hrm/self_2026.py`): each reads the session user's own Employee only. */
@@ -101,6 +105,7 @@ export const LEAVE_NOT_OPENED = 'ERP chưa mở phép năm · báo HR'
 export const HR_PATH = {
   overview: '/hr/overview',
   requests: '/hr/requests',
+  teamCalendar: '/hr/team-calendar',
   payroll: '/hr/payroll',
   employees: '/hr/employees',
   myHome: '/hr/my/home',
@@ -108,6 +113,7 @@ export const HR_PATH = {
   myLeave: '/hr/my/leave',
   myRequests: '/hr/my/requests',
   myIncome: '/hr/my/thu-nhap',
+  myTeam: '/hr/my/team',
   newRequest: '/hr/my/requests/new',
   fileOnBehalf: '/hr/requests/new',
   leaveToSubmit: '/hr/requests/to-submit',
@@ -227,6 +233,9 @@ export const useRequestTypes = (employee: string | null, enabled = true): Query<
   useQuery(REQUEST_METHOD.types, employee ? { employee } : undefined, enabled)
 
 export const useRequestDetail = (name: string): Query<RequestDetail> => useQuery(REQUEST_METHOD.detail, { name })
+
+export const useTeamCalendar = (month: string, department: string): Query<TeamCalendar> =>
+  useQuery(TEAM_CALENDAR_METHOD, { month, ...(department ? { department } : {}) }, true, { keepPrevious: true })
 
 export const useLeaveToSubmit = (): Query<LeaveToSubmit[]> => useQuery(REQUEST_METHOD.leaveToSubmit, undefined)
 

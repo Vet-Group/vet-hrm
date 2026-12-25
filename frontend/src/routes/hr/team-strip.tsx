@@ -9,7 +9,7 @@ const weekday = (day: string): number => new Date(`${day}T00:00:00Z`).getUTCDay(
 /** The names beside the days, above them on a phone: twelve days then keep a readable width. */
 const ROW = 'grid grid-cols-[150px_minmax(0,1fr)] items-center gap-x-3 mobile:grid-cols-1'
 /** A pending absence is hatched and an approved one solid, so the two differ without their colour. */
-const BAR = {
+export const BAR = {
   Pending: 'border border-warn-dot bg-[repeating-linear-gradient(135deg,var(--vet-warn-dot)_0_2px,transparent_2px_6px)]',
   Approved: 'border border-success-dot bg-success-dot',
 } as const
@@ -107,7 +107,7 @@ function Bar({ absence, days }: { absence: TeamAbsence; days: string[] }) {
   )
 }
 
-const Key = ({ className, children }: { className: string; children: string }) => (
+export const Key = ({ className, children }: { className: string; children: string }) => (
   <span className="inline-flex items-center gap-1.5">
     <span className={cn('h-3 w-4 rounded-[4px]', className)} />
     {children}
