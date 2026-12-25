@@ -421,7 +421,10 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.post_leave_over_two_saturdays()
 		with patch("vet_hrm.requests.self_service.nowdate", return_value="2027-01-15"):
 			left = self_service.annual_left(self.employee)
-			self.assertEqual(self_service._balance_for_decider(self.employee), left)
+			asked = frappe._dict(
+				employee=self.employee, start_at="2027-03-01 00:00:00", leave_application=None
+			)
+			self.assertEqual(self_service._balance_for_decider(asked), left)
 		self.assertLess(left, 20)
 		self.assertAlmostEqual(left, self.balance(), places=3)  # the balance at the end of the year
 

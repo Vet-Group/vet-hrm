@@ -6,6 +6,8 @@ export interface HrRequestRow {
   request_type: string | null
   start_at: string | null
   end_at: string | null
+  /** The half of the day; null for whole days. */
+  session: string | null
   status: string
   /** Whole days a Pending request has waited since it was made; null for any other status. */
   waiting_days: number | null
@@ -13,6 +15,9 @@ export interface HrRequestRow {
   overdue: boolean
   /** The person may approve it now, together with others, without opening it. */
   can_bulk: boolean
+  /** Of a row with `can_bulk` only, for the question before the approval. */
+  uses_annual_leave?: boolean
+  reason?: string | null
   /** Designer overtime only. */
   items?: DesignItem[]
 }
