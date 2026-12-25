@@ -9,7 +9,7 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 
 from vet_hrm import vn_payroll
 from vet_hrm.access_fields import PAY
-from vet_hrm.errors import VetHrmError
+from vet_hrm.errors import VetHrmError, without_values
 from vet_hrm.payroll import misa, stray_slips
 from vet_hrm.payroll import month as rules
 
@@ -97,7 +97,8 @@ def slips_of(month: str) -> list[dict]:
 		frappe.throw(
 			_("{0} slips of {1} are not submitted yet. Submit them, then export the file.").format(
 				drafts, month
-			)
+			),
+			VetHrmError,
 		)
 	if not slips:
 		return []
@@ -153,20 +154,12 @@ def build(month: str) -> tuple[list[dict], dict[str, list[str]]]:
 	}
 
 
-@frappe.whitelist(methods=["GET"])
-def download(month: str, allow_missing_code: int = 0) -> None:
-	"""The MISA "Bảng lương cố định" sheet of a payroll month from 2027 as an .xlsx. Refused, with the employee ids, while a slip has
-	no MISA code, no salary row, lines that do not add up or a taxable income that no longer fits, unless
-	`allow_missing_code` is 1 (the code cells of those slips are then empty; the others always refuse). GET because a plain link must download it: it only reads pay,
-	and writes one Access Log row."""
-	require_pay_reader()
-	frappe.has_permission(DOCTYPE, "read", month, throw=True)
-	if rules.is_past(month):
-		raise VetHrmError(f"{DOCTYPE} {month}: a month of 2026 has no MISA export")
+def _workbook(month: str, allow_missing_code: bool) -> bytes:
+	"""The file of `download`, with its Access Log row: no pay is read outside this function."""
 	rows, problems = build(month)
 	if not rows and not problems:
 		raise VetHrmError(f"{DOCTYPE} {month} has no submitted Salary Slip")
-	overridden = bool(problems) and bool(int(allow_missing_code)) and not set(BLOCKING) & set(problems)
+	overridden = bool(problems) and allow_missing_code and not set(BLOCKING) & set(problems)
 	if problems and not overridden:
 		raise VetHrmError(
 			f"{DOCTYPE} {month}: "
@@ -179,6 +172,21 @@ def download(month: str, allow_missing_code: int = 0) -> None:
 		file_type="xlsx",
 		method="Export, missing codes allowed" if overridden else "Export",
 	)
+	return content
+
+
+@frappe.whitelist(methods=["GET"])
+def download(month: str, allow_missing_code: int = 0) -> None:
+	"""The MISA "Bảng lương cố định" sheet of a payroll month from 2027 as an .xlsx. Refused, with the employee ids, while a slip has
+	no MISA code, no salary row, lines that do not add up or a taxable income that no longer fits, unless
+	`allow_missing_code` is 1 (the code cells of those slips are then empty; the others always refuse). GET because a plain link must download it: it only reads pay,
+	and writes one Access Log row."""
+	require_pay_reader()
+	frappe.has_permission(DOCTYPE, "read", month, throw=True)
+	if rules.is_past(month):
+		raise VetHrmError(f"{DOCTYPE} {month}: a month of 2026 has no MISA export")
+	allow = bool(int(allow_missing_code))
+	content = without_values(lambda: _workbook(month, allow), "the MISA file", DOCTYPE, month)
 	frappe.local.response.update(
 		type="download",
 		filename=f"misa-payroll-{month}.xlsx",

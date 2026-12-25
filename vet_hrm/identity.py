@@ -23,12 +23,16 @@ self-service through `employee_of`.
   and a dump (when given) that is fresh and before the cutover. It takes the import's lock: the two never run at once.
 - HR provisions one joiner with the POST method `provision_employee` (HR Manager): a dry-run unless `apply=1`, with the
   same guards.
+- `possible_duplicate` lists the employee ids of a planned bind where another enabled, unbound User has the same name or
+  the company mailbox name inside its own: the person may already work on that account. A warning only: HR corrects
+  the identity e-mail to the account in use, or goes on. A hand-set `user_id` alone ends in `drift`.
 - The confirmation fields sit at a permlevel no role has a rule on: only this code writes them.
 - The report holds counts and employee ids, never a name or an e-mail.
 """
 
 import collections
 import json
+import unicodedata
 
 import frappe
 from frappe.permissions import add_user_permission
@@ -146,13 +150,14 @@ def _bind_all(lark_emails: dict[str, str], only: str | None, confirm_manual: fro
 		"drift": [],
 		"needs_confirm": [],
 		"errors": [],
+		"possible_duplicate": [],
 		"to_bind": {},
 		"to_fix": {},
 	}
 	active = frappe.get_all(
 		"Employee",
 		{"status": "Active"},
-		["name", "company_email", "user_id", KEY, CONFIRMED, CONFIRMED_USER],
+		["name", "employee_name", "company_email", "user_id", KEY, CONFIRMED, CONFIRMED_USER],
 		order_by="name",
 	)
 	bound_to = collections.defaultdict(list)  # Employees of any status
@@ -225,6 +230,18 @@ def _bind_all(lark_emails: dict[str, str], only: str | None, confirm_manual: fro
 			report["counts"]["user_created"] += create
 			continue
 		report["refused"][reason].append(row.name)
+	if report["to_bind"]:
+		names = {row.name: row.employee_name for row in active}
+		free = [
+			user
+			for user in frappe.get_all("User", {"enabled": 1}, ["name", "full_name"])
+			if user.name.lower() not in bound_to and user.name.lower() not in per_address
+		]
+		report["possible_duplicate"] = sorted(
+			name
+			for name, (address, _create) in report["to_bind"].items()
+			if any(_same_person(names[name], address, user) for user in free)
+		)
 	report["planned"] = {  # employee ids only: what an apply would do, for the operator to review
 		"bind": sorted(report["to_bind"]),
 		"create_user": sorted(name for name, (_, create) in report["to_bind"].items() if create),
@@ -233,6 +250,23 @@ def _bind_all(lark_emails: dict[str, str], only: str | None, confirm_manual: fro
 	}
 	report["counts"], report["refused"] = dict(report["counts"]), dict(report["refused"])
 	return report
+
+
+def _name_words(name: str | None) -> list[str]:
+	"""The words of a name without accents, case or order: accounts write names in both orders, some without accents."""
+	plain = unicodedata.normalize("NFD", (name or "").lower().replace("đ", "d"))
+	return sorted("".join(c for c in plain if not unicodedata.combining(c)).split())
+
+
+def _same_person(employee_name: str | None, address: str, user: dict) -> bool:
+	"""Whether `user`, another account than `address`, looks like the same person: the same name, or the mailbox name of
+	`address` inside its own (five letters or more, shorter ones match by chance)."""
+	if user.name.lower() == address.lower():
+		return False
+	mailbox, words = address.lower().split("@")[0], _name_words(employee_name)
+	return bool(words and words == _name_words(user.full_name)) or (
+		len(mailbox) >= 5 and mailbox in user.name.lower().split("@")[0]
+	)
 
 
 def _permitted(employee: str, user: str) -> bool:

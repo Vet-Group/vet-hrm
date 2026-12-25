@@ -329,6 +329,36 @@ class TestIdentity(IntegrationTestCase):
 			)
 		)
 
+	def test_a_joiner_who_may_already_have_an_account_is_flagged(self):
+		def account(email: str, full_name: str, enabled: int = 1) -> str:
+			user = make_user(email)
+			frappe.db.set_value("User", user, {"full_name": full_name, "enabled": enabled})
+			return user
+
+		by_name = make_employee("ID-T81", "id-t81@example.test", first_name="Đặng Thị", last_name="Idtest")
+		by_mailbox = make_employee("ID-T82", "idjoiner@example.test")
+		new = make_employee("ID-T83", "id-t83@example.test", first_name="Lê Idnew")
+		off = make_employee("ID-T84", "id-t84@example.test", first_name="Trần Idoff")
+		taken = make_employee("ID-T85", "id-t85@example.test", first_name="Mai Idtaken")
+		account("somebody@mail.test", "Idtest Dang Thi")
+		account("vetglobal.idjoiner@mail.test", "")
+		account("id-off@mail.test", "Tran Idoff", enabled=0)
+		namesake = account("id-taken@mail.test", "Mai Idtaken")
+		make_employee(
+			"ID-T86", namesake, first_name="Mai Idtaken", user_id=namesake, create_user_permission=0
+		)
+		self.assertEqual(frappe.db.get_value("User", namesake, "full_name"), "Mai Idtaken")
+		# Another active Employee's own account, not bound yet.
+		account("id-t88@example.test", "Vo Idpair")
+		pair = make_employee("ID-T87", "id-t87@example.test", first_name="Võ Idpair")
+		make_employee("ID-T88", "id-t88@example.test", first_name="Võ Idpair")
+		report = identity.provision()
+		self.assertEqual(mine(report["possible_duplicate"]), [by_name, by_mailbox])
+		# A warning, not a refusal.
+		self.assertLessEqual(
+			{by_name, by_mailbox, new, off, taken, pair}, set(report["planned"]["create_user"])
+		)
+
 	def test_a_privileged_account_is_never_bound(self):
 		wanted = {}
 		for number, role in (("ID-T71", "System Manager"), ("ID-T72", "HR Manager"), ("ID-T73", "HR User")):
