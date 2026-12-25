@@ -573,6 +573,56 @@ class TestPrivacy(ScreensCase):
 		self.assertEqual(self.todos(name), set())
 
 
+class TestFilters(ScreensCase):
+	def names(self, user: str, **asked) -> set[str]:
+		rows = self.as_user(user, workspace.request_list, limit=200, **asked)
+		counts = self.as_user(user, workspace.request_summary, **asked)["by_status"]
+		self.assertEqual(sum(counts.values()), len(rows))  # the chips count what the list shows
+		return {row["name"] for row in rows}
+
+	def test_hr_narrows_the_list_by_type_department_and_name(self):
+		mine, sick = self.file(), self.file(OTHER, TestPrivacy.SICK, **LEAVE_DAY)
+		department = frappe.db.get_value("Employee", self.requester, "department")
+		self.assertLessEqual({mine, sick}, self.names(HR, department=department))
+		self.assertEqual(self.names(HR, department="No such department"), set())
+		found = self.names(HR, request_type=TestPrivacy.SICK, department=department)
+		self.assertTrue(sick in found and mine not in found)
+		found = self.names(HR, search=" test REQ ")
+		self.assertTrue(mine in found and sick not in found)
+		choices = self.as_user(HR, workspace.request_filters)
+		self.assertIn(TestPrivacy.SICK, choices["types"])
+		self.assertIn(department, choices["departments"])
+
+	def test_the_signs_of_a_name_are_text(self):
+		name = self.file()
+		frappe.db.set_value(REQUEST, name, "employee_name", "Made_up 50% \\ Person")
+		for text in ("e_u", "50%", "\\ P"):
+			self.assertEqual(self.names(HR, search=text), {name}, text)
+		for text in ("M_de", "M%P", "'"):
+			self.assertEqual(self.names(HR, search=text), set(), text)
+
+	def test_the_board_cannot_ask_which_private_request_is_a_maternity_leave(self):
+		private = self.file(kind=rules.MOTHERS_LEAVE, **LEAVE_DAY)
+		plain = self.file(OTHER, kind="Nghỉ việc", **LEAVE_DAY)
+		for name in (private, plain):
+			frappe.db.set_value(REQUEST, name, {"waiting_on": rules.CEO, "current_approver": None})
+		self.assertLessEqual({private, plain}, self.names(BOARD))
+		self.assertFalse(
+			set(self.as_user(BOARD, workspace.request_filters)["types"])
+			& {row["request_type"] for row in rules.REQUEST_TYPES if row["is_health"]}
+		)
+		for method in (workspace.request_list, workspace.request_summary):
+			told = set()
+			for asked in (rules.MOTHERS_LEAVE, HEALTH, "No such type"):
+				with self.assertRaises(frappe.ValidationError) as refused:
+					self.as_user(BOARD, method, request_type=asked)
+				told.add(str(refused.exception))
+			self.assertEqual(len(told), 1)
+		self.assertIn(plain, self.names(BOARD, request_type="Nghỉ việc"))
+		frappe.db.set_value(REQUEST, plain, "is_health", 1)  # private by its own flag
+		self.assertNotIn(plain, self.names(BOARD, request_type="Nghỉ việc"))
+
+
 class TestLeave(ScreensCase):
 	def test_a_leave_is_filed_with_its_approval_and_hr_posts_it(self):
 		name = self.file(

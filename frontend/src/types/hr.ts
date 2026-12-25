@@ -80,6 +80,21 @@ export interface HrToday {
   failed: string[]
 }
 
+/** What "Đơn từ" is narrowed to; an empty text is no filter. */
+export interface HrRequestFilter {
+  status: string
+  type: string
+  department: string
+  /** A text in the employee's name. */
+  name: string
+}
+
+/** The choices of the filters: health types for HR only, departments of the requests the reader may read. */
+export interface HrRequestFilters {
+  types: string[]
+  departments: string[]
+}
+
 export interface HrRequestSummary {
   by_status: Record<string, number>
   /** Pending requests by type; type null is the one bucket of every health type for a person who may not see them. */

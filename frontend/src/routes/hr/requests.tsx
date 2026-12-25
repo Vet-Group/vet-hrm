@@ -1,22 +1,37 @@
-import type { MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, cn, formatNumber, onPlainClick, useMediaQuery } from '@vet/ui'
-import { HR_PATH, REQUEST_PAGE, REQUEST_STATUS_LABEL, itemsText, requestPath, spanText, statusLabel, useHrOps, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
-import type { HrRequestRow, HrRequestSummary } from '../../types/hr'
+import { Badge, Button, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatNumber, onPlainClick, useMediaQuery } from '@vet/ui'
+import { HR_PATH, REQUEST_PAGE, REQUEST_STATUS_LABEL, itemsText, requestPath, spanText, statusLabel, useHrOps, useHrRequestFilters, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
+import type { HrRequestFilter, HrRequestRow, HrRequestSummary } from '../../types/hr'
 import { PersonAvatar } from './person'
 import { Empty, Panel, REQUEST_TONE, StatusBadge, TABLE, TD, TH } from './table'
 
 const CELL = cn(TD, 'align-middle')
 const CHIP = 'inline-flex items-center gap-1.5 rounded-pill border border-line px-3 py-1 text-[13px] text-fg no-underline hover:bg-selected mobile:min-h-11'
 
+/** The address of the list with `next` in it (an empty text takes a filter off), back on its first page. */
+function narrow(params: URLSearchParams, next: Record<string, string>): URLSearchParams {
+  const merged = new URLSearchParams(params)
+  merged.delete('pages')
+  for (const [key, value] of Object.entries(next)) {
+    if (value) merged.set(key, value)
+    else merged.delete(key)
+  }
+  return merged
+}
+
+const NO_FILTER = { type: '', department: '', q: '' }
+
 /** "Đơn từ": the requests of one status at a time, a page more on asking; pending ones oldest first. A row opens the request's page (the decision box). */
 export function HrRequests() {
-  // The status is in the address: the overview links here with ?status=Pending.
+  // The filters are in the address: the overview links here with ?status=Pending.
   const [params, setParams] = useSearchParams()
   const status = params.get('status') ?? ''
+  const filter: HrRequestFilter = { status, type: params.get('type') ?? '', department: params.get('department') ?? '', name: params.get('q') ?? '' }
+  const filtered = Boolean(filter.type || filter.department || filter.name)
   // How many pages are shown is in the address too, so the way back from a request shows the same list.
   const pages = Math.max(1, Math.floor(Number(params.get('pages'))) || 1)
-  const query = useHrRequests(status, pages)
+  const query = useHrRequests(filter, pages)
   const more = () =>
     setParams(
       (previous) => {
@@ -27,7 +42,7 @@ export function HrRequests() {
       { replace: true },
     )
   const hrOps = useHrOps()
-  const summary = useHrRequestSummary().data
+  const summary = useHrRequestSummary(filter).data
   const counts = summary?.by_status
   const total = counts ? (status ? (counts[status] ?? 0) : Object.values(counts).reduce((sum, n) => sum + n, 0)) : null
   return (
@@ -43,9 +58,15 @@ export function HrRequests() {
         }
       />
       <RequestTabs />
-      <StatusChips status={status} counts={counts} />
+      <div className="flex min-w-0 flex-col gap-3">
+        <StatusChips params={params} counts={counts} />
+        <Filters filter={filter} onChange={(next) => setParams((previous) => narrow(previous, next), { replace: true })} />
+        <p role="status" className="sr-only">
+          {filtered && total !== null ? `${formatNumber(total)} đơn khớp bộ lọc` : ''}
+        </p>
+      </div>
       <QueryState query={query}>
-        {(rows) => <RequestList rows={rows} total={total} status={status} more={more} loading={query.loading} />}
+        {(rows) => <RequestList rows={rows} total={total} status={status} filtered={filtered} more={more} loading={query.loading} />}
       </QueryState>
     </div>
   )
@@ -68,8 +89,75 @@ export function RequestTabs() {
   )
 }
 
-/** One chip per status with how many requests it holds; the chip of the address's status is the current one. */
-function StatusChips({ status, counts }: { status: string; counts: HrRequestSummary['by_status'] | undefined }) {
+function Filters({ filter, onChange }: { filter: HrRequestFilter; onChange: (next: Record<string, string>) => void }) {
+  const choices = useHrRequestFilters().data
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <NameBox name={filter.name} onName={(q) => onChange({ q })} />
+      <Choice label="Loại đơn" value={filter.type} options={choices?.types} onValue={(type) => onChange({ type })} />
+      <Choice label="Phòng ban" value={filter.department} options={choices?.departments} onValue={(department) => onChange({ department })} />
+    </div>
+  )
+}
+
+const TYPING_PAUSE = 300
+
+/** Asks the server once the typing pauses. The box keeps its own text: the address follows too late for fast typing. */
+function NameBox({ name, onName }: { name: string; onName: (name: string) => void }) {
+  const [typed, setTyped] = useState(name)
+  const sent = useRef(name)
+  const timer = useRef<number | undefined>(undefined)
+  // The latest one: another filter may change the address between the typing and the pause.
+  const send = useRef(onName)
+  useEffect(() => {
+    send.current = onName
+  })
+  useEffect(() => {
+    if (name === sent.current) return
+    window.clearTimeout(timer.current)
+    sent.current = name
+    setTyped(name)
+  }, [name])
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  return (
+    <Field label="Tìm theo tên" className="w-[220px] mobile:w-full">
+      <Input
+        type="search"
+        value={typed}
+        maxLength={80}
+        onChange={(event) => {
+          const text = event.target.value
+          setTyped(text)
+          window.clearTimeout(timer.current)
+          timer.current = window.setTimeout(() => {
+            sent.current = text.trim()
+            send.current(sent.current)
+          }, TYPING_PAUSE)
+        }}
+      />
+    </Field>
+  )
+}
+
+function Choice({ label, value, options = [], onValue }: { label: string; value: string; options?: string[]; onValue: (value: string) => void }) {
+  return (
+    <Field label={label} className="w-[220px] mobile:w-auto mobile:min-w-0 mobile:flex-1">
+      <Select value={value} onChange={(event) => onValue(event.target.value)}>
+        <option value="">Tất cả</option>
+        {/* One the address names and the choices do not have: shown, so it can be taken off. */}
+        {(value && !options.includes(value) ? [value, ...options] : options).map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  )
+}
+
+/** One chip per status with how many requests it holds; the chip of the address's status is the current one. The other filters stay. */
+function StatusChips({ params, counts }: { params: URLSearchParams; counts: HrRequestSummary['by_status'] | undefined }) {
+  const status = params.get('status') ?? ''
   const all = counts ? formatNumber(Object.values(counts).reduce((sum, n) => sum + n, 0)) : null
   const chips = [{ value: '', label: 'Tất cả', n: all }, ...Object.entries(REQUEST_STATUS_LABEL).map(([value, label]) => ({ value, label, n: counts ? formatNumber(counts[value] ?? 0) : null }))]
   return (
@@ -77,7 +165,7 @@ function StatusChips({ status, counts }: { status: string; counts: HrRequestSumm
       {chips.map(({ value, label, n }) => (
         <Link
           key={value}
-          to={value ? `?status=${value}` : '?'}
+          to={`?${narrow(params, { status: value })}`}
           replace
           aria-current={value === status ? 'page' : undefined}
           className={`${CHIP} aria-[current=page]:border-fg aria-[current=page]:bg-selected aria-[current=page]:font-medium`}
@@ -90,7 +178,7 @@ function StatusChips({ status, counts }: { status: string; counts: HrRequestSumm
   )
 }
 
-function RequestList({ rows, total, status, more, loading }: { rows: HrRequestRow[]; total: number | null; status: string; more: () => void; loading: boolean }) {
+function RequestList({ rows, total, status, filtered, more, loading }: { rows: HrRequestRow[]; total: number | null; status: string; filtered: boolean; more: () => void; loading: boolean }) {
   const phone = useMediaQuery(MOBILE_QUERY)
   // The list this request was opened from, so its page can lead back here after a decision.
   const { search } = useLocation()
@@ -105,11 +193,11 @@ function RequestList({ rows, total, status, more, loading }: { rows: HrRequestRo
   if (!rows.length)
     return (
       <Panel label="Đơn từ">
-        <Empty>{status ? 'Không có đơn nào ở trạng thái này.' : 'Chưa có đơn nào.'}</Empty>
-        {status ? (
+        <Empty>{filtered ? 'Không có đơn nào khớp bộ lọc.' : status ? 'Không có đơn nào ở trạng thái này.' : 'Chưa có đơn nào.'}</Empty>
+        {status || filtered ? (
           <div className="px-4 pb-4">
             <Button size="touch" asChild>
-              <Link to="?" replace>
+              <Link to={`?${filtered ? narrow(new URLSearchParams(search), NO_FILTER) : ''}`} replace>
                 Xoá lọc
               </Link>
             </Button>

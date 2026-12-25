@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { Absences, EmployeeRow, HrRequestRow, HrRequestSummary, HrToday, TodayWork, Upcoming } from '../../types/hr'
+import type { Absences, EmployeeRow, HrRequestFilter, HrRequestRow, HrRequestSummary, HrToday, TodayWork, Upcoming } from '../../types/hr'
 import { HrEmployees } from './employees'
 import { HrOverview } from './overview'
 import { HrRequests } from './requests'
@@ -16,6 +16,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrAbsences: vi.fn(),
   useHrUpcoming: vi.fn(),
   useHrRequests: vi.fn(),
+  useHrRequestFilters: vi.fn(),
   useHrEmployees: vi.fn(),
   useHrOps: vi.fn(() => false),
 }))
@@ -230,15 +231,17 @@ describe('the overview, upcoming dates', () => {
 describe('the requests', () => {
   const first: HrRequestRow = { name: 'VHR-00001', employee_name: 'Nguyen Van Thu', request_type: 'Nghỉ phép', start_at: '2026-12-21 08:00:00', end_at: '2026-12-21 17:00:00', status: 'Pending', waiting_days: 4, overdue: true }
   const rows: HrRequestRow[] = [first]
+  const pending: HrRequestFilter = { status: 'Pending', type: '', department: '', name: '' }
 
   beforeEach(() => {
     vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
+    vi.mocked(api.useHrRequestFilters).mockReturnValue(answer({ types: ['Nghỉ phép', 'Tăng ca'], departments: ['Kho - V', 'Thiết kế - V'] }))
   })
 
   it('lists a request with a link to its page and reads the status of the address', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
     page(<HrRequests />, '/hr/requests?status=Pending')
-    expect(api.useHrRequests).toHaveBeenLastCalledWith('Pending', 1)
+    expect(api.useHrRequests).toHaveBeenLastCalledWith(pending, 1)
     const table = screen.getByRole('table', { name: 'Đơn từ' })
     expect(within(table).getByRole('link', { name: 'Nguyen Van Thu' }).getAttribute('href')).toBe('/hr/requests/VHR-00001')
     // The chip above names the status of them all; only the list of every status says it on each row.
@@ -297,7 +300,7 @@ describe('the requests', () => {
     page(<HrRequests />, '/hr/requests?status=Pending')
     expect(screen.getByText('Hiện 1 trong 7 đơn.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }))
-    expect(api.useHrRequests).toHaveBeenLastCalledWith('Pending', 2)
+    expect(api.useHrRequests).toHaveBeenLastCalledWith(pending, 2)
   })
 
   it('hides the type of a health request it is not allowed to see', () => {
@@ -324,6 +327,70 @@ describe('the requests', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer([{ ...first, waiting_days: 0, overdue: false }]))
     page(<HrRequests />)
     expect(screen.getByText('Đã chờ dưới 1 ngày')).toBeTruthy()
+  })
+
+  describe('its filters', () => {
+    const Address = () => <code>{useLocation().search}</code>
+    const show = (path: string) => {
+      vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+      page(
+        <>
+          <Address />
+          <HrRequests />
+        </>,
+        path,
+      )
+    }
+    const asked = () => Object.fromEntries(new URLSearchParams(document.querySelector('code')?.textContent ?? ''))
+
+    it('narrows the list and its counts by type and department, from the first page, and the status chips keep them', () => {
+      show('/hr/requests?status=Pending&pages=3')
+      fireEvent.change(screen.getByRole('combobox', { name: 'Loại đơn' }), { target: { value: 'Tăng ca' } })
+      fireEvent.change(screen.getByRole('combobox', { name: 'Phòng ban' }), { target: { value: 'Kho - V' } })
+      expect(asked()).toEqual({ status: 'Pending', type: 'Tăng ca', department: 'Kho - V' })
+      const filter = { ...pending, type: 'Tăng ca', department: 'Kho - V' }
+      expect(api.useHrRequests).toHaveBeenLastCalledWith(filter, 1)
+      expect(api.useHrRequestSummary).toHaveBeenLastCalledWith(filter)
+      expect(screen.getByRole('status').textContent).toBe('7 đơn khớp bộ lọc')
+      fireEvent.click(screen.getByRole('link', { name: /Đã duyệt/ }))
+      expect(asked()).toEqual({ status: 'Approved', type: 'Tăng ca', department: 'Kho - V' })
+      fireEvent.change(screen.getByRole('combobox', { name: 'Loại đơn' }), { target: { value: '' } })
+      expect(asked()).toEqual({ status: 'Approved', department: 'Kho - V' })
+    })
+
+    it('asks for a name once the typing pauses, and keeps a filter chosen in between', () => {
+      vi.useFakeTimers()
+      try {
+        show('/hr/requests')
+        const box = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Tìm theo tên' })
+        for (const text of ['T', 'Th', 'Thu ']) {
+          fireEvent.change(box, { target: { value: text } })
+          act(() => vi.advanceTimersByTime(200))
+        }
+        expect(asked()).toEqual({})
+        fireEvent.change(screen.getByRole('combobox', { name: 'Phòng ban' }), { target: { value: 'Kho - V' } })
+        act(() => vi.advanceTimersByTime(100))
+        expect(asked()).toEqual({ department: 'Kho - V', q: 'Thu' })
+        expect(box.value).toBe('Thu ')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('shows a type of the address it does not know, so it can be taken off', () => {
+      show('/hr/requests?type=Nghỉ gì đó')
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Loại đơn' }).value).toBe('Nghỉ gì đó')
+    })
+
+    it('says that nothing matches, and takes the filters off but not the status', () => {
+      vi.mocked(api.useHrRequests).mockReturnValue(answer([]))
+      page(<HrRequests />, '/hr/requests?status=Pending&type=Tăng ca&department=Kho - V&q=Thu')
+      expect(screen.getByText('Không có đơn nào khớp bộ lọc.')).toBeTruthy()
+      expect(screen.getByRole('link', { name: 'Xoá lọc' }).getAttribute('href')).toBe('/hr/requests?status=Pending')
+      fireEvent.click(screen.getByRole('link', { name: 'Xoá lọc' }))
+      expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Tìm theo tên' }).value).toBe('')
+      expect(screen.getByText('Không có đơn nào ở trạng thái này.')).toBeTruthy()
+    })
   })
 
   it('says so when there is no request', () => {
