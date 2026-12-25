@@ -87,13 +87,16 @@ def _is_hr() -> bool:
 
 
 def _hide_health_types(rows: list[dict]) -> list[dict]:
-	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request.
+	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request, and the hours
+	that only a health check has.
 
 	Drops `is_health` from every row, so it never leaves the method."""
 	hr = _is_hr()
 	for row in rows:
 		if row.pop("is_health", 0) and not hr:
 			row["request_type"] = None
+			if row.get("start_at") and row.get("end_at"):
+				row["start_at"], row["end_at"] = rules.whole_days(row["start_at"], row["end_at"])
 	return rows
 
 

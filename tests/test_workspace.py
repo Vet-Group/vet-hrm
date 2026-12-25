@@ -219,6 +219,20 @@ def test_a_health_request_shows_its_type_to_hr_only(workspace):
 	assert all("is_health" not in row for row in hr)
 
 
+def test_the_hours_of_a_health_request_are_for_hr_only(workspace):
+	start, end = datetime(2027, 1, 4, 7, 30), datetime(2027, 1, 4, 11, 30)
+	for roles, shown in (
+		(["VET HR Viewer"], (datetime(2027, 1, 4), datetime(2027, 1, 4, 23, 59, 59))),
+		(["HR User"], (start, end)),
+	):
+		workspace.frappe.roles = roles
+		workspace.frappe.rows = [
+			{"status": "Draft", "creation": NOW, "is_health": 1, "start_at": start, "end_at": end}
+		]
+		[row] = workspace.request_list()
+		assert (row["start_at"], row["end_at"]) == shown
+
+
 def test_a_request_list_row_says_how_long_a_pending_request_waited(workspace):
 	workspace.frappe.rows = [
 		{"status": "Pending", "creation": NOW - timedelta(days=3), "is_health": 0},

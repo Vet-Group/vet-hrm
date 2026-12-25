@@ -481,6 +481,59 @@ class TestPrivacy(ScreensCase):
 			self.assertEqual(detail["decision_note"], shown)
 			self.assertEqual(detail["history"][-1]["note"], shown)
 
+	SICK = "Nghỉ Ốm đau (Bản thân)"
+
+	def read(self, user: str, name: str) -> dict:
+		"""What `user` reads of a request, without what differs between any two requests."""
+		detail = self.as_user(user, screens.request_detail, name)
+		for key in ("name", "queue"):
+			detail.pop(key)
+		for event in detail["history"]:
+			event.pop("at")
+		return detail
+
+	def test_a_decider_who_is_not_told_the_type_reads_the_same_of_every_health_request(self):
+		sick = self.file(kind=self.SICK, **LEAVE_DAY)
+		check = self.file(kind=HEALTH, **LEAVE_DAY | {"start_at": "2027-01-05 07:30:00", "session": None})
+		read = self.read(MANAGER, sick)
+		self.assertEqual(read, self.read(MANAGER, check))
+		self.assertEqual((read["steps"], read["waiting_on"], read["approver_name"]), ([], None, None))
+		self.assertEqual([event["action"] for event in read["history"]], ["created", "sent"])
+		self.assertTrue(read["can_decide"])
+		# The sentence after the decision is the same too, and does not say that HR is next.
+		answers = [self.as_user(MANAGER, screens.decide, name, "approve") for name in (sick, check)]
+		for answer in answers:
+			self.assertEqual(
+				(answer["status"], answer["message"]), (None, "Đã duyệt đơn của Test Requester.")
+			)
+		self.assertEqual(frappe.db.get_value(REQUEST, sick, "waiting_on"), rules.HCNS)
+
+	def test_the_half_of_a_day_is_kept_and_the_hours_are_not(self):
+		read = self.read(MANAGER, self.file(kind=HEALTH))
+		self.assertEqual(
+			(str(read["start"]), str(read["end"]), read["session"]),
+			("2027-01-04 00:00:00", "2027-01-04 23:59:59", rules.MORNING),
+		)
+
+	def test_the_board_decides_a_maternity_leave_and_is_not_told_that_hr_came_first(self):
+		name = self.file(kind=rules.MOTHERS_LEAVE, **LEAVE_DAY)
+		self.as_user(HR, screens.decide, name, "approve")
+		read = self.read(BOARD, name)
+		self.assertTrue(read["can_decide"])
+		self.assertNotIn("Test HR", frappe.as_json(read | {"team": None}))
+		for told in (rules.MOTHERS_LEAVE, rules.HCNS, rules.CEO, "approved"):
+			self.assertNotIn(f'"{told}"', json.dumps(read, default=str, ensure_ascii=False))
+		[row] = [r for r in self.as_user(BOARD, workspace.request_list) if r["name"] == name]
+		self.assertIsNone(row["request_type"])
+		# HR and the requester keep the whole chain.
+		for user in (HR, REQUESTER):
+			detail = self.as_user(user, screens.request_detail, name)
+			self.assertEqual([step["step"] for step in detail["steps"]], [rules.HCNS, rules.CEO])
+			self.assertIn("approved", [event["action"] for event in detail["history"]])
+		answer = self.as_user(BOARD, screens.decide, name, "approve")
+		self.assertEqual((answer["status"], answer["message"]), (None, "Đã duyệt đơn của Test Requester."))
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.APPROVED)
+
 	def test_an_advance_answers_no_amount(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.as_user(REQUESTER, screens.file_advance, "Ứng lương", "2027-01-10", 0)

@@ -229,6 +229,11 @@ def days(start: date, end: date) -> list[date]:
 	return [start + timedelta(days=n) for n in range((end - start).days + 1)]
 
 
+def whole_days(start: datetime, end: datetime) -> tuple[datetime, datetime]:
+	"""The days a request touches, first to last, without its hours: as a leave is stored."""
+	return datetime.combine(start, time.min), datetime.combine(end, time(23, 59, 59))
+
+
 # The most days the strip of who else is away shows.
 TEAM_DAYS = 14
 

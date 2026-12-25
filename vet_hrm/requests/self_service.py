@@ -6,6 +6,7 @@ checks the record's read right first, every write goes through those actions. Th
 no amount (an advance's amount is level 8 and never read here), no pay field, and for a health type no reason to
 anyone but HR. These screens also leave a health type, and the notes of its decisions, out of what a decider reads;
 the record itself still names its type to its deciders, as the permission rules of `approval` always did.
+What tells a health type apart is left out with it (`_without_type`): its steps, who approved before, its hours.
 """
 
 import json
@@ -547,20 +548,15 @@ def request_detail(name: str) -> dict:
 			"decision_note": _advance_note(doc),
 		}
 	is_health = cint(doc.is_health)
-	knows_type = hr or own or not is_health
-	if not knows_type:
-		# A decision's note may name the health type the reader is not told.
-		answer["decision_note"] = None
-		answer["history"] = [{**event, "note": None} for event in answer["history"]]
 	if may_decide:
 		answer["queue"] = _queue(doc, user)
 		# A health check is no leave, but a reader who is not told the type would know it by a missing strip.
 		if doc.request_type in workspace.ABSENCE_TYPES or is_health:
 			answer["team"] = _team(doc)
-	return answer | {
-		"label": doc.request_type if knows_type else PRIVATE,
-		"is_health": bool(is_health) if knows_type else False,
-		"group": doc.request_group if knows_type else None,
+	answer |= {
+		"label": doc.request_type,
+		"is_health": bool(is_health),
+		"group": doc.request_group,
 		"session": doc.session,
 		"start": doc.start_at,
 		"end": doc.end_at,
@@ -574,11 +570,38 @@ def request_detail(name: str) -> dict:
 		"steps": _steps(doc),
 		"workday_tonight": _workday_tonight(doc),
 		"leave_application": doc.leave_application if hr else None,
-		"overtime": _overtime(doc) if knows_type else None,
+		"overtime": _overtime(doc),
 		# Item and quantity alone, never a price.
 		"items": design_items.listed(doc.design_items) if doc.request_type == R.DESIGN_OVERTIME else None,
 		# Only for who decides: the days it asks of annual leave when they exceed the balance the portal shows.
 		"over_balance": _over_balance(doc) if may_decide or hr else None,
+	}
+	return _without_type(answer, doc) if is_health and not (hr or own) else answer
+
+
+def _without_type(answer: dict, doc) -> dict:
+	"""`answer` for who decides a health request and is not told its type: who asks, for which days, that it waits on
+	them. The rest would tell the type. Only a maternity leave goes HR then CEO, so no step, no earlier approval and
+	nobody who made one; only a health check has hours, so whole days, and the half of a day as `_half_day` gives it."""
+	start, end = R.whole_days(doc.start_at, doc.end_at)
+	return answer | {
+		"label": PRIVATE,
+		"is_health": False,
+		"group": None,
+		"session": _half_day(doc),
+		"start": start,
+		"end": end,
+		"uses_annual_leave": False,
+		"reason": None,
+		"steps": [],
+		"waiting_on": None,
+		"approver_name": None,
+		"decided_by": None,
+		"decided_on": None,
+		"decision_note": None,
+		"history": [event for event in answer["history"] if event["action"] in ("created", "sent")],
+		"overtime": None,
+		"over_balance": None,
 	}
 
 
@@ -738,11 +761,14 @@ def _balance_for_decider(employee: str) -> float | None:
 @frappe.whitelist(methods=["POST"])
 def decide(name: str, action: str, note: str | None = None) -> dict:
 	"""The decider of the step a request waits on approves or rejects it; a rejection needs a reason. Answers the new
-	status, the sentence the screen shows as it is, and the next request they may decide (None: none was found)."""
+	status (None for an approved health request whose type they are not told), the sentence the screen shows as it is, and the next request they may decide (None: none was found)."""
 	if action not in ("approve", "reject"):
 		frappe.throw(_("Unknown action."))
 	before = frappe.db.get_value(
-		REQUEST, name, ["name", "creation", "employee_name", "waiting_on", "approval_chain"], as_dict=True
+		REQUEST,
+		name,
+		["name", "creation", "employee_name", "waiting_on", "approval_chain", "is_health"],
+		as_dict=True,
 	)
 	if not before:
 		frappe.throw(_("Không tìm thấy đơn {0}.").format(name), frappe.DoesNotExistError)
@@ -751,7 +777,11 @@ def decide(name: str, action: str, note: str | None = None) -> dict:
 		message = _("Đã từ chối đơn của {0}.").format(before.employee_name or name)
 	else:
 		status = approval.approve(REQUEST, name)
-		message = _approved_message(name, before)
+		if before.is_health and not approval.is_hr():
+			# Where it goes on to, or that it is done, would tell the type (`_without_type`).
+			status, message = None, _("Đã duyệt đơn của {0}.").format(before.employee_name or name)
+		else:
+			message = _approved_message(name, before)
 	following = _next_waiting(frappe.session.user, (before.creation, before.name))
 	return {"status": status, "message": message, "next": following}
 
