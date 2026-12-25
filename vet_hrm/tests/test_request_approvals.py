@@ -664,6 +664,20 @@ class TestNativeLeaveSafety(ApprovalCase):
 			leave.insert(ignore_permissions=True)
 		self.assertFalse(frappe.db.exists("Leave Application", leave.name))
 
+	def test_a_health_leave_names_no_approver_whom_hrms_would_share_it_with(self):
+		day = {"from_date": "2027-01-11", "to_date": "2027-01-11"}
+		sick = next(t for t in rules.REQUEST_TYPES if t["request_type"] == "Nghỉ Ốm đau (Bản thân)")
+		types = {"custom_request_type": sick["request_type"], "leave_type": sick["leave_type"]}
+		with self.assertRaisesRegex(frappe.ValidationError, "riêng tư"):
+			self.leave(**day, **types, leave_approver=MANAGER).insert(ignore_permissions=True)
+		private = self.leave(**day, **types).insert(ignore_permissions=True)
+		self.assertFalse(
+			frappe.db.exists("DocShare", {"share_doctype": private.doctype, "share_name": private.name})
+		)
+		# The request of the leave still waits on the manager, who decides it on the screens.
+		request = frappe.get_doc(REQUEST, approval.request_leave_approval(private.name))
+		self.assertEqual(request.current_approver, MANAGER)
+
 	def test_saturday_public_holiday_does_not_require_half_day(self):
 		self.holiday("2027-01-09")
 		self.leave(from_date="2027-01-08", to_date="2027-01-11").insert(ignore_permissions=True)
