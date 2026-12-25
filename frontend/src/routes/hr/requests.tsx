@@ -1,9 +1,12 @@
-import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom'
-import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, useMediaQuery } from '@vet/ui'
+import type { MouseEvent } from 'react'
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, cn, formatNumber, onPlainClick, useMediaQuery } from '@vet/ui'
 import { HR_PATH, REQUEST_PAGE, REQUEST_STATUS_LABEL, itemsText, requestPath, spanText, statusLabel, useHrOps, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
 import type { HrRequestRow, HrRequestSummary } from '../../types/hr'
+import { PersonAvatar } from './person'
 import { Empty, Panel, REQUEST_TONE, StatusBadge, TABLE, TD, TH } from './table'
 
+const CELL = cn(TD, 'align-middle')
 const CHIP = 'inline-flex items-center gap-1.5 rounded-pill border border-line px-3 py-1 text-[13px] text-fg no-underline hover:bg-selected mobile:min-h-11'
 
 /** "Đơn từ": the requests of one status at a time, a page more on asking; pending ones oldest first. A row opens the request's page (the decision box). */
@@ -92,6 +95,13 @@ function RequestList({ rows, total, status, more, loading }: { rows: HrRequestRo
   // The list this request was opened from, so its page can lead back here after a decision.
   const { search } = useLocation()
   const back = { list: search }
+  const navigate = useNavigate()
+  // The name is the one link of a row; a pointer may press anywhere on it. A text being selected and a click with a key
+  // held (a new tab, from the name) stay what they are.
+  const openRow = (name: string) => (event: MouseEvent) => {
+    if (window.getSelection()?.toString()) return
+    onPlainClick(() => void navigate(requestPath(name, false), { state: back }))(event)
+  }
   if (!rows.length)
     return (
       <Panel label="Đơn từ">
@@ -117,15 +127,18 @@ function RequestList({ rows, total, status, more, loading }: { rows: HrRequestRo
             <li key={row.name}>
               <Link to={requestPath(row.name, false)} state={back} className="flex flex-col gap-1 rounded-card border border-line bg-surface p-3 text-fg no-underline">
                 <span className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{row.employee_name}</span>
-                  <RequestBadge row={row} />
+                  <span className="flex min-w-0 items-center gap-2 font-medium">
+                    <PersonAvatar name={row.employee_name} />
+                    {row.employee_name}
+                  </span>
+                  {status ? null : <RequestBadge row={row} />}
                 </span>
                 <span className="text-[13.5px]">{row.request_type ?? 'Đơn riêng tư'}</span>
                 {row.items ? <span className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{itemsText(row.items)}</span> : null}
                 <span className="text-[12.5px] text-muted">{spanText(row.start_at, row.end_at)}</span>
                 {row.waiting_days === null ? null : (
                   <span className="text-[12.5px] text-muted">
-                    Đã chờ <Waited days={row.waiting_days} overdue={row.overdue} />
+                    <Waited label={`Đã chờ ${waitedLabel(row.waiting_days).toLowerCase()}`} overdue={row.overdue} />
                   </span>
                 )}
               </Link>
@@ -140,27 +153,32 @@ function RequestList({ rows, total, status, more, loading }: { rows: HrRequestRo
                 <th className={TH}>Nhân viên</th>
                 <th className={TH}>Loại đơn</th>
                 <th className={TH}>Thời gian</th>
-                <th className={TH}>Trạng thái</th>
+                {status ? null : <th className={TH}>Trạng thái</th>}
                 <th className={TH}>Đã chờ</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.name} className="border-t border-divider">
-                  <td className={TD}>
-                    <Link to={requestPath(row.name, false)} state={back} className="font-medium text-fg underline-offset-2 hover:underline">
-                      {row.employee_name}
-                    </Link>
+                <tr key={row.name} onClick={openRow(row.name)} className="cursor-pointer border-t border-divider hover:bg-selected">
+                  <td className={CELL}>
+                    <span className="flex items-center gap-2.5">
+                      <PersonAvatar name={row.employee_name} />
+                      <Link to={requestPath(row.name, false)} state={back} className="font-medium text-fg underline-offset-2 hover:underline">
+                        {row.employee_name}
+                      </Link>
+                    </span>
                   </td>
-                  <td className={TD}>
+                  <td className={CELL}>
                     {row.request_type ?? 'Đơn riêng tư'}
                     {row.items ? <div className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{itemsText(row.items)}</div> : null}
                   </td>
-                  <td className={TD}>{spanText(row.start_at, row.end_at)}</td>
-                  <td className={TD}>
-                    <RequestBadge row={row} />
-                  </td>
-                  <td className={TD}>{row.waiting_days === null ? '—' : <Waited days={row.waiting_days} overdue={row.overdue} />}</td>
+                  <td className={CELL}>{spanText(row.start_at, row.end_at)}</td>
+                  {status ? null : (
+                    <td className={CELL}>
+                      <RequestBadge row={row} />
+                    </td>
+                  )}
+                  <td className={CELL}>{row.waiting_days === null ? '—' : <Waited label={waitedLabel(row.waiting_days)} overdue={row.overdue} />}</td>
                 </tr>
               ))}
             </tbody>
@@ -183,9 +201,9 @@ const RequestBadge = ({ row }: { row: HrRequestRow }) => (
   <StatusBadge label={statusLabel(REQUEST_STATUS_LABEL, row.status)} tone={REQUEST_TONE[row.status as keyof typeof REQUEST_TONE] ?? 'neutral'} />
 )
 
-const Waited = ({ days, overdue }: { days: number; overdue: boolean }) => (
+const Waited = ({ label, overdue }: { label: string; overdue: boolean }) => (
   <span className="inline-flex flex-wrap items-center gap-1.5">
-    {waitedLabel(days)}
-    {overdue ? <Badge tone="attention">Quá hạn</Badge> : null}
+    {label}
+    {overdue ? <Badge tone="warn">Quá hạn</Badge> : null}
   </span>
 )
