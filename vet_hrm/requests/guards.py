@@ -275,7 +275,13 @@ def leave_privacy(doc, method=None):
 		frappe.throw(_("Health leave carries no reason; keep medical notes with HR only."))
 	# hrms shares a leave with the approver it names and sends them its type. The request of the leave is what the
 	# manager decides, and it takes its approver from the Employee.
-	doc.leave_approver = doc.leave_approver_name = None
+	if doc.leave_approver:
+		frappe.throw(
+			_(
+				"Đơn nghỉ này là riêng tư: để trống ô Người phê duyệt nghỉ phép, hoặc gửi đơn ở trang Đơn từ của tôi."
+			),
+			title=_("Đơn nghỉ riêng tư"),
+		)
 
 
 @save_guard
