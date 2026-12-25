@@ -14,6 +14,7 @@ vi.mock('./routes/hr/payroll-sheet', () => ({ HrPayrollSheet: () => <h1>screen p
 vi.mock('./routes/hr/payroll-rules', () => ({ HrPayrollRules: () => <h1>screen pay-rules</h1> }))
 vi.mock('./routes/hr/attendance-board', () => ({ HrAttendanceBoard: () => <h1>screen attendance</h1> }))
 vi.mock('./routes/hr/employees', () => ({ HrEmployees: () => <h1>screen employees</h1> }))
+vi.mock('./routes/hr/report', () => ({ HrReport: () => <h1>screen report</h1> }))
 vi.mock('./routes/hr/my-requests', () => ({ HrMyRequests: () => <h1>screen my-requests</h1> }))
 vi.mock('./routes/hr/portal-home', () => ({ HrPortalHome: () => <h1>screen my-home</h1> }))
 vi.mock('./routes/hr/my-days', () => ({ HrMyDays: () => <h1>screen my-days</h1> }))

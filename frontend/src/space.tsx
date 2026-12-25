@@ -20,6 +20,7 @@ const HrOverview = desk('HrOverview')
 const HrPayroll = desk('HrPayroll')
 const HrPayrollRules = desk('HrPayrollRules')
 const HrPayrollSheet = desk('HrPayrollSheet')
+const HrReport = desk('HrReport')
 const HrRequests = desk('HrRequests')
 const HrSettings = desk('HrSettings')
 /** A file of its own: a direct manager opens it from the portal without the screens of HR. */
@@ -62,6 +63,7 @@ export default function HrSpace() {
       <Route path="pay-sheet" element={<HrPayrollSheet />} />
       <Route path="pay-rules" element={<HrPayrollRules />} />
       <Route path="employees" element={<HrEmployees />} />
+      <Route path="report" element={<HrReport />} />
       <Route path="settings" element={<HrSettings />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
