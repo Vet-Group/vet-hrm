@@ -1017,13 +1017,15 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, for the same people and
   months as `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
   out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
-  who has no row (no complete account, two records, nothing to pay, a pay HR withholds, who works in the month and has no
-  submitted slip), and what only deserves a look: an account number given for several people (the digits are compared; one
-  entry per account), an account number with anything but digits, spaces, dots and dashes, a net pay the pay sheet flags as
+  who has no row (no complete account, two records, nothing to pay, a leave without pay over the whole month, a pay HR
+  withholds, who works in the month and has no submitted slip), and what only deserves a look: an account number given for
+  several people (the digits are compared; one entry per account), an account number with anything but digits, spaces, dots
+  and dashes, a net pay the pay sheet flags as
   moved, a first pay (or no slip the month before), a slip not confirmed. Each reason lists employee ids and names, never an
   account, a bank or one person's amount; each read writes one Access Log row that names the month before as well. The
   screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
-  a slip has no row because of its account or its amount, a question names everybody left out first.
+  a slip has no row because of its account, or pays nothing without such a leave, a question names everybody left out
+  first; the step that drafts the slips lists the second kind already, while the inputs can still be corrected.
   `download_bank_file(month, left_out)` makes the file only when `left_out` (a JSON list of employee ids) names everybody
   without a row and nobody who has one by now. The button "Bank transfer file" of the Desk form opens this
   screen.

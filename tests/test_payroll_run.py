@@ -393,6 +393,11 @@ def test_the_screen_has_words_for_every_reason_of_the_check():
 	labels = screen.read_text(encoding="utf-8").split("BANK_FILE_LABEL", 1)[1]
 	reasons = (*bank_file.BLOCKERS, *bank_file.WARNINGS)
 	assert [reason for reason in reasons if f"\n  {reason}: '" not in labels] == []
-	# The warnings the screen names as left out of the file; the server refuses a file that misses one of them.
+	# Who has no row in the file: the screen names them all, as the server refuses a file that misses one of them. It takes
+	# every blocker, so its own list is the rest of them.
+	without_row = {"no_bank", "duplicate_bank", "no_net_pay", "no_slip", "on_leave", "withheld"}
 	left_out = re.search(r"const withoutRow = .*", labels)[0]
-	assert set(re.findall(r"'(\w+)'", left_out)) == {"no_slip", "withheld"} <= set(bank_file.WARNINGS)
+	assert set(re.findall(r"'(\w+)'", left_out)) == without_row - set(bank_file.BLOCKERS)
+	assert without_row <= set(reasons)
+	# A reason that moves to the warnings is no longer asked about before the download: that is a decision, not a tidy-up.
+	assert set(bank_file.BLOCKERS) == {"no_bank", "duplicate_bank", "no_net_pay"}

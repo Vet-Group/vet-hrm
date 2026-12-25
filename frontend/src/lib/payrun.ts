@@ -92,6 +92,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   new_salary_row_without_paid_days: 'Dòng lương mới chưa có công',
   additional_salary_before_new_row: 'Khoản thêm đề ngày trước dòng lương mới',
   negative_net_pay: 'Thực lĩnh âm',
+  no_net_pay: 'Thực lĩnh bằng 0 nhưng không có đơn nghỉ trọn tháng',
   advance_without_slip: 'Ứng lương của người không có phiếu',
   overtime_without_slip: 'Tăng ca của người không có phiếu',
   sunday_trip_without_slip: 'Công tác Chủ nhật của người không có phiếu',
@@ -106,7 +107,8 @@ export const PROBLEM_LABEL: Record<string, string> = {
 const BANK_FILE_LABEL: Record<string, string> = {
   no_bank: 'Thiếu tài khoản ngân hàng',
   duplicate_bank: 'Có hai tài khoản, cần chọn một',
-  no_net_pay: 'Không có tiền để chuyển',
+  no_net_pay: 'Thực lĩnh bằng 0 nhưng không có đơn nghỉ trọn tháng',
+  on_leave: 'Nghỉ trọn tháng theo đơn đã duyệt, không có lương để chuyển',
   shared_account: 'Dùng chung một số tài khoản',
   odd_account: 'Số tài khoản có ký tự lạ',
   net_changed: 'Thực lĩnh đổi từ {percent} trở lên so với tháng trước',
@@ -119,8 +121,8 @@ const BANK_FILE_LABEL: Record<string, string> = {
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))
 
-// Nothing is to fix before the file for these two, but they have no row in it either.
-const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'withheld'
+// Nothing is to fix before the file for these three, but they have no row in it either.
+const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'on_leave' || code === 'withheld'
 
 /** Everybody the payment file leaves out. */
 export const notInFile = (check: BankFileCheck): PayrunProblem[] => [...check.blockers, ...check.warnings.filter(withoutRow)]
