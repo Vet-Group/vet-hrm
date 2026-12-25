@@ -1176,21 +1176,35 @@ def bank_file_check(month: str) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def download_bank_file(month: str, allow_missing: int = 0) -> None:
-	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. Refused,
-	with the employee ids, while an employee has no complete bank record or nothing to transfer, unless `allow_missing` is
-	1 (those employees then have no row). An employee whose pay HR withholds has no row either and blocks nothing: a sheet
-	of its own names them. GET because a plain link must download it: it writes one Access Log row."""
+def download_bank_file(month: str, left_out: str = "[]") -> None:
+	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. An employee
+	without a complete bank record or with nothing to transfer has no row. `left_out` is the JSON list of the employee ids
+	the reader was told have none (`blockers` of `bank_file_check`): refused, with the ids of the difference, unless they are
+	exactly those, so a file never misses somebody its reader did not see. An employee whose pay HR withholds has no row
+	either and blocks nothing: a sheet of its own names them. One Access Log row a file."""
 	doc = _payment_month(month)
+	named = {str(employee) for employee in json.loads(left_out)}
 	rows, problems = bank_rows(doc)
 	withheld = problems.pop("withheld", [])
-	if problems and not int(allow_missing):
-		raise VetHrmError(
-			f"{DOCTYPE} {doc.name}: "
-			+ "; ".join(f"{reason}: {', '.join(ids)}" for reason, ids in problems.items())
+	missing = {employee for ids in problems.values() for employee in ids}
+	if missing != named:
+		new = _(
+			"Employees {0} have no row in the bank file, and the list of people left out does not name them."
 		)
+		gone = _("Employees {0} are on the list of people left out, but no longer belong on it.")
+		told = [
+			text.format(", ".join(sorted(ids)))
+			for text, ids in ((new, missing - named), (gone, named - missing))
+			if ids
+		]
+		frappe.throw(" ".join([*told, _("Look at the list again, then download the file.")]), VetHrmError)
 	if not rows:
-		raise VetHrmError(f"{DOCTYPE} {doc.name} has nothing to transfer")
+		frappe.throw(
+			_(
+				"The bank file of {0} has nothing to transfer yet. Complete the bank accounts or release the withheld pay, then try again."
+			).format(_month_text(doc.name)),
+			VetHrmError,
+		)
 	waiting = unconfirmed(doc)
 	content = bank_file.workbook_bytes(rows, waiting, withheld)
 	make_access_log(
@@ -1198,7 +1212,7 @@ def download_bank_file(month: str, allow_missing: int = 0) -> None:
 		document=doc.name,
 		file_type="xlsx",
 		method="Export bank file"
-		+ (", missing allowed" if problems else "")
+		+ (", with people left out" if missing else "")
 		+ (", with unconfirmed slips" if waiting else "")
 		+ (", without withheld pay" if withheld else ""),
 	)

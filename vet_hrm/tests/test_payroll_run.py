@@ -1202,12 +1202,12 @@ class TestPayrollRun(IntegrationTestCase):
 			expected[person.employee] = record
 		return expected
 
-	def _download(self, user: str):
+	def _download(self, user: str, *left_out: str):
 		frappe.set_user(user)
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.local.response.clear()
 		frappe.local.response_headers.clear()
-		run.download_bank_file(MONTH)
+		run.download_bank_file(MONTH, left_out=json.dumps(left_out))
 		frappe.set_user("Administrator")
 		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
 		return list(sheet.iter_rows(values_only=True))
@@ -1251,16 +1251,42 @@ class TestPayrollRun(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			run.download_bank_file(MONTH)
 
-	def test_an_employee_without_a_bank_record_blocks_the_file_unless_allowed(self):
+	def test_an_employee_without_a_bank_record_blocks_the_file_unless_named(self):
 		self._month()
 		self._go(rules.CONFIRMED)
 		run.submit_slips(MONTH)
 		with self.assertRaises(VetHrmError) as caught:
 			run.download_bank_file(MONTH)
 		self.assertIn(self.official.employee, str(caught.exception))
+		# What the screen shows.
+		self.assertEqual(frappe.get_message_log()[-1]["message"], str(caught.exception))
 		with self.assertRaises(VetHrmError) as nothing:
-			run.download_bank_file(MONTH, allow_missing=1)
+			self._download("Administrator", self.official.employee, self.part_time.employee)
 		self.assertIn("nothing to transfer", str(nothing.exception))
+
+	def test_the_file_leaves_out_exactly_the_people_the_check_named(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		official, part_time = self.official.employee, self.part_time.employee
+		account = self._bank_records()[official]["account"]
+		run.submit_slips(MONTH)
+		frappe.db.set_value("VET Employee Bank", official, "bank_account_no", "")
+		self.assertEqual(self._check()[1]["no_bank"], [official])
+		# Before the download the named one gets an account and somebody else loses theirs.
+		frappe.db.set_value("VET Employee Bank", official, "bank_account_no", account)
+		frappe.db.set_value("VET Employee Bank", part_time, "bank_account_no", "")
+		with self.assertRaises(VetHrmError) as caught:
+			self._download("Administrator", official)
+		self.assertRegex(str(caught.exception), rf"{part_time} have no row .*{official} are on the list")
+		exports = {"reference_document": MONTH, "method": ["like", "Export bank file, with people left out%"]}
+		self.assertEqual(frappe.db.count("Access Log", exports), 0)
+
+		got, found = self._check()
+		rows = self._download("Administrator", *found["no_bank"])[1:]
+		self.assertEqual([row[0] for row in rows], [official])
+		self.assertEqual((got["people"], got["total"]), (len(rows), sum(row[4] for row in rows)))
+		self.assertEqual(got["with_slip"], 2)
+		self.assertEqual(frappe.db.count("Access Log", exports), 1)
 
 	def _withhold(self, person) -> None:
 		"""HR withholds the pay of the person from the 10th: the cycle fits no calendar month, so hrms itself would hold
