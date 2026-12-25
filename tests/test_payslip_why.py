@@ -335,6 +335,14 @@ def test_the_days_on_the_older_salary_row_are_read_back_from_what_they_paid():
 				assert (steps["old_wage"]["monthly"], steps["old_wage"]["days"]) == (old.base, old_days)
 
 
+def test_the_days_on_an_older_salary_row_that_paid_nothing_are_not_known():
+	made, _ = split_month(random.Random(9), 9, 8, insured=0, base=0, custom_vn_lunch=0)
+	steps = {step["step"]: step for step in made.steps()}
+	assert "days" not in steps, "the 8 days of the newer row are not the month's"
+	assert steps["wage"]["days"] == 8
+	assert steps["insurance"]["reason"] is None, "nor do they prove why there is no insurance"
+
+
 def test_a_change_of_contract_in_the_month_reads_the_older_row_of_the_other_structure():
 	probation = vn_payroll.structure_name("flat10", JAN, "TC", REGION)
 	made, _old = split_month(random.Random(10), 9, 12, salary_structure=probation)

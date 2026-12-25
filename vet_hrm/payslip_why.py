@@ -139,7 +139,8 @@ def _old_days(old, amounts: dict, standard: float, month: float) -> float | None
 	those; None when the two do not agree on one number of days."""
 	wage, lunch = amounts.get(OLD_SALARY, 0), amounts.get(OLD_LUNCH, 0)
 	if not (wage or lunch):
-		return 0
+		paid_nothing = old and not (_dong(old.base) or _dong(old.custom_vn_lunch))
+		return None if paid_nothing else 0
 	if not (old and _dong(old.base)):
 		return None
 	days = round(wage * standard / _dong(old.base), PLACES)
