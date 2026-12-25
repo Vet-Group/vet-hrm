@@ -1068,7 +1068,8 @@ ruff check . && ruff format --check .
 Every figure in `vn_pit.py` cites its legal source; a rule change is a new dated entry, never an edit of a past one.
 Never put real names, salaries or other personal data in code, tests, issues or pull requests.
 
-CI runs the same checks, then installs hrms and this app on a test bench and runs `bench run-tests --app vet_hrm`.
+CI runs the same checks, then installs hrms and this app on a test bench and runs `bench run-tests --app vet_hrm` in
+three parts, each on a bench of its own (`.github/test-timings.json` keeps them even).
 
 ## Release
 
