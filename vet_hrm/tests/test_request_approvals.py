@@ -381,6 +381,10 @@ class TestMonth(ApprovalCase):
 		)
 		self.assertEqual(api.month_overtime_employees("2027-01"), {self.requester})
 		self.assertEqual(api.month_overtime_employees("2027-02"), set())
+		self.assertEqual(
+			api.overtime_of_months(["2027-01", "2027-02"]),
+			[(self.requester, frappe.utils.getdate("2027-01-04"), 660)],
+		)
 		self.assertEqual(api.month_requests(self.requester, "2027-02"), [])
 
 	def test_the_requests_of_many_people_are_those_of_each(self):
@@ -430,6 +434,11 @@ class TestMonth(ApprovalCase):
 		self.assertEqual([day for day, _ in cong(self.other)], [1, 2, 4, 6])
 		self.assertEqual(api.month_requests_of([], "2027-01"), {})
 		self.assertEqual(api.month_requests_of([self.manager], "2027-01"), {})
+		# Two months at once are the same as one after the other: a request over the new year is cut in each.
+		december, january = api.requests_of_months([self.requester, self.other], ["2026-12", "2027-01"])
+		self.assertEqual(january, many)
+		self.assertEqual(december, {self.requester: [], **api.month_requests_of([self.other], "2026-12")})
+		self.assertEqual([(row["date"].day, row["cong"]) for row in december[self.other]], [(30, 0.667)])
 
 
 class TestCarryOver(ApprovalCase):

@@ -35,9 +35,15 @@ def month_requests(employee: str, month) -> list[dict]:
 
 def month_requests_of(employees: list[str], month) -> dict[str, list[dict]]:
 	"""The `month_requests` of each of `employees` who asked for anything, in as many reads as for one of them."""
+	return requests_of_months(employees, [month])[0]
+
+
+def requests_of_months(employees: list[str], months: list) -> list[dict[str, list[dict]]]:
+	"""The `month_requests_of` of each of `months`, given oldest first, in as many reads as for one of them."""
 	if not employees:
-		return {}
-	first, last = R.month_bounds(month)
+		return [{} for _ in months]
+	bounds = [R.month_bounds(month) for month in months]
+	first, last = bounds[0][0], bounds[-1][1]
 	requests, leaves = defaultdict(list), defaultdict(list)
 	for doc in frappe.get_all(
 		REQUEST,
@@ -82,7 +88,7 @@ def month_requests_of(employees: list[str], month) -> dict[str, list[dict]]:
 		leaves[leave.employee].append(leave)
 	asked = [employee for employee in employees if employee in requests or employee in leaves]
 	if not asked:
-		return {}
+		return [{} for _ in months]
 	# One read of the type table, of the leave without pay and of the holidays of the whole period.
 	kinds = {
 		kind.name: kind
@@ -100,18 +106,21 @@ def month_requests_of(employees: list[str], month) -> dict[str, list[dict]]:
 		companies, min(start for start, _ in spans), max(end for _, end in spans)
 	)
 	holidays = get_holidays_in_ranges_map(lists, skip_weekly_offs=True)
-	return {
-		employee: _request_days(
-			requests[employee],
-			leaves[employee],
-			kinds,
-			unpaid,
-			{getdate(row.holiday_date) for row in holidays.get(employee, [])},
-			first,
-			last,
-		)
-		for employee in asked
-	}
+	return [
+		{
+			employee: _request_days(
+				requests[employee],
+				leaves[employee],
+				kinds,
+				unpaid,
+				{getdate(row.holiday_date) for row in holidays.get(employee, [])},
+				start,
+				end,
+			)
+			for employee in asked
+		}
+		for start, end in bounds
+	]
 
 
 def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: set, first, last) -> list[dict]:
@@ -150,9 +159,9 @@ def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: set, fir
 	return sorted(rows, key=lambda row: row["date"])
 
 
-def _approved_overtime(month) -> dict:
-	"""The filters of the approved overtime requests dated by their start in the month."""
-	first, last = R.month_bounds(month)
+def _approved_overtime(month, until=None) -> dict:
+	"""The filters of the approved overtime requests dated by their start in the month, or in the months up to `until`."""
+	first, last = R.month_bounds(month)[0], R.month_bounds(until or month)[1]
 	overtime_types = frappe.get_all(TYPE, filters={"is_overtime": 1}, pluck="name")
 	return {
 		"status": R.APPROVED,
@@ -179,13 +188,21 @@ def month_overtime(employee: str, month) -> list[tuple]:
 
 def month_overtime_employees(month) -> set[str]:
 	"""Who has approved overtime of the month long enough to be paid (`month_overtime` gives it), of everyone."""
-	return {
-		row.employee
-		for row in frappe.get_all(
-			REQUEST, filters=_approved_overtime(month), fields=["employee", "start_at", "end_at"]
-		)
-		if R.overtime_minutes(get_datetime(row.start_at), get_datetime(row.end_at))
-	}
+	return {employee for employee, _day, _minutes in overtime_of_months([month])}
+
+
+def overtime_of_months(months: list) -> list[tuple]:
+	"""The overtime `month_overtime` gives in `months` (oldest first), of everyone in one read: (employee, date, minutes)."""
+	rows = []
+	for doc in frappe.get_all(
+		REQUEST,
+		filters=_approved_overtime(months[0], months[-1]),
+		fields=["employee", "start_at", "end_at"],
+	):
+		start, end = get_datetime(doc.start_at), get_datetime(doc.end_at)
+		if minutes := R.overtime_minutes(start, end):
+			rows.append((doc.employee, start.date(), sum(minutes)))
+	return rows
 
 
 def month_sunday_trips(month) -> list[dict]:

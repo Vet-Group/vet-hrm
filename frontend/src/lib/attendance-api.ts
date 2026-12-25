@@ -75,8 +75,8 @@ export const QUEUE_KIND_LABEL: Record<Exclude<QueueRow['kind'], 'day'>, string> 
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 
-/** The month the board opens on: the one in the address, else this month. */
-export const askedMonth = (value: string | null): string => (value && MONTH.test(value) ? value : todayInVietnam().slice(0, 7))
+/** The month a screen opens on: the one in the address, else `other`, which is this month unless the screen names one. */
+export const askedMonth = (value: string | null, other = todayInVietnam().slice(0, 7)): string => (value && MONTH.test(value) ? value : other)
 
 /** The year and the month number of "2027-01". */
 const yearAndMonth = (month: string): [number, number] => [Number(month.slice(0, 4)), Number(month.slice(5, 7))]

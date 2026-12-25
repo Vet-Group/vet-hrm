@@ -33,6 +33,7 @@ export const SPACE = {
     { id: 'hr-pay-sheet', label: 'Bảng lương', path: '/hr/pay-sheet', features: ['hr.pay', 'hr.page'] },
     { id: 'hr-pay-rules', label: 'Thuế và bảo hiểm luật định', path: '/hr/pay-rules', features: ['hr.pay', 'hr.page'] },
     { id: 'hr-employees', label: 'Nhân viên', path: '/hr/employees', features: ['hr.page'] },
+    { id: 'hr-report', label: 'Báo cáo', path: '/hr/report', features: ['hr.page'] },
     { id: 'hr-settings', label: 'Cài đặt', path: '/hr/settings', features: ['hr.ops'] },
   ],
 } satisfies Omit<AppSpaceData, 'app' | 'sub'> & { sub: Screen[] }
