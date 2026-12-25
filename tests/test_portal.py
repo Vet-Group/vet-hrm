@@ -205,6 +205,7 @@ def portal(monkeypatch):
 		},
 	}
 	service.annual_left = lambda employee, figures=None: 5.5
+	service.to_decide_count = lambda: 3
 	# Refuses nothing: the refusals of filing are tested on a bench.
 	service.leave_days_if_filed = lambda kind, employee, day, session, annual: (
 		0.0 if not annual else 0.25 if kind.name == "Đi trễ" else 1.0 if session == "Cả ngày" else 0.5
@@ -358,6 +359,7 @@ def test_an_account_without_an_employee_reads_and_writes_nothing(portal):
 	fake.rows = {"Employee Checkin": [{"time": NOW}], "VET Monthly Workday": [{"month": "2027-01"}]}
 	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_calendar", "my_request_preview"):
 		assert _call(module, name)["employee"] is False, name
+	assert module.my_home()["to_decide"] == 3  # the board decides requests and has no Employee
 	with pytest.raises(fake.PermissionError):
 		module.my_punch(10.0, 100.0)
 	assert fake.calls == [] and fake.lookups == [] and fake.inserted == []

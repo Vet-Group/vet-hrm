@@ -156,6 +156,12 @@ def request_list(
 		order_by="creation asc, name asc" if status == PENDING else "creation desc, name desc",
 		limit_page_length=_limit(limit) * max(1, min(int(pages), MAX_PAGES)),
 	)
+	return shown_requests(rows)
+
+
+def shown_requests(rows: list[dict]) -> list[dict]:
+	"""What a list of requests tells the reader of each of `rows` (read with `REQUEST_FIELDS`, `BULK_FIELDS` and
+	`is_health`): "Đơn từ" here, and the requests that wait on the reader (`self_service.waiting_on_me`)."""
 	_mark_bulk(rows)
 	now = frappe.utils.now_datetime()
 	for row in _hide_health_types(rows):

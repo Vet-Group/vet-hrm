@@ -23,6 +23,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useRequestPreview: vi.fn(),
   useHrEmployees: vi.fn(),
   useHrOps: vi.fn(() => true),
+  useHrPage: vi.fn(() => true),
 }))
 
 vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
@@ -447,6 +448,23 @@ describe('one request', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
     expect((await screen.findByRole('link', { name: 'Về danh sách đơn' })).getAttribute('href')).toBe('/hr/requests?status=Pending&pages=2')
+  })
+
+  it.each([
+    ['the list it was opened from', { path: '/hr/my/duyet', list: '' }, true, '/hr/my/duyet'],
+    ['the list a manager may open, when the path is not known', { list: '' }, false, '/hr/my/duyet'],
+  ])('leads back to %s', async (_, state, hrPage, href) => {
+    vi.mocked(api.useHrPage).mockReturnValue(hrPage)
+    run.mockResolvedValue({ status: 'Approved', message: 'Đã duyệt đơn.', next: null })
+    vi.mocked(api.useRequestDetail).mockReturnValue(answer(pending))
+    render(
+      <MemoryRouter initialEntries={[{ pathname: `/hr/requests/${pending.name}`, state }]}>
+        <HrRequestDetail />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
+    expect((await screen.findByRole('link', { name: 'Về danh sách đơn' })).getAttribute('href')).toBe(href)
+    vi.mocked(api.useHrPage).mockReturnValue(true)
   })
 
   it('shows the items and quantities of designer overtime', () => {

@@ -23,6 +23,7 @@ import type {
   RequestPreview,
   RequestDetail,
   RequestTypes,
+  RequestsToDecide,
   TeamCalendar,
   Upcoming,
 } from '../types/hr'
@@ -62,6 +63,7 @@ export const REQUEST_METHOD = {
   fileAdvance: `${SELF}.file_advance`,
   decide: `${SELF}.decide`,
   approveMany: `${SELF}.approve_many`,
+  waitingOnMe: `${SELF}.waiting_on_me`,
   leaveToSubmit: `${SELF}.leave_to_submit`,
   submitLeave: `${SELF}.submit_leave`,
   cancel: `${APPROVAL}.cancel`,
@@ -118,6 +120,7 @@ export const HR_PATH = {
   myRequests: '/hr/my/requests',
   myIncome: '/hr/my/thu-nhap',
   myTeam: '/hr/my/team',
+  toDecide: '/hr/my/duyet',
   newRequest: '/hr/my/requests/new',
   fileOnBehalf: '/hr/requests/new',
   leaveToSubmit: '/hr/requests/to-submit',
@@ -188,6 +191,8 @@ export const useHrRequests = (filter: HrRequestFilter, pages: number): Query<HrR
 /** The counts of the requests under the filters beside the status. */
 export const useHrRequestSummary = (filter: HrRequestFilter): Query<HrRequestSummary> =>
   useQuery(HR_METHOD.requestSummary, narrowed(filter), true, { keepPrevious: true })
+
+export const useRequestsToDecide = (): Query<RequestsToDecide> => useQuery(REQUEST_METHOD.waitingOnMe, undefined)
 
 export const useHrRequestFilters = (): Query<HrRequestFilters> => useQuery(HR_METHOD.requestFilters, undefined)
 

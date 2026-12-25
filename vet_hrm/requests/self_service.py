@@ -627,6 +627,37 @@ def _waiting_on(user: str) -> list[tuple]:
 	return sorted(tuple(row) for row in rows)
 
 
+def _to_decide() -> list[dict]:
+	"""The requests the session user may decide now, oldest first, with the fields `workspace.shown_requests` takes: those
+	of `_waiting_on` but for a ToDo left behind by a changed role or approver."""
+	names = [name for _creation, name in _waiting_on(frappe.session.user)]
+	if not names:
+		return []
+	rows = frappe.get_all(
+		REQUEST,
+		filters={"name": ["in", names]},
+		fields=[*workspace.REQUEST_FIELDS, *workspace.BULK_FIELDS, "is_health"],
+		order_by="creation asc, name asc",
+	)
+	# A few queries for all the rows. It leaves out a step its requester alone could decide, so the rest is asked one by one.
+	mine = approval.decided_by(rows)
+	return [row for row in rows if row.name in mine or approval.waits_on(row)]
+
+
+@frappe.whitelist(methods=["GET"])
+def waiting_on_me() -> dict:
+	"""The requests the session user may decide now, each told as in "Đơn từ", and whether there are more than these. No
+	advance: its deciders open it from My Work, as it is decided in the Desk."""
+	frappe.local.response_headers["Cache-Control"] = "private, no-store"
+	rows = _to_decide()
+	return {"rows": workspace.shown_requests(rows[:MAX_ROWS]), "more": len(rows) > MAX_ROWS}
+
+
+def to_decide_count() -> int:
+	"""How many requests wait on the session user, for the card of the home. 0 for HR, who decides them in "Đơn từ"."""
+	return 0 if approval.is_hr() else len(_to_decide())
+
+
 def _queue(doc, user: str) -> dict:
 	"""Where `doc` stands among the requests that wait on `user`, and its neighbours. It takes its place by age also when
 	it has no ToDo of theirs (someone who became HR after it was sent)."""

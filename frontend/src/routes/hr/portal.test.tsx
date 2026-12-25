@@ -485,6 +485,26 @@ describe('the home', () => {
     expect(screen.queryByRole('link', { name: /Lịch nghỉ/ })).toBeNull()
   })
 
+  it('starts with the requests to decide when some wait, also for an account without an employee', () => {
+    const cards = { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null } }
+    const links = (data: PortalHome) => {
+      cleanup()
+      vi.mocked(api.useMyHome).mockReturnValue(answer(data))
+      render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+      return within(screen.getByRole('list', { name: 'Tóm tắt' })).getAllByRole('link')
+    }
+    const [first, ...others] = links(home({ to_decide: 3, cards }))
+    expect([first!.getAttribute('href'), first!.textContent]).toEqual(['/hr/my/duyet', 'Chờ bạn duyệt3đơn'])
+    expect(others).toHaveLength(4)
+    expect(links(home({ to_decide: 0, cards }))).toHaveLength(4)
+    const board: PortalHome = { employee: false, now: '2027-01-04 08:00:00', to_decide: 2 }
+    expect(links(board).map((link) => link.getAttribute('href'))).toEqual(['/hr/my/duyet'])
+    cleanup()
+    vi.mocked(api.useMyHome).mockReturnValue(answer({ ...board, to_decide: 0 }))
+    render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    expect(screen.queryByRole('list', { name: 'Tóm tắt' })).toBeNull()
+  })
+
   it('shows a dash and the short text, not 0 days, on the leave card while ERP has no allocation', () => {
     vi.mocked(api.useMyHome).mockReturnValue(
       answer(home({ cards: { workdays: { month: '2027-01', total: 3.5 }, leave_left: null, requests_waiting: 0, payslip: { count: 0, latest: null } } })),

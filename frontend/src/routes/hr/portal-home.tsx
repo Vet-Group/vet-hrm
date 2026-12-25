@@ -6,8 +6,8 @@ import type { PortalHome } from '../../types/hr'
 import { CheckinCard } from './checkin-card'
 import { Empty, Panel } from './table'
 
-/** "Chấm công": the check-in card, today's punches beside it (under it on a phone) and four summary cards, five for a
- *  direct manager, each count the rows of the screen it opens. */
+/** "Chấm công": the check-in card, today's punches beside it (under it on a phone) and four summary cards, one more
+ *  for a direct manager and one for whoever has requests to decide, each count the rows of the screen it opens. */
 export function HrPortalHome() {
   const query = useMyHome()
   return (
@@ -21,7 +21,10 @@ export function HrPortalHome() {
             <Home home={home} reload={query.reload} />
           ) : (
             // An account without an employee, or a left one: the card stays, its button disabled with the reason.
-            <CheckinCard home={home} reload={query.reload} />
+            <>
+              <CheckinCard home={home} reload={query.reload} />
+              <Cards home={home} />
+            </>
           )
         }
       </QueryState>
@@ -60,8 +63,32 @@ function Home({ home, reload }: { home: PortalHome; reload: () => void }) {
 
 function Cards({ home }: { home: PortalHome }) {
   const cards = home.cards
-  if (!cards) return null
-  const items = [
+  const toDecide = home.to_decide ? [{ label: 'Chờ bạn duyệt', value: formatNumber(home.to_decide), note: 'đơn', to: { pathname: HR_PATH.toDecide } }] : []
+  const items = [...toDecide, ...(cards ? ownCards(cards) : [])]
+  if (!items.length) return null
+  return (
+    <ul aria-label="Tóm tắt" className={cn('m-0 grid list-none gap-3 p-0 mobile:grid-cols-2', COLUMNS[items.length] ?? 'grid-cols-4')}>
+      {items.map((item) => (
+        <li key={item.label} className="min-w-0 mobile:last:odd:col-span-2">
+          <Link
+            to={item.to}
+            className="flex min-h-11 flex-col gap-0.5 rounded-card border border-line bg-surface px-3 py-3 text-fg no-underline hover:bg-selected"
+          >
+            <span className="text-[12.5px] text-muted">{item.label}</span>
+            <span className="text-[20px] font-semibold tabular-nums">{item.value}</span>
+            <span className="text-[12.5px] text-muted">{item.note}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The cards on one row, six of them on two. */
+const COLUMNS: Record<number, string> = { 5: 'grid-cols-5', 6: 'grid-cols-3' }
+
+function ownCards(cards: NonNullable<PortalHome['cards']>) {
+  return [
     {
       label: 'Công tháng này',
       value: cards.workdays.total === null ? '—' : formatNumber(cards.workdays.total),
@@ -78,20 +105,4 @@ function Cards({ home }: { home: PortalHome }) {
     },
     ...(cards.team ? [{ label: 'Lịch nghỉ của nhóm', value: formatNumber(cards.team), note: 'người', to: { pathname: HR_PATH.myTeam } }] : []),
   ]
-  return (
-    <ul aria-label="Tóm tắt" className={cn('m-0 grid list-none gap-3 p-0 mobile:grid-cols-2', cards.team ? 'grid-cols-5' : 'grid-cols-4')}>
-      {items.map((item) => (
-        <li key={item.label} className="min-w-0 mobile:last:odd:col-span-2">
-          <Link
-            to={item.to}
-            className="flex min-h-11 flex-col gap-0.5 rounded-card border border-line bg-surface px-3 py-3 text-fg no-underline hover:bg-selected"
-          >
-            <span className="text-[12.5px] text-muted">{item.label}</span>
-            <span className="text-[20px] font-semibold tabular-nums">{item.value}</span>
-            <span className="text-[12.5px] text-muted">{item.note}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  )
 }

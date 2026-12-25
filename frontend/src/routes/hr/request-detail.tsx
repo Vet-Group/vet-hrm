@@ -26,7 +26,7 @@ import {
   type Toast,
   type UiError,
 } from '@vet/ui'
-import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, requestPath, spanText, useRequestDetail } from '../../lib/hr-api'
+import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, requestPath, spanText, useHrPage, useRequestDetail } from '../../lib/hr-api'
 import type { RequestDecision, RequestDetail, RequestQueue } from '../../types/hr'
 import { useLeaveGuard } from './leave-guard'
 import { RequestTimeline } from './request-timeline'
@@ -39,8 +39,9 @@ const SAME_GESTURE_MS = 1000
 /** They look it too, and keep the focus, which `disabled` would drop. */
 const WAITING = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 
-/** What the address carries: the query string of "Đơn từ" when opened from that list, and whether the page before was another request. */
+/** What the address carries: the list it was opened from (its path and query string), and whether the page before was another request. */
 interface PageState {
+  path?: string
   list?: string
   moved?: boolean
 }
@@ -83,6 +84,8 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
   const decide = useMutation<DecideArgs, RequestDecision>(REQUEST_METHOD.decide)
   const state = useLocation().state as PageState | null
   const list = state?.list
+  // Without the path: the list the person may open.
+  const lists = useHrPage() ? HR_PATH.requests : HR_PATH.toDecide
   const moved = Boolean(state?.moved)
   const navigate = useNavigate()
   const top = useRef<HTMLDivElement>(null)
@@ -121,7 +124,7 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
         <div className="flex flex-wrap gap-2">
           {list === undefined ? null : (
             <Button variant="primary" size="touch" asChild>
-              <Link to={`${HR_PATH.requests}${list}`}>Về danh sách đơn</Link>
+              <Link to={`${state?.path ?? lists}${list}`}>Về danh sách đơn</Link>
             </Button>
           )}
           <Button size="touch" asChild>
