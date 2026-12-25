@@ -600,7 +600,10 @@ Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 202
   frozen once the request is sent; the công overrides are HR only (level 1); a health type carries no reason. HR may keep a note in **VET HR Request Health Note** (HR roles only, no Version
   rows), so the request keeps its Version history of approver, override and decision changes without health text. A
   named direct manager reads and lists a request only while it waits on their step; the board reads advances but
-  never writes them, and only HR files or edits for another employee.
+  never writes them, and only HR files or edits for another employee. The record of a health request names its type, so only HR
+  and the requester read it: the manager and the board decide it on the screens and hear of it in the bell, which name no type
+  (`requests/private.py`), and get a refusal in the Desk, the REST API and a report. The
+  Leave Application of a health type is refused while it names a leave approver (`guards.leave_privacy`): hrms would share it with that person.
 - `vet_hrm/identity.py` is a stand-in for the identity module of the Lark identity work (`employee_of`).
 
 Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).
@@ -999,18 +1002,19 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
   Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
   lương" while the month is Confirmed or Paid. Somebody with only the role VET Payroll Payer cannot open this screen today:
-  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, the same refusals as
-  `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
+  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, for the same people and
+  months as `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
   out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
-  who has no row (no complete account, two records, nothing to pay), and what only deserves a look: an account number given
-  for several people (the digits are compared; one entry per account), an account number with anything but digits, spaces,
-  dots and dashes, a net pay the pay sheet flags as moved, a first pay (or no slip the month before), who works in the month
-  and has no submitted slip, a slip not confirmed, a pay HR withholds. Each reason lists employee ids and names, never an
+  who has no row (no complete account, two records, nothing to pay, a pay HR withholds, who works in the month and has no
+  submitted slip), and what only deserves a look: an account number given for several people (the digits are compared; one
+  entry per account), an account number with anything but digits, spaces, dots and dashes, a net pay the pay sheet flags as
+  moved, a first pay (or no slip the month before), a slip not confirmed. Each reason lists employee ids and names, never an
   account, a bank or one person's amount; each read writes one Access Log row that names the month before as well. The
   screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
-  somebody has no row, a question names them first: `download_bank_file(month, left_out)` makes the file only when
-  `left_out` (a JSON list of employee ids) is exactly the people without a row. The button "Bank transfer file" of the Desk
-  form opens this screen.
+  a slip has no row because of its account or its amount, a question names everybody left out first.
+  `download_bank_file(month, left_out)` makes the file only when `left_out` (a JSON list of employee ids) names everybody
+  without a row and nobody who has one by now. The button "Bank transfer file" of the Desk form opens this
+  screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
   joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved

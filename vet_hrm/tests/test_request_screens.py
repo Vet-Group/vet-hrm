@@ -7,11 +7,13 @@ import json
 from unittest.mock import patch
 
 import frappe
+import frappe.client
+from frappe.desk.form.load import getdoc
 from frappe.utils import add_days, nowdate
 
 from vet_hrm import checkin, portal, workspace
 from vet_hrm.attendance import workday
-from vet_hrm.requests import approval, my_work, rules
+from vet_hrm.requests import approval, my_work, private, rules
 from vet_hrm.requests import self_service as screens
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_request_approvals import ApprovalCase
@@ -375,8 +377,17 @@ class TestQueue(ScreensCase):
 		first, second, third = self.waiting()
 		frappe.db.set_value(REQUEST, third, "current_approver", OTHER)  # the ToDo of the manager stays behind
 		self.assertIn(MANAGER, self.todos(third))
+		queue = self.as_user(MANAGER, screens.request_detail, second)["queue"]
+		self.assertEqual(queue, {"position": 2, "total": 2, "previous": first, "next": None})
 		self.assertEqual(self.as_user(MANAGER, screens.decide, second, "approve")["next"], first)
 		self.assertIsNone(self.as_user(MANAGER, screens.decide, first, "approve")["next"])
+
+	def test_a_todo_closed_in_the_desk_takes_no_request_out_of_the_queue(self):
+		first, second, third = self.waiting()
+		frappe.db.set_value("ToDo", {"reference_name": ["in", (second, third)]}, "status", "Closed")
+		queue = self.as_user(MANAGER, screens.request_detail, first)["queue"]
+		self.assertEqual(queue, {"position": 1, "total": 3, "previous": None, "next": second})
+		self.assertEqual(self.as_user(MANAGER, screens.decide, first, "approve")["next"], second)
 
 	def test_only_who_may_decide_the_request_reads_the_queue(self):
 		name = self.waiting()[0]
@@ -713,6 +724,39 @@ class TestPrivacy(ScreensCase):
 				(answer["status"], answer["message"]), (None, "Đã duyệt đơn của Test Requester.")
 			)
 		self.assertEqual(frappe.db.get_value(REQUEST, sick, "waiting_on"), rules.HCNS)
+
+	def test_the_record_of_a_health_request_is_refused_to_who_decides_it(self):
+		sick = self.file(kind=self.SICK, **LEAVE_DAY)
+		birth = self.file(OTHER, kind=rules.MOTHERS_LEAVE, **LEAVE_DAY)
+		self.as_user(HR, screens.decide, birth, "approve")
+		for user, name in ((MANAGER, sick), (BOARD, birth)):
+			for fields in (
+				{},
+				{"fields": ["name", "request_type"]},
+				{"filters": {"request_type": self.SICK}},
+			):
+				rows = self.as_user(user, frappe.client.get_list, REQUEST, **fields, limit_page_length=0)
+				self.assertNotIn(name, [row["name"] for row in rows])
+			for method in (frappe.client.get, getdoc):
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, method, REQUEST, name)
+			# The screens, the bell and the decision still work, and leave no reading right behind.
+			self.assertTrue(self.bells(user, name))
+			self.assertTrue(self.as_user(user, screens.request_detail, name)["can_decide"])
+			self.assertIn(name, [r["name"] for r in self.as_user(user, screens.waiting_on_me)["rows"]])
+			self.assertFalse(frappe.has_permission(REQUEST, "read", doc=name, user=user))
+			self.as_user(user, screens.decide, name, "approve")
+		for user, name in ((HR, sick), (REQUESTER, sick), (HR, birth), (OTHER, birth)):
+			self.assertEqual(self.as_user(user, frappe.client.get, REQUEST, name)["name"], name)
+
+	def test_the_right_of_the_screens_ends_with_them(self):
+		name = self.file(kind=self.SICK, **LEAVE_DAY)
+		with self.assertRaises(ZeroDivisionError), private.without_type():
+			self.assertTrue(frappe.has_permission(REQUEST, "read", doc=name, user=MANAGER))
+			self.assertFalse(frappe.has_permission(REQUEST, "read", doc=name, user=BOARD))
+			self.assertFalse(frappe.has_permission(REQUEST, "write", doc=name, user=MANAGER))
+			1 / 0  # noqa: B018
+		self.assertFalse(frappe.has_permission(REQUEST, "read", doc=name, user=MANAGER))
 
 	def test_the_half_of_a_day_is_kept_and_the_hours_are_not(self):
 		read = self.read(MANAGER, self.file(kind=HEALTH))

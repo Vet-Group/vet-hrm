@@ -1314,7 +1314,10 @@ class TestPayrollRun(IntegrationTestCase):
 		self._bank_records()
 		run.submit_slips(MONTH)
 		self._withhold(self.part_time)
-		transfer = self._download("Administrator")
+		with self.assertRaises(VetHrmError) as unnamed:
+			self._download("Administrator")
+		self.assertIn(f"{self.part_time.employee} have no row", str(unnamed.exception))
+		transfer = self._download("Administrator", self.part_time.employee)
 		self.assertEqual([row[0] for row in transfer[1:]], [self.official.employee])
 		sheets = load_workbook(io.BytesIO(frappe.local.response["filecontent"]))
 		self.assertEqual(
@@ -1327,6 +1330,19 @@ class TestPayrollRun(IntegrationTestCase):
 		run.mark_paid(MONTH)
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
 		self.assertEqual(report["problems"], {"withheld": [self.part_time.employee]})
+
+	def test_a_pay_released_after_the_list_was_read_is_not_paid_unseen(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		self._withhold(self.part_time)
+		self.assertEqual(self._check()[1]["withheld"], [self.part_time.employee])
+		frappe.db.set_value("Salary Withholding Cycle", {"docstatus": 1}, "is_salary_released", 1)
+		with self.assertRaises(VetHrmError) as released:
+			self._download("Administrator", self.part_time.employee)
+		self.assertIn(f"{self.part_time.employee} are on the list", str(released.exception))
+		self.assertEqual(len(self._download("Administrator")), 3)
 
 	def _check(self) -> tuple[dict, dict[str, list[str]]]:
 		"""The check before the bank file, and the employee ids of each reason in it."""
@@ -1399,12 +1415,29 @@ class TestPayrollRun(IntegrationTestCase):
 		self._go(rules.CONFIRMED)
 		self._bank_records(cancelled)
 		run.submit_slips(MONTH)
+		self.assertNotIn("no_slip", self._check()[1])
 		self._slip(cancelled).cancel()
+		with self.assertRaises(VetHrmError) as unseen:
+			self._download("Administrator")
+		self.assertIn(f"{cancelled.employee} have no row", str(unseen.exception))
 		frappe.db.set_value("Salary Slip", self._slip(self.part_time).name, "net_pay", 0)
 		got, found = self._check()
 		self.assertEqual(found["no_slip"], [cancelled.employee])
 		self.assertEqual(found["no_net_pay"], [self.part_time.employee])
 		self.assertEqual((got["people"], got["with_slip"]), (1, 2))
+		rows = self._download("Administrator", *found["no_slip"], *found["no_net_pay"])[1:]
+		self.assertEqual([row[0] for row in rows], [self.official.employee])
+
+	def test_the_check_names_who_the_run_could_make_no_slip_for(self):
+		unpaid = self._person(3, OFFICIAL, "progressive").employee
+		frappe.db.delete("Salary Structure Assignment", {"employee": unpaid})
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		self.assertEqual(self._check()[1]["no_slip"], [unpaid])
+		# No slip can put them in the file, so naming them changes nothing in it.
+		self.assertEqual(len(self._download("Administrator", unpaid)), 3)
 
 	def test_the_check_names_who_has_no_row_in_the_bank_file_and_why(self):
 		self._month()

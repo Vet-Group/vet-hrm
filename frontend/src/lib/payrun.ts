@@ -1,5 +1,5 @@
 import { formatPercent, formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
-import type { BankFileCheck, PayrollSheet, PayrunMonth, SheetRow, StatutoryRow } from '../types/payrun'
+import type { BankFileCheck, PayrollSheet, PayrunMonth, PayrunProblem, SheetRow, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
 const RUN = 'vet_hrm.payroll.run'
@@ -30,7 +30,7 @@ export const useStatutoryRules = (): Query<StatutoryRow[]> => useQuery(PAYRUN_ME
 
 export const useBankFileCheck = (month: string): Query<BankFileCheck> => useQuery(PAYRUN_METHOD.bankFileCheck, { month })
 
-/** The payment file (.xlsx) of a month. The server makes it only when `leftOut` names exactly the people without a row. */
+/** The payment file (.xlsx) of a month. The server makes it only when `leftOut` names everybody without a row and nobody with one. */
 export const bankFileUrl = (month: string, leftOut: string[]): string =>
   `/api/method/${RUN}.download_bank_file?${new URLSearchParams({ month, left_out: JSON.stringify(leftOut) }).toString()}`
 
@@ -113,11 +113,23 @@ const BANK_FILE_LABEL: Record<string, string> = {
   first_pay: 'Nhận lương lần đầu, hoặc tháng trước không có phiếu lương',
   no_slip: 'Làm việc trong tháng nhưng chưa có phiếu đã chốt',
   unconfirmed: 'Chưa xác nhận phiếu lương',
-  withheld: 'Đang giữ lương, không có trong tệp chuyển khoản',
+  withheld: 'Đang giữ lương',
 }
 
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))
+
+// Nothing is to fix before the file for these two, but they have no row in it either.
+const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'withheld'
+
+/** Everybody the payment file leaves out. */
+export const notInFile = (check: BankFileCheck): PayrunProblem[] => [...check.blockers, ...check.warnings.filter(withoutRow)]
+
+/** What only deserves a look; somebody in it may have no row either. */
+export const toLookAt = (check: BankFileCheck): PayrunProblem[] => check.warnings.filter((problem) => !withoutRow(problem))
+
+/** The ids of the people in some problems, each once. */
+export const peopleIn = (problems: PayrunProblem[]): string[] => [...new Set(problems.flatMap((problem) => problem.rows.map((row) => row.id)))]
 
 export const MILESTONE_LABEL: Record<string, string> = {
   workday_notice_on: 'Gửi phiếu công',

@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 
 from vet_hrm import access_fields
-from vet_hrm.requests import rules
+from vet_hrm.requests import private, rules
 
 REQUEST, REQUEST_TYPE, ADVANCE, PAYROLL_MONTH, EMPLOYEE, CONTRACT = (
 	"VET HR Request",
@@ -108,6 +108,13 @@ def _is_hr() -> bool:
 	return bool(set(frappe.get_roles()) & set(access_fields.HR))
 
 
+def _requests(**asked) -> list[dict]:
+	"""`frappe.get_list` of the requests the session user reads or decides. A private one is among them, so whoever calls
+	this keeps its type back (`_hide_health_types`)."""
+	with private.without_type():
+		return frappe.get_list(REQUEST, **asked)
+
+
 def _hide_health_types(rows: list[dict]) -> list[dict]:
 	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request, and the hours
 	that only a health check has.
@@ -167,8 +174,7 @@ def request_list(
 	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
 	filters = _request_filters(request_type, department, search)
-	rows = frappe.get_list(
-		REQUEST,
+	rows = _requests(
 		filters=[status_filter, *filters] if status_filter else filters,
 		fields=[*REQUEST_FIELDS, *BULK_FIELDS, "is_health"],
 		order_by="creation asc, name asc" if status == PENDING else "creation desc, name desc",
@@ -259,8 +265,7 @@ def request_filters() -> dict:
 	"""What "Đơn từ" can be narrowed to: the request types (without the health ones for who is not told them) and the
 	departments of the requests the reader may read."""
 	frappe.only_for(SPACE_ROLES)
-	departments = frappe.get_list(
-		REQUEST,
+	departments = _requests(
 		filters=[["department", "is", "set"]],
 		fields=["department"],
 		group_by="department",
@@ -282,29 +287,25 @@ def request_summary(request_type: str = "", department: str = "", search: str = 
 	frappe.only_for(SPACE_ROLES)
 	filters = _request_filters(request_type, department, search)
 	pending = [["status", "=", PENDING], *filters]
-	by_status = frappe.get_list(
-		REQUEST,
+	by_status = _requests(
 		filters=filters,
 		fields=["status", {"COUNT": "*", "as": "n"}],
 		group_by="status",
 		limit_page_length=MAX_LIMIT,
 	)
-	by_type = frappe.get_list(
-		REQUEST,
+	by_type = _requests(
 		filters=pending,
 		fields=["request_type", "is_health", {"COUNT": "*", "as": "n"}],
 		group_by="request_type, is_health",
 		limit_page_length=MAX_LIMIT,
 	)
 	now = frappe.utils.now_datetime()
-	overdue = frappe.get_list(
-		REQUEST,
+	overdue = _requests(
 		filters=[*pending, ["creation", "<", now - OVERDUE]],
 		fields=[{"COUNT": "*", "as": "n"}],
 		limit_page_length=1,
 	)
-	oldest = frappe.get_list(
-		REQUEST,
+	oldest = _requests(
 		filters=pending,
 		fields=["creation"],
 		order_by="creation asc",
@@ -332,8 +333,7 @@ def absences() -> dict:
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().replace(hour=0, minute=0, second=0, microsecond=0)
 	tomorrow = today + timedelta(days=1)
-	rows = frappe.get_list(
-		REQUEST,
+	rows = _requests(
 		filters=[
 			["status", "=", "Approved"],
 			["request_type", "in", list(ABSENCE_TYPES)],

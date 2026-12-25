@@ -281,8 +281,19 @@ def leave_fingerprint(doc) -> str:
 @save_guard
 def leave_privacy(doc, method=None):
 	kind = leave_kind(doc)
-	if kind.is_health and doc.description:
+	if not kind.is_health:
+		return
+	if doc.description:
 		frappe.throw(_("Health leave carries no reason; keep medical notes with HR only."))
+	# hrms shares a leave with the approver it names and sends them its type. The request of the leave is what the
+	# manager decides, and it takes its approver from the Employee.
+	if doc.leave_approver:
+		frappe.throw(
+			_(
+				"Đơn nghỉ này là riêng tư: để trống ô Người phê duyệt nghỉ phép, hoặc gửi đơn ở trang Đơn từ của tôi."
+			),
+			title=_("Đơn nghỉ riêng tư"),
+		)
 
 
 @save_guard
