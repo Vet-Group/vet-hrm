@@ -178,22 +178,25 @@ export interface RequestQueue {
   next: string | null
 }
 
-/** One absence of a colleague on the days of a request: never its type, its reason or its name. The days are cut to the days shown. */
+/** One absence of a colleague in the weeks around a request: never its type, its reason or its name. The days are cut to the days shown. */
 export interface TeamAbsence {
   employee_name: string
   from: string
   to: string
-  session: string | null
+  /** The half of the day, only for an absence of one day that is no Saturday: there it would tell a paid leave from a sick one. */
+  session: 'Sáng' | 'Chiều' | null
   status: 'Pending' | 'Approved'
 }
 
-/** Who else of the requester's team is away on the days of an absence. */
+/** Who else of the requester's team is away in the weeks around an absence. */
 export interface RequestTeam {
   /** The days shown: the weeks around the request, 14 days at most. */
   from: string
   to: string
   /** The people of the team, the requester among them. */
   size: number
+  /** There are more absences than `away` lists. */
+  more: boolean
   away: TeamAbsence[]
 }
 
@@ -201,7 +204,7 @@ export interface RequestTeam {
 export interface RequestDecision {
   status: string
   message: string
-  /** The next request that waits on the person; null: nothing is left. */
+  /** The next request the person may decide; null: none was found. */
   next?: string | null
 }
 

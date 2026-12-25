@@ -17,7 +17,7 @@ const STATUS = { Pending: 'Chờ duyệt', Approved: 'Đã duyệt' } as const
 /** More people than this fold, so the buttons below stay near. */
 const FOLD = 5
 
-/** Who else of the team is away on the days of a request (`from` to `to`): one row a person, a bar on their days. */
+/** Who else of the team is away in the weeks around a request (`from` to `to`): one row a person, a bar on their days. */
 export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string; to: string }) {
   const [all, setAll] = useState(false)
   // shortcut: two people of one team with the same name share a row; the server sends no key of a person.
@@ -73,6 +73,7 @@ export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string;
           {`Xem thêm ${people.size - shown.length} người`}
         </Button>
       ) : null}
+      {team.more ? <p className="m-0 text-[13px] text-muted">Có thể còn người khác nghỉ: danh sách quá dài nên chỉ hiện một phần.</p> : null}
       <p aria-hidden className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
         <Key className="bg-ink">Ngày của đơn này</Key>
         {statuses.map((status) => (
@@ -96,7 +97,7 @@ function Bar({ absence, days }: { absence: TeamAbsence; days: string[] }) {
   const covered = days.filter((day) => day >= absence.from && day <= absence.to)
   if (!covered.length) return null
   const start = days.indexOf(covered[0]!)
-  const half = absence.from === absence.to && (absence.session === 'Sáng' || absence.session === 'Chiều')
+  const half = absence.session !== null
   return (
     <span
       data-status={absence.status}

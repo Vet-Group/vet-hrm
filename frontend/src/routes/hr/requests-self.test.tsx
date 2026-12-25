@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
@@ -540,7 +540,8 @@ describe('one request', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
     expect(await screen.findByText('Đã duyệt. Đơn chuyển sang bước HR.')).toBeTruthy()
     expect(run).toHaveBeenCalledWith({ name: 'VHR-00002', action: 'approve' })
-    expect(screen.getByText('Đã duyệt hết đơn đang chờ bạn.')).toBeTruthy()
+    // An answer that names no next request says nothing about what is left.
+    expect(screen.queryByText(/Không thấy đơn nào khác/)).toBeNull()
     // The request is no longer the decider's to read: no reload, the way back to their work instead.
     expect(reload).not.toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Về Việc của tôi' }).getAttribute('href')).toBe('/my-work')
@@ -570,17 +571,23 @@ describe('one request', () => {
       'VHR-00002': { ...pending, queue: { position: 2, total: 3, previous: 'VHR-00001', next: 'VHR-00003' } },
       'VHR-00003': { ...pending, name: 'VHR-00003', label: 'Công tác', queue: { position: 3, total: 3, previous: 'VHR-00002', next: null } },
     }
-    const work = (name: string) => {
-      vi.mocked(api.useRequestDetail).mockImplementation((asked) => answer(docs[asked]!))
-      render(
+    /** Opens one of them; the answer renders the page again. */
+    const work = (name: string, read = (asked: string): Query<RequestDetail> => answer(docs[asked]!)) => {
+      vi.mocked(api.useRequestDetail).mockImplementation(read)
+      const tree = () => (
         <MemoryRouter initialEntries={[{ pathname: `/hr/requests/${name}`, state: { list: '?status=Pending' } }]}>
+          <Link to="/other">menu</Link>
           <Routes>
             <Route path="/hr/requests/:name" element={<HrRequestDetail />} />
+            <Route path="*" element={<h1>elsewhere</h1>} />
           </Routes>
-        </MemoryRouter>,
+        </MemoryRouter>
       )
+      const { rerender } = render(tree())
+      return () => rerender(tree())
     }
-    const later = (ms: number) => act(() => new Promise((done) => setTimeout(done, ms)))
+    const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    afterEach(() => void vi.useRealTimers())
 
     it('says the place in the queue and leads to the one before and the one after', () => {
       work('VHR-00002')
@@ -600,23 +607,69 @@ describe('one request', () => {
 
     it('goes on to the next request, says what was decided, and takes the same gesture for no second decision', async () => {
       run.mockResolvedValueOnce({ status: 'Approved', message: 'Đã duyệt đơn của Nguyen Van Thu. Đơn đã được duyệt xong.', next: 'VHR-00003' })
+      vi.useFakeTimers()
       work('VHR-00002')
       fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
-      expect(await screen.findByRole('heading', { name: 'Công tác' })).toBeTruthy()
+      await later(0)
+      expect(screen.getByRole('heading', { name: 'Công tác' })).toBeTruthy()
       expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toContain('Đã duyệt đơn của Nguyen Van Thu. Đơn đã được duyệt xong.')
-      // The second click of a double click lands on the next request.
+      // The second click of a slow double click lands on the next request.
+      const approve = () => screen.getByRole('button', { name: 'Duyệt đơn' })
+      expect(approve().getAttribute('aria-disabled')).toBe('true')
+      await later(900)
       fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
       fireEvent.click(screen.getByRole('button', { name: 'Từ chối đơn' }))
       expect(run).toHaveBeenCalledOnce()
       expect(screen.queryByLabelText('Lý do từ chối')).toBeNull()
-      await later(450)
+      await later(100)
+      expect(approve().getAttribute('aria-disabled')).toBeNull()
       run.mockResolvedValueOnce({ status: 'Approved', message: 'Đã duyệt đơn của Nguyen Van Thu.', next: null })
       fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
-      expect(await screen.findByText('Đã duyệt hết đơn đang chờ bạn.')).toBeTruthy()
+      await later(0)
+      expect(screen.getByText('Không thấy đơn nào khác đang chờ bạn duyệt.')).toBeTruthy()
       expect(run).toHaveBeenLastCalledWith({ name: 'VHR-00003', action: 'approve' })
       // The list it all began from is still known, and the last answer stands once.
       expect(screen.getByRole('link', { name: 'Về danh sách đơn' }).getAttribute('href')).toBe('/hr/requests?status=Pending')
       expect(screen.getAllByText(/Đã duyệt đơn của/)).toHaveLength(1)
+    })
+
+    it('moves the keyboard to the next request once it can be read', () => {
+      const loading: Query<RequestDetail> = { ...answer(docs['VHR-00003']!), data: null, loading: true }
+      let shown = loading
+      const rerender = work('VHR-00002', (asked) => (asked === 'VHR-00003' ? shown : answer(docs[asked]!)))
+      fireEvent.click(screen.getByRole('link', { name: 'Đơn sau' }))
+      expect(document.activeElement).toBe(document.body)
+      shown = answer(docs['VHR-00003']!)
+      rerender()
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Công tác · Nguyen Van Thu' }))
+    })
+
+    it('locks the pager while a decision is sent, and leaves a person who went away where they are', async () => {
+      let send: (value: unknown) => void = () => {}
+      run.mockReturnValueOnce(new Promise((done) => (send = done)))
+      const rerender = work('VHR-00002')
+      fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
+      vi.mocked(ui.useMutation).mockReturnValue({ run, busy: true })
+      rerender()
+      expect(screen.queryByRole('link', { name: 'Đơn sau' })).toBeNull()
+      expect((screen.getByRole('button', { name: 'Đơn sau' }) as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.click(screen.getByRole('link', { name: 'menu' }))
+      await act(async () => send({ status: 'Approved', message: 'Đã duyệt đơn của Nguyen Van Thu.', next: 'VHR-00003' }))
+      expect(screen.getByRole('heading', { name: 'elsewhere' })).toBeTruthy()
+    })
+
+    it('asks before the pager drops a reason that is being typed', () => {
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      work('VHR-00002')
+      fireEvent.click(screen.getByRole('button', { name: 'Từ chối đơn' }))
+      fireEvent.change(screen.getByLabelText('Lý do từ chối'), { target: { value: 'Trùng lịch' } })
+      fireEvent.click(screen.getByRole('link', { name: 'Đơn sau' }))
+      expect(ask).toHaveBeenCalledOnce()
+      expect((screen.getByLabelText('Lý do từ chối') as HTMLTextAreaElement).value).toBe('Trùng lịch')
+      ask.mockReturnValue(true)
+      fireEvent.click(screen.getByRole('link', { name: 'Đơn sau' }))
+      expect(screen.getByRole('heading', { name: 'Công tác' })).toBeTruthy()
+      ask.mockRestore()
     })
   })
 
@@ -626,8 +679,9 @@ describe('one request', () => {
       from: '2027-02-15',
       to: '2027-02-27',
       size: 6,
+      more: false,
       away: [
-        { employee_name: 'Tran Thi Lan', from: '2027-02-16', to: '2027-02-19', session: 'Cả ngày', status: 'Approved' },
+        { employee_name: 'Tran Thi Lan', from: '2027-02-16', to: '2027-02-19', session: null, status: 'Approved' },
         { employee_name: 'Vo Van Minh', from: '2027-02-17', to: '2027-02-17', session: 'Chiều', status: 'Pending' },
         { employee_name: 'Tran Thi Lan', from: '2027-02-22', to: '2027-02-22', session: 'Sáng', status: 'Pending' },
       ],
@@ -638,7 +692,7 @@ describe('one request', () => {
       const strip = screen.getByRole('region', { name: 'Cùng nhóm nghỉ' })
       expect(within(strip).getByRole('heading', { name: 'Cùng nhóm nghỉ (2/6 người)' })).toBeTruthy()
       expect(within(strip).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-        'Tran Thi Lan: 16/02/2027 – 19/02/2027 · Cả ngày, đã duyệt; 22/02/2027 · Sáng, chờ duyệt',
+        'Tran Thi Lan: 16/02/2027 – 19/02/2027, đã duyệt; 22/02/2027 · Sáng, chờ duyệt',
         'Vo Van Minh: 17/02/2027 · Chiều, chờ duyệt',
       ])
       expect([...strip.querySelectorAll('[data-asked]')].map((day) => day.textContent)).toEqual(['T417', 'T518'])
@@ -660,6 +714,14 @@ describe('one request', () => {
       cleanup()
       open({ ...leave, end: '2027-04-30 23:59:59', team: { ...team, away: [] } })
       expect(screen.getByText('Không ai trong nhóm nghỉ trong 14 ngày đầu của đơn.')).toBeTruthy()
+    })
+
+    it('says when the list is not whole', () => {
+      open({ ...leave, team })
+      expect(screen.queryByText(/Có thể còn người khác nghỉ/)).toBeNull()
+      cleanup()
+      open({ ...leave, team: { ...team, more: true } })
+      expect(screen.getByText(/Có thể còn người khác nghỉ/)).toBeTruthy()
     })
 
     it('folds a long list, so the buttons stay near', () => {

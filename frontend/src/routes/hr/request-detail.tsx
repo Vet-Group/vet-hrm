@@ -22,18 +22,22 @@ import {
   formatServerDayTime,
   useMutation,
   type ChangeField,
+  type Mutation,
   type Toast,
   type UiError,
 } from '@vet/ui'
 import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, requestPath, spanText, useRequestDetail } from '../../lib/hr-api'
 import type { RequestDecision, RequestDetail, RequestQueue } from '../../types/hr'
+import { useLeaveGuard } from './leave-guard'
 import { RequestTimeline } from './request-timeline'
 import { Panel, RequestStatus } from './table'
 import { TeamStrip } from './team-strip'
 
 const TOAST_MS = 6000
-/** The buttons of a request reached from another one do nothing for this long: a double click decides one request, not two. */
-const SAME_GESTURE_MS = 400
+/** The buttons of a request reached from another one do nothing for this long: a double click (up to 900 ms in Windows) decides one request, not two. */
+const SAME_GESTURE_MS = 1000
+/** They look it too, and keep the focus, which `disabled` would drop. */
+const WAITING = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 
 /** What the address carries: the query string of "Đơn từ" when opened from that list, and whether the page before was another request. */
 interface PageState {
@@ -75,23 +79,35 @@ const AFTER_DECISION = '/my-work'
 function RequestPage({ name, onToast }: { name: string; onToast: (text: string | null) => void }) {
   const query = useRequestDetail(name)
   const [done, setDone] = useState<string | null>(null)
-  const [decided, setDecided] = useState<string | null>(null)
+  const [decided, setDecided] = useState<RequestDecision | null>(null)
+  const decide = useMutation<DecideArgs, RequestDecision>(REQUEST_METHOD.decide)
   const state = useLocation().state as PageState | null
   const list = state?.list
   const moved = Boolean(state?.moved)
   const navigate = useNavigate()
   const top = useRef<HTMLDivElement>(null)
+  const settled = Boolean(query.data ?? query.error)
   useEffect(() => {
-    if (!moved) return
-    // The button that was pressed is gone: the keyboard and the view go on from the head of this request.
+    if (!moved || !settled) return
+    // The button that was pressed is gone: the keyboard and the view go on from the head of this request, once it can be read.
     top.current?.focus({ preventScroll: true })
     top.current?.scrollIntoView?.({ block: 'start' })
-  }, [moved])
+  }, [moved, settled])
+  const here = useRef(false)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
 
-  function onDecided({ message, next }: RequestDecision) {
+  function onDecided(answer: RequestDecision) {
+    const { message, next } = answer
+    // Someone who left while it was sent stays where they went.
+    if (!here.current) return onToast(message)
     onToast(next ? message : null)
     if (next) void navigate(requestPath(next, false), { replace: true, state: { ...state, moved: true } satisfies PageState })
-    else setDecided(message)
+    else setDecided(answer)
   }
 
   if (decided) {
@@ -99,8 +115,8 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
     return (
       <div className="flex min-w-0 max-w-[720px] flex-col gap-4">
         <PageHeader title={name} />
-        <Notice tone="success" title="Đã duyệt hết đơn đang chờ bạn.">
-          {decided}
+        <Notice tone="success" title={decided.message}>
+          {decided.next === null ? 'Không thấy đơn nào khác đang chờ bạn duyệt.' : null}
         </Notice>
         <div className="flex flex-wrap gap-2">
           {list === undefined ? null : (
@@ -116,15 +132,22 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
     )
   }
   return (
-    <div ref={top} tabIndex={-1} className="flex min-w-0 max-w-[720px] scroll-mt-24 flex-col gap-4 outline-none">
+    <div
+      ref={top}
+      tabIndex={-1}
+      role="region"
+      aria-label={query.data ? `${query.data.label ?? PRIVATE_LABEL} · ${query.data.employee_name}` : name}
+      className="flex min-w-0 max-w-[720px] scroll-mt-24 flex-col gap-4 outline-none"
+    >
       <QueryState query={query}>
         {(doc) => (
           <>
-            <PageHeader title={doc.label ?? PRIVATE_LABEL} subtitle={`${doc.name} · ${doc.employee_name}`} actions={doc.queue && doc.queue.total > 1 ? <Pager queue={doc.queue} state={{ ...state, moved: true }} /> : undefined} />
+            <PageHeader title={doc.label ?? PRIVATE_LABEL} subtitle={`${doc.name} · ${doc.employee_name}`} actions={doc.queue && doc.queue.total > 1 ? <Pager queue={doc.queue} locked={decide.busy} state={{ ...state, moved: true }} /> : undefined} />
             {done ? <Notice tone="success" title={done} /> : null}
             <DecisionBox
               doc={doc}
               moved={moved}
+              decide={decide}
               onDecided={onDecided}
               onDone={(message) => {
                 setDone(message)
@@ -139,18 +162,18 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
   )
 }
 
-/** The place of the request among those that wait on the reader, with the way to the one before and the one after. */
-function Pager({ queue, state }: { queue: RequestQueue; state: PageState }) {
+/** The place of the request among those that wait on the reader, with the way to the one before and the one after. Locked while a decision is sent. */
+function Pager({ queue, locked, state }: { queue: RequestQueue; locked: boolean; state: PageState }) {
   return (
     <nav aria-label="Đơn chờ bạn duyệt" className="flex items-center gap-2">
-      <PagerLink to={queue.previous} label="Đơn trước" state={state}>
+      <PagerLink to={locked ? null : queue.previous} label="Đơn trước" state={state}>
         <Chevron d="M10 3 5 8l5 5" />
       </PagerLink>
       <span className="text-[13.5px] text-fg-2">
         <span aria-hidden>{`${formatNumber(queue.position)} / ${formatNumber(queue.total)}`}</span>
         <span className="sr-only">{`Đơn ${queue.position} trong ${queue.total} đơn chờ bạn duyệt`}</span>
       </span>
-      <PagerLink to={queue.next} label="Đơn sau" state={state}>
+      <PagerLink to={locked ? null : queue.next} label="Đơn sau" state={state}>
         <Chevron d="m6 3 5 5-5 5" />
       </PagerLink>
     </nav>
@@ -200,8 +223,11 @@ function asked(doc: RequestDetail): ChangeField[] {
 const decisionInHistory = (doc: RequestDetail): boolean =>
   doc.history.some((event) => (event.action === 'approved' || event.action === 'rejected') && event.by === doc.decided_by && Boolean(event.at))
 
+type DecideArgs = { name: string; action: string; note?: string }
+
 interface ActionProps {
   doc: RequestDetail
+  decide: Mutation<DecideArgs, RequestDecision>
   /** Reached from another request, so perhaps with the click that decided it. */
   moved: boolean
   onDecided: (answer: RequestDecision) => void
@@ -254,8 +280,7 @@ function DecisionBox(props: ActionProps) {
 }
 
 /** The note and the buttons: decide, withdraw, cancel, or open an advance in the Desk where its deciders read it. */
-function Actions({ doc, moved, onDecided, onDone }: ActionProps) {
-  const decide = useMutation<{ name: string; action: string; note?: string }, RequestDecision>(REQUEST_METHOD.decide)
+function Actions({ doc, moved, decide, onDecided, onDone }: ActionProps) {
   const cancel = useMutation<{ doctype: string; name: string }, string>(REQUEST_METHOD.cancel)
   const [rejecting, setRejecting] = useState(false)
   const [note, setNote] = useState('')
@@ -264,6 +289,7 @@ function Actions({ doc, moved, onDecided, onDone }: ActionProps) {
   const [error, setError] = useState<UiError | null>(null)
   const [ready, setReady] = useState(!moved)
   const busy = decide.busy || cancel.busy
+  useLeaveGuard(rejecting && note.trim() !== '')
 
   useEffect(() => {
     if (ready) return
@@ -302,10 +328,10 @@ function Actions({ doc, moved, onDecided, onDone }: ActionProps) {
       <div className="flex flex-wrap gap-2">
         {doc.can_decide && !rejecting ? (
           <>
-            <Button variant="primary" size="touch" disabled={busy} onClick={approve}>
+            <Button variant="primary" size="touch" className={WAITING} disabled={busy} aria-disabled={!ready || undefined} onClick={approve}>
               Duyệt đơn
             </Button>
-            <Button variant="danger" size="touch" disabled={busy} onClick={() => ready && setRejecting(true)}>
+            <Button variant="danger" size="touch" className={WAITING} disabled={busy} aria-disabled={!ready || undefined} onClick={() => ready && setRejecting(true)}>
               Từ chối đơn
             </Button>
             {doc.can_cancel ? (
