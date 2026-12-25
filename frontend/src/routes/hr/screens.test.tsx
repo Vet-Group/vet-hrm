@@ -484,6 +484,15 @@ describe('the requests', () => {
       expect(screen.queryByText(/Đã chọn/)).toBeNull()
     })
 
+    it('keeps the rows and the ticks while a page more is on its way', () => {
+      vi.mocked(api.useHrRequests).mockImplementation((_, pages) => ({ ...answer([late(1), late(2)]), loading: pages > 1 }))
+      page(<HrRequests />, '/hr/requests?status=Pending')
+      fireEvent.click(boxes()[0]!)
+      fireEvent.click(screen.getByRole('button', { name: 'Tải thêm' }))
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Đang tải…' }).disabled).toBe(true)
+      expect(screen.getByRole('button', { name: 'Duyệt 1 đơn' })).toBeTruthy()
+    })
+
     it('has the box beside the link of the card on a phone, and one for all of them', () => {
       phone(true)
       show([late(1), late(2, false)])

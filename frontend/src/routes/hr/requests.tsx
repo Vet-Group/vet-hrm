@@ -70,7 +70,8 @@ export function HrRequests() {
         </p>
       </div>
       {done?.list === list ? <BulkResult outcome={done.outcome} /> : null}
-      <QueryState query={query}>
+      {/* A page more: the rows shown so far stay, with what is ticked in them. */}
+      <QueryState query={pages > 1 ? { ...query, loading: false } : query}>
         {(rows) => (
           <RequestList
             key={list}
