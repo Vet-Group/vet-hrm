@@ -1096,6 +1096,12 @@ def slip_flags(people: dict, start, end) -> dict[str, list[str]]:
 	}
 
 
+def _staff_ids(doc) -> set[str]:
+	"""Everybody who works in the month, also who the run could make no slip for."""
+	kept, skipped = _staff(doc)
+	return {person.employee for person in kept} | {employee for ids in skipped.values() for employee in ids}
+
+
 def _bank_check(doc, month_before: str) -> dict:
 	"""The answer of `bank_file_check`, and the only frames that hold its amounts and accounts."""
 	start, end = calendar.month_bounds(doc.month)
@@ -1106,8 +1112,7 @@ def _bank_check(doc, month_before: str) -> dict:
 	rows, found = _transfers(doc, slips)
 	rows_before = _transfers(before, slips_before)[0] if slips_before else None
 	net, net_before = sheet.net_by_person(slips), sheet.net_by_person(slips_before)
-	kept, skipped = _staff(doc)
-	staff = {person.employee for person in kept} | {e for ids in skipped.values() for e in ids}
+	staff = _staff_ids(doc)
 	people = {
 		person.name: person
 		for person in frappe.get_all(
@@ -1153,9 +1158,9 @@ def _bank_check(doc, month_before: str) -> dict:
 
 @frappe.whitelist(methods=["GET"])
 def bank_file_check(month: str) -> dict:
-	"""What to look at before `download_bank_file`, for the same people and with the same refusals: how many people the
+	"""What to look at before `download_bank_file`, for the same readers and the same months: how many people the
 	file pays (`people`, of the `with_slip` who have a submitted slip) and how much in all, beside the month before, who has
-	no row until HR fixes it (`blockers`) and what stops nothing (`warnings`), each with the employee ids and names. Never an
+	no row until HR fixes it (`blockers`) and what needs no fix (`warnings`), each with the employee ids and names. Never an
 	account, a bank or the pay of one person as such: two totals can still give one person's pay by difference, so who may
 	pay without being HR Manager compares only with a month that had a file for them. One Access Log row a read, which
 	names both months, never cached."""
@@ -1174,7 +1179,9 @@ def _bank_workbook(doc, named: set[str]) -> bytes:
 	rows, problems = bank_rows(doc)
 	withheld = problems.get("withheld", [])
 	missing = {employee for ids in problems.values() for employee in ids}
-	new, gone = missing - named, named & {row[bank_file.COLUMNS[0]] for row in rows}
+	paid = {row[bank_file.COLUMNS[0]] for row in rows}
+	# Whose slip was cancelled since the list was read has no slip to be a problem of.
+	new, gone = (missing | _staff_ids(doc)) - paid - named, named & paid
 	if new or gone:
 		unnamed = _(
 			"Employees {0} have no row in the bank file, and the list of people left out does not name them."
@@ -1208,9 +1215,9 @@ def download_bank_file(month: str, left_out: str = "[]") -> None:
 	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. An employee
 	without a complete bank record, with nothing to transfer or whose pay HR withholds has no row. `left_out` is the JSON
 	list of the employee ids the reader was told have none (`blockers`, `withheld` and `no_slip` of `bank_file_check`):
-	refused, with the ids, when a submitted slip has no row and is not on the list, or somebody on it has a row by now, so a
-	file never misses or pays somebody against what its reader saw. A sheet of its own names the withheld pay. One Access
-	Log row a file."""
+	refused, with the ids, when somebody who works in the month has no row and is not on the list, or somebody on it has a row
+	by now, so a file never misses or pays somebody against what its reader saw. A sheet of its own names the withheld pay.
+	One Access Log row a file."""
 	doc = _payment_month(month)
 	named = {str(employee) for employee in json.loads(left_out)}
 	content = without_values(lambda: _bank_workbook(doc, named), "the bank file", DOCTYPE, doc.name)

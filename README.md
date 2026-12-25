@@ -1000,8 +1000,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
   Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
   lương" while the month is Confirmed or Paid. Somebody with only the role VET Payroll Payer cannot open this screen today:
-  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, the same refusals as
-  `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
+  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, for the same people and
+  months as `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
   out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
   who has no row (no complete account, two records, nothing to pay, a pay HR withholds, who works in the month and has no
   submitted slip), and what only deserves a look: an account number given for several people (the digits are compared; one
@@ -1010,8 +1010,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   account, a bank or one person's amount; each read writes one Access Log row that names the month before as well. The
   screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
   a slip has no row because of its account or its amount, a question names everybody left out first.
-  `download_bank_file(month, left_out)` makes the file only when `left_out` (a JSON list of employee ids) names every
-  submitted slip without a row and nobody who has one by now. The button "Bank transfer file" of the Desk form opens this
+  `download_bank_file(month, left_out)` makes the file only when `left_out` (a JSON list of employee ids) names everybody
+  without a row and nobody who has one by now. The button "Bank transfer file" of the Desk form opens this
   screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new

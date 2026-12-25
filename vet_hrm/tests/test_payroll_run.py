@@ -1415,12 +1415,18 @@ class TestPayrollRun(IntegrationTestCase):
 		self._go(rules.CONFIRMED)
 		self._bank_records(cancelled)
 		run.submit_slips(MONTH)
+		self.assertNotIn("no_slip", self._check()[1])
 		self._slip(cancelled).cancel()
+		with self.assertRaises(VetHrmError) as unseen:
+			self._download("Administrator")
+		self.assertIn(f"{cancelled.employee} have no row", str(unseen.exception))
 		frappe.db.set_value("Salary Slip", self._slip(self.part_time).name, "net_pay", 0)
 		got, found = self._check()
 		self.assertEqual(found["no_slip"], [cancelled.employee])
 		self.assertEqual(found["no_net_pay"], [self.part_time.employee])
 		self.assertEqual((got["people"], got["with_slip"]), (1, 2))
+		rows = self._download("Administrator", *found["no_slip"], *found["no_net_pay"])[1:]
+		self.assertEqual([row[0] for row in rows], [self.official.employee])
 
 	def test_the_check_names_who_the_run_could_make_no_slip_for(self):
 		unpaid = self._person(3, OFFICIAL, "progressive").employee
