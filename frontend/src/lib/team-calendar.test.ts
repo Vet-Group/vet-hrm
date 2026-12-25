@@ -5,6 +5,8 @@ import { absencesOn, peakOf, teamDays, type Absence } from './team-calendar'
 const absence = (from: string, to: string, extra: Partial<Absence> = {}): Absence => ({ from: `2027-01-${from}`, to: `2027-01-${to}`, session: null, status: 'Approved', ...extra })
 const calendar = (people: Record<string, Absence[]>, extra: Partial<TeamCalendar> = {}): TeamCalendar => ({
   month: '2027-01',
+  first_month: null,
+  last_month: null,
   everyone: false,
   departments: null,
   size: Object.keys(people).length,

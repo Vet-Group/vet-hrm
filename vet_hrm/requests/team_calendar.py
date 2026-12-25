@@ -4,13 +4,16 @@ to them (`reports_to`) and nobody else. Anyone else is refused.
 It is read as the system, after that check: a direct manager may not list the requests of their team. So it tells what
 planning a week needs and no more, names, days and pending or approved: never a type, a reason or the name of a request,
 to HR neither, because a sick or maternity leave is health data (`absences_between`).
+
+How long an absence lasts can still be read month by month: whoever plans the work has to know it. So a direct manager
+reads the months around today only (`_months_of_manager`), and no request that waits on others and never on them.
 """
 
 import re
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, getdate, nowdate, strip_html
+from frappe.utils import add_days, add_months, getdate, nowdate, strip_html
 
 from vet_hrm import workspace
 from vet_hrm.identity import employee_of
@@ -21,6 +24,8 @@ EMPLOYEE = "Employee"
 MONTH = re.compile(r"2[0-9]{3}-(0[1-9]|1[0-2])")
 # The most absences, and the most people, one answer lists.
 MAX_ROWS = 500
+# The months a direct manager reads, before and after this one.
+MONTHS_BACK, MONTHS_AHEAD = 1, 3
 
 
 def absences_between(people: list[str], first, last, limit: int) -> tuple[list[tuple[str, dict]], bool]:
@@ -28,17 +33,27 @@ def absences_between(people: list[str], first, last, limit: int) -> tuple[list[t
 	name and start, and whether there are more than `limit`. The caller has checked that the reader may know them.
 
 	Nothing here may differ by type: a health check counts though it is no leave, and `R.absence_shown` cuts the days (a
-	leave of months would tell its type) and drops a session that would tell."""
+	leave of months would tell its type) and drops a session that would tell. A pending request whose steps skip the
+	direct manager is left out for a reader who is not HR: only a maternity leave or a suspended contract has such steps,
+	and the manager is told once it is approved."""
 	if not people:
 		return [], False
+	filters = [
+		["employee", "in", people],
+		["start_at", "<", add_days(last, 1)],
+		["end_at", ">=", first],
+	]
+	if not approval.is_hr():
+		unasked = frappe.get_all(
+			approval.REQUEST,
+			filters=[*filters, ["status", "=", R.PENDING], ["approval_chain", "not like", f"%{R.QLTT}%"]],
+			pluck="name",
+		)
+		if unasked:
+			filters.append(["name", "not in", unasked])
 	rows = frappe.get_all(
 		approval.REQUEST,
-		filters=[
-			["employee", "in", people],
-			["status", "in", [R.PENDING, R.APPROVED]],
-			["start_at", "<", add_days(last, 1)],
-			["end_at", ">=", first],
-		],
+		filters=[*filters, ["status", "in", [R.PENDING, R.APPROVED]]],
 		or_filters=[["request_type", "in", list(workspace.ABSENCE_TYPES)], ["is_health", "=", 1]],
 		fields=["employee", "employee_name", "start_at", "end_at", "session", "status"],
 		order_by="employee_name asc, employee asc, start_at asc",
@@ -61,13 +76,20 @@ def absences_between(people: list[str], first, last, limit: int) -> tuple[list[t
 @frappe.whitelist(methods=["GET"])
 def month_absences(month: str, department: str | None = None) -> dict:
 	"""Who is away in `month` ("YYYY-MM"). HR: everyone, or the people of `department`; of everyone only those with an
-	absence are listed. A direct manager: all their direct reports, whatever `department` says."""
+	absence are listed, and who has left since then is still there. A direct manager: all their direct reports, whatever
+	`department` says, in the months from `first_month` to `last_month` of the answer (null for HR: any month)."""
 	hr = approval.is_hr()
-	staff = _active({}) if hr else _reports_of_reader()
+	staff = [] if hr else _reports_of_reader()
 	if not hr and not staff:
 		frappe.throw(_("Lịch nghỉ chỉ mở cho HR và quản lý trực tiếp."), frappe.PermissionError)
 	if not MONTH.fullmatch(month):
 		frappe.throw(_("Tháng không hợp lệ."))
+	first, last = R.month_bounds(month)
+	first_month, last_month = (None, None) if hr else _months_of_manager()
+	if hr:
+		staff = _staff(or_filters=[["status", "=", "Active"], ["relieving_date", ">=", first]])
+	elif not first_month <= month <= last_month:
+		frappe.throw(_("Quản lý chỉ xem được lịch nghỉ từ tháng trước đến ba tháng tới."))
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 	departments = sorted({row.department for row in staff if row.department}) if hr else None
 	if hr and department:
@@ -75,7 +97,6 @@ def month_absences(month: str, department: str | None = None) -> dict:
 			frappe.throw(_("Phòng ban này không có nhân viên đang làm."))
 		staff = [row for row in staff if row.department == department]
 	everyone = hr and not department
-	first, last = R.month_bounds(month)
 	rows, more = absences_between([row.name for row in staff], first, last, MAX_ROWS)
 	absences: dict[str, list[dict]] = {}
 	for employee, absence in rows:
@@ -85,6 +106,8 @@ def month_absences(month: str, department: str | None = None) -> dict:
 	listed = [row for row in staff if row.name in absences] if everyone or more else staff
 	return {
 		"month": month,
+		"first_month": first_month,
+		"last_month": last_month,
 		"everyone": everyone,
 		"departments": departments,
 		"size": len(staff),
@@ -103,10 +126,15 @@ def team_size(employee: str) -> int:
 	return 0 if approval.is_hr() else frappe.db.count(EMPLOYEE, {"status": "Active", "reports_to": employee})
 
 
-def _active(filters: dict) -> list:
+def _months_of_manager() -> tuple[str, str]:
+	this_month = getdate(nowdate()).replace(day=1)
+	return tuple(str(add_months(this_month, count))[:7] for count in (-MONTHS_BACK, MONTHS_AHEAD))
+
+
+def _staff(**filters) -> list:
 	return frappe.get_all(
 		EMPLOYEE,
-		filters={"status": "Active", **filters},
+		**filters,
 		fields=["name", "employee_name", "department", "company"],
 		order_by="employee_name asc, name asc",
 	)
@@ -121,7 +149,7 @@ def _reports_of_reader() -> list:
 	status, last_day = frappe.db.get_value(EMPLOYEE, own, ["status", "relieving_date"])
 	if status != "Active" or (last_day and getdate(last_day) < getdate(nowdate())):
 		return []
-	return _active({"reports_to": own})
+	return _staff(filters={"status": "Active", "reports_to": own})
 
 
 def _holidays(companies: set[str], first, last) -> list[dict]:

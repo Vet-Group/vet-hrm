@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Button, Field, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatDate, formatNumber, todayInVietnam, useMediaQuery } from '@vet/ui'
 import { askedMonth } from '../../lib/attendance-api'
 import { WEEKDAYS, moveMonth, weekdayName, weekdayOf } from '../../lib/calendar'
-import { REQUEST_STATUS_LABEL, monthInText, monthLabel, useTeamCalendar } from '../../lib/hr-api'
+import { HR_PATH, REQUEST_STATUS_LABEL, monthInText, monthLabel, useTeamCalendar } from '../../lib/hr-api'
 import { absencesOn, peakOf, teamDays, type Absence, type TeamDay } from '../../lib/team-calendar'
 import type { TeamCalendar, TeamCalendarPerson } from '../../types/hr'
 import { MonthGrid, dayCell } from './month-grid'
@@ -29,25 +29,35 @@ export function HrTeamCalendar() {
   // A department the server refuses stays in the list, so it can be taken off.
   const departments = query.data ? query.data.departments : department ? [department] : null
   const now = todayInVietnam().slice(0, 7)
+  const { first_month: first, last_month: last } = query.data ?? {}
+  // No entry of the menu leads to a manager's calendar; on a phone the tabs above do the way back.
+  const ofManager = useLocation().pathname === HR_PATH.myTeam
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader title="Lịch nghỉ" />
+      <PageHeader
+        title="Lịch nghỉ"
+        actions={
+          ofManager ? (
+            <Button size="touch" variant="ghost" className="mobile:hidden" asChild>
+              <Link to={HR_PATH.myHome}>Về Chấm công</Link>
+            </Button>
+          ) : undefined
+        }
+      />
       <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
         <div role="group" aria-label="Tháng" className="flex items-center gap-1">
-          <Button size="icon" variant="ghost" aria-label="Tháng trước" onClick={() => set('month', moveMonth(month, -1))}>
+          <Button size="icon" variant="ghost" aria-label="Tháng trước" disabled={!!first && month <= first} onClick={() => set('month', moveMonth(month, -1))}>
             ‹
           </Button>
           <span aria-live="polite" className="min-w-[112px] text-center text-[14px] font-medium tabular-nums">
             {monthLabel(month)}
           </span>
-          <Button size="icon" variant="ghost" aria-label="Tháng sau" onClick={() => set('month', moveMonth(month, 1))}>
+          <Button size="icon" variant="ghost" aria-label="Tháng sau" disabled={!!last && month >= last} onClick={() => set('month', moveMonth(month, 1))}>
             ›
           </Button>
-          {month === now ? null : (
-            <Button size="touch" variant="ghost" onClick={() => set('month', '')}>
-              Tháng này
-            </Button>
-          )}
+          <Button size="touch" variant="ghost" disabled={month === now} onClick={() => set('month', '')}>
+            Tháng này
+          </Button>
         </div>
         {departments ? (
           <Field label="Phòng ban" className="w-[240px] mobile:w-full">
@@ -87,7 +97,8 @@ function Month({ calendar }: { calendar: TeamCalendar }) {
         <Empty>{`Không ai nghỉ trong ${monthInText(calendar.month)}.`}</Empty>
       </Panel>
     )
-  const away = calendar.people.filter(({ absences }) => absences.length).length
+  // Like the counts of the days: an absence of Sundays and holidays alone takes nobody from work.
+  const away = calendar.people.filter(({ absences }) => days.some(({ date, off }) => !off && absencesOn(absences, date).length)).length
   const busiest = peak?.dates ?? []
   const Days = phone ? PhoneMonth : TeamGrid
   return (
@@ -199,7 +210,7 @@ const dayName = (day: TeamDay, today: string): string =>
 
 function PersonRow({ person, days, today }: { person: TeamCalendarPerson; days: TeamDay[]; today: string }) {
   return (
-    <tr className="group h-9">
+    <tr className="group h-10">
       <th scope="row" className="sticky left-0 z-10 border-t border-divider bg-surface px-3 py-1 text-left leading-4 font-normal [overflow-wrap:anywhere] group-first:border-t-0 group-hover:bg-selected">
         {person.employee_name}
       </th>

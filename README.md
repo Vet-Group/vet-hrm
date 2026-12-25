@@ -932,9 +932,11 @@ screen opens the `next` request that `decide` answers with: one the person may s
 The leave calendar (`requests/team_calendar.month_absences`, GET, `month` and for HR `department`) shows who is away on each
 day of a month. The HR roles read everyone or a department (`/hr/team-calendar`, menu key `hr.ops`); a direct manager reads
 the active employees who report to them and nobody else (`/hr/my/team`, from a card of the personal home page that only a
-manager gets); everyone else is refused, `VET HR Viewer` too. Both get names, days, half days and waiting or approved, never
-the type, the reason or the request, so nothing in the answer tells a sick leave from another one. The rules of one absence
-are shared with `team` above (`rules.absence_shown`). A month tells at most 500 absences and 500 people, and says `more` when cut.
+manager gets), from last month to three months ahead; everyone else is refused, `VET HR Viewer` too. Both get names, days, half
+days and waiting or approved, never the type, the reason or the request. The length of an absence still shows, month by month,
+and a long one is easy to guess; so a reader who is not HR is not told of a request that waits on steps without the direct
+manager (maternity, suspended contract) before it is approved. The rules of one absence are shared with `team` above
+(`team_calendar.absences_between`). A month tells at most 500 absences and 500 people, and says `more` when cut.
 
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 

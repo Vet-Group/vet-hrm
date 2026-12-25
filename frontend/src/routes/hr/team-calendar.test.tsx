@@ -14,6 +14,8 @@ const answer = <T,>(data: T, extra: Partial<Query<T>> = {}): Query<T> => ({ data
 // Made-up people: An away 4 to 6 January, Bình waiting for the 5th, Chi half of the 5th, Dũng never.
 const team: TeamCalendar = {
   month: '2027-01',
+  first_month: '2026-12',
+  last_month: '2027-04',
   everyone: false,
   departments: null,
   size: 4,
@@ -26,7 +28,7 @@ const team: TeamCalendar = {
     { employee_name: 'Người Mẫu Dũng', absences: [] },
   ],
 }
-const hr: TeamCalendar = { ...team, everyone: true, departments: ['Thiết kế', 'Xưởng in'], size: 40, people: team.people.slice(0, 3) }
+const hr: TeamCalendar = { ...team, first_month: null, last_month: null, everyone: true, departments: ['Thiết kế', 'Xưởng in'], size: 40, people: team.people.slice(0, 3) }
 
 const Address = () => <output>{useLocation().search}</output>
 const page = (path = '/?month=2027-01') =>
@@ -80,6 +82,14 @@ describe('the calendar on a desktop', () => {
   })
 })
 
+describe('the title', () => {
+  it('counts nobody whose absence falls on Sundays and holidays alone', () => {
+    show({ ...team, people: [{ employee_name: 'Người Mẫu An', absences: [{ from: '2027-01-01', to: '2027-01-01', session: null, status: 'Approved' }] }, ...team.people.slice(1)] })
+    page()
+    expect(screen.getByRole('heading', { name: '2/4 người nghỉ trong tháng 01/2027' })).toBeTruthy()
+  })
+})
+
 describe('the calendar on a phone', () => {
   beforeEach(() => screenOf(true))
 
@@ -121,10 +131,31 @@ describe('the month and the department', () => {
     expect(address()).toBe('?month=2027-01')
     fireEvent.change(screen.getByRole('combobox', { name: 'Phòng ban' }), { target: { value: 'Xưởng in' } })
     expect(vi.mocked(api.useTeamCalendar)).toHaveBeenLastCalledWith('2027-01', 'Xưởng in')
-    expect(screen.queryByRole('button', { name: 'Tháng này' })).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tháng này' }).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Tháng trước' }))
     fireEvent.click(screen.getByRole('button', { name: 'Tháng này' }))
     expect(address()).toBe(`?${new URLSearchParams({ department: 'Xưởng in' })}`)
+  })
+
+  it('stop at the months a manager may read, and HR goes on', () => {
+    const disabled = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name }).disabled
+    page('/?month=2026-12')
+    expect([disabled('Tháng trước'), disabled('Tháng sau')]).toEqual([true, false])
+    cleanup()
+    page('/?month=2027-04')
+    expect([disabled('Tháng trước'), disabled('Tháng sau')]).toEqual([false, true])
+    cleanup()
+    show(hr)
+    page('/?month=2027-04')
+    expect(disabled('Tháng sau')).toBe(false)
+  })
+
+  it('leads a manager back to the home page, which the menu does not', () => {
+    page('/hr/my/team?month=2027-01')
+    expect(screen.getByRole('link', { name: 'Về Chấm công' }).getAttribute('href')).toBe('/hr/my/home')
+    cleanup()
+    page('/hr/team-calendar?month=2027-01')
+    expect(screen.queryByRole('link', { name: 'Về Chấm công' })).toBeNull()
   })
 
   it('offers no department to a manager', () => {

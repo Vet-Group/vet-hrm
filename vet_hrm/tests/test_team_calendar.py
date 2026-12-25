@@ -5,7 +5,6 @@ the number of queries does not follow the number of people. Each test is rolled 
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import add_days, nowdate
 
 from vet_hrm import portal
 from vet_hrm.requests import rules, team_calendar
@@ -15,6 +14,8 @@ from vet_hrm.tests.test_request_approvals import ApprovalCase
 from vet_hrm.tests.test_requests import BOARD, HR, HR_MANAGER, MANAGER, OTHER, REQUEST, REQUESTER
 
 MONTH = "2027-01"
+# A last day before today, both on the clock and in `setUp`.
+LONG_AGO = "2026-12-01"
 HEALTH = "Nghỉ khám sức khoẻ định kỳ"
 SICK = "Nghỉ Ốm đau (Bản thân)"
 OTHER_MANAGER = "req-other-manager@example.test"
@@ -25,6 +26,9 @@ class TestTeamCalendar(ApprovalCase):
 		super().setUp()
 		for employee in (self.requester, self.other):
 			frappe.db.set_value("Employee", employee, "reports_to", self.manager)
+		clock = patch.object(team_calendar, "nowdate", lambda: "2027-01-12")
+		clock.start()
+		self.addCleanup(clock.stop)
 
 	def as_user(self, user: str, method, *args, **kwargs):
 		frappe.set_user(user)
@@ -46,7 +50,8 @@ class TestTeamCalendar(ApprovalCase):
 			kind="Giải trình công", employee=employee, as_user=HR, start_at=f"{MONTH}-04 07:30:00"
 		).name
 		values = {"request_type": kind, "start_at": f"{start} 00:00:00", "end_at": f"{end} 23:59:59"} | values
-		frappe.db.set_value(REQUEST, name, {"status": rules.PENDING, "session": None} | values)
+		sent = {"status": rules.PENDING, "approval_chain": rules.QLTT, "session": None}
+		frappe.db.set_value(REQUEST, name, sent | values)
 
 	def names(self, calendar: dict) -> list[str]:
 		return [row["employee_name"] for row in calendar["people"]]
@@ -106,7 +111,7 @@ class TestTeamCalendar(ApprovalCase):
 	def test_a_manager_who_no_longer_works_here_is_refused(self):
 		self.calendar(MANAGER)
 		for gone in (
-			{"relieving_date": add_days(nowdate(), -1)},
+			{"relieving_date": LONG_AGO},
 			{"relieving_date": None, "status": "Suspended"},
 			{"status": "Left"},
 		):
@@ -120,6 +125,41 @@ class TestTeamCalendar(ApprovalCase):
 				self.calendar(HR, month)
 		with self.assertRaises(frappe.ValidationError):
 			self.calendar(HR, department="No such department")
+
+	def test_a_manager_reads_last_month_to_three_months_ahead_and_hr_any_month(self):
+		calendar = self.calendar(MANAGER)
+		self.assertEqual((calendar["first_month"], calendar["last_month"]), ("2026-12", "2027-04"))
+		for month in ("2026-12", "2027-04"):
+			self.calendar(MANAGER, month)
+		for month in ("2026-11", "2027-05", "2020-01"):
+			with self.assertRaises(frappe.ValidationError):
+				self.calendar(MANAGER, month)
+			self.assertIsNone(self.calendar(HR, month)["first_month"])
+
+	def test_a_manager_is_not_told_of_a_request_they_are_not_asked_before_it_is_approved(self):
+		kind = rules.MOTHERS_LEAVE
+		chain = frappe.db.get_value("VET Request Type", kind, "approval_chain")
+		self.assertNotIn(rules.QLTT, chain)
+		self.stored(self.other, "2027-01-04", "2027-06-30", kind, is_health=1, approval_chain=chain)
+		away = [("2027-01-04", "2027-01-31", None, "Pending")]
+		self.assertEqual(self.absences(self.calendar(MANAGER), "Test Other"), [])
+		self.assertEqual(self.absences(self.calendar(HR), "Test Other"), away)
+		# Beside a request for the same days that does wait on them.
+		mine = self.absence(REQUESTER, "2027-01-05", "2027-01-05")
+		self.assertEqual(self.as_user(MANAGER, screens.request_detail, mine)["team"]["away"], [])
+		frappe.db.set_value(REQUEST, {"employee": self.other, "request_type": kind}, "status", rules.APPROVED)
+		self.assertEqual(
+			self.absences(self.calendar(MANAGER), "Test Other"),
+			[("2027-01-04", "2027-01-31", None, "Approved")],
+		)
+
+	def test_hr_still_finds_who_has_left_in_the_months_they_worked(self):
+		self.stored(self.other, "2027-01-06", "2027-01-06")
+		frappe.db.set_value("Employee", self.other, {"status": "Left", "relieving_date": "2027-01-20"})
+		self.assertIn("Test Other", self.names(self.calendar(HR)))
+		self.assertIn("Test Other", self.names(self.calendar(HR, department=fake.department())))
+		self.assertNotIn("Test Other", self.names(self.calendar(HR, "2027-02", department=fake.department())))
+		self.assertNotIn("Test Other", self.names(self.calendar(MANAGER)))
 
 	def test_nothing_in_the_answer_differs_by_type(self):
 		spans = (
@@ -199,7 +239,7 @@ class TestTeamCalendar(ApprovalCase):
 		self.assertEqual(card(REQUESTER), 0)
 		frappe.db.set_value("Employee", self.other, "reports_to", self.hr)
 		self.assertEqual(card(HR), 0)  # HR has the calendar of everyone
-		frappe.db.set_value("Employee", self.manager, "relieving_date", add_days(nowdate(), -1))
+		frappe.db.set_value("Employee", self.manager, "relieving_date", LONG_AGO)
 		self.assertEqual(card(MANAGER), 0)
 
 	def queries(self, user: str) -> int:
