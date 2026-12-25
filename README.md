@@ -600,7 +600,10 @@ Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 202
   frozen once the request is sent; the công overrides are HR only (level 1); a health type carries no reason. HR may keep a note in **VET HR Request Health Note** (HR roles only, no Version
   rows), so the request keeps its Version history of approver, override and decision changes without health text. A
   named direct manager reads and lists a request only while it waits on their step; the board reads advances but
-  never writes them, and only HR files or edits for another employee.
+  never writes them, and only HR files or edits for another employee. The record of a health request names its type, so only HR
+  and the requester read it: the manager and the board decide it on the screens and hear of it in the bell, which name no type
+  (`requests/private.py`), and get a refusal in the Desk, the REST API and a report. The
+  Leave Application of a health type is refused while it names a leave approver (`guards.leave_privacy`): hrms would share it with that person.
 - `vet_hrm/identity.py` is a stand-in for the identity module of the Lark identity work (`employee_of`).
 
 Masters are written at install and by the patch `requests_setup` (`requests/leave_types.py`).

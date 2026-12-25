@@ -171,13 +171,15 @@ class TestFiling(RequestsCase):
 		self.assertTrue([v for v in versions if "override_cong" in v])
 		self.assertTrue([v for v in versions if "current_approver" in v])
 		self.assertNotIn(note, json.dumps(versions))
-		for reader in (REQUESTER, MANAGER):
+		frappe.set_user(REQUESTER)
+		text = self.read_back(REQUEST, doc.name)
+		self.assertIn(doc.name, text)
+		self.assertNotIn(note, text)
+		for reader, refused in ((REQUESTER, (NOTE,)), (MANAGER, (REQUEST, NOTE))):
 			frappe.set_user(reader)
-			text = self.read_back(REQUEST, doc.name)
-			self.assertIn(doc.name, text)
-			self.assertNotIn(note, text)
-			with self.assertRaises(frappe.PermissionError):
-				self.read_back(NOTE, doc.name)
+			for doctype in refused:
+				with self.assertRaises(frappe.PermissionError):
+					self.read_back(doctype, doc.name)
 
 	def test_a_leave_type_is_filed_as_a_leave_application(self):
 		with self.assertRaises(frappe.ValidationError):

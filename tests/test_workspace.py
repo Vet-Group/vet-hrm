@@ -35,6 +35,7 @@ class _Frappe(types.ModuleType):
 		self.space_user = True
 		self.gated = []
 		self.roles = ["HR User"]
+		self.flags = {}
 		self.utils = types.SimpleNamespace(now_datetime=lambda: NOW)
 		self.contracts = []
 		self.dependants = []
@@ -92,6 +93,7 @@ def workspace(monkeypatch):
 	fake = _Frappe()
 	monkeypatch.setitem(sys.modules, "frappe", fake)
 	monkeypatch.delitem(sys.modules, "vet_hrm.workspace", raising=False)
+	monkeypatch.delitem(sys.modules, "vet_hrm.requests.private", raising=False)
 	module = importlib.import_module("vet_hrm.workspace")
 	workday = types.SimpleNamespace(
 		holiday_gaps=lambda people, start, end: [who for who in people if fake.list_ends.get(who, end) < end]
