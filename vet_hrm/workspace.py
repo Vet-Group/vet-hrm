@@ -416,8 +416,8 @@ def _is_contract(row: dict) -> bool:
 
 def _contract_ends(today) -> list[dict] | None:
 	"""Active employees whose newest contract by start date ends in the next days or ended in the last ones, soonest first,
-	then those whose newest one is fixed-term or a trial without an end date (`date` and `days` None: the DocType allows it, and an
-	import can leave it out). None for who may not read contracts or employees."""
+	then those whose newest one is fixed-term or a trial without an end date (`date` and `days` None: the DocType allows
+	it, and an import can leave it out). None for who may not read contracts or employees."""
 	if not all(frappe.has_permission(doctype, "read") for doctype in (CONTRACT, EMPLOYEE)):
 		return None
 	newest: dict[str, tuple] = {}
@@ -425,12 +425,13 @@ def _contract_ends(today) -> list[dict] | None:
 		if _is_contract(row):
 			end = None if row["contract_type"] == OPEN_ENDED else row["end_date"]
 			no_end = row["contract_type"] in (FIXED_TERM, TRIAL) and not end
-			dates = (row["start_date"], end or date.max, no_end)
+			# A trial signed on the same day as the contract that follows it gives way to that contract.
+			dates = (row["start_date"], row["contract_type"] != TRIAL, end or date.max, no_end)
 			newest[row["employee"]] = max(dates, newest.get(row["employee"], dates))
 	first, last = today - timedelta(days=CONTRACT_ENDED_DAYS), today + timedelta(days=CONTRACT_DAYS)
 	ends = {
 		employee: None if no_end else end
-		for employee, (_start, end, no_end) in newest.items()
+		for employee, (_start, _not_trial, end, no_end) in newest.items()
 		if no_end or first <= end <= last
 	}
 	if not ends:
@@ -448,15 +449,16 @@ def _contract_ends(today) -> list[dict] | None:
 
 
 def _no_contract(today) -> list[dict] | None:
-	"""Who works already and has no paper that is a contract, the longest at work first (`date` is the joining date). None
-	for who may not read contracts or employees."""
+	"""Who works already and has no paper that is a contract, the longest at work first (`date` is the joining date). Who is
+	past the last working day has a group of their own. None for who may not read contracts or employees."""
 	if not frappe.has_permission(CONTRACT, "read"):
 		return None
 	papers = frappe.get_list(CONTRACT, fields=list(CONTRACT_FIELDS), limit_page_length=0)
-	have = sorted({row["employee"] for row in papers if _is_contract(row)})
+	have = {row["employee"] for row in papers if _is_contract(row)}
+	out = sorted(have | {row["name"] for row in _left_active(today) or []})
 	filters = [["date_of_joining", "is", "set"], ["date_of_joining", "<=", today]]
-	if have:
-		filters.append(["name", "not in", have])
+	if out:
+		filters.append(["name", "not in", out])
 	return _upcoming(JOINER_FIELDS, filters, today)
 
 
@@ -554,9 +556,9 @@ def _dependants(today) -> list[dict] | None:
 
 @frappe.whitelist(methods=["GET"])
 def upcoming() -> dict:
-	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who works without one, who is past the last
-	working day with a profile still Active, the family deductions that end this month or the next, and the joiners of
-	this month and the next days. A part is None for who may not read it."""
+	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who works without one, who
+	is past the last working day with a profile still Active, the family deductions that end this month or the next, and
+	the joiners of this month and the next days. A part is None for who may not read it."""
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().date()
 	joined = _between("date_of_joining", today.replace(day=1), today + timedelta(days=JOINER_DAYS))

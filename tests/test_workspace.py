@@ -593,6 +593,15 @@ def test_a_fixed_term_contract_without_an_end_date_is_listed_after_the_dated_one
 	]
 	assert _contract_ends(workspace, *contracts) == [("dated", 20), ("no end", None), ("trial", None)]
 	assert workspace.upcoming()["contract"][1]["date"] is None
+	[work] = workspace._contract_work(NOW.date())
+	assert (work["count"], work["no_end"], work["urgent"]) == (3, 2, True)
+
+
+@pytest.mark.parametrize("follows", [("Không thời hạn", None), ("Có thời hạn", 300)])
+def test_a_trial_gives_way_to_the_contract_of_the_same_start_date(workspace, follows):
+	kind, end = follows
+	trial, contract = _contract("a", -20, None, "Thử việc"), _contract("a", -20, end, kind)
+	assert _contract_ends(workspace, trial, contract) == _contract_ends(workspace, contract, trial) == []
 
 
 def test_who_works_without_any_contract_is_listed_the_longest_first(workspace):
@@ -601,6 +610,8 @@ def test_who_works_without_any_contract_is_listed_the_longest_first(workspace):
 	employees = [_employee(name, date_of_joining=today + timedelta(days=d)) for name, d in people.items()]
 	employees.append(_employee("left", date_of_joining=today - timedelta(days=90), status="Left"))
 	employees.append(_employee("no joining date"))
+	gone = {"date_of_joining": today - timedelta(days=90), "relieving_date": today - timedelta(days=5)}
+	employees.append(_employee("past the last day", **gone))
 	assert [row["name"] for row in _upcoming(workspace, employees)["no_contract"]] == [
 		"has one",
 		"addendum only",
@@ -608,7 +619,7 @@ def test_who_works_without_any_contract_is_listed_the_longest_first(workspace):
 		"today",
 	]
 	workspace.frappe.contracts = [
-		_contract("has one", -90, -40),  # an ended contract is the business of the group of contract ends
+		_contract("has one", -90, -40),  # it has ended, but it is a contract
 		_contract("addendum only", -60, None, document="Phụ lục hợp đồng"),
 	]
 	rows = _upcoming(workspace, employees)["no_contract"]
@@ -712,6 +723,7 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 		assert kwargs["limit_page_length"] == workspace.UPCOMING_LIMIT
 	assert [kwargs["fields"] for kwargs in employees] == [
 		list(workspace.PROBATION_FIELDS),
+		list(workspace.LEFT_FIELDS),  # who `no_contract` leaves out
 		list(workspace.JOINER_FIELDS),
 		list(workspace.LEFT_FIELDS),
 		list(workspace.JOINER_FIELDS),

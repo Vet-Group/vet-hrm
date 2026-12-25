@@ -77,7 +77,7 @@ describe('the overview, the work of today', () => {
       ['2 Người có chấm công chưa xác thực Gấp Tháng 11/2026 chưa khoá công được→', '/hr/attendance?month=2026-11&show=blocked'],
       ['1 Đã qua ngày nghỉ việc, hồ sơ vẫn đang làm Gấp Lâu nhất quá 12 ngày→', '#han-left_active'],
       ['4 Hết hợp đồng Gấp 1 đã hết · 1 thiếu ngày kết thúc · gần nhất còn 20 ngày→', '#han-contract'],
-      ['2 Đang làm, chưa có hợp đồng →', '#han-no_contract'],
+      ['2 Đang làm nhưng chưa có hợp đồng →', '#han-no_contract'],
       ['1 Hết thử việc Gần nhất còn 5 ngày→', '#han-probation'],
       ['3 Thiếu tài khoản ngân hàng Bảng lương tháng 11/2026→', '/hr/pay-sheet?month=2026-11&flag=no_bank'],
       ['2 Thiếu mã MISA Bảng lương tháng 11/2026→', '/hr/pay-sheet?month=2026-11&flag=no_misa_code'],
@@ -190,7 +190,7 @@ describe('the overview, upcoming dates', () => {
     const items = (name: string) => within(panel.getByRole('list', { name })).getAllByRole('listitem').map((item) => item.textContent)
     expect(items('Hết hợp đồng')).toEqual(['Nguyen Van A · Kho - VET09/12/2026 · đã hết 10 ngày', 'Tran Thi B · Kho - VET08/01/2027 · còn 20 ngày'])
     expect(items('Đã qua ngày nghỉ việc, hồ sơ vẫn đang làm')).toEqual(['Le Van C · Kho - VET18/12/2026 · quá 1 ngày'])
-    expect(items('Đang làm, chưa có hợp đồng')).toEqual(['Pham Thi D · Kho - VET19/11/2026 · vào được 30 ngày'])
+    expect(items('Đang làm nhưng chưa có hợp đồng')).toEqual(['Pham Thi D · Kho - VET19/11/2026 · đã vào làm 30 ngày'])
   })
 
   it('says that a fixed-term contract lacks its end date', () => {

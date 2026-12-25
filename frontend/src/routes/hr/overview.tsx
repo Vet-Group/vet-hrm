@@ -202,7 +202,7 @@ const UPCOMING_TITLE: Record<keyof Upcoming, string> = {
   left_active: 'Đã qua ngày nghỉ việc, hồ sơ vẫn đang làm',
   probation: 'Hết thử việc',
   contract: 'Hết hợp đồng',
-  no_contract: 'Đang làm, chưa có hợp đồng',
+  no_contract: 'Đang làm nhưng chưa có hợp đồng',
   dependants: 'Hết giảm trừ người phụ thuộc',
   joiners: 'Người mới',
 }
@@ -210,7 +210,7 @@ const UPCOMING_GROUPS: { key: keyof Upcoming; note?: string; past?: string }[] =
   { key: 'left_active', past: 'quá' },
   { key: 'probation' },
   { key: 'contract', past: 'đã hết' },
-  { key: 'no_contract', past: 'vào được' },
+  { key: 'no_contract', past: 'đã vào làm' },
   { key: 'dependants', past: 'đã hết' },
   { key: 'joiners', note: 'sắp vào' },
 ]
