@@ -62,9 +62,6 @@ function MyList({
   const years = all.map((item) => item.on.slice(0, 4)).filter(Boolean)
   return (
     <>
-      <Link to={HR_PATH.myLeave} className="inline-flex min-h-11 items-center self-start text-[13.5px] text-fg underline underline-offset-2">
-        Xem phép năm còn lại
-      </Link>
       {years.length || year ? <PeriodFilter year={year} month={month} years={years} allYears onChange={onPeriod} /> : null}
       {status ? (
         <p className="m-0 flex flex-wrap items-center gap-x-3 text-[13.5px] text-fg-2">
@@ -90,7 +87,7 @@ function MyList({
   )
 }
 
-/** One request: its type and when on the left, its status on the right; on a phone the status goes under. */
+/** One request: its type and when on the left, its status on the right, with how far a pending one got; on a phone the status goes under. */
 function MyRow({ row }: { row: MyRequestRow }) {
   return (
     <li className="border-t border-divider first:border-t-0">
@@ -102,7 +99,8 @@ function MyRow({ row }: { row: MyRequestRow }) {
           <span className="text-[13.5px] font-medium [overflow-wrap:anywhere]">{row.label}</span>
           <span className="text-[12.5px] text-muted">{spanText(row.start, row.end, row.session)}</span>
         </span>
-        <span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+          {row.progress && row.progress.steps > 1 ? <span className="text-[12.5px] text-muted">{`Bước ${row.progress.step}/${row.progress.steps} · `}</span> : null}
           <RequestStatus status={row.status} waitingOn={row.waiting_on} approver={row.approver_name} />
         </span>
       </Link>

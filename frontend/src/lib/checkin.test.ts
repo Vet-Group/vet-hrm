@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { PortalCheckin } from '../types/hr'
-import { clockText, dayText, distanceMeters, parseStamp, punchBlock, readPlace, type Place } from './checkin'
+import type { DayShift, PortalCheckin } from '../types/hr'
+import { clockText, dayStanding, dayText, dayTrack, distanceMeters, parseStamp, punchBlock, readPlace, type Place } from './checkin'
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
 const NOW = parseStamp('2027-01-04 09:30:00')
@@ -117,5 +117,34 @@ describe('reading the position', () => {
     const { place, asked } = await read({ code: 1 })
     expect(place).toEqual({ state: 'denied' })
     expect(asked).toHaveLength(1)
+  })
+})
+
+describe('how the day stands', () => {
+  const SHIFT: DayShift = { morning: { start: '07:30', end: '11:30' }, afternoon: { start: '13:00', end: '16:30' } }
+  const at = (time: string) => parseStamp(`2027-01-04 ${time}:00`)
+
+  it.each([
+    ['07:00', 'Giờ làm bắt đầu lúc 07:30'],
+    ['07:30', 'Còn 9 giờ đến 16:30'],
+    ['11:30', 'Nghỉ trưa đến 13:00'],
+    ['14:12', 'Còn 2 giờ 18 phút đến 16:30'],
+    ['15:50', 'Còn 40 phút đến 16:30'],
+    ['16:30', 'Đã hết giờ làm (16:30)'],
+  ])('at %s says "%s"', (time, text) => {
+    expect(dayStanding(at(time), SHIFT)).toBe(text)
+  })
+
+  it('ends a half Saturday at the end of the morning', () => {
+    expect(dayStanding(at('11:00'), { ...SHIFT, afternoon: null })).toBe('Còn 30 phút đến 11:30')
+    expect(dayStanding(at('12:00'), { ...SHIFT, afternoon: null })).toBe('Đã hết giờ làm (11:30)')
+  })
+
+  it('draws every punch inside the line, however early or late', () => {
+    const punch = (time: string, log_type: 'IN' | 'OUT') => ({ time: `2027-01-04 ${time}:00`, log_type, location_ok: true })
+    const track = dayTrack(at('13:00'), SHIFT, [punch('05:00', 'IN'), punch('21:00', 'OUT')])
+    expect(track.punches).toEqual([{ at: 0, way: 'IN' }, { at: 100, way: 'OUT' }])
+    expect(track.sessions.map((session) => session.passed)).toEqual([1, 0])
+    expect(track.sessions.every(({ from, width }) => from >= 0 && from + width <= 100)).toBe(true)
   })
 })

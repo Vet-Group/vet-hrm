@@ -130,6 +130,8 @@ export interface MyRequestRow {
   waiting_on: string | null
   /** The direct manager the first step waits on, when one is named. */
   approver_name: string | null
+  /** The step a pending request waits on, of how many; null when it waits on none. */
+  progress?: { step: number; steps: number } | null
   creation: string
 }
 
@@ -166,6 +168,8 @@ export interface RequestTypes {
   advance_kinds: string[]
   /** The names of the items designer overtime may list (no price). */
   design_items: string[]
+  /** The types this employee filed last, newest first: the short cuts over the list. */
+  recent?: string[]
 }
 
 export interface DesignItem {
@@ -184,6 +188,44 @@ export interface RequestEvent {
   by: string | null
   at: string | null
   note?: string | null
+}
+
+/** Where a request stands among those that wait on the reader, oldest first. */
+export interface RequestQueue {
+  position: number
+  total: number
+  previous: string | null
+  next: string | null
+}
+
+/** One absence of a colleague in the weeks around a request: never its type, its reason or its name. The days are cut to the days shown. */
+export interface TeamAbsence {
+  employee_name: string
+  from: string
+  to: string
+  /** The half of the day, only for an absence of one day that is no Saturday: there it would tell a paid leave from a sick one. */
+  session: 'Sáng' | 'Chiều' | null
+  status: 'Pending' | 'Approved'
+}
+
+/** Who else of the requester's team is away in the weeks around an absence. */
+export interface RequestTeam {
+  /** The days shown: the weeks around the request, 14 days at most. */
+  from: string
+  to: string
+  /** The people of the team, the requester among them. */
+  size: number
+  /** There are more absences than `away` lists. */
+  more: boolean
+  away: TeamAbsence[]
+}
+
+/** The answer to a decision (`decide`). */
+export interface RequestDecision {
+  status: string
+  message: string
+  /** The next request the person may decide; null: none was found. */
+  next?: string | null
 }
 
 /** One request or advance for a reader of it (`request_detail`). */
@@ -225,6 +267,9 @@ export interface RequestDetail {
   items?: DesignItem[] | null
   /** For who decides: the request asks more annual leave than is left (the balance the portal shows; null: not opened yet). */
   over_balance?: { balance: number | null; asked: number } | null
+  /** Both for who may decide the request now, else null. */
+  queue?: RequestQueue | null
+  team?: RequestTeam | null
 }
 
 /** An approved leave HR has still to post to the ledger (`leave_to_submit`). */
@@ -371,6 +416,18 @@ export interface NoCreditWindow {
   out_from: string
 }
 
+/** The working hours of a session, `HH:MM`. */
+export interface SessionHours {
+  start: string
+  end: string
+}
+
+export interface DayShift {
+  morning: SessionHours
+  /** null on a half Saturday. */
+  afternoon: SessionHours | null
+}
+
 export interface PortalCheckin {
   /** false: the Employee is not Active (suspended, inactive) or past the last working day, so the button stays disabled. */
   active: boolean
@@ -381,6 +438,8 @@ export interface PortalCheckin {
   way: 'IN' | 'OUT'
   /** Set while the server's time is inside a no-credit window: a punch now earns the session nothing. */
   no_credit: NoCreditWindow | null
+  /** The working hours of today; null on a Sunday, a public holiday or without a rule in force. */
+  shift?: DayShift | null
   /** When the way, the window or the day changes (server time): the card asks again then. */
   refresh_at: string
   consent: boolean
@@ -417,6 +476,16 @@ export interface PunchAnswer {
   location_ok: boolean
   distance_m: number
   office_network?: boolean
+}
+
+/** What a calendar marks between two days for the session user (`my_calendar`). */
+export interface MyCalendar {
+  employee: boolean
+  holidays: { date: string; label: string }[]
+  /** Saturdays worked in the morning only. */
+  half_saturdays: string[]
+  /** Own requests that wait or are approved; "posting": approved, HR has still to post the leave. */
+  mine: { from: string; to: string; type: string; session: string | null; state: 'waiting' | 'posting' | 'approved' }[]
 }
 
 /** What the person may do with a workday month or a payslip: confirm it, or complain before confirming. */

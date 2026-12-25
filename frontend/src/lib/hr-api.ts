@@ -7,6 +7,7 @@ import type {
   HrRequestSummary,
   HrToday,
   LeaveToSubmit,
+  MyCalendar,
   MyIncome,
   MyDirectLeaves,
   MyLeave,
@@ -79,6 +80,7 @@ export const PORTAL_METHOD = {
   workday: `${PORTAL}.my_workday`,
   day: `${PORTAL}.my_day`,
   leave: `${PORTAL}.my_leave`,
+  calendar: `${PORTAL}.my_calendar`,
   preview: `${PORTAL}.my_request_preview`,
   consent: 'vet_hrm.checkin.give_consent',
 } as const
@@ -203,6 +205,9 @@ export const useMyDay = (date: string): Query<MyDay> => useQuery(PORTAL_METHOD.d
 
 export const useMyLeave = (year: string | null): Query<MyLeave> =>
   useQuery(PORTAL_METHOD.leave, year ? { year } : undefined, true, { keepPrevious: true })
+
+/** The holidays, half Saturdays and own requests between two days (at most 92). */
+export const useMyCalendar = (from: string, to: string): Query<MyCalendar> => useQuery(PORTAL_METHOD.calendar, { from_date: from, to_date: to })
 
 /** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). */
 export const useRequestPreview = (params: Record<string, unknown> | null): Query<RequestPreview> =>

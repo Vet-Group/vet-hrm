@@ -84,11 +84,15 @@ class TestPortalPunch(IntegrationTestCase):
 		self.assertTrue(answer["location_ok"])
 		self.assertEqual(answer["log_type"], stored.log_type)
 
-	def test_a_second_punch_within_a_minute_is_refused_and_a_later_one_goes_out(self):
+	def test_a_second_press_within_a_minute_answers_the_stored_punch_and_the_other_way_is_refused(self):
 		self.agree(self.staff)
-		portal.my_punch(*NEAR)
-		with self.assertRaisesRegex(frappe.ValidationError, "Đợi một phút"):
-			portal.my_punch(*NEAR)
+		first = portal.my_punch(*NEAR)
+		with patch.object(portal, "_way_of_punch", return_value=first["log_type"]):
+			self.assertEqual(portal.my_punch(*NEAR), first)
+		other = "OUT" if first["log_type"] == "IN" else "IN"
+		with patch.object(portal, "_way_of_punch", return_value=other):
+			with self.assertRaisesRegex(frappe.ValidationError, "Đợi một phút"):
+				portal.my_punch(*NEAR)
 		self.assertEqual(self.count(self.me), 1)
 
 	def test_no_agreement_means_no_punch(self):
@@ -407,6 +411,32 @@ class TestMyDay(RequestsCase):
 		with self.assertRaises(frappe.ValidationError):
 			self.day("2027-01-04' or 1=1")
 		self.assertEqual(self.day("2027-01-04", "Administrator"), {"employee": False, "date": "2027-01-04"})
+
+	def test_the_calendar_has_the_holidays_and_the_session_users_own_requests_alone(self):
+		filed = {"type": rules.HALF_DAY_LEAVE, "session": "Sáng", "annual": True}
+		self.assertTrue(self.file(filed, "2027-01-04"))
+		mine = [
+			{
+				"from": "2027-01-04",
+				"to": "2027-01-04",
+				"type": rules.HALF_DAY_LEAVE,
+				"session": "Sáng",
+				"state": "waiting",
+			}
+		]
+		for user, rows in ((REQUESTER, mine), (OTHER, [])):
+			frappe.set_user(user)
+			answer = portal.my_calendar("2027-01-01", "2027-01-31")
+			self.assertEqual([day["date"] for day in answer["holidays"]], ["2027-01-01"], user)
+			self.assertEqual(answer["mine"], rows, user)
+			self.assertIn("2027-01-09", answer["half_saturdays"])
+
+	def test_the_form_gets_the_types_the_person_filed_last(self):
+		self.file({"type": rules.HALF_DAY_LEAVE, "session": "Sáng", "annual": True}, "2027-01-04")
+		self.file({"type": rules.SHORT_LEAVE, "session": "Cả ngày", "annual": True}, "2027-01-06")
+		for user, recent in ((REQUESTER, [rules.SHORT_LEAVE, rules.HALF_DAY_LEAVE]), (OTHER, [])):
+			frappe.set_user(user)
+			self.assertEqual(self_service.request_types()["recent"], recent, user)
 
 	def test_a_waiting_request_filed_by_the_person_replaces_the_offers(self):
 		frappe.set_user(REQUESTER)

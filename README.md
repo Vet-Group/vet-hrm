@@ -922,6 +922,13 @@ level 7: the employee, the date and how many dependants, never the dependant).
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
 
+The page of one request (`/hr/requests/<name>`, `requests/self_service.request_detail`) gives two more answers to a reader
+who may decide it now, null for anyone else: `queue`, its place among the requests that wait on them (their open ToDos, oldest
+first), and `team`, who else of the same direct manager (else the same department) is away in the weeks shown, as names, days
+and waiting or approved only, never the type or the reason. A health check counts as away, and a half day is told only for an
+absence of one day that is no Saturday: the session of any other differs between paid and sick leave. After a decision the
+screen opens the `next` request that `decide` answers with: one the person may still decide.
+
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 
 Three more screens, listed under the keys `hr.pay` and `hr.page` (`hr.pay` is for the accounting payroll readers, who do not
@@ -955,7 +962,7 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
 holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
 punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
-"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
+"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month and how many approval steps a waiting one has passed, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
 (`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
 filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).
@@ -970,9 +977,16 @@ decides whether it is offered and what the day would count, so there is no secon
 request, a type the person may not file and a locked month get no button. The button opens the form with
 `?type=&day=&session=&annual=1`; the form ignores a value it would not offer.
 
+A month is shown as a calendar; `view=list` and the filter show the table. The date fields of the form for leave, late
+arrival and early leave are a calendar too (not when HR files for someone else). Both mark what `my_calendar(from_date, to_date)`
+answers (GET, 92 days at most): the public holidays of the person's own list, the half Saturdays, and the own requests that wait
+or are approved. The form offers the three types the person filed last as buttons (`recent` of `request_types`).
+
 The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an account without an active Employee, without
 the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR
-Settings), for a position that is not one, and twice within a minute, and Frappe's rate limiter holds it to five calls a
+Settings), for a position that is not one, and the other way within a minute of the last punch. The same way again within
+that minute is the same punch pressed again, for example after a lost answer: nothing is written and the stored punch is
+answered, when it is the person's own check-in (not one HR typed) and the rules read both moments the same. Frappe's rate limiter holds it to five calls a
 minute per user. It builds the Employee Checkin with the server's time and the way the engine reads that time as
 (`engine.way_of`: out for a leave, in otherwise, so the label never disagrees with `check_of`; the day's last punch decides
 only where no rule is in force) and nothing the client sends but the position; vet_erp then measures the
@@ -981,7 +995,8 @@ answer says the session, whether the punch was on time (`engine.check_of`) and t
 position when the page opens or is shown again, and on the press only when that read is older than 90 seconds; it computes
 the distance itself from the office's fence (`my_home` returns it only to a person who agreed, with the way of the next punch and the
 moment the card must ask again: when the way changes, or at midnight) to say why the button is disabled, and the
-server decides again. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
+server decides again. Under the clock one line says where the day stands (before, in or after a session, the hours of the
+rule in force from `my_home`, `checkin.shift`) over a bar of the two sessions with the punches on it. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
 
 ### The 2026 history in the same screens
 
