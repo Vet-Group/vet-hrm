@@ -731,8 +731,9 @@ codes and numbers from the amounts stored on the slip and the salary row it was 
 bracket taken from `vn_payroll` and `vn_pit`. The stored amount is the truth: a step whose numbers do not give it to the
 dong (HR changed the line, the salary row was entered again) carries the amount alone (`explained` false), and the screen
 points to HR instead of showing a formula. A slip that cannot be explained (no salary row, no reviewed policy) has `why`
-null. A slip with its steps shows as "Công tính lương" the workdays its pay follows, not the payment days hrms counts.
-What changed since the month before is worked out on the screen from the amounts of the two slips.
+null. "Công tính lương" shows the workdays the pay follows, not the payment days hrms counts, and is left out when they
+are not known: the slip keeps the days of the newest salary row only, those before a raise are read back from the amounts
+they gave. What changed since the month before is worked out on the screen from the amounts of the two slips.
 
 ## Leave year opening
 

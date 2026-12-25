@@ -104,8 +104,9 @@ COMPONENTS = {
 	"Tang ca vuot gioi han": "Tăng ca (chịu thuế)",
 	"Tang ca thiet ke": "Tăng ca thiết kế",
 	"Cong tac chu nhat": "Công tác Chủ nhật",
-	"Luong theo cong LS cu": "Lương theo công (dòng lương cũ)",
-	"Phu cap an trua LS cu": "Phụ cấp ăn trưa (dòng lương cũ)",
+	# `netChange` of the screen drops this ending: the two parts of a month with a raise are one line there.
+	"Luong theo cong LS cu": "Lương theo công (mức lương cũ)",
+	"Phu cap an trua LS cu": "Phụ cấp ăn trưa (mức lương cũ)",
 	"Hoan phep va phat sinh": "Hoàn phép năm và phát sinh",
 	"Thuong doanh thu thang": "Thưởng doanh thu tháng",
 	"Thuong doanh thu moc": "Thưởng doanh thu theo mốc",

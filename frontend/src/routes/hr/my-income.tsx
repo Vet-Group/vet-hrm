@@ -1,10 +1,10 @@
 import { useSearchParams } from 'react-router-dom'
-import { Badge, PageHeader, QueryState, formatDate, formatNumber, formatVnd } from '@vet/ui'
+import { Badge, PageHeader, QueryState, formatDate, formatVnd } from '@vet/ui'
 import { monthInText, monthLabel, useMyIncome } from '../../lib/hr-api'
 import type { ConfirmState, IncomePayslip, MyIncome } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
 import { Headline, MyPayslips2026, Row, SlipLines } from './my-2026-pay'
-import { PayWhy, netChange } from './pay-why'
+import { PaidDays, PayWhy, netChange } from './pay-why'
 import { PeriodFilter, periodOf, withPeriod } from './period-filter'
 import { Empty, Panel } from './table'
 
@@ -83,7 +83,7 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
                 {slips.length > 1 ? <p className="m-0 text-[12.5px] text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
                 <Headline label="Thực nhận" value={slip.net} />
                 <dl className="m-0 flex flex-col">
-                  <Row label="Công tính lương" value={`${formatNumber(slip.payment_days)} công`} />
+                  <PaidDays slip={slip} />
                   <Row label="Tổng thu nhập" value={formatVnd(slip.gross)} />
                   <Row label="Tổng khấu trừ" value={formatVnd(slip.deduction)} />
                 </dl>

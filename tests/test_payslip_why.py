@@ -45,10 +45,10 @@ class Slip:
 	earnings; `taken`: the other deductions; `overwritten`: earnings HR replaced, the slip computed again after them."""
 
 	def __init__(self, regime, end, pay, days, *, extra=None, taken=None, overwritten=None, **over):
-		self.commitment = over.pop("commitment", False)
+		commitment = int(over.pop("commitment", False))
 		self.joined = over.pop("joined", JOINED)
 		slip = {"custom_vn_insured": 1, "custom_vn_dependants": 0, "custom_vn_new_ls_days": 0, **days, **over}
-		values = {**pay, **slip, "custom_vn_pit_commitment": int(self.commitment)}
+		values = {**pay, **slip, "custom_vn_pit_commitment": commitment}
 		out = vn_payroll.evaluate(regime, end, values, extra, REGION)
 		earnings = {abbr: out.pop(abbr) for abbr in vn_payroll.EARNINGS} | (extra or {})
 		if overwritten:
@@ -75,7 +75,7 @@ class Slip:
 		vars(self.slip).update(slip)
 
 	def steps(self) -> list[dict] | None:
-		return payslip_why.facts(self.slip, self.lines, self.rows, self.joined, self.commitment)
+		return payslip_why.facts(self.slip, self.lines, self.rows, self.joined)
 
 	def amount(self, *abbrs) -> int:
 		return sum(int(row.amount) for row in self.lines if row.abbr in abbrs)
@@ -115,18 +115,16 @@ def assert_reads_right(made: Slip) -> dict:
 			case "wage" | "old_wage" | "lunch" | "old_lunch":
 				assert amount == vn_pit.half_up(step["monthly"] * step["days"] / step["standard"]) > 0
 			case "insurance" if step["insured"]:
-				for fund in step["funds"]:
-					assert fund["wage"] <= step["wage"]
-					assert (
-						fund["amount"]
-						== made.amount(fund["fund"])
-						== vn_pit.half_up(fund["wage"] * fund["rate"])
-					)
-				assert amount == sum(fund["amount"] for fund in step["funds"])
+				taken = {fund["fund"]: vn_pit.half_up(fund["wage"] * fund["rate"]) for fund in step["funds"]}
+				assert taken == {fund: made.amount(fund) for fund in vn_payroll.EMPLOYEE_INSURANCE}
+				assert amount == sum(taken.values())
+				assert step["wage"] in (None, max(fund["wage"] for fund in step["funds"]))
 			case "insurance":
 				assert amount == 0
 			case "taxable":
-				assert amount == max(0, step["gross"] - sum(item["amount"] for item in step["less"]))
+				assert amount == max(
+					0, by_step["gross"]["amount"] - sum(item["amount"] for item in step["less"])
+				)
 			case "tax":
 				assert sum(bracket["part"] for bracket in step["brackets"]) == by_step["taxable"]["amount"]
 				assert sum(bracket["amount"] for bracket in step["brackets"]) == amount
@@ -226,7 +224,8 @@ def test_each_fund_is_taken_on_the_wage_below_its_own_cap(end):
 	for wage in (low - 1, low, low + 1, high, high + 1):
 		made = Slip("progressive", end, {"base": wage, "custom_vn_si_base": wage}, FULL)
 		step = assert_reads_right(made)["insurance"]
-		assert step["wage"] == wage
+		# Above every cap the wage itself says nothing about the amounts.
+		assert step["wage"] == (wage if wage <= high else None)
 		assert {fund["fund"]: fund["wage"] for fund in step["funds"]} == {
 			"BHXH": min(wage, low),
 			"BHYT": min(wage, low),
@@ -252,12 +251,6 @@ def test_the_flat_rate_says_why_nothing_was_withheld():
 	)
 	assert (committed["amount"], committed["reason"]) == (0, "commitment")
 	assert step(threshold - 1, commitment=True)["reason"] == "below"
-
-
-def test_a_commitment_filed_after_the_slip_does_not_undo_its_tax():
-	made = Slip("flat10", JAN, {"base": 2 * vn_pit.WITHHOLDING_FROM}, FULL, custom_vn_insured=0)
-	made.commitment = True
-	assert assert_reads_right(made)["withholding"]["reason"] is None
 
 
 def test_a_line_without_a_rule_is_shown_as_it_stands_with_the_label_the_payslip_uses():
@@ -290,9 +283,22 @@ def test_a_month_without_insurance_gives_a_reason_only_when_the_slip_proves_it()
 	assert uninsured(paid=limit + 0.5) is None  # HR set the month so
 	# Someone who joined in the month is counted from their first day, whatever credit the month adds.
 	assert uninsured(paid=limit + 1, custom_vn_new_ls_days=limit) == "days"
-	# A raise does not shorten the month: the days on both salary rows count.
-	made, _old = split_month(random.Random(8), 9, limit, insured=0)
-	assert assert_reads_right(made)["insurance"]["reason"] is None
+	# A raise does not shorten the month: the days on both salary rows count, also when the older one paid none.
+	for old_days, new_days in ((9, limit), (0, 22)):
+		made, old = split_month(random.Random(8), old_days, new_days, insured=0)
+		made.slip.custom_vn_new_ls_days = min(new_days, limit)
+		assert assert_reads_right(made)["insurance"]["reason"] is None
+	# After two changes in the month its days are not known, and nothing is made of the newest row's alone.
+	made, old = split_month(random.Random(8), 9, 1, insured=0)
+	made.rows.insert(1, salary_row(vars(old), from_date=date(2027, 1, 8)))
+	assert {step["step"]: step for step in made.steps()}["insurance"]["reason"] is None
+
+
+@pytest.mark.parametrize(("full_cong", "paid", "told"), [(1, 22, True), (0, 22, False), (1, 12, False)])
+def test_the_days_say_when_the_salary_row_pays_them_whatever_the_attendance(full_cong, paid, told):
+	made = Slip("progressive", JAN, fake.assignment(random.Random(17)), {**FULL, "custom_vn_paid_days": paid})
+	made.rows[0].custom_vn_full_cong = full_cong
+	assert assert_reads_right(made)["days"]["full"] is told
 
 
 # ---------------------------------------------------------------- a month with a salary change
@@ -323,6 +329,7 @@ def test_the_days_on_the_older_salary_row_are_read_back_from_what_they_paid():
 			made, old = split_month(rng, old_days, new_days)
 			steps = assert_reads_right(made)
 			assert (steps["days"]["amount"], steps["days"]["old"]) == (old_days + new_days, old_days)
+			assert (steps["days"]["standard"], steps["days"]["month"]) == (22, 24)
 			assert steps["wage"]["days"] == new_days
 			if old_days:
 				assert (steps["old_wage"]["monthly"], steps["old_wage"]["days"]) == (old.base, old_days)
@@ -334,10 +341,12 @@ def test_a_change_of_contract_in_the_month_reads_the_older_row_of_the_other_stru
 	assert assert_reads_right(made)["days"]["old"] == 9
 
 
-def test_two_changes_in_one_month_leave_the_older_part_without_a_formula():
+def test_two_changes_in_one_month_leave_the_older_part_without_a_formula_and_the_days_out():
 	made, old = split_month(random.Random(11), 9, 12, custom_vn_lunch=fake.amount(random.Random(11)))
 	made.rows.insert(1, salary_row(vars(old), from_date=date(2027, 1, 8)))
-	assert unexplained(made.steps()) == {"days", "old_wage", "old_lunch"}
+	steps = made.steps()
+	assert unexplained(steps) == {"old_wage", "old_lunch"}
+	assert "days" not in {step["step"] for step in steps}
 
 
 # ---------------------------------------------------------------- a line changed by hand
@@ -374,8 +383,8 @@ def full_slip(**over) -> Slip:
 	[
 		("LTC", {"wage", "gross"}),
 		("PCAN", {"lunch", "gross", "taxable"}),
-		("LTC_LSC", {"days", "old_wage", "old_lunch", "gross"}),
-		("PCAN_LSC", {"days", "old_wage", "old_lunch", "gross", "taxable"}),
+		("LTC_LSC", {"old_wage", "old_lunch", "gross"}),
+		("PCAN_LSC", {"old_wage", "old_lunch", "gross", "taxable"}),
 		("TC", {"gross", "taxable"}),
 		("THK", {"gross"}),
 		("BHXH", {"insurance", "taxable", "net"}),
@@ -412,12 +421,6 @@ def test_tax_nobody_can_account_for_is_not_explained():
 	made = Slip("flat10", JAN, {"base": 2 * vn_pit.WITHHOLDING_FROM}, FULL, custom_vn_insured=0)
 	made.change("TNCN10")
 	assert unexplained(made.steps()) == {"withholding", "net"}
-	# Nothing withheld, and the person's record no longer says why.
-	exempt = Slip(
-		"flat10", JAN, {"base": 2 * vn_pit.WITHHOLDING_FROM}, FULL, custom_vn_insured=0, commitment=True
-	)
-	exempt.commitment = False
-	assert unexplained(exempt.steps()) == {"withholding"}
 	# A month out of insurance that still carries a contribution.
 	made = full_slip()
 	made.slip.custom_vn_insured = 0

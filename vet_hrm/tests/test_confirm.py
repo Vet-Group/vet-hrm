@@ -331,8 +331,9 @@ class TestPayslipWhy(ConfirmCase):
 		self.assertEqual(steps["wage"]["monthly"], self.pay[self.requester]["base"])
 		self.assertEqual(steps["insurance"]["wage"], self.pay[self.requester]["custom_vn_si_base"])
 		self.assertEqual((steps["gross"]["amount"], steps["net"]["amount"]), (slip["gross"], slip["net"]))
-		# The days the pay follows, not the payment days hrms counts.
-		self.assertEqual((steps["days"]["amount"], slip["payment_days"]), (18.5, 18.5))
+		self.assertEqual(
+			steps["days"]["amount"], 18.5
+		)  # the pay follows these, not the payment days hrms counts
 
 	def test_nobody_gets_the_explanation_of_another(self):
 		for user, own, other in (
@@ -362,17 +363,19 @@ class TestPayslipWhy(ConfirmCase):
 		self.assertEqual({key for key, step in steps.items() if not step["explained"]}, {"wage", "gross"})
 		self.assertEqual(steps["wage"], {"step": "wage", "amount": changed, "explained": False})
 
-	def test_a_failure_to_explain_shows_the_slip_and_logs_no_amount(self):
+	def test_a_failure_to_explain_shows_the_slips_and_logs_once_without_an_amount(self):
 		secret = fake_amount()
-		with (
-			mock.patch.object(confirm.payslip_why, "facts", side_effect=TypeError(f"amount {secret}")),
-			mock.patch.object(frappe, "log_error") as log,
-		):
-			slips = self.read(REQUESTER)
-		self.assertEqual([slip["why"] for slip in slips.values()], [None, None])
-		self.assertEqual(slips[MONTH]["net"], self.paid[self.requester])
-		self.assertEqual(log.call_count, 2)
-		self.assertNotIn(str(secret), repr(log.call_args_list))
+		for place, name in ((confirm.payslip_why, "facts"), (confirm, "_behind")):
+			with (
+				self.subTest(name),
+				mock.patch.object(place, name, side_effect=TypeError(f"amount {secret}")),
+				mock.patch.object(frappe, "log_error") as log,
+			):
+				slips = self.read(REQUESTER)
+				self.assertEqual([slip["why"] for slip in slips.values()], [None, None])
+				self.assertEqual(slips[MONTH]["net"], self.paid[self.requester])
+				log.assert_called_once()
+				self.assertNotIn(str(secret), repr(log.call_args_list))
 
 	def test_the_salary_rows_are_read_once_for_all_the_slips(self):
 		with mock.patch.object(frappe, "get_all", wraps=frappe.get_all) as read:

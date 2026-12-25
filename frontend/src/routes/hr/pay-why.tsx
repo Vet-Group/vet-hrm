@@ -2,27 +2,18 @@ import type { ReactNode } from 'react'
 import { addDays, formatNumber, formatVnd } from '@vet/ui'
 import { monthInText } from '../../lib/hr-api'
 import type { IncomePayslip, PayWhyExplained, PayWhyStep } from '../../types/hr'
+import { Fold, Row } from './my-2026-pay'
 
-// As the folded lines of the slip in `my-2026-pay`: the two rows stand under each other and open the same way.
-const SUMMARY =
-  'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-card border border-line px-3 text-fg-2 hover:bg-selected focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden'
-
-function Chevron() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" className="shrink-0 transition-transform group-open:rotate-90">
-      <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
+/** The workdays the pay of a slip follows, not the payment days hrms counts; nothing when they are not known. */
+export function PaidDays({ slip }: { slip: IncomePayslip }) {
+  const days = slip.why?.find((step) => step.step === 'days')
+  return days ? <Row label="Công tính lương" value={`${formatNumber(days.amount)} công`} /> : null
 }
 
 /** "Vì sao ra số này" of one slip: the change since the month before (`netChange`), then how each figure was reached. */
 export function PayWhy({ slip, change }: { slip: IncomePayslip; change: NetChange | null }) {
   return (
-    <details className="group text-[13.5px]">
-      <summary className={SUMMARY}>
-        <Chevron />
-        Vì sao ra số này
-      </summary>
+    <Fold title="Vì sao ra số này">
       <div className="mt-2 flex flex-col gap-3">
         {change ? <Compared {...change} /> : null}
         {slip.why ? (
@@ -36,16 +27,19 @@ export function PayWhy({ slip, change }: { slip: IncomePayslip; change: NetChang
           <p className="m-0">ERP chưa giải thích được phiếu này. Hỏi HR nếu bạn cần chi tiết.</p>
         )}
       </div>
-    </details>
+    </Fold>
   )
 }
 
+// How the lines of the older salary row end, here and in `vet_hrm/payslip_labels.py`.
+const OLD_PAY = ' (mức lương cũ)'
+
 const TITLE: Record<Exclude<PayWhyStep['step'], 'line'>, string> = {
   days: 'Công',
-  old_wage: 'Lương theo công (mức lương cũ)',
+  old_wage: `Lương theo công${OLD_PAY}`,
   wage: 'Lương theo công',
-  old_lunch: 'Ăn trưa (mức lương cũ)',
-  lunch: 'Ăn trưa',
+  old_lunch: `Phụ cấp ăn trưa${OLD_PAY}`,
+  lunch: 'Phụ cấp ăn trưa',
   gross: 'Tổng thu nhập',
   insurance: 'Bảo hiểm',
   taxable: 'Thu nhập tính thuế',
@@ -62,7 +56,7 @@ function Step({ step, next }: { step: PayWhyStep; next?: PayWhyStep['step'] }) {
         value={step.step === 'days' ? `${formatNumber(step.amount)} công` : formatVnd(step.amount)}
         strong={step.step === 'gross' || step.step === 'net'}
       />
-      {step.explained ? <How step={step} next={next} /> : <Note>Khoản này có điều chỉnh riêng, hỏi HR nếu bạn cần chi tiết.</Note>}
+      {step.explained ? <How step={step} next={next} /> : <Note>ERP chưa giải thích được khoản này. Hỏi HR nếu bạn cần chi tiết.</Note>}
     </li>
   )
 }
@@ -94,7 +88,7 @@ function How({ step, next }: { step: PayWhyExplained; next?: PayWhyStep['step'] 
     case 'taxable':
       return (
         <>
-          <Note>Tổng thu nhập trừ:</Note>
+          <Note>Chỉ để tính thuế, không trừ vào lương. Bằng tổng thu nhập trừ:</Note>
           <Lines
             lines={step.less.map((item) => ({
               label: item.code === 'dependants' ? `giảm trừ ${item.count} người phụ thuộc` : LESS[item.code],
@@ -126,9 +120,9 @@ function How({ step, next }: { step: PayWhyExplained; next?: PayWhyStep['step'] 
   }
 }
 
-function daysText({ amount, standard, month, old }: Extract<PayWhyExplained, { step: 'days' }>): string {
+function daysText({ amount, standard, month, old, full }: Extract<PayWhyExplained, { step: 'days' }>): string {
   const paid = `Tính ${formatNumber(amount)} trên ${workdays(standard)} chuẩn`
-  const text = standard === month ? `${paid}.` : `${paid} theo vị trí. Công chuẩn của tháng là ${formatNumber(month)}.`
+  const text = `${standard === month ? `${paid}.` : `${paid} theo vị trí. Công chuẩn của tháng là ${formatNumber(month)}.`}${full ? ' Hưởng đủ công chuẩn, không theo chấm công.' : ''}`
   return old ? `${text} ${workdays(old)} theo mức lương cũ, ${workdays(amount - old)} theo mức lương mới.` : text
 }
 
@@ -139,21 +133,22 @@ function insuredText({ wage, funds }: Extract<PayWhyExplained, { insured: true }
       .map(({ fund, rate }) => `${fund} ${percent(rate)}`)
       .join(', ')
   const bases = [...new Set(funds.map((fund) => fund.wage))]
-  if (bases.every((base) => base === wage)) return `Tính trên mức đóng ${money(wage)}: ${takenOn(wage)}.`
-  const each = bases.map((base) => `${takenOn(base)} tính trên ${base === wage ? 'mức đóng' : `mức trần ${money(base)}`}.`)
-  return `Mức đóng ${money(wage)}. ${each.join(' ')}`
+  const each = bases.map((base) => `${takenOn(base)} tính trên ${base === wage ? 'mức đóng' : `mức trần ${money(base)}`}.`).join(' ')
+  if (wage === null) return each
+  return bases.every((base) => base === wage) ? `Tính trên mức đóng ${money(wage)}: ${takenOn(wage)}.` : `Mức đóng ${money(wage)}. ${each}`
 }
 
 function uninsuredText({ reason, from_days }: Extract<PayWhyExplained, { insured: false }>): string {
   if (reason === 'contract') return 'Tháng này không đóng bảo hiểm vì chưa có hợp đồng chính thức.'
-  if (reason === 'days') return `Tháng này không đóng bảo hiểm vì có từ ${from_days} ngày làm việc trở lên không hưởng lương.`
+  if (reason === 'days') return `Tháng này không đóng bảo hiểm vì có từ ${from_days} ngày làm việc trở lên không tính công.`
   return 'Tháng này không đóng bảo hiểm.'
 }
 
 function withheldText({ base, overtime, rate, threshold, reason }: Extract<PayWhyExplained, { step: 'withholding' }>): string {
   if (reason === 'commitment') return 'Đã có cam kết nên không khấu trừ.'
-  const text = reason === 'below' ? `Khoản trả dưới ${money(threshold)} nên không khấu trừ.` : `Khấu trừ ${percent(rate)} vì chưa có hợp đồng từ 3 tháng.`
-  return overtime ? `${text} Tính trên ${money(base)}, không gồm tăng ca miễn thuế.` : text
+  const paid = `${money(base)}${overtime ? ' (không gồm tăng ca miễn thuế)' : ''}`
+  if (reason === 'below') return `Khoản trả ${paid} dưới ${money(threshold)} nên không khấu trừ.`
+  return `Khấu trừ ${percent(rate)} trên ${paid} vì chưa có hợp đồng lao động từ 3 tháng.`
 }
 
 // ---------------------------------------------------------------- the month before
@@ -169,7 +164,8 @@ export interface NetChange {
 const MOST = 3
 
 /** How the net pay of `month` differs from the month before, from the slips' own amounts; null when `slips` has none of the
- *  month before. A deduction counts for what it takes from the net pay, so one that grew is a minus. */
+ *  month before. A deduction counts for what it takes from the net pay, so one that grew is a minus. The two parts of a
+ *  salary changed within a month are one line: apart, a raise would read as a cut of the wage. */
 export function netChange(slips: IncomePayslip[], month: string): NetChange | null {
   const before = addDays(`${month}-01`, -1).slice(0, 7)
   if (!slips.some((slip) => slip.month === before)) return null
@@ -182,7 +178,7 @@ export function netChange(slips: IncomePayslip[], month: string): NetChange | nu
       moved.set(key, { label, taken, amount: (moved.get(key)?.amount ?? 0) + amount })
     }
     net += sign * Math.round(slip.net)
-    for (const { label, amount } of slip.earnings) add(label, sign * Math.round(amount), false)
+    for (const { label, amount } of slip.earnings) add(label.replace(OLD_PAY, ''), sign * Math.round(amount), false)
     for (const { label, amount } of slip.deductions) add(label, -sign * Math.round(amount), true)
   }
   const most = [...moved.values()]
@@ -218,7 +214,7 @@ interface Amount {
 
 function Lines({ lines, signed = false }: { lines: Amount[]; signed?: boolean }) {
   return (
-    <ul className="m-0 flex list-none flex-col gap-0.5 p-0 pl-3 text-[13px] text-fg-2">
+    <ul role="list" className="m-0 flex list-none flex-col gap-0.5 p-0 pl-3 text-[13px] text-fg-2">
       {lines.map(({ label, amount }) => (
         <li key={label}>
           <Line label={label} value={`${signed && amount > 0 ? '+' : ''}${formatVnd(amount)}`} />

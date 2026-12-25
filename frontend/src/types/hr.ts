@@ -497,19 +497,19 @@ export interface ConfirmState {
 
 /** A step of a payslip whose numbers give the amount stored on the slip (`vet_hrm/payslip_why.py`). */
 export type PayWhyExplained = { amount: number; explained: true } & (
-  /** The days paid; `old`: those on the salary row before a change within the month. */
-  | { step: 'days'; standard: number; month: number; old: number }
+  /** The days paid, left out when they are not known; `old`: those on the salary row before a change within the month;
+   *  `full`: the standard days whatever the attendance says. */
+  | { step: 'days'; standard: number; month: number; old: number; full: boolean }
   | { step: 'old_wage' | 'wage' | 'old_lunch' | 'lunch'; monthly: number; standard: number; days: number }
   /** An earning or a deduction shown as it stands. */
   | { step: 'line'; label: string }
   | { step: 'gross' }
-  /** `funds[].wage`: the insured `wage` up to the cap of the fund. */
-  | { step: 'insurance'; insured: true; wage: number; funds: { fund: string; wage: number; rate: number; amount: number }[] }
+  /** `funds[].wage`: the insured `wage` up to the cap of the fund; `wage` null: above every cap. */
+  | { step: 'insurance'; insured: true; wage: number | null; funds: { fund: string; wage: number; rate: number }[] }
   /** `reason` null: the slip does not prove one. */
   | { step: 'insurance'; insured: false; reason: 'contract' | 'days' | null; from_days: number }
   | {
       step: 'taxable'
-      gross: number
       less: ({ code: 'overtime' | 'lunch' | 'insurance' | 'self'; amount: number } | { code: 'dependants'; amount: number; count: number })[]
     }
   /** Left out when nothing is taxable and no tax was taken. */
@@ -519,7 +519,7 @@ export type PayWhyExplained = { amount: number; explained: true } & (
 )
 
 /** One step of "Vì sao ra số này"; without `explained` it carries the stored amount alone. */
-export type PayWhyStep = PayWhyExplained | { step: Exclude<PayWhyExplained['step'], 'line'>; amount: number; explained: false }
+export type PayWhyStep = PayWhyExplained | { step: Exclude<PayWhyExplained['step'], 'days' | 'line'>; amount: number; explained: false }
 
 /** A published payslip of 2027 on, with its groups of lines and `ConfirmState`. */
 export interface IncomePayslip extends ErpPayslip, ConfirmState {

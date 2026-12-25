@@ -182,17 +182,36 @@ def _payslips(employee: str) -> dict:
 		row["confirmed_on"] = str(slip.custom_vn_confirmed_on) if confirmed else None
 		row["can_confirm"] = C.payslip_problem(month, statuses[month], slip.docstatus == 1, confirmed) is None
 		row["can_complain"] = C.complaint_problem(month, confirmed) is None
-		row["why"] = why[slip.name]
-		if row["why"]:  # the pay follows these workdays, not the payment days hrms counts
-			row["payment_days"] = row["why"][0]["amount"]
+		row["why"] = why.get(slip.name)
 	return {"employee": True, "slips": rows}
 
 
 def _why(employee: str, slips: list) -> dict:
-	"""slip -> its steps (`payslip_why.facts`), None where they cannot be built. The lines, the salary rows and the person's
-	record are read once for all `slips`, which the caller has filtered on this Employee."""
-	if not slips:
-		return {}
+	"""slip -> its steps (`payslip_why.facts`), None or no key where they cannot be built. The payslips are shown whatever
+	happens to their explanation: the failures of one read go to the Error Log as one row, without their messages."""
+	problems = []
+
+	def safely(name: str | None, work, *known):
+		try:
+			return work(*known)
+		except Exception as error:
+			problems.append(str(safe_error(error, SLIP, name)))
+
+	why = {}
+	if records := slips and safely(None, _behind, employee, slips):
+		lines, rows, joined = records
+		for slip in slips:
+			why[slip.name] = safely(
+				slip.name, payslip_why.facts, slip, lines.get(slip.name, []), rows, joined
+			)
+	if problems:  # deferred: a read ends with a rollback
+		frappe.log_error("Payslip not explained", "\n".join(problems), defer_insert=True)
+	return why
+
+
+def _behind(employee: str, slips: list) -> tuple:
+	"""(slip -> its lines, the salary rows, the joining date): what the explanation of `slips` needs, read once for all of
+	them. The caller has filtered them on this Employee."""
 	lines = {}
 	for line in frappe.get_all(
 		self_2026.SALARY_DETAIL,
@@ -209,22 +228,7 @@ def _why(employee: str, slips: list) -> dict:
 		order_by="from_date desc",
 		limit_page_length=0,
 	)
-	joined, commitment = frappe.db.get_value(
-		"Employee", employee, ["date_of_joining", "custom_vn_pit_commitment"]
-	)
-	return {
-		slip.name: _steps(slip, lines.get(slip.name, []), rows, joined, bool(commitment)) for slip in slips
-	}
-
-
-def _steps(slip, *known) -> list[dict] | None:
-	"""The payslip is shown whatever happens to its explanation: a failure goes to the Error Log, without its message."""
-	try:
-		return payslip_why.facts(slip, *known)
-	except Exception as error:
-		problem = str(safe_error(error, SLIP, slip.name))
-	frappe.log_error("Payslip not explained", problem, defer_insert=True)  # a read ends with a rollback
-	return None
+	return lines, rows, frappe.db.get_value("Employee", employee, "date_of_joining")
 
 
 @frappe.whitelist(methods=["POST"])

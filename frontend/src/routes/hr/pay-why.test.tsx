@@ -11,7 +11,7 @@ vi.mock('../../lib/hr-api', async (original) => ({ ...(await original<typeof imp
 vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: () => ({ run: vi.fn(), busy: false }) }))
 afterEach(cleanup)
 
-const HR = 'Khoản này có điều chỉnh riêng, hỏi HR nếu bạn cần chi tiết.'
+const HR = 'ERP chưa giải thích được khoản này. Hỏi HR nếu bạn cần chi tiết.'
 
 const slip = (over: Partial<IncomePayslip>): IncomePayslip => ({
   month: '2027-01',
@@ -56,7 +56,7 @@ function told(...why: PayWhyStep[]): string[] {
 }
 
 // The facts as `payslip_why.facts` gives them for made-up slips: a month of 22 workdays with 21.5 of them paid.
-const DAYS: PayWhyStep = { step: 'days', amount: 21.5, explained: true, standard: 22, month: 22, old: 0 }
+const DAYS: Extract<PayWhyExplained, { step: 'days' }> = { step: 'days', amount: 21.5, explained: true, standard: 22, month: 22, old: 0, full: false }
 const WAGE: PayWhyStep = { step: 'wage', amount: 21_500_000, explained: true, monthly: 22_000_000, standard: 22, days: 21.5 }
 const LUNCH: PayWhyStep = { step: 'lunch', amount: 1_075_000, explained: true, monthly: 1_100_000, standard: 22, days: 21.5 }
 const INSURED: Extract<PayWhyExplained, { insured: true }> = {
@@ -66,9 +66,9 @@ const INSURED: Extract<PayWhyExplained, { insured: true }> = {
   insured: true,
   wage: 10_000_000,
   funds: [
-    { fund: 'BHXH', wage: 10_000_000, rate: 0.08, amount: 800_000 },
-    { fund: 'BHYT', wage: 10_000_000, rate: 0.015, amount: 150_000 },
-    { fund: 'BHTN', wage: 10_000_000, rate: 0.01, amount: 100_000 },
+    { fund: 'BHXH', wage: 10_000_000, rate: 0.08 },
+    { fund: 'BHYT', wage: 10_000_000, rate: 0.015 },
+    { fund: 'BHTN', wage: 10_000_000, rate: 0.01 },
   ],
 }
 const UNINSURED: Extract<PayWhyExplained, { insured: false }> = { step: 'insurance', amount: 0, explained: true, insured: false, reason: null, from_days: 14 }
@@ -86,7 +86,6 @@ const NOTHING_TAXABLE: PayWhyStep = {
   step: 'taxable',
   amount: 0,
   explained: true,
-  gross: 22_575_000,
   less: [
     { code: 'lunch', amount: 1_075_000 },
     { code: 'self', amount: 15_500_000 },
@@ -109,7 +108,6 @@ describe('how the figures of a payslip were reached', () => {
           step: 'taxable',
           amount: 14_300_000,
           explained: true,
-          gross: 38_625_000,
           less: [
             { code: 'overtime', amount: 500_000 },
             { code: 'lunch', amount: 1_075_000 },
@@ -133,12 +131,12 @@ describe('how the figures of a payslip were reached', () => {
     ).toEqual([
       'Công | 21,5 công | Tính 21,5 trên 22 công chuẩn.',
       'Lương theo công | 21.500.000 ₫ | 22.000.000 ₫ ÷ 22 công × 21,5 công.',
-      'Ăn trưa | 1.075.000 ₫ | 1.100.000 ₫ ÷ 22 công × 21,5 công.',
+      'Phụ cấp ăn trưa | 1.075.000 ₫ | 1.100.000 ₫ ÷ 22 công × 21,5 công.',
       'Tăng ca (miễn thuế) | 500.000 ₫',
       'Thưởng khác | 15.550.000 ₫',
       'Tổng thu nhập | 38.625.000 ₫',
       'Bảo hiểm | 1.050.000 ₫ | Tính trên mức đóng 10.000.000 ₫: BHXH 8%, BHYT 1,5%, BHTN 1%.',
-      'Thu nhập tính thuế | 14.300.000 ₫ | Tổng thu nhập trừ: | tăng ca miễn thuế | 500.000 ₫ | ăn trưa miễn thuế | 1.075.000 ₫ | bảo hiểm | 1.050.000 ₫ | giảm trừ bản thân | 15.500.000 ₫ | giảm trừ 1 người phụ thuộc | 6.200.000 ₫',
+      'Thu nhập tính thuế | 14.300.000 ₫ | Chỉ để tính thuế, không trừ vào lương. Bằng tổng thu nhập trừ: | tăng ca miễn thuế | 500.000 ₫ | ăn trưa miễn thuế | 1.075.000 ₫ | bảo hiểm | 1.050.000 ₫ | giảm trừ bản thân | 15.500.000 ₫ | giảm trừ 1 người phụ thuộc | 6.200.000 ₫',
       'Thuế TNCN | 930.000 ₫ | 10.000.000 ₫ đầu × 5% | 500.000 ₫ | phần tiếp theo 4.300.000 ₫ × 10% | 430.000 ₫',
       'Tạm ứng lương | 2.000.000 ₫',
       'Thực nhận | 34.645.000 ₫ | Tổng thu nhập trừ tổng khấu trừ 3.980.000 ₫.',
@@ -149,18 +147,18 @@ describe('how the figures of a payslip were reached', () => {
     expect(told({ step: 'tax', amount: 215_000, explained: true, brackets: [{ part: 4_300_000, rate: 0.05, amount: 215_000 }] })).toEqual([
       'Thuế TNCN | 215.000 ₫ | 4.300.000 ₫ × 5%.',
     ])
-    const taxable = 'Thu nhập tính thuế | 0 ₫ | Tổng thu nhập trừ: | ăn trưa miễn thuế | 1.075.000 ₫ | giảm trừ bản thân | 15.500.000 ₫ | giảm trừ 2 người phụ thuộc | 12.400.000 ₫'
+    const taxable = 'Thu nhập tính thuế | 0 ₫ | Chỉ để tính thuế, không trừ vào lương. Bằng tổng thu nhập trừ: | ăn trưa miễn thuế | 1.075.000 ₫ | giảm trừ bản thân | 15.500.000 ₫ | giảm trừ 2 người phụ thuộc | 12.400.000 ₫'
     expect(told(NOTHING_TAXABLE)).toEqual([`${taxable} | Không còn phần phải tính thuế, nên thuế bằng 0.`])
     // A tax taken all the same: the screen does not say it is 0.
     expect(told(NOTHING_TAXABLE, { step: 'tax', amount: 100_000, explained: false })).toEqual([taxable, `Thuế TNCN | 100.000 ₫ | ${HR}`])
   })
 
   it('tells the flat rate, or why nothing was withheld', () => {
-    expect(told(WITHHELD)).toEqual(['Thuế TNCN | 800.000 ₫ | Khấu trừ 10% vì chưa có hợp đồng từ 3 tháng.'])
+    expect(told(WITHHELD)).toEqual(['Thuế TNCN | 800.000 ₫ | Khấu trừ 10% trên 8.000.000 ₫ vì chưa có hợp đồng lao động từ 3 tháng.'])
     expect(told({ ...WITHHELD, overtime: 400_000 })).toEqual([
-      'Thuế TNCN | 800.000 ₫ | Khấu trừ 10% vì chưa có hợp đồng từ 3 tháng. Tính trên 8.000.000 ₫, không gồm tăng ca miễn thuế.',
+      'Thuế TNCN | 800.000 ₫ | Khấu trừ 10% trên 8.000.000 ₫ (không gồm tăng ca miễn thuế) vì chưa có hợp đồng lao động từ 3 tháng.',
     ])
-    expect(told({ ...WITHHELD, amount: 0, base: 4_000_000, reason: 'below' })).toEqual(['Thuế TNCN | 0 ₫ | Khoản trả dưới 5.000.000 ₫ nên không khấu trừ.'])
+    expect(told({ ...WITHHELD, amount: 0, base: 4_000_000, reason: 'below' })).toEqual(['Thuế TNCN | 0 ₫ | Khoản trả 4.000.000 ₫ dưới 5.000.000 ₫ nên không khấu trừ.'])
     expect(told({ ...WITHHELD, amount: 0, overtime: 400_000, reason: 'commitment' }, { step: 'net', amount: 8_000_000, explained: true, deducted: 0 })).toEqual([
       'Thuế TNCN | 0 ₫ | Đã có cam kết nên không khấu trừ.',
       'Thực nhận | 8.000.000 ₫',
@@ -171,17 +169,21 @@ describe('how the figures of a payslip were reached', () => {
     expect(told(DAYS, { step: 'wage', amount: 21_000_000, explained: false }, LUNCH)).toEqual([
       'Công | 21,5 công | Tính 21,5 trên 22 công chuẩn.',
       `Lương theo công | 21.000.000 ₫ | ${HR}`,
-      'Ăn trưa | 1.075.000 ₫ | 1.100.000 ₫ ÷ 22 công × 21,5 công.',
+      'Phụ cấp ăn trưa | 1.075.000 ₫ | 1.100.000 ₫ ÷ 22 công × 21,5 công.',
     ])
   })
 
   it('says a month carries no insurance, and why only when the slip proves it', () => {
     expect(told(UNINSURED)).toEqual(['Bảo hiểm | 0 ₫ | Tháng này không đóng bảo hiểm.'])
     expect(told({ ...UNINSURED, reason: 'contract' })).toEqual(['Bảo hiểm | 0 ₫ | Tháng này không đóng bảo hiểm vì chưa có hợp đồng chính thức.'])
-    expect(told({ ...UNINSURED, reason: 'days' })).toEqual(['Bảo hiểm | 0 ₫ | Tháng này không đóng bảo hiểm vì có từ 14 ngày làm việc trở lên không hưởng lương.'])
+    expect(told({ ...UNINSURED, reason: 'days' })).toEqual(['Bảo hiểm | 0 ₫ | Tháng này không đóng bảo hiểm vì có từ 14 ngày làm việc trở lên không tính công.'])
   })
 
-  it('names the ceiling of a fund the insured wage is above', () => {
+  it('names the ceiling of a fund the insured wage is above, and not a wage above every ceiling', () => {
+    const capped = INSURED.funds.map((fund) => ({ ...fund, wage: fund.fund === 'BHTN' ? 106_200_000 : 50_600_000 }))
+    expect(told({ ...INSURED, amount: 5_869_000, wage: null, funds: capped })).toEqual([
+      'Bảo hiểm | 5.869.000 ₫ | BHXH 8%, BHYT 1,5% tính trên mức trần 50.600.000 ₫. BHTN 1% tính trên mức trần 106.200.000 ₫.',
+    ])
     const funds = INSURED.funds.map((fund) => ({ ...fund, wage: fund.fund === 'BHTN' ? 60_000_000 : 50_600_000 }))
     expect(told({ ...INSURED, amount: 5_407_000, wage: 60_000_000, funds })).toEqual([
       'Bảo hiểm | 5.407.000 ₫ | Mức đóng 60.000.000 ₫. BHXH 8%, BHYT 1,5% tính trên mức trần 50.600.000 ₫. BHTN 1% tính trên mức đóng.',
@@ -201,13 +203,27 @@ describe('how the figures of a payslip were reached', () => {
       'Công | 21,5 công | Tính 21,5 trên 22 công chuẩn. 8 công theo mức lương cũ, 13,5 công theo mức lương mới.',
       'Lương theo công (mức lương cũ) | 7.200.000 ₫ | 19.800.000 ₫ ÷ 22 công × 8 công.',
       'Lương theo công | 13.500.000 ₫ | 22.000.000 ₫ ÷ 22 công × 13,5 công.',
-      'Ăn trưa (mức lương cũ) | 400.000 ₫ | 1.100.000 ₫ ÷ 22 công × 8 công.',
-      'Ăn trưa | 675.000 ₫ | 1.100.000 ₫ ÷ 22 công × 13,5 công.',
+      'Phụ cấp ăn trưa (mức lương cũ) | 400.000 ₫ | 1.100.000 ₫ ÷ 22 công × 8 công.',
+      'Phụ cấp ăn trưa | 675.000 ₫ | 1.100.000 ₫ ÷ 22 công × 13,5 công.',
     ])
   })
 
   it('names both standards of a position with fewer workdays than the month', () => {
     expect(told({ ...DAYS, amount: 18, standard: 19.5 })).toEqual(['Công | 18 công | Tính 18 trên 19,5 công chuẩn theo vị trí. Công chuẩn của tháng là 22.'])
+  })
+
+  it('says when the pay does not follow the attendance', () => {
+    expect(told({ ...DAYS, amount: 22, full: true })).toEqual(['Công | 22 công | Tính 22 trên 22 công chuẩn. Hưởng đủ công chuẩn, không theo chấm công.'])
+  })
+
+  it('shows on the slip the workdays the pay follows, and none when they are not known', () => {
+    open(slip({ payment_days: 31, why: [DAYS] }))
+    expect(screen.getByText('Công tính lương').nextElementSibling?.textContent).toBe('21,5 công')
+    for (const why of [[{ ...LUNCH, step: 'old_lunch' as const }], null]) {
+      cleanup()
+      open(slip({ payment_days: 31, why }))
+      expect(screen.queryByText('Công tính lương')).toBeNull()
+    }
   })
 
   it('says so when ERP has no explanation of the slip', () => {
@@ -274,6 +290,17 @@ describe('the net pay against the month before', () => {
     expect(raise).toMatchObject({ before: '2027-12', net: 5_200_000 })
     expect(raise?.lines[0]).toEqual({ label: 'Tạm ứng lương (trừ ít hơn)', amount: 3_000_000 })
     expect(total(raise)).toBe(5_200_000)
+  })
+
+  it('reads a raise within a month as one, in that month and in the next', () => {
+    const pay = (month: string, net: number, ...earnings: [string, number][]) =>
+      slip({ month, from: `${month}-01`, net, earnings: earnings.map(([label, amount]) => ({ label, amount })) })
+    const slips = [
+      pay('2027-03', 12_730_000, ['Lương theo công', 12_000_000], ['Phụ cấp ăn trưa', 730_000]),
+      pay('2027-02', 11_730_000, ['Lương theo công', 6_000_000], ['Phụ cấp ăn trưa', 365_000], ['Lương theo công (mức lương cũ)', 5_000_000], ['Phụ cấp ăn trưa (mức lương cũ)', 365_000]),
+      pay('2027-01', 10_730_000, ['Lương theo công', 10_000_000], ['Phụ cấp ăn trưa', 730_000]),
+    ]
+    for (const month of ['2027-02', '2027-03']) expect(netChange(slips, month)?.lines).toEqual([{ label: 'Lương theo công', amount: 1_000_000 }])
   })
 
   it('says nothing changed, and compares nothing when the month before is missing', () => {

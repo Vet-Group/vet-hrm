@@ -34,7 +34,15 @@ LINE_FIELDS = (
 	"do_not_include_in_total",
 	"statistical_component",
 )
-ROW_FIELDS = ("company", "salary_structure", "from_date", "base", "custom_vn_si_base", "custom_vn_lunch")
+ROW_FIELDS = (
+	"company",
+	"salary_structure",
+	"from_date",
+	"base",
+	"custom_vn_si_base",
+	"custom_vn_lunch",
+	"custom_vn_full_cong",
+)
 
 WAGE, LUNCH, TAXABLE, TAX, WITHHELD = "LTC", "PCAN", "TNTT", "TNCN", "TNCN10"
 
@@ -48,11 +56,10 @@ def _step(step: str, amount: float, explained: bool, **numbers) -> dict:
 	return {"step": step, "amount": amount, "explained": explained, **(numbers if explained else {})}
 
 
-def facts(slip, lines: list, rows: list, joined: date, commitment: bool) -> list[dict] | None:
-	"""The steps of `slip` in the order to read them, the days first. None when they cannot be built: a slip the payroll run
-	did not make (no workdays on it), no salary row, or no reviewed policy for its period. `lines`: its Salary Detail rows;
-	`rows`: the employee's submitted salary rows, newest first; `commitment`: whether the person filed the commitment that
-	stops the 10 % withholding."""
+def facts(slip, lines: list, rows: list, joined: date) -> list[dict] | None:
+	"""The steps of `slip` in the order to read them, the days first where they are known. None when they cannot be built: a
+	slip the payroll run did not make (no workdays on it), no salary row, or no reviewed policy for its period. `lines`: its
+	Salary Detail rows; `rows`: the employee's submitted salary rows, newest first."""
 	regime = regime_of(slip.salary_structure or "")
 	row, old = salary_rows(slip, rows, joined)
 	if not (regime and row and slip.custom_vn_month_days and slip.custom_vn_standard_days):
@@ -83,15 +90,17 @@ def facts(slip, lines: list, rows: list, joined: date, commitment: bool) -> list
 			if line.parentfield == table and line.abbr not in own and line.amount
 		]
 
-	work = _work(slip, row, old, amounts)
-	insurance = _insurance(slip, row, regime, amounts, work[0])
+	days, pay = _work(slip, row, old, amounts)
+	first_row = not any(r.company == slip.company and r.from_date < row.from_date for r in rows)
+	insurance = _insurance(slip, row, regime, amounts, days, first_row)
 	taxes = (
 		_progressive(slip, amounts, gross, insurance["amount"])
 		if regime == "progressive"
-		else _flat(amounts, gross, commitment)
+		else _flat(amounts, gross)
 	)
 	return [
-		*work,
+		*([days] if days else []),
+		*pay,
 		*as_they_stand("earnings"),
 		_step("gross", gross, gross == total["earnings"]),
 		insurance,
@@ -138,25 +147,29 @@ def _old_days(old, amounts: dict, standard: float, month: float) -> float | None
 	return days if given == (wage, lunch) else None
 
 
-def _work(slip, row, old, amounts: dict) -> list[dict]:
-	"""The days paid, then the salary and the lunch of each salary row: salary over the standard days of the position, lunch
-	over those of the month."""
+def _work(slip, row, old, amounts: dict) -> tuple[dict | None, list[dict]]:
+	"""(the days paid, the salary and the lunch of each salary row): salary over the standard days of the position, lunch over
+	those of the month. No days when those on the older row are not known: the newer row's alone are not the month's."""
 	month, standard, paid = (
 		round(float(days or 0), PLACES)
 		for days in (slip.custom_vn_month_days, slip.custom_vn_standard_days, slip.custom_vn_paid_days)
 	)
 	old_days = _old_days(old, amounts, standard, month)
 	known = old_days is not None
-	steps = [
-		_step(
+	total = None
+	if known:
+		# `full`: the salary row pays the standard days whatever the attendance says.
+		full = bool(row.custom_vn_full_cong) and paid == standard
+		total = _step(
 			"days",
-			round(paid + (old_days or 0), PLACES),
-			known,
+			round(paid + old_days, PLACES),
+			True,
 			standard=standard,
 			month=month,
 			old=old_days,
+			full=full,
 		)
-	]
+	steps = []
 	for step, abbr, monthly, of, days in (
 		("old_wage", OLD_SALARY, old.base if old and known else 0, standard, old_days or 0),
 		("wage", WAGE, row.base, standard, paid),
@@ -167,13 +180,13 @@ def _work(slip, row, old, amounts: dict) -> list[dict]:
 		given = _by_days(monthly, of, days)
 		if amount or given:
 			steps.append(_step(step, amount, given == amount, monthly=monthly, standard=of, days=days))
-	return steps
+	return total, steps
 
 
 # ---------------------------------------------------------------- insurance
 
 
-def _insurance(slip, row, regime: str, amounts: dict, days: dict) -> dict:
+def _insurance(slip, row, regime: str, amounts: dict, days: dict | None, first_row: bool) -> dict:
 	"""The employee's insurance: the wage each fund is taken on (after its cap), or that the month carries none."""
 	stored = {fund: amounts.get(fund, 0) for fund in vn_payroll.EMPLOYEE_INSURANCE}
 	amount = sum(stored.values())
@@ -183,37 +196,34 @@ def _insurance(slip, row, regime: str, amounts: dict, days: dict) -> dict:
 			amount,
 			not amount,
 			insured=False,
-			reason=_uninsured_reason(slip, regime, days),
+			reason=_uninsured_reason(slip, regime, days, first_row),
 			from_days=vn_payroll.UNINSURED_FROM_DAYS,
 		)
 	day, region, wage = slip.end_date, slip.custom_vn_payroll_region, _dong(row.custom_vn_si_base)
 	caps, rates = vn_payroll.caps(day, region), vn_payroll.rates(day, region)
 	funds = [
-		{
-			"fund": fund,
-			"wage": min(wage, caps[vn_payroll.CAP_OF[fund]]),
-			"rate": rates[fund],
-			"amount": vn_payroll.contribution(wage, fund, day, region),
-		}
+		{"fund": fund, "wage": min(wage, caps[vn_payroll.CAP_OF[fund]]), "rate": rates[fund]}
 		for fund in stored
 	]
-	given = {fund["fund"]: fund["amount"] for fund in funds}
-	return _step("insurance", amount, given == stored, insured=True, wage=wage, funds=funds)
+	given = {fund: vn_payroll.contribution(wage, fund, day, region) for fund in stored}
+	# A wage above every cap has no part in the amounts, and the salary row may have been entered again since.
+	used = any(fund["wage"] == wage for fund in funds)
+	return _step("insurance", amount, given == stored, insured=True, wage=wage if used else None, funds=funds)
 
 
-def _uninsured_reason(slip, regime: str, days: dict) -> str | None:
+def _uninsured_reason(slip, regime: str, days: dict | None, first_row: bool) -> str | None:
 	"""Why the month carries no insurance, when the slip proves it: the salary row is not one of a contract, or the days
-	alone rule it out. None otherwise (HR set the month so)."""
+	alone rule it out. None otherwise (HR set the month so). `first_row`: the person has no salary row before this one."""
 	if regime != "progressive":
 		return "contract"
-	if not days["explained"]:
+	if not days:
 		return None
 	insured = vn_payroll.insured(
 		True,
 		days["amount"],
 		days["standard"],
 		new_ls_days=float(slip.custom_vn_new_ls_days or 0),
-		joiner=not days["old"],
+		joiner=first_row,
 	)
 	return None if insured else "days"
 
@@ -236,7 +246,7 @@ def _progressive(slip, amounts: dict, gross: int, insurance: int) -> list[dict]:
 	taxable, tax = amounts.get(TAXABLE, 0), amounts.get(TAX, 0)
 	given = max(0, gross - sum(item["amount"] for item in less))
 	less = [item for item in less if item["amount"]]
-	steps = [_step("taxable", taxable, given == taxable, gross=gross, less=less)]
+	steps = [_step("taxable", taxable, given == taxable, less=less)]
 	brackets, low, due = [], 0, 0
 	for high, rate in rules["brackets"]:
 		if taxable <= low:
@@ -251,15 +261,15 @@ def _progressive(slip, amounts: dict, gross: int, insurance: int) -> list[dict]:
 	return steps
 
 
-def _flat(amounts: dict, gross: int, commitment: bool) -> list[dict]:
-	"""The 10 % withheld, or why it is not. `commitment` is what the person's record says today, so it explains a slip only
-	where nothing was withheld."""
+def _flat(amounts: dict, gross: int) -> list[dict]:
+	"""The 10 % withheld, or why it is not. From `WITHHOLDING_FROM` on, nothing withheld proves the commitment that stops it:
+	`patches.payroll_structure.check_slip` saves no other slip without it. The person's record of today is not asked."""
 	overtime, tax = _exempt_overtime(amounts), amounts.get(WITHHELD, 0)
 	base = gross - overtime
 	reason = None
 	if base < vn_pit.WITHHOLDING_FROM:
 		reason = "below"
-	elif commitment and not tax:
+	elif not tax:
 		reason = "commitment"
 	return [
 		_step(
