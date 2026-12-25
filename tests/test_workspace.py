@@ -202,6 +202,7 @@ def _requests(workspace, roles):
 	workspace.frappe.rows = [
 		{
 			"name": "VHR-1",
+			"start_at": NOW - timedelta(days=1),
 			"request_type": "Nghỉ Ốm đau (Bản thân)",
 			"is_health": 1,
 			"status": "Draft",
@@ -209,6 +210,7 @@ def _requests(workspace, roles):
 		},
 		{
 			"name": "VHR-2",
+			"start_at": NOW - timedelta(days=2),
 			"request_type": "Nghỉ phép năm",
 			"is_health": 0,
 			"status": "Draft",
@@ -235,7 +237,14 @@ def test_the_hours_of_a_health_request_are_for_hr_only(workspace):
 	):
 		workspace.frappe.roles = roles
 		workspace.frappe.rows = [
-			{"status": "Draft", "creation": NOW, "is_health": 1, "start_at": start, "end_at": end}
+			{
+				"name": "VHR-1",
+				"status": "Draft",
+				"creation": NOW,
+				"is_health": 1,
+				"start_at": start,
+				"end_at": end,
+			}
 		]
 		[row] = workspace.request_list()
 		assert (row["start_at"], row["end_at"]) == shown
@@ -243,10 +252,21 @@ def test_the_hours_of_a_health_request_are_for_hr_only(workspace):
 
 def test_a_request_list_row_says_how_long_a_pending_request_waited(workspace):
 	workspace.frappe.rows = [
-		{"status": "Pending", "creation": NOW - timedelta(days=3), "is_health": 0},
-		{"status": "Pending", "creation": NOW - timedelta(days=3, minutes=1), "is_health": 0},
-		{"status": "Pending", "creation": NOW - timedelta(hours=5), "is_health": 0},
-		{"status": "Approved", "creation": NOW - timedelta(days=30), "is_health": 0},
+		{
+			"name": f"VHR-{place}",
+			"status": status,
+			"creation": NOW - waited,
+			"is_health": 0,
+			"start_at": NOW - timedelta(days=place),
+		}
+		for place, (status, waited) in enumerate(
+			(
+				("Pending", timedelta(days=3)),
+				("Pending", timedelta(days=3, minutes=1)),
+				("Pending", timedelta(hours=5)),
+				("Approved", timedelta(days=30)),
+			)
+		)
 	]
 	rows = workspace.request_list()
 	assert [(row["waiting_days"], row["overdue"]) for row in rows] == [
@@ -260,7 +280,13 @@ def test_a_request_list_row_says_how_long_a_pending_request_waited(workspace):
 
 def test_what_marks_a_row_for_the_list_never_leaves_it(workspace):
 	workspace.frappe.rows = [
-		{"name": "VHR-1", "status": "Approved", "creation": NOW, **dict.fromkeys(workspace.BULK_FIELDS, "x")}
+		{
+			"name": "VHR-1",
+			"status": "Approved",
+			"creation": NOW,
+			"start_at": NOW,
+			**dict.fromkeys(workspace.BULK_FIELDS, "x"),
+		}
 	]
 	[row] = workspace.request_list()
 	assert row["can_bulk"] is False
@@ -274,6 +300,7 @@ def test_a_designer_overtime_row_lists_items_and_quantities_only(workspace):
 			"request_type": "Tăng ca thiết kế",
 			"status": "Draft",
 			"creation": NOW,
+			"start_at": NOW,
 			"is_health": 0,
 		}
 	]
@@ -407,7 +434,13 @@ def test_the_absences_are_approved_leave_types_that_touch_today_or_the_next_seve
 	assert ["status", "=", "Approved"] in kwargs["filters"]
 	assert ["end_at", ">=", datetime(2026, 12, 19)] in kwargs["filters"]
 	assert ["start_at", "<", datetime(2026, 12, 27)] in kwargs["filters"]
-	assert kwargs["limit_page_length"] == workspace.ABSENCE_LIMIT
+	assert kwargs["limit_page_length"] == 0
+	workspace.frappe.rows = [
+		{"name": f"VHR-{n:03}", "request_type": "Any", "is_health": 0, "start_at": NOW}
+		for n in range(150, 0, -1)
+	]
+	shown = [row["name"] for row in workspace.absences()["today"]]
+	assert shown == [f"VHR-{n:03}" for n in range(1, workspace.ABSENCE_LIMIT + 1)]
 	assert kwargs["fields"] == [*workspace.ABSENCE_FIELDS, "is_health"]
 	types_in = next(f for f in kwargs["filters"] if f[0] == "request_type")[2]
 	assert types_in == list(workspace.ABSENCE_TYPES)
@@ -745,9 +778,50 @@ def test_pending_requests_come_oldest_first_and_a_page_more_is_read_on_asking(wo
 	assert (kwargs["order_by"], kwargs["limit_page_length"]) == ("creation asc, name asc", 50)
 	workspace.request_list(status="Approved", pages=3)
 	kwargs = workspace.frappe.calls[-1][1]
-	assert (kwargs["order_by"], kwargs["limit_page_length"]) == ("creation desc, name desc", 150)
+	assert (kwargs["order_by"], kwargs["limit_page_length"]) == ("start_at desc, name desc", 150)
 	workspace.request_list(pages=10**9)
 	assert workspace.frappe.calls[-1][1]["limit_page_length"] == 50 * workspace.MAX_PAGES
+
+
+def test_the_order_of_a_list_tells_nothing_of_the_hours_of_a_private_request(workspace):
+	workspace.frappe.roles = ["HR Viewer"]
+
+	def row(name, hour, health, day=19):
+		return {
+			"name": name,
+			"status": "Approved",
+			"creation": NOW,
+			"request_type": "Any",
+			"is_health": health,
+			"start_at": datetime(2026, 12, day, hour),
+			"end_at": datetime(2026, 12, day, hour + 1),
+		}
+
+	for hour in (7, 16):  # the private request is the first, then the last one of the day
+		day = [row("A", 8, 0), row("B", hour, 1), row("C", 13, 0)]
+		stored = sorted(
+			[*day, row("D", 8, 0, day=18)], key=lambda r: (r["start_at"], r["name"]), reverse=True
+		)
+
+		def answer(kwargs, stored=stored):
+			since = [value for field, sign, value in kwargs["filters"] if (field, sign) == ("start_at", ">=")]
+			rows = [dict(r) for r in stored if not since or r["start_at"] >= since[0]]
+			return rows[: kwargs["limit_page_length"] or None]
+
+		workspace.frappe.rows = answer
+		assert [r["name"] for r in workspace.request_list(limit=200)] == ["C", "B", "A", "D"], hour
+		# A page that ends within the day holds the same requests whatever the hour is.
+		assert [r["name"] for r in workspace.request_list(status="Approved", limit=2)] == ["C", "B"], hour
+		# The day is read again with the same filters: no request of another status comes with it.
+		again = workspace.frappe.calls[-1][1]
+		assert again["limit_page_length"] == 0
+		assert again["filters"] == [
+			["status", "=", "Approved"],
+			["start_at", ">=", datetime(2026, 12, 19)],
+		]
+		workspace.frappe.rows = [dict(r) for r in reversed(stored)]
+		listed = workspace.absences()
+		assert [r["name"] for r in [*listed["today"], *listed["upcoming"]]] == ["D", "A", "B", "C"], hour
 
 
 def test_the_employee_list_says_how_many_match_with_the_same_filters(workspace):

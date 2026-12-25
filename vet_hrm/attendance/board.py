@@ -177,7 +177,7 @@ def _pending(month: str) -> list[dict]:
 			"start_at": str(row["start_at"]),
 			"end_at": str(row["end_at"]),
 		}
-		for row in workspace._hide_health_types(rows)
+		for row in workspace._hide_health_types(sorted(rows, key=workspace.by_day))
 	]
 
 

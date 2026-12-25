@@ -93,6 +93,22 @@ class TestAttendanceBoard(RequestsCase):
 		self.assertEqual([row["request"] for row in queue if row["kind"] == "pending"], [pending.name])
 		self.assertEqual(len(queue), 4)
 
+	def test_the_pending_requests_of_a_day_are_queued_by_name_whatever_their_hours(self):
+		first, second = (
+			self.request(
+				REQUESTER, start_at=f"2027-01-{number} 07:30:00", end_at=f"2027-01-{number} 11:30:00"
+			)
+			for number in (11, 12)
+		)
+		for doc, hours in ((first, ("13:30:00", "17:30:00")), (second, ("07:30:00", "11:30:00"))):
+			start, end = (f"2027-01-11 {hour}" for hour in hours)
+			frappe.db.set_value(
+				doc.doctype, doc.name, {"status": rules.PENDING, "start_at": start, "end_at": end}
+			)
+		queue = self.as_user(HR_USER, board.board, MONTH)["queue"]
+		mine = [r["request"] for r in queue if r["kind"] == "pending" and r["employee"] == self.late]
+		self.assertEqual(mine, [first.name, second.name])
+
 	def test_each_person_has_their_department_for_who_may_read_employees(self):
 		def departments(user: str) -> dict:
 			people = self.as_user(user, board.board, MONTH)["people"]
