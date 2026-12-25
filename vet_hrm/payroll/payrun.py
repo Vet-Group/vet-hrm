@@ -167,7 +167,8 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 @frappe.whitelist(methods=["GET"])
 def month_steps(month: str) -> dict:
 	"""The stepper of one month: the eight steps, the blockers of the open one, the warnings of the last step, the four
-	milestone dates, the number of slips and the run steps HR Manager may start now."""
+	milestone dates, the number of slips, the run steps HR Manager may start now and whether the reader may have the payment
+	file (`run.bank_file_check`, `run.download_bank_file`)."""
 	frappe.only_for(PAY_ROLES)
 	doc = _month(month)
 	try:
@@ -178,7 +179,8 @@ def month_steps(month: str) -> dict:
 		# `_blockers` reads the staff with their pay: no traceback of it, logged with its locals, may carry an amount.
 		raise safe_error(error, DOCTYPE, month) from None
 	slips = frappe.db.count(SLIP, slip_filters(doc))
-	can_run = run.HR_MANAGER in frappe.get_roles()
+	roles = frappe.get_roles()
+	can_run = run.HR_MANAGER in roles
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
 		"month": doc.month,
@@ -195,6 +197,8 @@ def month_steps(month: str) -> dict:
 		],
 		"can_run": can_run,
 		"actions": list(stepper.ACTIONS.get(doc.status, ())) if can_run else [],
+		"can_download_bank_file": doc.status in run.PAYMENT_STATUSES
+		and any(role in roles for role in run.PAYMENT_ROLES),
 	}
 
 

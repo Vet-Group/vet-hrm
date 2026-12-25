@@ -271,3 +271,88 @@ def test_the_workbook_names_the_unconfirmed_employees_on_a_second_sheet_and_only
 		bank_file.COLUMNS[0],
 		"E8",
 	]
+
+
+# ---------------------------------------------------------------- the check before the bank file
+
+
+def transfer(employee, amount=1000, account="0123456789", bank="Bank A"):
+	"""A row of the transfer sheet with round made-up values."""
+	return dict(zip(bank_file.COLUMNS, (employee, bank, account, "Holder", amount), strict=True))
+
+
+def test_two_records_of_one_employee_give_no_row_and_a_reason_of_their_own():
+	rng = random.Random(11)
+	records = [(employee, fake.bank(rng, employee)) for employee in ("E1", "E2", "E1")]
+	rows, problems = bank_file.transfers(slips(rng, "E1", "E2", "E3"), records)
+	assert [r[bank_file.COLUMNS[0]] for r in rows] == ["E2"]
+	assert problems == {"no_bank": ["E3"], "duplicate_bank": ["E1"]}
+
+
+def test_one_account_typed_in_two_ways_is_shared_and_the_people_of_an_account_stay_together():
+	rows = [
+		transfer("E1", account="0123 456.789"),
+		transfer("E2", account="55-55"),
+		transfer("E3", account="0123-456-789"),
+		transfer("E4", account="5555"),
+	]
+	assert bank_file.shared_accounts(rows) == ["E1", "E3", "E2", "E4"]
+
+
+def test_the_same_number_at_another_bank_and_two_slips_of_one_person_are_no_shared_account():
+	rows = [
+		transfer("E1"),
+		transfer("E1"),
+		transfer("E2", bank="Bank B"),
+		transfer("E3", account="123456789"),  # a leading zero is part of the number
+	]
+	assert bank_file.shared_accounts(rows) == []
+
+
+def test_a_changed_pay_is_listed_from_the_limit_on_and_the_slips_of_a_person_are_added():
+	rows = [
+		transfer("E1", 1099),
+		transfer("E2", 1100),
+		transfer("E3", 901),
+		transfer("E4", 900),
+		transfer("E5", 600),
+		transfer("E5", 450),
+	]
+	everyone = {"E1", "E2", "E3", "E4", "E5"}
+	got = bank_file.changes(rows, dict.fromkeys(everyone, 1000), everyone, everyone, everyone)
+	assert got == {"net_changed": ["E2", "E4"], "first_pay": [], "no_pay_now": []}
+
+
+def test_a_first_pay_a_return_and_a_missing_pay_are_told_apart():
+	rows = [transfer("back"), transfer("new"), transfer("same")]
+	before = {"same": 1000, "gone": 1000, "left": 1000, "held": 1000, "unpaid": 0}
+	got = bank_file.changes(
+		rows,
+		before,
+		with_slip={"back", "new", "same", "held"},
+		paid_earlier={"back", "same", "held"},
+		employed={"back", "new", "same", "gone", "held", "unpaid"},
+	)
+	assert got == {"net_changed": ["back"], "first_pay": ["new"], "no_pay_now": ["gone"]}
+
+
+def test_nothing_is_a_change_when_the_month_before_has_no_slips():
+	got = bank_file.changes([transfer("E1")], {}, {"E1"}, {"E1"}, {"E1"})
+	assert got == {"net_changed": [], "first_pay": [], "no_pay_now": []}
+
+
+def test_the_total_is_set_beside_the_file_of_the_month_before():
+	rows = [transfer("E1", 1000), transfer("E1", 200), transfer("E2", 800)]
+	before = [transfer("E1", 900), transfer("E3", 1400)]
+	assert bank_file.summary(rows, before) == {
+		"people": 2,
+		"total": 2000,
+		"previous_total": 2300,
+		"change": -300,
+	}
+	assert bank_file.summary(rows, None) == {
+		"people": 2,
+		"total": 2000,
+		"previous_total": None,
+		"change": None,
+	}

@@ -1,10 +1,13 @@
 """The bank transfer file of one payroll month: one row per paid employee with the bank, the account, the holder and the net
-pay, to upload to the bank's payroll product (design: payment hand-off). Pure rules, no Frappe: `run` reads the records.
+pay, to upload to the bank's payroll product (design: payment hand-off), and what to look at before it is downloaded. Pure
+rules, no Frappe: `run` reads the records.
 
 Nothing here stores a file: the .xlsx is built in memory and streamed to the payer.
 """
 
 import io
+
+from vet_hrm.payroll.sheet import net_by_person, net_moved
 
 COLUMNS = ("Mã nhân viên", "Ngân hàng", "Số tài khoản", "Tên chủ tài khoản", "Số tiền")
 SHEET = "Chuyển lương"
@@ -15,6 +18,10 @@ UNCONFIRMED_SHEET = "Chưa xác nhận"
 WITHHELD_SHEET = "Đang giữ lương"
 # The three parts of the bank record a transfer needs, in the sheet's order.
 BANK_PARTS = ("bank", "account", "holder")
+# The reasons of the check before the download, in the order a person reads them: who has no row until HR fixes it, then
+# what stops nothing but deserves a look.
+BLOCKERS = ("no_bank", "duplicate_bank", "no_net_pay")
+WARNINGS = ("shared_account", "net_changed", "first_pay", "no_pay_now", "unconfirmed", "withheld")
 
 
 def rows(slips: list[dict], banks: dict[str, dict]) -> tuple[list[dict], dict[str, list[str]]]:
@@ -43,6 +50,68 @@ def rows(slips: list[dict], banks: dict[str, dict]) -> tuple[list[dict], dict[st
 			}
 		)
 	return out, {reason: ids for reason, ids in problems.items() if ids}
+
+
+def transfers(slips: list[dict], records: list[tuple[str, dict]]) -> tuple[list[dict], dict[str, list[str]]]:
+	"""`rows` from the bank records as they are read, one (employee, `BANK_PARTS`) pair each. Two records of one employee
+	give no row and the problem `duplicate_bank`: HR picks the account."""
+	banks, duplicate = {}, set()
+	for employee, bank in records:
+		if employee in banks:
+			duplicate.add(employee)
+		banks[employee] = bank
+	out, problems = rows(slips, {e: b for e, b in banks.items() if e not in duplicate})
+	if duplicate:
+		problems["no_bank"] = [e for e in problems.get("no_bank", []) if e not in duplicate]
+		problems = {reason: ids for reason, ids in problems.items() if ids}
+		problems["duplicate_bank"] = sorted(duplicate)
+	return out, problems
+
+
+def summary(sheet_rows: list[dict], rows_before: list[dict] | None) -> dict:
+	"""How many people the file pays and how much in all, beside the file of the month before (None: that month has no
+	slips to compare)."""
+	total = sum(row[COLUMNS[4]] for row in sheet_rows)
+	previous = None if rows_before is None else sum(row[COLUMNS[4]] for row in rows_before)
+	return {
+		"people": len({row[COLUMNS[0]] for row in sheet_rows}),
+		"total": total,
+		"previous_total": previous,
+		"change": None if previous is None else total - previous,
+	}
+
+
+def shared_accounts(sheet_rows: list[dict]) -> list[str]:
+	"""The employees whose pay goes to an account of the same bank as somebody else's, those of one account together.
+	Spaces, dots and dashes in the number are only a way of typing it."""
+	holders: dict[tuple[str, str], set[str]] = {}
+	for row in sheet_rows:
+		account = "".join(filter(str.isalnum, row[COLUMNS[2]])).casefold()
+		holders.setdefault((row[COLUMNS[1]], account), set()).add(row[COLUMNS[0]])
+	return [employee for people in holders.values() if len(people) > 1 for employee in sorted(people)]
+
+
+def changes(
+	sheet_rows: list[dict],
+	before: dict[str, float],
+	with_slip: set[str],
+	paid_earlier: set[str],
+	employed: set[str],
+) -> dict[str, list[str]]:
+	"""Whose pay differs from the month before, as reason -> employee ids. `before` is the net pay of each person of that
+	month (empty: nothing to compare), `with_slip` who has a slip now, `paid_earlier` who had one in any month before this
+	one, `employed` who is employed up to the end of it. Somebody back after a month without pay has a change, not a first
+	pay."""
+	paid = net_by_person({"employee": row[COLUMNS[0]], "net_pay": row[COLUMNS[4]]} for row in sheet_rows)
+	return {
+		"net_changed": [
+			e for e, net in paid.items() if before and e in paid_earlier and net_moved(before.get(e, 0), net)
+		],
+		"first_pay": [e for e in paid if e not in paid_earlier],
+		"no_pay_now": sorted(
+			e for e, net in before.items() if net > 0 and e not in with_slip and e in employed
+		),
+	}
 
 
 def workbook_bytes(sheet_rows: list[dict], unconfirmed: list[str] = (), withheld: list[str] = ()) -> bytes:
