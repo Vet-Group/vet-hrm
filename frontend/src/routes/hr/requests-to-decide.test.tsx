@@ -26,6 +26,7 @@ const row = (n: number, more: Partial<HrRequestRow> = {}): HrRequestRow => ({
   request_type: 'Đi trễ',
   start_at: `2027-01-0${n} 00:00:00`,
   end_at: `2027-01-0${n} 00:00:00`,
+  session: null,
   status: 'Pending',
   waiting_days: 1,
   overdue: false,
