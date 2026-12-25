@@ -589,6 +589,19 @@ describe('the annual leave', () => {
     expect(screen.queryByRole('link', { name: 'Xin nghỉ phép' })).toBeNull()
   })
 
+  it('shows the days the adjustments add or take, and no row when there are none', () => {
+    const balance = () => within(screen.getByRole('region', { name: 'Số dư phép năm' }))
+    for (const [adjusted, shown] of [[-0.5, /[-−]0,5 ngày/], [0.5, /\+0,5 ngày/]] as const) {
+      vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ ...MyLeaveSpec, balance: { ...MyLeaveSpec.balance!, adjusted, left: 4.5 + adjusted } }))
+      render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+      expect(balance().getByText('Điều chỉnh').parentElement!.textContent).toMatch(shown)
+      cleanup()
+    }
+    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>(MyLeaveSpec))
+    render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+    expect(balance().queryByText('Điều chỉnh')).toBeNull()
+  })
+
   it('shows an expired carry as expired', () => {
     vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ ...MyLeaveSpec, balance: { ...MyLeaveSpec.balance!, carry_expired: true, expired: 2 } }))
     render(<MemoryRouter><HrMyLeave /></MemoryRouter>)

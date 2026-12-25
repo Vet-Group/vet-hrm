@@ -750,6 +750,8 @@ def _leave(employee: str, year: int) -> dict:
 			"carry_expired": today > until,
 			"seniority": float(seniority),
 			"accrued": max(flt(allocation.new_leaves_allocated) - seniority, 0.0),
+			# What the adjustment rows of the ledger add or take: hrms counts them in its total, not in the days used.
+			"adjusted": flt(flt(used.get("total_leaves")) - flt(allocation.total_leaves_allocated), 2),
 			"expired": flt(used.get("expired_leaves")),
 			"used": flt(used.get("leaves_taken")),
 			"pending": flt(used.get("leaves_pending_approval")) - _open_credit(employee, allocation),

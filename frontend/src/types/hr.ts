@@ -660,6 +660,8 @@ export interface MyLeaveBalance {
   carry_expired: boolean
   seniority: number
   accrued: number
+  /** Days the adjustment rows of the ledger add (+) or take (-). */
+  adjusted: number
   expired: number
   used: number
   pending: number

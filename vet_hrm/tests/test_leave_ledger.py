@@ -283,6 +283,21 @@ class TestLeaveLedger(IntegrationTestCase):
 		shown = portal._leave(self.employee, 2027)["balance"]["pending"]
 		self.assertEqual(shown, leave.total_leave_days - 0.5)
 
+	def test_the_parts_of_the_leave_page_add_up_to_what_is_left(self):
+		self.allocate(10)
+		self.assertEqual(portal._leave(self.employee, 2027)["balance"]["adjusted"], 0)
+		for days in (-1.25, 0.5):
+			with self.subTest(days=days):
+				frappe.db.savepoint("one_adjustment")
+				leave_ledger._insert(self.employee, f"test:ADJ:{days}", days, "2027-01-01", YEAR_END)
+				balance = portal._leave(self.employee, 2027)["balance"]
+				self.assertEqual(balance["adjusted"], days)
+				parts = balance["carried"] + balance["seniority"] + balance["accrued"] + balance["adjusted"]
+				self.assertAlmostEqual(
+					parts - balance["expired"] - balance["used"], balance["left"], places=3
+				)
+				frappe.db.rollback(save_point="one_adjustment")
+
 	def test_only_annual_leave_goes_without_its_saturday_over_the_year_end(self):
 		"""The ledger gives no other type its Saturdays back, and hrms does not split one that has no allocation."""
 		for kind, half_day in (
@@ -336,6 +351,17 @@ class TestLeaveLedger(IntegrationTestCase):
 	def balance_after_expiry(self) -> float:
 		"""The balance on the last day of the year as hrms reports it once 31 March has passed."""
 		return flt(get_leave_balance_on(self.employee, ANNUAL_LEAVE, YEAR_END, to_date=YEAR_END))
+
+	def test_the_parts_of_the_leave_page_add_up_once_the_carried_days_have_expired(self):
+		self.carried(2, 10)
+		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
+			self.request("2027-04-01")  # a quarter day: used, not an adjustment
+		leave_ledger._insert(self.employee, "test:ADJ:1", -1.25, "2027-01-01", YEAR_END)
+		balance = portal._leave(self.employee, 2027)["balance"]  # as of 31 December
+		self.assertEqual((balance["adjusted"], balance["used"]), (-1.25, 0.25))
+		self.assertGreater(balance["expired"], 0)
+		parts = balance["carried"] + balance["seniority"] + balance["accrued"] + balance["adjusted"]
+		self.assertAlmostEqual(parts - balance["expired"] - balance["used"], balance["left"], places=3)
 
 	def test_the_quarter_days_come_from_the_carried_days_first_and_31_march_is_still_inside(self):
 		self.carried(1, 1)

@@ -144,6 +144,9 @@ function Balance({ balance }: { balance: MyLeaveBalance }) {
     ],
     ['Phép thâm niên', days(balance.seniority)],
     ['Phép tích luỹ hằng tháng', days(balance.accrued)],
+    ...(balance.adjusted
+      ? ([['Điều chỉnh', `${balance.adjusted > 0 ? '+' : ''}${days(balance.adjusted)}`, 'Số ngày cộng thêm hoặc trừ bớt, ngoài phép được cấp và phép đã dùng.']] as [string, string, string][])
+      : []),
     ...(balance.expired > 0 ? ([['Đã hết hạn', days(balance.expired)]] as [string, string][]) : []),
   ]
   return (
