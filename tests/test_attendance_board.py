@@ -117,9 +117,7 @@ def test_no_read_of_the_board_has_a_row_cap():
 
 def test_the_board_reads_through_permissions():
 	source = BOARD.read_text(encoding="utf-8")
-	# `_with_requests` only lists employee ids, as `month_requests` reads them (get_all), to skip the people without.
-	lookup = next(n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name == "_with_requests")
-	assert "get_all" not in source.replace(ast.get_source_segment(source, lookup), "")
+	assert "get_all" not in source
 	assert "ignore_permissions" not in source
 
 

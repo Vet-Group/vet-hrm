@@ -285,6 +285,16 @@ def employment_dates(employee: str) -> tuple:
 	return frappe.db.get_value("Employee", employee, ["date_of_joining", "relieving_date"])
 
 
+def employment_dates_of(employees: list[str]) -> dict[str, tuple]:
+	"""The `employment_dates` of each of `employees`, in one read."""
+	rows = frappe.get_all(
+		"Employee",
+		filters={"name": ["in", employees]},
+		fields=["name", "date_of_joining", "relieving_date"],
+	)
+	return {row.name: (row.date_of_joining, row.relieving_date) for row in rows}
+
+
 def assert_trusted_ingress() -> None:
 	try:
 		from vet_hrm.checkin import assert_trusted_ingress as check

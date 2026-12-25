@@ -3,9 +3,15 @@
 `month` is "YYYY-MM" or a date inside the month.
 """
 
+from collections import defaultdict
+
 import frappe
 from frappe.utils import get_datetime, getdate
-from hrms.utils.holiday_list import get_holiday_dates_between_range
+from hrms.utils.holiday_list import (
+	get_holiday_dates_between_range,
+	get_holiday_list_ranges_for_employees,
+	get_holidays_in_ranges_map,
+)
 
 from vet_hrm.requests import rules as R
 
@@ -24,17 +30,26 @@ def _holidays(employee: str, start, end) -> set:
 def month_requests(employee: str, month) -> list[dict]:
 	"""Approved request-days of the month, sorted by date: (date, session, type, counts_as_workday, voids_punch,
 	uses_annual_leave, cong), from VET HR Requests (overtime aside) and approved Leave Applications."""
+	return month_requests_of([employee], month).get(employee, [])
+
+
+def month_requests_of(employees: list[str], month) -> dict[str, list[dict]]:
+	"""The `month_requests` of each of `employees` who asked for anything, in as many reads as for one of them."""
+	if not employees:
+		return {}
 	first, last = R.month_bounds(month)
-	requests = frappe.get_all(
+	requests, leaves = defaultdict(list), defaultdict(list)
+	for doc in frappe.get_all(
 		REQUEST,
 		filters={
-			"employee": employee,
+			"employee": ["in", employees],
 			"status": R.APPROVED,
 			"leave_application": ["is", "not set"],
 			"start_at": ["<=", f"{last} 23:59:59"],
 			"end_at": [">=", f"{first} 00:00:00"],
 		},
 		fields=[
+			"employee",
 			"request_type",
 			"session",
 			"start_at",
@@ -42,17 +57,19 @@ def month_requests(employee: str, month) -> list[dict]:
 			"uses_annual_leave",
 			"override_cong",
 		],
-	)
-	leaves = frappe.get_all(
+	):
+		requests[doc.employee].append(doc)
+	for leave in frappe.get_all(
 		"Leave Application",
 		filters={
-			"employee": employee,
+			"employee": ["in", employees],
 			"status": "Approved",
 			"docstatus": 1,
 			"from_date": ["<=", last],
 			"to_date": [">=", first],
 		},
 		fields=[
+			"employee",
 			"leave_type",
 			"custom_request_type",
 			"custom_session",
@@ -61,9 +78,11 @@ def month_requests(employee: str, month) -> list[dict]:
 			"half_day",
 			"half_day_date",
 		],
-	)
-	if not (requests or leaves):
-		return []
+	):
+		leaves[leave.employee].append(leave)
+	asked = [employee for employee in employees if employee in requests or employee in leaves]
+	if not asked:
+		return {}
 	# One read of the type table, of the leave without pay and of the holidays of the whole period.
 	kinds = {
 		kind.name: kind
@@ -72,9 +91,31 @@ def month_requests(employee: str, month) -> list[dict]:
 		)
 	}
 	unpaid = set(frappe.get_all("Leave Type", filters={"is_lwp": 1}, pluck="name"))
-	spans = [(getdate(doc.start_at), getdate(doc.end_at)) for doc in requests]
-	spans += [(getdate(leave.from_date), getdate(leave.to_date)) for leave in leaves]
-	holidays = _holidays(employee, min(start for start, _ in spans), max(end for _, end in spans))
+	spans = [(getdate(doc.start_at), getdate(doc.end_at)) for docs in requests.values() for doc in docs]
+	spans += [(getdate(doc.from_date), getdate(doc.to_date)) for docs in leaves.values() for doc in docs]
+	companies = dict(
+		frappe.get_all("Employee", filters={"name": ["in", asked]}, fields=["name", "company"], as_list=True)
+	)
+	lists = get_holiday_list_ranges_for_employees(
+		companies, min(start for start, _ in spans), max(end for _, end in spans)
+	)
+	holidays = get_holidays_in_ranges_map(lists, skip_weekly_offs=True)
+	return {
+		employee: _request_days(
+			requests[employee],
+			leaves[employee],
+			kinds,
+			unpaid,
+			{getdate(row.holiday_date) for row in holidays.get(employee, [])},
+			first,
+			last,
+		)
+		for employee in asked
+	}
+
+
+def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: set, first, last) -> list[dict]:
+	"""The rows of `month_requests` for one person's `requests` and `leaves`."""
 	rows = []
 	for doc in requests:
 		start, end = getdate(doc.start_at), getdate(doc.end_at)
