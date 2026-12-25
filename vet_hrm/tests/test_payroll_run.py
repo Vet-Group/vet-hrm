@@ -1510,7 +1510,7 @@ class TestPayrollRun(IntegrationTestCase):
 		# Deferred: a row written now would go with the rollback of the read.
 		self.assertEqual(logged, [({"title": title, "message": "ValueError", "defer_insert": True}, None)])
 		self.assertIn("VetHrmError", left)
-		self.assertIn("with the net pay of 2026-12", left)  # a local of the read: they are printed
+		self.assertIn(f"month = {MONTH!r}", left)  # a local of the read: they are printed
 		self.assertEqual([secret for secret in self.secrets if secret in left], [])
 
 	def test_a_failure_inside_the_check_leaves_no_account_and_no_pay_in_the_error_log(self):
@@ -1522,6 +1522,12 @@ class TestPayrollRun(IntegrationTestCase):
 		self._assert_a_failure_tells_no_secret(
 			run.bank_file_check, (bank_file, "summary"), f"ValueError in the bank file check of {MONTH}"
 		)
+		# Whether the rows or the workbook fails, the frames hold the accounts and the pay.
+		for inside in ("transfers", "workbook_bytes"):
+			with self.subTest(inside=inside):
+				self._assert_a_failure_tells_no_secret(
+					run.download_bank_file, (bank_file, inside), f"ValueError in the bank file of {MONTH}"
+				)
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()

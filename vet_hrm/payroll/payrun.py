@@ -18,7 +18,7 @@ from frappe.utils import getdate, nowdate
 
 from vet_hrm import leave_payout, vn_payroll
 from vet_hrm.attendance import calendar, workday
-from vet_hrm.errors import VetHrmError, safe_error
+from vet_hrm.errors import VetHrmError, safe_error, without_values
 from vet_hrm.notice_rules import previous_month
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
@@ -309,13 +309,7 @@ def sheet_of(month: str) -> dict:
 	read = f"Payroll sheet read, with the net pay of {previous_month(start)}"
 	make_access_log(doctype=DOCTYPE, document=month, file_type="json", method=read)
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
-	try:
-		return _sheet(month)
-	except Exception as error:
-		failed, safe = type(error).__name__, safe_error(error, DOCTYPE, month)
-	# After the `except`, as in `run.bank_file_check`: the amounts are only in the message and the frames of that error.
-	frappe.log_error(title=f"{failed} in the payroll sheet of {month}", message=failed, defer_insert=True)
-	raise safe from None
+	return without_values(lambda: _sheet(month), f"the payroll sheet of {month}", DOCTYPE, month)
 
 
 @frappe.whitelist(methods=["GET"])

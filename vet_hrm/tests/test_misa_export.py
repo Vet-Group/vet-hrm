@@ -155,6 +155,21 @@ class TestMisaExport(IntegrationTestCase):
 			self.assertEqual(frappe.local.response["display_content_as"], "attachment")
 			self.assertEqual(frappe.local.response_headers["Cache-Control"], "private, no-store")
 
+	def test_a_failure_of_the_file_is_told_and_logged_without_its_message(self):
+		pay = str(self.amounts["earnings"])
+		frappe.set_user(HR)
+		with (
+			patch.object(misa, "workbook_bytes", side_effect=ValueError(pay)),
+			patch.object(frappe, "log_error") as log,
+			self.assertRaises(VetHrmError) as caught,
+		):
+			misa_export.download(MONTH, allow_missing_code=1)
+		self.assertEqual(str(caught.exception), f"ValueError on {misa_export.DOCTYPE} {MONTH}")
+		log.assert_called_once_with(
+			title=f"ValueError in the MISA file of {MONTH}", message="ValueError", defer_insert=True
+		)
+		self.assertNotIn("filecontent", frappe.local.response)
+
 	def test_a_user_who_does_not_read_pay_is_refused(self):
 		frappe.set_user(PLAIN)
 		with self.assertRaises(frappe.PermissionError):

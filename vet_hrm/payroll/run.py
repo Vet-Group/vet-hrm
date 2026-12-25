@@ -25,7 +25,7 @@ from frappe.utils import getdate
 from vet_hrm import vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
-from vet_hrm.errors import VetHrmError, safe_error
+from vet_hrm.errors import VetHrmError, safe_error, without_values
 from vet_hrm.guards import slip_changed
 from vet_hrm.notice_rules import previous_month
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
@@ -1165,27 +1165,13 @@ def bank_file_check(month: str) -> dict:
 	read = f"Bank file check, with the net pay of {before}"
 	make_access_log(doctype=DOCTYPE, document=doc.name, file_type="json", method=read)
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
-	try:
-		return _bank_check(doc, before)
-	except Exception as error:
-		failed, safe = type(error).__name__, safe_error(error, DOCTYPE, doc.name)
-	# After the `except`: the error tracker takes the error being handled, and its message and frames can hold pay.
-	# Deferred: a read ends with a rollback.
-	frappe.log_error(
-		title=f"{failed} in the bank file check of {doc.name}", message=failed, defer_insert=True
+	return without_values(
+		lambda: _bank_check(doc, before), f"the bank file check of {doc.name}", DOCTYPE, doc.name
 	)
-	raise safe from None
 
 
-@frappe.whitelist(methods=["GET"])
-def download_bank_file(month: str, left_out: str = "[]") -> None:
-	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. An employee
-	without a complete bank record or with nothing to transfer has no row. `left_out` is the JSON list of the employee ids
-	the reader was told have none (`blockers` of `bank_file_check`): refused, with the ids of the difference, unless they are
-	exactly those, so a file never misses somebody its reader did not see. An employee whose pay HR withholds has no row
-	either and blocks nothing: a sheet of its own names them. One Access Log row a file."""
-	doc = _payment_month(month)
-	named = {str(employee) for employee in json.loads(left_out)}
+def _bank_workbook(doc, named: set[str]) -> bytes:
+	"""The bank file of `download_bank_file`, with its Access Log row: nothing of it is read outside this function."""
 	rows, problems = bank_rows(doc)
 	withheld = problems.pop("withheld", [])
 	missing = {employee for ids in problems.values() for employee in ids}
@@ -1217,6 +1203,21 @@ def download_bank_file(month: str, left_out: str = "[]") -> None:
 		+ (", with people left out" if missing else "")
 		+ (", with unconfirmed slips" if waiting else "")
 		+ (", without withheld pay" if withheld else ""),
+	)
+	return content
+
+
+@frappe.whitelist(methods=["GET"])
+def download_bank_file(month: str, left_out: str = "[]") -> None:
+	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. An employee
+	without a complete bank record or with nothing to transfer has no row. `left_out` is the JSON list of the employee ids
+	the reader was told have none (`blockers` of `bank_file_check`): refused, with the ids of the difference, unless they are
+	exactly those, so a file never misses somebody its reader did not see. An employee whose pay HR withholds has no row
+	either and blocks nothing: a sheet of its own names them. One Access Log row a file."""
+	doc = _payment_month(month)
+	named = {str(employee) for employee in json.loads(left_out)}
+	content = without_values(
+		lambda: _bank_workbook(doc, named), f"the bank file of {doc.name}", DOCTYPE, doc.name
 	)
 	frappe.local.response.update(
 		type="download",
