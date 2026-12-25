@@ -14,6 +14,7 @@ import { HrSettings } from './settings'
 
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
+  useMyCalendar: vi.fn(() => ({ data: { employee: true, holidays: [], half_saturdays: [], mine: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useMyRequests: vi.fn(),
   useMyDirectLeaves: vi.fn(() => ({ data: { employee: true, year: 2026, leaves: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useRequestTypes: vi.fn(),
@@ -241,6 +242,18 @@ describe('the request form', () => {
     expect(screen.getByLabelText('Buổi')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2027-01-07' } })
     expect(screen.queryByLabelText('Buổi')).toBeNull()
+  })
+
+  it('offers the types filed last, and sends the days picked on the calendar', async () => {
+    run.mockResolvedValue({ name: 'VHR-00011' })
+    vi.mocked(api.useRequestTypes).mockReturnValue(answer({ ...types, recent: ['Nghỉ Ốm đau (Bản thân)'] }))
+    page(<HrRequestForm />, '/', '/')
+    fireEvent.click(screen.getByRole('button', { name: 'Nghỉ Ốm đau (Bản thân)' }))
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-05' } })
+    fireEvent.click(screen.getByRole('button', { name: /^07\/01\/2027/ }))
+    expect((screen.getByLabelText('Đến ngày') as HTMLInputElement).value).toBe('2027-01-07')
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ start_at: '2027-01-05 00:00:00', end_at: '2027-01-07 23:59:59' })))
   })
 
   it('files a half-day type for one day and one session, the morning first', async () => {

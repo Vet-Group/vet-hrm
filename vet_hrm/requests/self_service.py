@@ -30,6 +30,8 @@ ADVANCE_KINDS = ("Ứng lương", "Ứng thưởng")
 MAX_ROWS = 200
 TEAM_AWAY_ROWS = 50
 NEXT_TRIES = 10
+# The form offers the few types a person files most: read from this many of their last requests.
+RECENT_REQUESTS, RECENT_TYPES = 20, 3
 # What a person reads of their own request in the list; `approval_chain` and `current_approver` only shape the row.
 MY_REQUEST_FIELDS = (
 	"name",
@@ -231,12 +233,27 @@ def request_types(employee: str | None = None) -> dict:
 		"employee_name": frappe.db.get_value("Employee", employee, "employee_name"),
 		"manager_name": _full_name(manager),
 		"types": types,
+		"recent": _recent_types(employee, {row["name"] for row in types}),
 		"advance_kinds": list(ADVANCE_KINDS),
 		# Names only: the unit prices are another DocType that only HR reads.
 		"design_items": frappe.get_all(
 			design_items.RATE, filters={"disabled": 0}, pluck="name", order_by="name asc"
 		),
 	}
+
+
+def _recent_types(employee: str, offered: set[str]) -> list[str]:
+	"""The types of the last requests of the employee, newest first, that may still be filed. Of a person HR files for, no
+	health type: whoever fills the form need not learn of it here."""
+	filed = frappe.get_all(
+		REQUEST,
+		filters={"employee": employee},
+		pluck="request_type",
+		order_by="creation desc",
+		limit_page_length=RECENT_REQUESTS,
+	)
+	hidden = set() if employee == _own_employee() else _health_types()
+	return [name for name in dict.fromkeys(filed) if name in offered - hidden][:RECENT_TYPES]
 
 
 def _day(value) -> str:

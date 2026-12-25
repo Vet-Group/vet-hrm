@@ -971,9 +971,16 @@ decides whether it is offered and what the day would count, so there is no secon
 request, a type the person may not file and a locked month get no button. The button opens the form with
 `?type=&day=&session=&annual=1`; the form ignores a value it would not offer.
 
+A month is shown as a calendar; `view=list` and the filter show the table. The date fields of the form for leave, late
+arrival and early leave are a calendar too (not when HR files for someone else). Both mark what `my_calendar(from_date, to_date)`
+answers (GET, 92 days at most): the public holidays of the person's own list, the half Saturdays, and the own requests that wait
+or are approved. The form offers the three types the person filed last as buttons (`recent` of `request_types`).
+
 The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an account without an active Employee, without
 the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR
-Settings), for a position that is not one, and twice within a minute, and Frappe's rate limiter holds it to five calls a
+Settings), for a position that is not one, and the other way within a minute of the last punch. The same way again within
+that minute is the same punch pressed again, for example after a lost answer: nothing is written and the stored punch is
+answered, when it is the person's own check-in (not one HR typed) and the rules read both moments the same. Frappe's rate limiter holds it to five calls a
 minute per user. It builds the Employee Checkin with the server's time and the way the engine reads that time as
 (`engine.way_of`: out for a leave, in otherwise, so the label never disagrees with `check_of`; the day's last punch decides
 only where no rule is in force) and nothing the client sends but the position; vet_erp then measures the
@@ -982,7 +989,8 @@ answer says the session, whether the punch was on time (`engine.check_of`) and t
 position when the page opens or is shown again, and on the press only when that read is older than 90 seconds; it computes
 the distance itself from the office's fence (`my_home` returns it only to a person who agreed, with the way of the next punch and the
 moment the card must ask again: when the way changes, or at midnight) to say why the button is disabled, and the
-server decides again. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
+server decides again. Under the clock one line says where the day stands (before, in or after a session, the hours of the
+rule in force from `my_home`, `checkin.shift`) over a bar of the two sessions with the punches on it. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
 
 ### The 2026 history in the same screens
 
