@@ -318,6 +318,13 @@ class TestQueue(ScreensCase):
 		self.assertEqual(answer["next"], first)  # none is younger: back to the oldest left
 		self.assertIsNone(self.as_user(MANAGER, screens.decide, first, "approve")["next"])
 
+	def test_the_next_request_is_one_the_person_may_still_decide(self):
+		first, second, third = self.waiting()
+		frappe.db.set_value(REQUEST, third, "current_approver", OTHER)  # the ToDo of the manager stays behind
+		self.assertIn(MANAGER, self.todos(third))
+		self.assertEqual(self.as_user(MANAGER, screens.decide, second, "approve")["next"], first)
+		self.assertIsNone(self.as_user(MANAGER, screens.decide, first, "approve")["next"])
+
 	def test_only_who_may_decide_the_request_reads_the_queue(self):
 		name = self.waiting()[0]
 		for user in (REQUESTER, HR):  # it waits on the manager
@@ -355,7 +362,8 @@ class TestTeamAway(ScreensCase):
 	def test_the_decider_sees_who_of_the_team_is_away_on_those_days_and_never_why(self):
 		sick = self.absence(OTHER, "2027-01-04", "2027-01-06", self.SICK)
 		half = self.absence(HR, "2027-01-07", "2027-01-07", rules.HALF_DAY_LEAVE, session=rules.AFTERNOON)
-		self.absence(OTHER, "2027-01-08", "2027-01-08")  # not on the days asked
+		self.absence(OTHER, "2027-01-08", "2027-01-08")  # not on the days asked, but in the week shown
+		self.absence(OTHER, "2027-01-11", "2027-01-11")  # the week after
 		self.as_user(HR, screens.file_request, "Giải trình công", **MORNING)  # not an absence
 		name = self.absence(REQUESTER, "2027-01-06", "2027-01-07", reason="made-up reason")
 		team = self.team(MANAGER, name)
@@ -367,7 +375,8 @@ class TestTeamAway(ScreensCase):
 			],
 			[
 				("Test HR", "2027-01-07", "2027-01-07", rules.AFTERNOON, rules.PENDING),
-				("Test Other", "2027-01-04", "2027-01-06", rules.FULL_DAY, rules.PENDING),
+				("Test Other", "2027-01-04", "2027-01-06", None, rules.PENDING),
+				("Test Other", "2027-01-08", "2027-01-08", None, rules.PENDING),
 			],
 		)
 		self.assertEqual(
@@ -377,6 +386,40 @@ class TestTeamAway(ScreensCase):
 		for text in (frappe.as_json(team), frappe.as_json(self.team(HR, sick))):
 			for secret in (self.SICK, rules.SHORT_LEAVE, "made-up reason", sick, half, name):
 				self.assertNotIn(secret, text)
+
+	def test_a_sick_leave_over_a_saturday_reads_like_an_annual_one(self):
+		names = [
+			self.absence(user, start, end, kind)
+			for user, kind in ((OTHER, rules.SHORT_LEAVE), (HR, self.SICK))
+			for start, end in (("2027-01-08", "2027-01-09"), ("2027-01-16", "2027-01-16"))
+		]
+		self.assertEqual(
+			[frappe.db.get_value(REQUEST, name, "session") for name in names],
+			[rules.MORNING, rules.MORNING, rules.FULL_DAY, rules.FULL_DAY],
+		)
+		away = self.team(MANAGER, self.absence(REQUESTER, "2027-01-09", "2027-01-11"))["away"]
+		annual, sick = (
+			[row | {"employee_name": None} for row in away if row["employee_name"] == name]
+			for name in ("Test Other", "Test HR")
+		)
+		self.assertEqual(len(annual), 2)
+		self.assertEqual(annual, sick)
+
+	def test_a_health_check_shows_as_away_like_any_absence(self):
+		self.absence(OTHER, "2027-01-06", "2027-01-06", HEALTH)
+		self.absence(HR, "2027-01-06", "2027-01-06")
+		away = self.team(MANAGER, self.absence(REQUESTER, "2027-01-06", "2027-01-06"))["away"]
+		self.assertEqual([row.pop("employee_name") for row in away], ["Test HR", "Test Other"])
+		self.assertEqual(away[0], away[1])
+
+	def test_a_team_with_more_absences_than_it_reads_says_so(self):
+		for user in (OTHER, HR):
+			self.absence(user, "2027-01-06", "2027-01-06")
+		name = self.absence(REQUESTER, "2027-01-06", "2027-01-06")
+		for rows, more in ((1, True), (2, False)):
+			with patch.object(screens, "TEAM_AWAY_ROWS", rows):
+				team = self.team(MANAGER, name)
+			self.assertEqual((len(team["away"]), team["more"]), (rows, more))
 
 	def test_a_leave_of_months_is_cut_to_the_days_shown(self):
 		long = self.absence(OTHER, "2027-01-06", "2027-01-06")

@@ -918,9 +918,10 @@ has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to th
 
 The page of one request (`/hr/requests/<name>`, `requests/self_service.request_detail`) gives two more answers to a reader
 who may decide it now, null for anyone else: `queue`, its place among the requests that wait on them (their open ToDos, oldest
-first), and `team`, who else of the same direct manager (else the same department) is away in those weeks, as names, days and
-waiting or approved only, never the type or the reason. After a decision the screen opens the `next` waiting request that
-`decide` answers with.
+first), and `team`, who else of the same direct manager (else the same department) is away in the weeks shown, as names, days
+and waiting or approved only, never the type or the reason. A health check counts as away, and a half day is told only for an
+absence of one day that is no Saturday: the session of any other differs between paid and sick leave. After a decision the
+screen opens the `next` request that `decide` answers with: one the person may still decide.
 
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 

@@ -29,6 +29,7 @@ LEAVE = R.LEAVE_APPLICATION
 ADVANCE_KINDS = ("Ứng lương", "Ứng thưởng")
 MAX_ROWS = 200
 TEAM_AWAY_ROWS = 50
+NEXT_TRIES = 10
 # What a person reads of their own request in the list; `approval_chain` and `current_approver` only shape the row.
 MY_REQUEST_FIELDS = (
 	"name",
@@ -525,8 +526,8 @@ def request_detail(name: str) -> dict:
 		answer["history"] = [{**event, "note": None} for event in answer["history"]]
 	if may_decide:
 		answer["queue"] = _queue(doc, user)
-		# A type the reader is not told gets the strip whatever it is: without one, a health check would show as no leave.
-		if doc.request_type in workspace.ABSENCE_TYPES or not knows_type:
+		# A health check is no leave, but a reader who is not told the type would know it by a missing strip.
+		if doc.request_type in workspace.ABSENCE_TYPES or is_health:
 			answer["team"] = _team(doc)
 	return answer | {
 		"label": doc.request_type if knows_type else PRIVATE,
@@ -588,21 +589,28 @@ def _queue(doc, user: str) -> dict:
 
 
 def _next_waiting(user: str, decided: tuple) -> str | None:
-	"""The request to decide after `decided` (its creation and name): the next younger one, else the oldest left."""
-	waiting = [row for row in _waiting_on(user) if row != decided]
-	return next((name for creation, name in waiting if (creation, name) > decided), None) or (
-		waiting[0][1] if waiting else None
-	)
+	"""The request to decide after `decided` (its creation and name): the next younger one, else the oldest left. One that
+	is no longer theirs to decide (a ToDo left behind by a changed role or approver) is passed over."""
+	waiting = _waiting_on(user)
+	ordered = [row for row in waiting if row > decided] + [row for row in waiting if row < decided]
+	# shortcut: looks at the first NEXT_TRIES only, so None is no proof that nothing waits; raise it if ToDos go stale.
+	for _creation, name in ordered[:NEXT_TRIES]:
+		if approval.may_decide(frappe.get_doc(REQUEST, name), user):
+			return name
+	return None
 
 
 def _team(doc) -> dict | None:
-	"""Who else of the requester's team is away on the days of an absence that waits for a decision: the active employees
-	with the same direct manager, or of the same department when none is named (None when neither is).
+	"""Who else of the requester's team is away in the weeks around an absence that waits for a decision: the active
+	employees with the same direct manager (`reports_to`), or of the same department when none is named (None when
+	neither is).
 
 	Read as the system, after the read check of the request: a direct manager may not list the requests of their team.
-	What it tells is what the decision needs and no more: names and days of the requester's own team, to the person who
-	decides on that team's leave. Never a type, a reason or the name of a request, to HR neither: a sick or maternity
-	leave is health data. The days are cut to the days shown, since a leave of months would tell its type."""
+	The reader is whoever decides the step now: often that manager, but also HR, the board, or a leave approver who is
+	not the manager of these people. It tells them what the decision needs and no more: names and days of the
+	requester's colleagues. Never a type, a reason or the name of a request, to HR neither: a sick or maternity leave is
+	health data. So nothing here may differ by type: a health check counts though it is no leave, the days are cut to
+	the days shown (a leave of months would tell its type), and `_half_day` drops a session that would tell."""
 	person = frappe.db.get_value("Employee", doc.employee, ["reports_to", "department"], as_dict=True)
 	field = next((field for field in ("reports_to", "department") if person and person[field]), None)
 	if not field:
@@ -610,21 +618,20 @@ def _team(doc) -> dict | None:
 	others = set(
 		frappe.get_all("Employee", filters={"status": "Active", field: person[field]}, pluck="name")
 	) - {doc.employee}
-	first, last = getdate(doc.start_at), getdate(doc.end_at)
-	start, end = R.team_window(first, last)
+	start, end = R.team_window(getdate(doc.start_at), getdate(doc.end_at))
 	rows = (
 		frappe.get_all(
 			REQUEST,
 			filters=[
 				["employee", "in", sorted(others)],
-				["request_type", "in", list(workspace.ABSENCE_TYPES)],
 				["status", "in", [R.PENDING, R.APPROVED]],
-				["start_at", "<", add_days(min(last, end), 1)],
-				["end_at", ">=", first],
+				["start_at", "<", add_days(end, 1)],
+				["end_at", ">=", start],
 			],
+			or_filters=[["request_type", "in", list(workspace.ABSENCE_TYPES)], ["is_health", "=", 1]],
 			fields=["employee_name", "start_at", "end_at", "session", "status"],
 			order_by="employee_name asc, employee asc, start_at asc",
-			limit_page_length=TEAM_AWAY_ROWS,
+			limit_page_length=TEAM_AWAY_ROWS + 1,
 		)
 		if others
 		else []
@@ -633,17 +640,31 @@ def _team(doc) -> dict | None:
 		"from": start,
 		"to": end,
 		"size": len(others) + 1,
+		"more": len(rows) > TEAM_AWAY_ROWS,
 		"away": [
 			{
 				"employee_name": row.employee_name,
 				"from": max(getdate(row.start_at), start),
 				"to": min(getdate(row.end_at), end),
-				"session": row.session,
+				"session": _half_day(row),
 				"status": row.status,
 			}
-			for row in rows
+			for row in rows[:TEAM_AWAY_ROWS]
 		],
 	}
+
+
+def _half_day(row) -> str | None:
+	"""The half of the day an absence of one day takes, else None. A leave with a Saturday in it names a morning when it
+	is paid and none when it is sick, maternity or unpaid (`_leave`), so the session there would tell the two apart."""
+	day = getdate(row.start_at)
+	if (
+		row.session not in (R.MORNING, R.AFTERNOON)
+		or day != getdate(row.end_at)
+		or day.weekday() == R.SATURDAY
+	):
+		return None
+	return row.session
 
 
 def _overtime(doc) -> dict | None:
@@ -689,7 +710,7 @@ def _balance_for_decider(employee: str) -> float | None:
 @frappe.whitelist(methods=["POST"])
 def decide(name: str, action: str, note: str | None = None) -> dict:
 	"""The decider of the step a request waits on approves or rejects it; a rejection needs a reason. Answers the new
-	status, the sentence the screen shows as it is, and the next request that waits on them (None: nothing is left)."""
+	status, the sentence the screen shows as it is, and the next request they may decide (None: none was found)."""
 	if action not in ("approve", "reject"):
 		frappe.throw(_("Unknown action."))
 	before = frappe.db.get_value(
