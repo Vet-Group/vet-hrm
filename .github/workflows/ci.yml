@@ -8,9 +8,9 @@ name: CI
 # package of the GitHub registry is not shared with this repository, so the bench image is built once per image tag and
 # kept in the Actions cache.
 on:
+  # No run for a tag: a release tag names a commit of main, and erp's CI runs this suite again before it takes the tag.
   push:
     branches: [main]
-    tags: ['v*']
   # A pull request in draft runs no job, as in erp; marking it ready for review starts the run.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -22,17 +22,18 @@ env:
 concurrency:
   # The empty run of a draft gets a group of its own, so a late one never cancels the run that "ready" started.
   group: ci-${{ github.event.pull_request.draft && github.run_id || github.ref }}
-  cancel-in-progress: true
+  # A run on main goes to its end; of the merges behind it only the newest waits.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
-  # The bench tests run in parts, each on a bench of its own. Frappe gives every module to one part, by the seconds of
-  # .github/test-timings.json (the time between two class headings in the log of a run). A module it does not name counts
-  # as the median of the others, so an old file makes the parts uneven but leaves no test out. Steps that need no split
-  # run in part 1 only. A test that disturbs a module of another part shows only in the child-apps job of erp, which runs
-  # the whole suite on one site.
+  # In a pull request the bench tests run in parts, each on a bench of its own. Frappe gives every module to one part, by
+  # the seconds of .github/test-timings.json (the time between two class headings in the log of a run). A module it does
+  # not name counts as the median of the others, so an old file makes the parts uneven but leaves no test out. Steps that
+  # need no split run in part 1 only. A test that disturbs a module of another part passes there, so on main the whole
+  # suite runs on one site, as in the child-apps job of erp, which would else be the first to be red: during a release.
   tests:
     name: tests (${{ matrix.part }}/${{ strategy.job-total }})
     if: github.event.pull_request.draft != true
@@ -41,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: ${{ fromJSON(github.ref == 'refs/heads/main' && '[1]' || '[1, 2, 3]') }}
     services:
       redis-cache:
         image: redis:8.6-alpine
@@ -178,7 +179,12 @@ jobs:
             uv pip install --quiet -e apps/vet_hrm --python env/bin/python
             bench --site test_site install-app vet_hrm"
 
-      - name: Tests
+      - name: Tests on one site
+        if: strategy.job-total == 1
+        run: erp/infra/ci-bench/bench.sh test-app vet_hrm
+
+      - name: Tests of this part
+        if: strategy.job-total > 1
         run: |
           docker exec -e CI=Yes vet-ci-bench bench --site test_site run-tests --app vet_hrm \
             --shard ${{ matrix.part }}/${{ strategy.job-total }} \
