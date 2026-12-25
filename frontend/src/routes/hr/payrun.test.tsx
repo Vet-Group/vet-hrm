@@ -329,6 +329,7 @@ describe('Tệp chuyển khoản lương', () => {
       {
         warnings: [
           { code: 'no_bank_account', count: 2, rows: [mau, thi] },
+          { code: 'no_net_pay', count: 1, rows: [le] },
           { code: 'withheld', count: 1, rows: [hoa] },
         ],
       },
@@ -337,7 +338,7 @@ describe('Tệp chuyển khoản lương', () => {
     expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
     expect(names('Thiếu tài khoản ngân hàng')).toEqual(['Nguyen Van Mau (HR-EMP-1)', 'Tran Thi Mau (HR-EMP-2)'])
     expect(names('Đang giữ lương')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
-    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng|Đang giữ lương/)).toHaveLength(2)
+    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng|Thực lĩnh bằng 0|Đang giữ lương/)).toHaveLength(3)
     expect(panel().queryByRole('button', { name: 'Tải tệp chuyển khoản' })).toBeNull()
 
     const ask = () => {
@@ -364,14 +365,20 @@ describe('Tệp chuyển khoản lương', () => {
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
   })
 
-  it('names who is held back without a question when nobody is to fix, and tells the server who was named', async () => {
-    open({ warnings: [{ code: 'withheld', count: 1, rows: [hoa] }] })
+  it('names who is held back or away the whole month without a question when nobody is to fix, and tells the server who was named', async () => {
+    open({
+      warnings: [
+        { code: 'on_leave', count: 1, rows: [le] },
+        { code: 'withheld', count: 1, rows: [hoa] },
+      ],
+    })
+    expect(names('Nghỉ trọn tháng theo đơn đã duyệt, không có lương để chuyển')).toEqual(['Le Van Mau (HR-EMP-3)'])
     expect(names('Đang giữ lương')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
-    expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(1)
+    expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(2)
     expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
     fireEvent.click(download())
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-4')])
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-3', 'HR-EMP-4')])
   })
 
   it('offers no file while nobody can be paid', () => {

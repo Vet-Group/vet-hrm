@@ -674,6 +674,24 @@ def _check_pay_dates(doc, staff: list, end) -> None:
 		)
 
 
+def _on_leave_all_month(employees, month: str) -> set[str]:
+	"""Who of `employees` has one approved leave without pay over the whole month: nothing to pay is right for them. A
+	Sunday at either end of the month may stay out of it, as no Sunday is a working day."""
+	days = [day for day in calendar.days_of(month) if day.weekday() != calendar.SUNDAY]
+	unpaid = frappe.get_all("Leave Type", {"is_lwp": 1}, pluck="name")
+	covers = {"from_date": ["<=", days[0]], "to_date": [">=", days[-1]], "status": "Approved", "docstatus": 1}
+	people = {"employee": ["in", list(employees) or [""]], "leave_type": ["in", unpaid or [""]]}
+	return set(frappe.get_all("Leave Application", people | covers, pluck="employee"))
+
+
+def _no_net_pay(doc) -> list[str]:
+	"""The employees of the month whose draft slip pays nothing without such a leave: told while the inputs can still be
+	corrected, as the check before the bank file comes after the submit."""
+	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 0, "net_pay": 0}
+	nothing = set(frappe.get_all(SLIP, where, pluck="employee"))
+	return sorted(nothing - _on_leave_all_month(nothing, doc.month))
+
+
 def _negative_net_pay(doc) -> list[str]:
 	"""The employees of the month whose draft slip has a net pay below zero: it cannot be submitted."""
 	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 0, "net_pay": ["<", 0]}
@@ -780,6 +798,8 @@ def _draft(doc) -> dict:
 	negative = _negative_net_pay(doc)
 	if negative:
 		problems["negative_net_pay"] = negative
+	if nothing := _no_net_pay(doc):
+		problems["no_net_pay"] = nothing
 	report = {"slips": _slip_counts(doc), "problems": _input_problems(doc) | problems}
 	_move(doc, rules.DRAFTED, report)
 	return report
@@ -1111,6 +1131,10 @@ def _bank_check(doc, month_before: str) -> dict:
 	slips_before = _submitted(before) if had_file or HR_MANAGER in frappe.get_roles() else []
 	rows, found = _transfers(doc, slips)
 	rows_before = _transfers(before, slips_before)[0] if slips_before else None
+	nothing = found.pop("no_net_pay", [])
+	away = _on_leave_all_month(nothing, doc.month)
+	found["no_net_pay"] = [employee for employee in nothing if employee not in away]
+	found["on_leave"] = [employee for employee in nothing if employee in away]
 	net, net_before = sheet.net_by_person(slips), sheet.net_by_person(slips_before)
 	staff = _staff_ids(doc)
 	people = {
@@ -1214,7 +1238,7 @@ def _bank_workbook(doc, named: set[str]) -> bytes:
 def download_bank_file(month: str, left_out: str = "[]") -> None:
 	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. An employee
 	without a complete bank record, with nothing to transfer or whose pay HR withholds has no row. `left_out` is the JSON
-	list of the employee ids the reader was told have none (`blockers`, `withheld` and `no_slip` of `bank_file_check`):
+	list of the employee ids the reader was told have none (`blockers`, `no_slip`, `on_leave` and `withheld` of `bank_file_check`):
 	refused, with the ids, when somebody who works in the month has no row and is not on the list, or somebody on it has a row
 	by now, so a file never misses or pays somebody against what its reader saw. A sheet of its own names the withheld pay.
 	One Access Log row a file."""

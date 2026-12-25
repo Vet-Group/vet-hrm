@@ -151,8 +151,8 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
   // The server refuses the payment file while a slip is a draft.
   const fileReady = data.can_download_bank_file && !data.steps.some((step) => step.blockers.some((problem) => problem.code === 'slips_not_submitted'))
   const bankFile = data.can_download_bank_file ? <BankFile month={data.month} ready={fileReady} /> : null
-  // The panel of the payment file names who has no account and whose pay is withheld: the page counts them once.
-  const warnings = fileReady ? data.warnings.filter((problem) => !['no_bank_account', 'withheld'].includes(problem.code)) : data.warnings
+  // The panel of the payment file names who has no account, no pay or a pay withheld, as of now: the page counts them once.
+  const warnings = fileReady ? data.warnings.filter((problem) => !['no_bank_account', 'no_net_pay', 'withheld'].includes(problem.code)) : data.warnings
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {phone ? (
