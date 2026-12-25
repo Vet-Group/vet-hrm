@@ -945,7 +945,8 @@ class TestPayrollRun(IntegrationTestCase):
 				frappe.db.set_value(doctype, name, field, before)
 		self.assertEqual(ledger_totals.monthly_totals(MONTH), result)
 		frappe.db.set_value("Salary Slip", slips[0].name, "custom_vn_payroll_month", None)
-		message = refused("its payroll steps did not make")
+		frappe.clear_messages()
+		message = refused("its payroll steps did not make") + frappe.as_json(frappe.get_message_log())
 		self.assertNotIn(slips[0].name, message)
 		self.assertNotIn(self.official.employee, message)
 
@@ -1119,6 +1120,7 @@ class TestPayrollRun(IntegrationTestCase):
 			with self.subTest(step=step.__name__), self.assertRaises(VetHrmError) as caught:
 				step(MONTH)
 			self.assertIn(copy.name, str(caught.exception))
+			self.assertIn(copy.name, frappe.get_message_log()[-1]["message"])  # what the screen shows
 		with self.assertRaises(VetHrmError):
 			run.bank_rows(frappe.get_doc(run.DOCTYPE, MONTH))
 		copy.delete(ignore_permissions=True)
@@ -1390,8 +1392,10 @@ class TestPayrollRun(IntegrationTestCase):
 
 		def refused(error=frappe.ValidationError):
 			for read in (run.bank_file_check, run.download_bank_file):
+				frappe.clear_messages()
 				with self.subTest(read=read.__name__), self.assertRaises(error):
 					read(MONTH)
+				self.assertTrue(frappe.get_message_log(), "the reader is not told why")
 
 		refused()  # not confirmed
 		run.confirm(MONTH)

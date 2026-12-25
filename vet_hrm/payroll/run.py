@@ -1014,17 +1014,37 @@ def _refuse_unpayable(doc) -> None:
 	"""Refuses a session user who does not read the bank level of the bank DocType, and a month whose slips are not all
 	submitted by its own run."""
 	if not frappe.db.exists("DocType", BANK_DOCTYPE):
-		raise VetHrmError(f"{BANK_DOCTYPE} is not installed")
+		frappe.throw(
+			_("The bank records of employees are not installed. Ask the administrator to update the app."),
+			VetHrmError,
+		)
 	meta = frappe.get_meta(BANK_DOCTYPE)
 	missing = [field for field in ("employee", *BANK_FIELDS.values()) if not meta.has_field(field)]
 	if missing:
-		raise VetHrmError(f"{BANK_DOCTYPE} has no field {', '.join(missing)}")
+		frappe.throw(
+			_(
+				"The bank records of employees lack the fields {0}. Ask the administrator to update the app."
+			).format(", ".join(missing)),
+			VetHrmError,
+		)
 	if BANK not in meta.get_permlevel_access("read", user=frappe.session.user):
 		frappe.throw(_("No permission to read bank accounts."), frappe.PermissionError)
 	stray_slips.refuse(doc.company, doc.month)
 	counts = _slip_counts(doc)
-	if counts["draft"] or not counts["submitted"]:
-		raise VetHrmError(f"{DOCTYPE} {doc.name}: {counts['draft']} slips are not submitted")
+	if counts["draft"]:
+		frappe.throw(
+			_("{0} slips of {1} are not submitted yet. Submit them, then export the file.").format(
+				counts["draft"], _month_text(doc.name)
+			),
+			VetHrmError,
+		)
+	if not counts["submitted"]:
+		frappe.throw(
+			_(
+				"{0} has no submitted slip, so there is no bank file. Submit the slips, then try again."
+			).format(_month_text(doc.name)),
+			VetHrmError,
+		)
 	frappe.has_permission(BANK_DOCTYPE, "read", throw=True)
 
 
