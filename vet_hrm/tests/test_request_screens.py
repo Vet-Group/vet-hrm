@@ -813,6 +813,12 @@ class TestFilters(ScreensCase):
 		self.assertEqual(sum(counts.values()), len(rows))  # the chips count what the list shows
 		return {row["name"] for row in rows}
 
+	def test_a_request_that_holds_no_name_is_told_by_the_employee_code(self):
+		name = self.file()
+		frappe.db.set_value("VET HR Request", name, "employee_name", None)
+		[row] = [r for r in self.as_user(HR, workspace.request_list, limit=200) if r["name"] == name]
+		self.assertEqual(row["employee_name"], self.requester)
+
 	def test_hr_narrows_the_list_by_type_department_and_name(self):
 		mine, sick = self.file(), self.file(OTHER, TestPrivacy.SICK, **LEAVE_DAY)
 		department = frappe.db.get_value("Employee", self.requester, "department")

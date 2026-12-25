@@ -208,6 +208,9 @@ def request_list(
 def shown_requests(rows: list[dict]) -> list[dict]:
 	"""What a list of requests tells the reader of each of `rows` (read with `REQUEST_FIELDS`, `BULK_FIELDS` and
 	`is_health`): "Đơn từ" here, and the requests that wait on the reader (`self_service.waiting_on_me`)."""
+	for row in rows:
+		# a request saved without the form may hold no name, and one such row must not break the list
+		row["employee_name"] = row["employee_name"] or row.get("employee")
 	_mark_bulk(rows)
 	now = frappe.utils.now_datetime()
 	for row in _hide_health_types(rows):
