@@ -935,7 +935,7 @@ accounting voucher from the imported sheet, so there is no voucher file.
 ## Workspace space "Nhân sự"
 
 The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with these screens: overview, requests, leave calendar,
-payroll months, the pay-run screens and employees. The screens are in `frontend/` and are compiled into the Workspace shell when the erp image
+payroll months, the pay-run screens, employees and the monthly report. The screens are in `frontend/` and are compiled into the Workspace shell when the erp image
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
@@ -979,6 +979,16 @@ days and waiting or approved, never the type, the reason or the request. The len
 and a long one is easy to guess; so a reader who is not HR is not told of a request that waits on steps without the direct
 manager (maternity, suspended contract) before it is approved. The rules of one absence are shared with `team` above
 (`team_calendar.absences_between`). A month tells at most 500 absences and 500 people, and says `more` when cut.
+
+The monthly report (`/hr/report`, `hr_report.month_report`, GET, `month`, without one the last month that is over) gives everyone
+who opens the space the staff, workdays, late arrivals, leave and overtime of the company in that month and the 11 before it, the
+same figures by department, the requests that start in the month by type, and who is employed at its end by gender, age, seniority,
+contract, marital status and qualification. That last part is of the whole company only: in a small department it would tell who is
+who. The answer holds counts and sums, no name, no employee id and no pay, so it is read as the system once the role is checked, in
+a fixed number of queries. Each figure follows the rule another screen shows it by, and `hr_report_rules.py` only adds them up. What
+nobody knows is null and shows as a dash, never as 0: the workdays of a month without records, or the late arrivals of a month
+copied from Lark without its days. Who is not HR gets the private request types as one line, as in `request_summary`, and no age,
+contract, marital status or qualification.
 
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 
