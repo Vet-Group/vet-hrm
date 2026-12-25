@@ -25,7 +25,7 @@ export const CHIP: Record<Chip, { letter: string; label: string; box: string }> 
   early: { letter: 'S', label: 'Về sớm', box: 'bg-warn-bg text-warn' },
   missing: { letter: 'Th', label: 'Thiếu lượt chấm', box: 'bg-danger-bg text-danger-strong' },
   wrong_location: { letter: 'V', label: 'Sai vị trí', box: 'bg-danger-bg text-danger-strong' },
-  no_credit: { letter: 'K', label: 'Không tính công', box: 'bg-neutral-bg text-neutral' },
+  no_credit: { letter: 'K', label: 'Có buổi không tính công', box: 'bg-neutral-bg text-neutral' },
   leave: { letter: 'P', label: 'Nghỉ phép', box: 'bg-info-bg text-info' },
   holiday: { letter: 'L', label: 'Ngày lễ', box: 'bg-neutral-bg text-neutral' },
   request: { letter: 'Đ', label: 'Công đơn', box: 'bg-success-bg text-success' },

@@ -726,6 +726,15 @@ record; Employee Grievance is HR's alone. A draft slip the employee confirmed is
 bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides). An employee with a submitted, unreleased
 Salary Withholding that touches the month has no transfer row; the sheet "Đang giữ lương" and the report of `mark_paid` name them.
 
+Each slip comes with how its figures were reached (`payslip_why.py`, "Vì sao ra số này" on the screen): ordered steps of
+codes and numbers from the amounts stored on the slip and the salary row it was made from, with every rate, cap and
+bracket taken from `vn_payroll` and `vn_pit`. The stored amount is the truth: a step whose numbers do not give it to the
+dong (HR changed the line, the salary row was entered again) carries the amount alone (`explained` false), and the screen
+points to HR instead of showing a formula. A slip that cannot be explained (no salary row, no reviewed policy) has `why`
+null. "Công tính lương" shows the workdays the pay follows, not the payment days hrms counts, and is left out when they
+are not known: the slip keeps the days of the newest salary row only, those before a raise are read back from the amounts
+they gave. What changed since the month before is worked out on the screen from the amounts of the two slips.
+
 ## Leave year opening
 
 `bench --site <site> execute vet_hrm.leave_opening.run --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` previews the
@@ -944,6 +953,20 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
+  Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
+  lương" while the month is Confirmed or Paid. Somebody with only the role VET Payroll Payer cannot open this screen today:
+  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, the same refusals as
+  `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
+  out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
+  who has no row (no complete account, two records, nothing to pay), and what only deserves a look: an account number given
+  for several people (the digits are compared; one entry per account), an account number with anything but digits, spaces,
+  dots and dashes, a net pay the pay sheet flags as moved, a first pay (or no slip the month before), who works in the month
+  and has no submitted slip, a slip not confirmed, a pay HR withholds. Each reason lists employee ids and names, never an
+  account, a bank or one person's amount; each read writes one Access Log row that names the month before as well. The
+  screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
+  somebody has no row, a question names them first: `download_bank_file(month, left_out)` makes the file only when
+  `left_out` (a JSON list of employee ids) is exactly the people without a row. The button "Bank transfer file" of the Desk
+  form opens this screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
   joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved

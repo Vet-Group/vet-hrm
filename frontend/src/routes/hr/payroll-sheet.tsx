@@ -8,6 +8,8 @@ import { Empty, Panel, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
 const STICKY = 'sticky left-0 bg-surface'
+/** Closer cells than the other tables, 16px kept at the edges: a window of 1400px shows all nine columns, the longest flag on one line. */
+const SHEET = `${TABLE} [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child]:pr-4`
 /** The columns that add up to the deductions of a slip, then the net pay: the header groups of the sheet. */
 const DEDUCTIONS: SheetGroup[] = ['insurance', 'tax', 'other']
 
@@ -147,7 +149,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
   }
   return (
     <Panel label="Bảng lương">
-      <table aria-label="Bảng lương" className={`${TABLE} min-w-[1100px]`}>
+      <table aria-label="Bảng lương" className={SHEET}>
         <thead>
           <tr>
             <th rowSpan={2} className={`${TH} ${STICKY}`}>Nhân viên</th>

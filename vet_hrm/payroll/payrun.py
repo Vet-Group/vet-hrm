@@ -167,7 +167,8 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 @frappe.whitelist(methods=["GET"])
 def month_steps(month: str) -> dict:
 	"""The stepper of one month: the eight steps, the blockers of the open one, the warnings of the last step, the four
-	milestone dates, the number of slips and the run steps HR Manager may start now."""
+	milestone dates, the number of slips, the run steps HR Manager may start now and whether the reader may have the payment
+	file (`run.bank_file_check`, `run.download_bank_file`)."""
 	frappe.only_for(PAY_ROLES)
 	doc = _month(month)
 	try:
@@ -178,7 +179,8 @@ def month_steps(month: str) -> dict:
 		# `_blockers` reads the staff with their pay: no traceback of it, logged with its locals, may carry an amount.
 		raise safe_error(error, DOCTYPE, month) from None
 	slips = frappe.db.count(SLIP, slip_filters(doc))
-	can_run = run.HR_MANAGER in frappe.get_roles()
+	roles = frappe.get_roles()
+	can_run = run.HR_MANAGER in roles
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
 		"month": doc.month,
@@ -195,6 +197,8 @@ def month_steps(month: str) -> dict:
 		],
 		"can_run": can_run,
 		"actions": list(stepper.ACTIONS.get(doc.status, ())) if can_run else [],
+		"can_download_bank_file": doc.status in run.PAYMENT_STATUSES
+		and any(role in roles for role in run.PAYMENT_ROLES),
 	}
 
 
@@ -273,34 +277,9 @@ def _sheet(month: str) -> dict:
 			["name", "date_of_joining", "relieving_date", "status", "custom_misa_code"],
 		)
 	}
-	history: dict[str, list] = {}
-	for row in frappe.get_all(
-		"Salary Structure Assignment",
-		{"employee": ["in", ids or [""]], "docstatus": 1, "from_date": ["<=", end]},
-		["employee", "from_date", "base"],
-		order_by="from_date desc",
-	):
-		history.setdefault(row.employee, []).append((getdate(row.from_date), row.base))
-	banked = set(frappe.get_all(BANK, {"employee": ["in", ids or [""]]}, pluck="employee"))
+	flags = run.slip_flags(people, start, end)
 	rows = [
-		sheet.row(
-			slip,
-			lines[slip.name],
-			sheet.flags(
-				{
-					**people[slip.employee],
-					"date_of_joining": getdate(people[slip.employee].date_of_joining),
-					"relieving_date": people[slip.employee].relieving_date
-					and getdate(people[slip.employee].relieving_date),
-				},
-				start,
-				end,
-				history.get(slip.employee, []),
-				slip.employee in banked,
-			),
-			before.get(slip.employee),
-			now[slip.employee],
-		)
+		sheet.row(slip, lines[slip.name], flags[slip.employee], before.get(slip.employee), now[slip.employee])
 		for slip in slips
 	]
 	# Before the slips of the month are made everyone would be missing.
@@ -333,11 +312,10 @@ def sheet_of(month: str) -> dict:
 	try:
 		return _sheet(month)
 	except Exception as error:
-		# The amounts are only in the frames of `_sheet`: the traceback of this error, logged with its locals, never holds them.
-		frappe.log_error(
-			title=f"{type(error).__name__} in the payroll sheet of {month}", message=type(error).__name__
-		)
-		raise safe_error(error, DOCTYPE, month) from None
+		failed, safe = type(error).__name__, safe_error(error, DOCTYPE, month)
+	# After the `except`, as in `run.bank_file_check`: the amounts are only in the message and the frames of that error.
+	frappe.log_error(title=f"{failed} in the payroll sheet of {month}", message=failed, defer_insert=True)
+	raise safe from None
 
 
 @frappe.whitelist(methods=["GET"])

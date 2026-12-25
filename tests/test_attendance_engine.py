@@ -313,6 +313,39 @@ def test_a_no_credit_window_tap_after_an_on_time_arrival_does_not_cancel_it():
 	assert morning(run([at(MON, "07:20"), at(MON, "08:30"), at(MON, "11:35")])) == 0.5
 
 
+def test_a_day_is_marked_without_credit_only_when_a_session_lost_it():
+	full = [at(MON, "07:20"), at(MON, "11:35"), at(MON, "12:40"), at(MON, "16:35")]
+	stray = at(MON, "09:20")
+	assert not run([*full, stray]).days[0].no_credit
+	# The afternoon counts, the morning began in the window and is lost.
+	day = run([stray, *full[1:]]).days[0]
+	assert (day.morning, day.afternoon, day.no_credit) == (0, 0.5, True)
+	# An afternoon off does not turn a stray punch of a counted morning into a loss.
+	assert not run([*full[:2], stray]).days[0].no_credit
+	# Punches ticked "no credit" because an approved request pays the session, or the person is on leave in it.
+	ticked = [at(MON, "07:27", no_credit=True), at(MON, "11:33", no_credit=True)]
+	for request in (
+		E.RequestDay(MON, E.MORNING, "Giải trình công", True, True, cong=0.5),
+		E.RequestDay(MON, E.MORNING, "Nghỉ việc riêng không hưởng lương"),
+	):
+		assert not run([*ticked, *full[2:]], [request]).days[0].no_credit
+	assert run([*ticked, *full[2:]]).days[0].no_credit
+	# A late request does not save an arrival in the window; a request of the whole day covers both sessions.
+	assert run([stray, *full[1:]], [late(MON, E.MORNING)]).days[0].no_credit
+	for whole in (None, "", E.FULL_DAY):
+		trip = E.RequestDay(MON, whole, "Nghỉ đi công tác", True, cong=1.0)
+		assert not run([stray], [trip]).days[0].no_credit
+
+
+def test_a_saturday_with_its_half_day_and_a_paid_holiday_are_not_marked_without_credit():
+	saturday = MON + timedelta(days=5)
+	punches = [at(saturday, "07:20"), at(saturday, "09:20"), at(saturday, "11:35")]
+	assert not run(punches).days[0].no_credit
+	assert run(punches[1:]).days[0].no_credit
+	holiday = run([at(MON, "09:20")], holidays=[MON]).days[0]
+	assert (holiday.holiday_credit, holiday.no_credit) == (1.0, False)
+
+
 def test_only_the_first_valid_punch_of_a_session_carries_the_score():
 	month = run([at(MON, "07:20"), at(MON, "07:21"), at(MON, "11:35"), at(MON, "11:40")])
 	assert [p.score for p in month.punches] == [0.5, 0, 0, 0]

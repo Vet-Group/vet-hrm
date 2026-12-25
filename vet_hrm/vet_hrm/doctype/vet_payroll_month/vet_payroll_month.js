@@ -45,7 +45,8 @@ frappe.ui.form.on("VET Payroll Month", {
 		if (["Confirmed", "Paid"].includes(frm.doc.status)) {
 			frm.add_custom_button(
 				__("Bank transfer file"),
-				() => window.open(`/api/method/${RUN}download_bank_file?month=${encodeURIComponent(frm.doc.name)}`),
+				// The screen that checks the file before it is downloaded.
+				() => window.open(`/workspace/hr/payroll?month=${encodeURIComponent(frm.doc.name)}`),
 				__("Run")
 			);
 		}

@@ -498,3 +498,24 @@ msgstr "Khoản lương {1} có số tiền trong tháng {0} không tròn đồn
 
 msgid "A salary slip of {0} does not add up to its net pay, so no total is given."
 msgstr "Có phiếu lương tháng {0} cộng các khoản không khớp thực lĩnh, nên không trả số tổng."
+
+msgid "The bank records of employees are not installed. Ask the administrator to update the app."
+msgstr "ERP chưa có phần lưu tài khoản ngân hàng của nhân viên. Nhờ người quản trị cập nhật ứng dụng."
+
+msgid "The bank records of employees lack the fields {0}. Ask the administrator to update the app."
+msgstr "Hồ sơ tài khoản ngân hàng thiếu trường {0}. Nhờ người quản trị cập nhật ứng dụng."
+
+msgid "{0} has no submitted slip, so there is no bank file. Submit the slips, then try again."
+msgstr "Tháng {0} chưa có phiếu lương đã chốt nên chưa có tệp chuyển khoản. Chốt phiếu rồi thử lại."
+
+msgid "Employees {0} have no row in the bank file, and the list of people left out does not name them."
+msgstr "Nhân viên {0} không có trong tệp chuyển khoản mà danh sách bỏ qua chưa nêu."
+
+msgid "Employees {0} are on the list of people left out, but no longer belong on it."
+msgstr "Nhân viên {0} có trong danh sách bỏ qua nhưng nay không còn thuộc danh sách này."
+
+msgid "Look at the list again, then download the file."
+msgstr "Xem lại danh sách rồi tải lại tệp."
+
+msgid "The bank file of {0} has nothing to transfer yet. Complete the bank accounts or release the withheld pay, then try again."
+msgstr "Tệp chuyển khoản tháng {0} chưa có khoản nào để chuyển. Bổ sung tài khoản ngân hàng hoặc ngừng giữ lương rồi thử lại."
