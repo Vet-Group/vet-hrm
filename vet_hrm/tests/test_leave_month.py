@@ -1,9 +1,13 @@
 """The monthly accrual and the missing allocations (`leave_month`) on made-up employees: no real person or record. Each
 test is rolled back to a savepoint."""
 
+from unittest import mock
+
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import flt
+from frappe.utils import flt, getdate
+from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
+from hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry import process_expired_allocation
 
 from vet_hrm import leave_month, leave_opening
 from vet_hrm.requests import leave_types as masters
@@ -248,3 +252,33 @@ class TestLeaveMonth(IntegrationTestCase):
 	def test_nothing_is_made_before_the_cutover(self):
 		report = leave_month.run(as_of="2026-12-30")
 		self.assertEqual(report["mode"], "before the cutover")
+
+	def test_a_year_given_month_by_month_closes_like_one_given_at_once(self):
+		"""hrms v16 writes no closing row for an allocation with several ledger rows, which is what the monthly days
+		make (its #5479 is on develop only). The days carried into the next year and its balance must not depend on it."""
+		self.made(self.by_opening, 3, None)
+		self.made(self.long_official, 1, None)
+		leave_month._set(self.allocation(self.long_official), 2)
+		leave_month._set(self.allocation(self.long_official), 3)
+		people = (self.by_opening, self.long_official)
+		with (
+			self.freeze_time("2028-01-02 08:00:00"),
+			mock.patch.object(leave_opening, "_today", return_value=getdate("2028-01-02")),
+		):
+			process_expired_allocation()
+			report = leave_opening.run(year=2028, source="erp", apply=1, confirm=frappe.local.site)
+		self.assertEqual([e for e in report["errors"] if e["employee"] in self.mine], [])
+		opened = [
+			frappe.get_doc(
+				"Leave Allocation",
+				{"employee": e, "leave_type": ANNUAL_LEAVE, "docstatus": 1, "from_date": "2028-01-01"},
+			)
+			for e in people
+		]
+		self.assertEqual([flt(one.unused_leaves) for one in opened], [3.0, 3.0])
+		for day in ("2028-01-10", "2028-04-01"):  # with the carried days, and after they expired
+			once, monthly = (
+				get_leave_balance_on(e, ANNUAL_LEAVE, getdate(day), to_date=getdate("2028-12-31"))
+				for e in people
+			)
+			self.assertEqual(once, monthly)
