@@ -916,6 +916,12 @@ a fixed list of fields, no pay, bank or personal field, no amount, a month of pa
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
 
+The page of one request (`/hr/requests/<name>`, `requests/self_service.request_detail`) gives two more answers to a reader
+who may decide it now, null for anyone else: `queue`, its place among the requests that wait on them (their open ToDos, oldest
+first), and `team`, who else of the same direct manager (else the same department) is away in those weeks, as names, days and
+waiting or approved only, never the type or the reason. After a decision the screen opens the `next` waiting request that
+`decide` answers with.
+
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 
 Three more screens, listed under the keys `hr.pay` and `hr.page` (`hr.pay` is for the accounting payroll readers, who do not
@@ -949,7 +955,7 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
 holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
 punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
-"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
+"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month and how many approval steps a waiting one has passed, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
 (`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
 filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).

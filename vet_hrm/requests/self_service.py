@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
 
-from vet_hrm import checkin, leave_ledger
+from vet_hrm import checkin, leave_ledger, workspace
 from vet_hrm.attendance import workday
 from vet_hrm.identity import employee_of
 from vet_hrm.leave_rules import QUARTER_DAY
@@ -28,7 +28,8 @@ REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
 LEAVE = R.LEAVE_APPLICATION
 ADVANCE_KINDS = ("Ứng lương", "Ứng thưởng")
 MAX_ROWS = 200
-# What a person reads of their own request in the list; `is_health` and `current_approver` only shape the row.
+TEAM_AWAY_ROWS = 50
+# What a person reads of their own request in the list; `approval_chain` and `current_approver` only shape the row.
 MY_REQUEST_FIELDS = (
 	"name",
 	"request_type",
@@ -38,6 +39,7 @@ MY_REQUEST_FIELDS = (
 	"status",
 	"waiting_on",
 	"current_approver",
+	"approval_chain",
 	"creation",
 )
 MY_ADVANCE_FIELDS = ("name", "kind", "advance_date", "status", "creation")
@@ -170,6 +172,7 @@ def my_requests(status: str | None = None) -> dict:
 			"status": row.status,
 			"waiting_on": row.waiting_on,
 			"approver_name": _full_name(row.current_approver) if row.waiting_on == R.QLTT else None,
+			"progress": _progress(row),
 			"creation": row.creation,
 		}
 		for row in requests
@@ -184,12 +187,22 @@ def my_requests(status: str | None = None) -> dict:
 			"status": row.status,
 			"waiting_on": None,
 			"approver_name": None,
+			"progress": None,
 			"creation": row.creation,
 		}
 		for row in advances
 	]
 	rows.sort(key=lambda row: row["creation"], reverse=True)
 	return {"employee": True, "rows": rows}
+
+
+def _progress(row) -> dict | None:
+	"""Which step of its chain a pending request waits on: {"step": 1, "steps": 2}."""
+	try:
+		chain = R.steps(row.approval_chain)
+		return {"step": chain.index(row.waiting_on) + 1, "steps": len(chain)}
+	except ValueError:  # not pending, or an old request without a valid chain
+		return None
 
 
 @frappe.whitelist(methods=["GET"])
@@ -499,6 +512,8 @@ def request_detail(name: str) -> dict:
 		"can_withdraw": own and doc.status in R.OPEN,
 		"can_cancel": hr and doc.status != R.CANCELLED and not (own and doc.status in R.OPEN),
 		"decision_note": doc.decision_note,
+		"queue": None,
+		"team": None,
 	}
 	if doctype == ADVANCE:
 		return answer | {"label": doc.kind, "start": doc.advance_date, "is_advance": True}
@@ -508,6 +523,11 @@ def request_detail(name: str) -> dict:
 		# A decision's note may name the health type the reader is not told.
 		answer["decision_note"] = None
 		answer["history"] = [{**event, "note": None} for event in answer["history"]]
+	if may_decide:
+		answer["queue"] = _queue(doc, user)
+		# A type the reader is not told gets the strip whatever it is: without one, a health check would show as no leave.
+		if doc.request_type in workspace.ABSENCE_TYPES or not knows_type:
+			answer["team"] = _team(doc)
 	return answer | {
 		"label": doc.request_type if knows_type else PRIVATE,
 		"is_health": bool(is_health) if knows_type else False,
@@ -530,6 +550,99 @@ def request_detail(name: str) -> dict:
 		"items": design_items.listed(doc.design_items) if doc.request_type == R.DESIGN_OVERTIME else None,
 		# Only for who decides: the days it asks of annual leave when they exceed the balance the portal shows.
 		"over_balance": _over_balance(doc) if may_decide or hr else None,
+	}
+
+
+def _waiting_on(user: str) -> list[tuple]:
+	"""(creation, name) of the pending requests with an open ToDo of `user` (`my_work` keeps one for each request that
+	waits on them), oldest first."""
+	todo, request = frappe.qb.DocType("ToDo"), frappe.qb.DocType(REQUEST)
+	rows = (
+		frappe.qb.from_(todo)
+		.join(request)
+		.on(request.name == todo.reference_name)
+		.select(request.creation, request.name)
+		.distinct()
+		.where(
+			(todo.reference_type == REQUEST)
+			& (todo.allocated_to == user)
+			& (todo.status == "Open")
+			& (request.status == R.PENDING)
+		)
+		.run()
+	)
+	return sorted(tuple(row) for row in rows)
+
+
+def _queue(doc, user: str) -> dict:
+	"""Where `doc` stands among the requests that wait on `user`, and its neighbours. It takes its place by age also when
+	it has no ToDo of theirs (someone who became HR after it was sent)."""
+	names = [name for _creation, name in sorted({*_waiting_on(user), (doc.creation, doc.name)})]
+	at = names.index(doc.name)
+	return {
+		"position": at + 1,
+		"total": len(names),
+		"previous": names[at - 1] if at else None,
+		"next": names[at + 1] if at + 1 < len(names) else None,
+	}
+
+
+def _next_waiting(user: str, decided: tuple) -> str | None:
+	"""The request to decide after `decided` (its creation and name): the next younger one, else the oldest left."""
+	waiting = [row for row in _waiting_on(user) if row != decided]
+	return next((name for creation, name in waiting if (creation, name) > decided), None) or (
+		waiting[0][1] if waiting else None
+	)
+
+
+def _team(doc) -> dict | None:
+	"""Who else of the requester's team is away on the days of an absence that waits for a decision: the active employees
+	with the same direct manager, or of the same department when none is named (None when neither is).
+
+	Read as the system, after the read check of the request: a direct manager may not list the requests of their team.
+	What it tells is what the decision needs and no more: names and days of the requester's own team, to the person who
+	decides on that team's leave. Never a type, a reason or the name of a request, to HR neither: a sick or maternity
+	leave is health data. The days are cut to the days shown, since a leave of months would tell its type."""
+	person = frappe.db.get_value("Employee", doc.employee, ["reports_to", "department"], as_dict=True)
+	field = next((field for field in ("reports_to", "department") if person and person[field]), None)
+	if not field:
+		return None
+	others = set(
+		frappe.get_all("Employee", filters={"status": "Active", field: person[field]}, pluck="name")
+	) - {doc.employee}
+	first, last = getdate(doc.start_at), getdate(doc.end_at)
+	start, end = R.team_window(first, last)
+	rows = (
+		frappe.get_all(
+			REQUEST,
+			filters=[
+				["employee", "in", sorted(others)],
+				["request_type", "in", list(workspace.ABSENCE_TYPES)],
+				["status", "in", [R.PENDING, R.APPROVED]],
+				["start_at", "<", add_days(min(last, end), 1)],
+				["end_at", ">=", first],
+			],
+			fields=["employee_name", "start_at", "end_at", "session", "status"],
+			order_by="employee_name asc, employee asc, start_at asc",
+			limit_page_length=TEAM_AWAY_ROWS,
+		)
+		if others
+		else []
+	)
+	return {
+		"from": start,
+		"to": end,
+		"size": len(others) + 1,
+		"away": [
+			{
+				"employee_name": row.employee_name,
+				"from": max(getdate(row.start_at), start),
+				"to": min(getdate(row.end_at), end),
+				"session": row.session,
+				"status": row.status,
+			}
+			for row in rows
+		],
 	}
 
 
@@ -576,35 +689,42 @@ def _balance_for_decider(employee: str) -> float | None:
 @frappe.whitelist(methods=["POST"])
 def decide(name: str, action: str, note: str | None = None) -> dict:
 	"""The decider of the step a request waits on approves or rejects it; a rejection needs a reason. Answers the new
-	status and the sentence the screen shows as it is."""
+	status, the sentence the screen shows as it is, and the next request that waits on them (None: nothing is left)."""
 	if action not in ("approve", "reject"):
 		frappe.throw(_("Unknown action."))
-	before = frappe.db.get_value(REQUEST, name, ["waiting_on", "approval_chain"], as_dict=True)
+	before = frappe.db.get_value(
+		REQUEST, name, ["name", "creation", "employee_name", "waiting_on", "approval_chain"], as_dict=True
+	)
 	if not before:
 		frappe.throw(_("Không tìm thấy đơn {0}.").format(name), frappe.DoesNotExistError)
 	if action == "reject":
 		status = approval.reject(REQUEST, name, note=note)
-		return {"status": status, "message": _("Đã từ chối đơn.")}
-	status = approval.approve(REQUEST, name)
-	return {"status": status, "message": _approved_message(name, before)}
+		message = _("Đã từ chối đơn của {0}.").format(before.employee_name or name)
+	else:
+		status = approval.approve(REQUEST, name)
+		message = _approved_message(name, before)
+	following = _next_waiting(frappe.session.user, (before.creation, before.name))
+	return {"status": status, "message": message, "next": following}
 
 
 def _approved_message(name: str, before) -> str:
+	approved = _("Đã duyệt đơn của {0}.").format(before.employee_name or name)
 	try:
 		chain = R.steps(before.approval_chain)
 		start = chain.index(before.waiting_on)
 	except ValueError:
-		return _("Đã duyệt.")
+		return approved
 	waiting_on = frappe.db.get_value(REQUEST, name, "waiting_on")
 	end = chain.index(waiting_on) if waiting_on in chain else len(chain)
 	label = {R.QLTT: _("Quản lý trực tiếp"), R.HCNS: _("HR"), R.CEO: _("Ban giám đốc")}
 	if end - start > 1:
 		done = ", ".join(label[step] for step in chain[start:end])
-		head = _("Đã duyệt {0} bước liền nhau ({1}) vì bạn là người duyệt của các bước này.").format(
+		steps = _("Đã duyệt {0} bước liền nhau ({1}) vì bạn là người duyệt của các bước này.").format(
 			end - start, done
 		)
+		head = f"{approved} {steps}"
 	else:
-		head = _("Đã duyệt.")
+		head = approved
 	if waiting_on in chain:
 		return f"{head} {_('Đơn chuyển sang bước {0}.').format(label[waiting_on])}"
 	return f"{head} {_('Đơn đã được duyệt xong.')}"
