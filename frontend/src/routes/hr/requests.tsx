@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatNumber, onPlainClick, useMediaQuery } from '@vet/ui'
+import { Badge, Button, Checkbox, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatNumber, onPlainClick, useMediaQuery } from '@vet/ui'
 import { HR_PATH, REQUEST_PAGE, REQUEST_STATUS_LABEL, itemsText, requestPath, spanText, statusLabel, useHrOps, useHrRequestFilters, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
 import type { HrRequestFilter, HrRequestRow, HrRequestSummary } from '../../types/hr'
 import { PersonAvatar } from './person'
+import { ApproveBar, BulkResult, rowText, usePicked, type BulkOutcome } from './request-bulk'
 import { Empty, Panel, REQUEST_TONE, StatusBadge, TABLE, TD, TH } from './table'
 
 const CELL = cn(TD, 'align-middle')
@@ -42,8 +43,11 @@ export function HrRequests() {
       { replace: true },
     )
   const hrOps = useHrOps()
-  const summary = useHrRequestSummary(filter).data
-  const counts = summary?.by_status
+  const summary = useHrRequestSummary(filter)
+  const counts = summary.data?.by_status
+  // One list: another filter starts with nothing ticked and without the last result.
+  const list = JSON.stringify(filter)
+  const [done, setDone] = useState<{ list: string; outcome: BulkOutcome } | null>(null)
   const total = counts ? (status ? (counts[status] ?? 0) : Object.values(counts).reduce((sum, n) => sum + n, 0)) : null
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -65,8 +69,24 @@ export function HrRequests() {
           {filtered && total !== null ? `${formatNumber(total)} đơn khớp bộ lọc` : ''}
         </p>
       </div>
+      {done?.list === list ? <BulkResult outcome={done.outcome} /> : null}
       <QueryState query={query}>
-        {(rows) => <RequestList rows={rows} total={total} status={status} filtered={filtered} more={more} loading={query.loading} />}
+        {(rows) => (
+          <RequestList
+            key={list}
+            rows={rows}
+            total={total}
+            status={status}
+            filtered={filtered}
+            more={more}
+            loading={query.loading}
+            onApproved={(outcome) => {
+              setDone({ list, outcome })
+              query.reload()
+              summary.reload()
+            }}
+          />
+        )}
       </QueryState>
     </div>
   )
@@ -178,7 +198,23 @@ function StatusChips({ params, counts }: { params: URLSearchParams; counts: HrRe
   )
 }
 
-function RequestList({ rows, total, status, filtered, more, loading }: { rows: HrRequestRow[]; total: number | null; status: string; filtered: boolean; more: () => void; loading: boolean }) {
+function RequestList({
+  rows,
+  total,
+  status,
+  filtered,
+  more,
+  loading,
+  onApproved,
+}: {
+  rows: HrRequestRow[]
+  total: number | null
+  status: string
+  filtered: boolean
+  more: () => void
+  loading: boolean
+  onApproved: (outcome: BulkOutcome) => void
+}) {
   const phone = useMediaQuery(MOBILE_QUERY)
   // The list this request was opened from, so its page can lead back here after a decision.
   const { search } = useLocation()
@@ -190,6 +226,18 @@ function RequestList({ rows, total, status, filtered, more, loading }: { rows: H
     if (window.getSelection()?.toString()) return
     onPlainClick(() => void navigate(requestPath(name, false), { state: back }))(event)
   }
+  const picked = usePicked(status === 'Pending' ? rows : [])
+  const ticks = picked.offered.length > 0
+  const tick = (row: HrRequestRow, className?: string) =>
+    ticks && row.can_bulk ? (
+      <Checkbox
+        aria-label={`Chọn đơn: ${rowText(row)}`}
+        checked={picked.has(row.name)}
+        disabled={picked.full && !picked.has(row.name)}
+        onCheckedChange={() => picked.toggle(row.name)}
+        className={className}
+      />
+    ) : null
   if (!rows.length)
     return (
       <Panel label="Đơn từ">
@@ -209,12 +257,18 @@ function RequestList({ rows, total, status, filtered, more, loading }: { rows: H
   const hasMore = total === null ? rows.length % REQUEST_PAGE === 0 : total > rows.length
   return (
     <>
+      {phone && ticks ? (
+        <label className="-mb-3 flex min-h-11 items-center gap-2.5 self-start text-[13.5px]">
+          <Checkbox checked={picked.all} onCheckedChange={picked.toggleAll} />
+          Chọn tất cả
+        </label>
+      ) : null}
       {phone ? (
         <ul aria-label="Đơn từ" className="m-0 flex list-none flex-col gap-3 p-0">
           {rows.map((row) => (
-            <li key={row.name}>
+            <li key={row.name} className="relative">
               <Link to={requestPath(row.name, false)} state={back} className="flex flex-col gap-1 rounded-card border border-line bg-surface p-3 text-fg no-underline">
-                <span className="flex flex-wrap items-center justify-between gap-2">
+                <span className={cn('flex flex-wrap items-center justify-between gap-2', ticks && 'pr-9')}>
                   <span className="flex min-w-0 items-center gap-2 font-medium">
                     <PersonAvatar name={row.employee_name} />
                     {row.employee_name}
@@ -230,6 +284,8 @@ function RequestList({ rows, total, status, filtered, more, loading }: { rows: H
                   </span>
                 )}
               </Link>
+              {/* Beside the link, not in it; the hit area of the box fills the corner of the card. */}
+              {tick(row, 'absolute right-3 top-3')}
             </li>
           ))}
         </ul>
@@ -238,6 +294,11 @@ function RequestList({ rows, total, status, filtered, more, loading }: { rows: H
           <table aria-label="Đơn từ" className={TABLE}>
             <thead>
               <tr>
+                {ticks ? (
+                  <th className={cn(TH, 'w-0 pr-0')}>
+                    <Checkbox aria-label="Chọn tất cả" checked={picked.all} onCheckedChange={picked.toggleAll} />
+                  </th>
+                ) : null}
                 <th className={TH}>Nhân viên</th>
                 <th className={TH}>Loại đơn</th>
                 <th className={TH}>Thời gian</th>
@@ -248,6 +309,11 @@ function RequestList({ rows, total, status, filtered, more, loading }: { rows: H
             <tbody>
               {rows.map((row) => (
                 <tr key={row.name} onClick={openRow(row.name)} className="cursor-pointer border-t border-divider hover:bg-selected">
+                  {ticks ? (
+                    <td className={cn(CELL, 'w-0 cursor-default pr-0')} onClick={(event) => event.stopPropagation()}>
+                      {tick(row)}
+                    </td>
+                  ) : null}
                   <td className={CELL}>
                     <span className="flex items-center gap-2.5">
                       <PersonAvatar name={row.employee_name} />
@@ -281,6 +347,14 @@ function RequestList({ rows, total, status, filtered, more, loading }: { rows: H
           {total === null ? null : <span className="text-[13.5px] text-muted">{`Hiện ${formatNumber(rows.length)} trong ${formatNumber(total)} đơn.`}</span>}
         </div>
       ) : null}
+      <ApproveBar
+        rows={picked.chosen}
+        onClear={picked.clear}
+        onDone={(outcome) => {
+          picked.clear()
+          onApproved(outcome)
+        }}
+      />
     </>
   )
 }

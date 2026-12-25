@@ -11,6 +11,8 @@ export interface HrRequestRow {
   waiting_days: number | null
   /** A Pending request that waited longer than the summary's `overdue_days`. */
   overdue: boolean
+  /** The person may approve it now, together with others, without opening it. */
+  can_bulk: boolean
   /** Designer overtime only. */
   items?: DesignItem[]
 }
@@ -78,6 +80,13 @@ export interface HrToday {
   work: TodayWork[]
   /** The parts the server could not read: what they hold is missing from `work`. */
   failed: string[]
+}
+
+/** What came of approving several requests at once: each name asked for, and one sentence for them all. */
+export interface RequestsApproval {
+  /** `reason`: why it was not approved, null when it was. */
+  results: { name: string; approved: boolean; reason: string | null }[]
+  message: string
 }
 
 /** What "Đơn từ" is narrowed to; an empty text is no filter. */

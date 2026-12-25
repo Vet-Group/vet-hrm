@@ -658,8 +658,8 @@ class TestApproveMany(ScreensCase):
 				kind=rules.HALF_DAY_LEAVE,
 				**LEAVE_DAY
 				| {
-					"start_at": "2027-01-06 00:00:00",
-					"end_at": "2027-01-06 23:59:59",
+					"start_at": "2027-01-13 00:00:00",
+					"end_at": "2027-01-13 23:59:59",
 					"session": rules.MORNING,
 				},
 			),
@@ -692,7 +692,7 @@ class TestApproveMany(ScreensCase):
 			self.file(kind="Nghỉ việc", **LEAVE_DAY),
 			self.file(OTHER, rules.OVER_3_DAYS, **week),
 			self.file(HR, rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY),
-			self.file(HR, HEALTH, **LEAVE_DAY | {"start_at": "2027-01-06 07:30:00", "session": None}),
+			self.file(HR, HEALTH, **LEAVE_DAY | {"start_at": "2027-01-05 07:30:00", "session": None}),
 			self.file(kind=TestPrivacy.SICK, **LEAVE_DAY),
 		]
 		for name in names:

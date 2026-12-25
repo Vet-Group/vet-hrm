@@ -60,6 +60,7 @@ export const REQUEST_METHOD = {
   file: `${SELF}.file_request`,
   fileAdvance: `${SELF}.file_advance`,
   decide: `${SELF}.decide`,
+  approveMany: `${SELF}.approve_many`,
   leaveToSubmit: `${SELF}.leave_to_submit`,
   submitLeave: `${SELF}.submit_leave`,
   cancel: `${APPROVAL}.cancel`,

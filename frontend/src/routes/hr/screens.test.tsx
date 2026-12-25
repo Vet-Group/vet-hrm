@@ -21,6 +21,9 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrOps: vi.fn(() => false),
 }))
 
+const run = vi.hoisted(() => vi.fn())
+vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: () => ({ run, busy: false }) }))
+
 const phone = (matches: boolean) =>
   vi.stubGlobal('matchMedia', () => ({ matches, addEventListener: () => {}, removeEventListener: () => {} }))
 beforeEach(() => phone(false))
@@ -229,7 +232,7 @@ describe('the overview, upcoming dates', () => {
 })
 
 describe('the requests', () => {
-  const first: HrRequestRow = { name: 'VHR-00001', employee_name: 'Nguyen Van Thu', request_type: 'Nghỉ phép', start_at: '2026-12-21 08:00:00', end_at: '2026-12-21 17:00:00', status: 'Pending', waiting_days: 4, overdue: true }
+  const first: HrRequestRow = { name: 'VHR-00001', employee_name: 'Nguyen Van Thu', request_type: 'Nghỉ phép', start_at: '2026-12-21 08:00:00', end_at: '2026-12-21 17:00:00', status: 'Pending', waiting_days: 4, overdue: true, can_bulk: false }
   const rows: HrRequestRow[] = [first]
   const pending: HrRequestFilter = { status: 'Pending', type: '', department: '', name: '' }
 
@@ -304,7 +307,7 @@ describe('the requests', () => {
   })
 
   it('hides the type of a health request it is not allowed to see', () => {
-    vi.mocked(api.useHrRequests).mockReturnValue(answer<HrRequestRow[]>([{ name: 'VHR-00002', employee_name: 'Nguyen Van Thu', request_type: null, start_at: null, end_at: null, status: 'Pending', waiting_days: 0, overdue: false }]))
+    vi.mocked(api.useHrRequests).mockReturnValue(answer<HrRequestRow[]>([{ name: 'VHR-00002', employee_name: 'Nguyen Van Thu', request_type: null, start_at: null, end_at: null, status: 'Pending', waiting_days: 0, overdue: false, can_bulk: false }]))
     page(<HrRequests />)
     expect(within(screen.getByRole('table', { name: 'Đơn từ' })).getByText('Đơn riêng tư')).toBeTruthy()
   })
@@ -390,6 +393,103 @@ describe('the requests', () => {
       fireEvent.click(screen.getByRole('link', { name: 'Xoá lọc' }))
       expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Tìm theo tên' }).value).toBe('')
       expect(screen.getByText('Không có đơn nào ở trạng thái này.')).toBeTruthy()
+    })
+  })
+
+  describe('approving several', () => {
+    const late = (n: number, can_bulk = true): HrRequestRow => ({ ...first, name: `VHR-1000${n}`, employee_name: `Nguyen Van ${n}`, request_type: 'Đi trễ', start_at: `2027-01-0${n} 00:00:00`, end_at: `2027-01-0${n} 00:00:00`, can_bulk })
+    const reload = vi.fn()
+    const show = (listed: HrRequestRow[], path = '/hr/requests?status=Pending') => {
+      vi.mocked(api.useHrRequests).mockReturnValue({ ...answer(listed), reload })
+      page(<HrRequests />, path)
+    }
+    const boxes = () => screen.queryAllByRole('checkbox', { name: /^Chọn đơn/ })
+    beforeEach(() => {
+      run.mockReset()
+      reload.mockReset()
+    })
+
+    it('offers a tick only on the rows the server marks, and only in the list of the pending ones', () => {
+      show([late(1), late(2, false)])
+      expect(boxes().map((box) => box.getAttribute('aria-label'))).toEqual(['Chọn đơn: Nguyen Van 1 · Đi trễ · 01/01/2027'])
+      expect(screen.queryByRole('region', { name: 'Thao tác hàng loạt' })).toBeNull()
+      cleanup()
+      show([late(1)], '/hr/requests')
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+      cleanup()
+      show([late(2, false)])
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+    })
+
+    it('asks once, approves the ticked ones, reads the list again and says which were not approved and why', async () => {
+      run.mockResolvedValue({
+        results: [
+          { name: 'VHR-10001', approved: true, reason: null },
+          { name: 'VHR-10002', approved: false, reason: 'Vượt phép năm còn lại.' },
+        ],
+        message: 'Đã duyệt 1 đơn. 1 đơn chưa duyệt được.',
+      })
+      show([late(1), late(2), late(3)])
+      fireEvent.click(boxes()[0]!)
+      fireEvent.click(boxes()[1]!)
+      const bar = within(screen.getByRole('region', { name: 'Thao tác hàng loạt' }))
+      expect(bar.getByText('Đã chọn 2 dòng')).toBeTruthy()
+      fireEvent.click(bar.getByRole('button', { name: 'Duyệt 2 đơn' }))
+      expect(run).not.toHaveBeenCalled()
+      const dialog = within(screen.getByRole('dialog', { name: 'Duyệt 2 đơn?' }))
+      expect(dialog.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Nguyen Van 1 · Đi trễ · 01/01/2027', 'Nguyen Van 2 · Đi trễ · 02/01/2027'])
+      fireEvent.click(dialog.getByRole('button', { name: 'Duyệt 2 đơn' }))
+      const result = await screen.findByRole('alert')
+      expect(run).toHaveBeenCalledExactlyOnceWith({ names: ['VHR-10001', 'VHR-10002'] })
+      expect(result.textContent).toContain('Đã duyệt 1 đơn. 1 đơn chưa duyệt được.')
+      expect(within(result).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Nguyen Van 2 · Đi trễ · 02/01/2027', '/hr/requests/VHR-10002']])
+      expect(result.textContent).toContain('Vượt phép năm còn lại.')
+      expect(result.parentElement).toBe(document.activeElement)
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByRole('region', { name: 'Thao tác hàng loạt' })).toBeNull()
+      // Another list starts without the result of this one.
+      fireEvent.click(screen.getByRole('link', { name: /Đã duyệt/ }))
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('keeps a failure in the question, with the rows still ticked', async () => {
+      run.mockRejectedValue({ kind: 'server', title: 'Lỗi máy chủ', message: 'Thử lại sau.' })
+      show([late(1)])
+      fireEvent.click(boxes()[0]!)
+      fireEvent.click(screen.getByRole('button', { name: 'Duyệt 1 đơn' }))
+      const dialog = within(screen.getByRole('dialog'))
+      fireEvent.click(dialog.getByRole('button', { name: 'Duyệt 1 đơn' }))
+      expect(await dialog.findByRole('alert')).toBeTruthy()
+      expect(reload).not.toHaveBeenCalled()
+      // The page behind the window is hidden from the roles.
+      expect(document.querySelector('td [role=checkbox]')?.getAttribute('aria-checked')).toBe('true')
+    })
+
+    it('ticks all of them, at most fifty, and another filter starts with none', () => {
+      const many = Array.from({ length: 60 }, (_, n) => ({ ...late(1), name: `VHR-2${n}` }))
+      show(many)
+      const all = () => screen.getByRole('checkbox', { name: 'Chọn tất cả' })
+      fireEvent.click(boxes()[0]!)
+      expect(all().getAttribute('aria-checked')).toBe('mixed')
+      fireEvent.click(all())
+      expect(screen.getByText('Đã chọn 50 dòng')).toBeTruthy()
+      expect(screen.getByText('Tối đa 50 đơn một lần')).toBeTruthy()
+      expect(boxes()[55]?.hasAttribute('disabled')).toBe(true)
+      expect(boxes()[0]?.hasAttribute('disabled')).toBe(false)
+      fireEvent.click(all())
+      expect(screen.queryByText(/Đã chọn/)).toBeNull()
+      fireEvent.click(boxes()[0]!)
+      fireEvent.change(screen.getByRole('combobox', { name: 'Phòng ban' }), { target: { value: 'Kho - V' } })
+      expect(screen.queryByText(/Đã chọn/)).toBeNull()
+    })
+
+    it('has the box beside the link of the card on a phone, and one for all of them', () => {
+      phone(true)
+      show([late(1), late(2, false)])
+      expect(screen.getByRole('link', { name: /Nguyen Van 1/ }).contains(boxes()[0]!)).toBe(false)
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn tất cả' }))
+      expect(screen.getByRole('button', { name: 'Duyệt 1 đơn' })).toBeTruthy()
     })
   })
 
