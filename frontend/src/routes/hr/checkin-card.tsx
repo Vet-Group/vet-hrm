@@ -1,24 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Box, Button, ErrorNotice, Notice, useMutation, type UiError } from '@vet/ui'
-import { clockText, dayText, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
+import { Box, Button, ErrorNotice, Notice, cn, useMutation, type UiError } from '@vet/ui'
+import { LOG_LABEL, VERDICT_LABEL, clockText, dayStanding, dayText, dayTrack, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
-import type { NoCreditWindow, PortalCheckin, PortalHome, PunchAnswer } from '../../types/hr'
+import type { DayShift, NoCreditWindow, PortalHome, PortalPunch, PunchAnswer } from '../../types/hr'
 
 /** A position read this recently is the one a punch sends; an older one is read again first. */
 const FRESH_MS = 90_000
 
 /** The press read the position again and could not use it. */
 const NOT_PUNCHED = 'Vị trí vừa đọc lại chưa dùng được. Khi nút chấm công sáng lên, hãy bấm lại.'
-
-const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> = {
-  on_time: 'Đúng giờ',
-  late: 'Đi trễ',
-  early: 'Về sớm',
-  no_credit: 'Lần chấm này không tính công',
-  wrong_location: 'Sai vị trí',
-}
-
-const LOG_LABEL = { IN: 'Vào', OUT: 'Ra' } as const
 
 /**
  * The server's clock, ticking from the stamp of the answer; it is remounted on every new answer, so it never drifts.
@@ -151,6 +141,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
         position = { latitude: spot.lat, longitude: spot.lng }
       }
       setAnswer(await punch.run(position))
+      navigator.vibrate?.(30) // a phone in the hand: felt before it is read
       reload()
     } catch (failure) {
       const refused = failure as UiError
@@ -174,6 +165,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 {clockText(now)}
               </span>
             </div>
+            {checkin?.shift ? <DayLine now={now} shift={checkin.shift} punches={checkin.punches} /> : null}
             {checkin && !checkin.consent && checkin.notice ? (
               <Box tone="info">
                 <p className="m-0 mb-2">{checkin.notice.text}</p>
@@ -182,7 +174,6 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 </Button>
               </Box>
             ) : null}
-            {ready && checkin ? <PlaceRow checkin={checkin} place={place} onRead={readAgain} /> : null}
             {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : null}
             <Button
               variant="primary"
@@ -198,6 +189,16 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 {block}
               </p>
             ) : null}
+            {!ready ? null : network ? (
+              <p className={PLACE}>Đang ở mạng văn phòng</p>
+            ) : inside ? (
+              <p className={PLACE}>Trong phạm vi văn phòng</p>
+            ) : (
+              // Where the device is and what to do about it is the reason above.
+              <Button size="touch" className="self-center" onClick={() => void readAgain()} disabled={place.state === 'reading'}>
+                Đọc lại vị trí
+              </Button>
+            )}
             {error === NOT_PUNCHED ? (
               <Notice tone="danger" title="Chưa chấm công">{NOT_PUNCHED}</Notice>
             ) : error?.punch && error.kind !== 'session' ? (
@@ -235,32 +236,29 @@ function NoCreditNotice({ limits }: { limits: NoCreditWindow }) {
   )
 }
 
-function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: Place; onRead: () => Promise<unknown> }) {
-  if (checkin.office_network) {
-    return (
-      <p className="m-0 text-[13.5px]">
-        <span className="text-muted">Vị trí: </span>
-        Đang ở mạng văn phòng, không cần đọc vị trí
-      </p>
-    )
-  }
-  const radius = checkin.fence?.radius_m
-  let text = 'Đang đọc vị trí…'
-  if (place.state === 'ready') {
-    text =
-      radius !== undefined && place.distance_m > radius
-        ? `Ngoài phạm vi ${radius} m (cách khoảng ${place.distance_m} m)`
-        : `Trong phạm vi ${radius ?? ''} m (cách khoảng ${place.distance_m} m)`
-  } else if (place.state !== 'reading') text = 'Chưa đọc được vị trí'
+const PLACE = 'm-0 text-center text-[13px] text-muted'
+
+/** The day as a line: the hours of work, how much of them has passed, and a mark for each punch. The words above it say
+ *  how the day stands, and the list of today's punches has their times, so the line itself is decoration. */
+function DayLine({ now, shift, punches }: { now: Date; shift: DayShift; punches: PortalPunch[] }) {
+  const track = dayTrack(now, shift, punches)
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-[13.5px]">
-      <span>
-        <span className="text-muted">Vị trí: </span>
-        {text}
-      </span>
-      <Button size="touch" onClick={() => void onRead()} disabled={place.state === 'reading'}>
-        Đọc lại vị trí
-      </Button>
+    <div className="flex flex-col gap-2">
+      <p className="m-0 text-center text-[13.5px]">{dayStanding(now, shift)}</p>
+      <div aria-hidden className="relative h-3">
+        {track.sessions.map((session) => (
+          <span key={session.from} className="absolute top-1 h-1 overflow-hidden rounded-pill bg-line" style={{ left: `${session.from}%`, width: `${session.width}%` }}>
+            <span className="block h-full origin-left bg-series-1" style={{ transform: `scaleX(${session.passed})` }} />
+          </span>
+        ))}
+        {track.punches.map((punch, index) => (
+          <span
+            key={index}
+            className={cn('absolute top-0 size-3 -translate-x-1/2 rounded-pill border-2 border-ink', punch.way === 'IN' ? 'bg-ink' : 'bg-surface')}
+            style={{ left: `${punch.at}%` }}
+          />
+        ))}
+      </div>
     </div>
   )
 }
@@ -268,9 +266,9 @@ function PlaceRow({ checkin, place, onRead }: { checkin: PortalCheckin; place: P
 function Feedback({ answer }: { answer: PunchAnswer }) {
   const verdict = answer.verdict ? VERDICT_LABEL[answer.verdict] : null
   const tone = !answer.location_ok || answer.verdict === 'late' || answer.verdict === 'early' || answer.verdict === 'no_credit' || answer.verdict === 'wrong_location' ? 'warn' : 'success'
-  const parts = [answer.session ? `Buổi ${answer.session.toLowerCase()}` : null, verdict, answer.office_network ? 'Qua mạng văn phòng' : answer.location_ok ? `Vị trí hợp lệ (cách khoảng ${answer.distance_m} m)` : 'Vị trí không hợp lệ']
+  const parts = [answer.session ? `Buổi ${answer.session.toLowerCase()}` : null, verdict, answer.office_network ? 'Qua mạng văn phòng' : answer.location_ok ? `Vị trí hợp lệ` : 'Vị trí không hợp lệ']
   return (
-    <Notice tone={tone} title={`Đã chấm công ${LOG_LABEL[answer.log_type].toLowerCase()} lúc ${clockText(parseStamp(answer.time))}`}>
+    <Notice tone={tone} className="animate-fade-in" title={`Đã chấm công ${LOG_LABEL[answer.log_type].toLowerCase()} lúc ${clockText(parseStamp(answer.time))}`}>
       {parts.filter(Boolean).join(' · ')}
     </Notice>
   )

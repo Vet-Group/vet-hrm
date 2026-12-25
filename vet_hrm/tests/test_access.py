@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import frappe
 import frappe.desk.reportview
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.desk.form.load import getdoc
 from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
@@ -350,6 +351,8 @@ class TestAccess(IntegrationTestCase):
 			meta = frappe.get_meta(doctype)
 			for level, fields in levels.items():
 				for field in fields:
+					if access.not_in_this_hrms(doctype, field):
+						continue
 					df = meta.get_field(field)
 					self.assertIsNotNone(df, f"{doctype}.{field}")
 					self.assertEqual(df.permlevel, level, f"{doctype}.{field}")
@@ -912,6 +915,20 @@ class TestAccess(IntegrationTestCase):
 		self.assertEqual(access.restricted_property_rows(), 1)
 		with redirect_stdout(io.StringIO()):
 			self.assertIn("restricted_property_rows", access.inventory()["problems"])
+
+	def test_our_level_of_ctc_wins_over_the_one_hrms_sets(self):
+		# hrms 16.62.0 (`restrict_employee_ctc`) puts Employee.ctc at level 1 in a patch, which runs before `after_migrate`.
+		make_property_setter("Employee", "ctc", "permlevel", 1, "Int", validate_fields_for_doctype=False)
+		self.assertEqual(frappe.get_meta("Employee").get_field("ctc").permlevel, 1)
+		access.apply()
+		self.assertEqual(frappe.get_meta("Employee").get_field("ctc").permlevel, A.PAY)
+
+	def test_a_promotion_letter_prints_for_hr_only(self):
+		# Its print formats (hrms 16.62.0) print the pay, so they carry these roles; no rule gives the right to e-mail.
+		self.assertEqual(access.print_roles("Employee Promotion"), ("HR Manager", "HR User"))
+		self.assertFalse(
+			any("email" in rights for _, _, rights in access.current_rules("Employee Promotion"))
+		)
 
 	def test_the_identity_papers_and_the_health_insurance_of_hrms_are_read_at_the_personal_level(self):
 		for doctype, fields in (

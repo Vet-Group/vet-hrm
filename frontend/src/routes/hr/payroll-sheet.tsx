@@ -1,13 +1,15 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
-import { monthInText, monthLabel, usePayrollMonths } from '../../lib/hr-api'
-import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, usePayrollSheet } from '../../lib/payrun'
-import type { PayrollSheet, SheetGroup, SheetRow } from '../../types/payrun'
+import { deskForm, monthInText, monthLabel, useHrPage, usePayrollMonths } from '../../lib/hr-api'
+import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, netChangeText, usePayrollSheet } from '../../lib/payrun'
+import type { PayrollSheet, PayrunRow, SheetGroup, SheetRow } from '../../types/payrun'
 import { Empty, Panel, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
 const STICKY = 'sticky left-0 bg-surface'
+/** Closer cells than the other tables, 16px kept at the edges: a window of 1400px shows all nine columns, the longest flag on one line. */
+const SHEET = `${TABLE} [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child]:pr-4`
 /** The columns that add up to the deductions of a slip, then the net pay: the header groups of the sheet. */
 const DEDUCTIONS: SheetGroup[] = ['insurance', 'tax', 'other']
 
@@ -49,12 +51,38 @@ export function HrPayrollSheet() {
       <QueryState query={query}>
         {(sheet) => (
           <>
+            <Missing people={sheet.missing} />
             <Flags sheet={sheet} flag={flag} onFlag={setFlag} />
             <SheetTable month={sheet.month} rows={flag ? sheet.rows.filter((row) => row.flags.includes(flag)) : sheet.rows} onClear={flag ? () => setFlag(null) : null} />
           </>
         )}
       </QueryState>
     </div>
+  )
+}
+
+/** Who had a slip the month before and has none now. The accounting payroll readers may not open a profile: they keep the names. */
+function Missing({ people }: { people: PayrunRow[] }) {
+  const hrPage = useHrPage()
+  if (!people.length) return null
+  const title = 'Có phiếu tháng trước, tháng này chưa có'
+  return (
+    <section aria-label={title} className="rounded-card border border-line bg-surface px-4 py-3">
+      <h2 className="m-0 text-[14px] font-semibold">{`${title}: ${formatNumber(people.length)}`}</h2>
+      <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-5 p-0 text-[13.5px]">
+        {people.map(({ id, name }) => (
+          <li key={id} className="min-w-0 break-words">
+            {hrPage ? (
+              <a href={deskForm('employee', id)} className="inline-flex items-center text-fg underline underline-offset-2 mobile:min-h-11">
+                {`${name} (${id})`}
+              </a>
+            ) : (
+              `${name} (${id})`
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -121,7 +149,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
   }
   return (
     <Panel label="Bảng lương">
-      <table aria-label="Bảng lương" className={`${TABLE} min-w-[1100px]`}>
+      <table aria-label="Bảng lương" className={SHEET}>
         <thead>
           <tr>
             <th rowSpan={2} className={`${TH} ${STICKY}`}>Nhân viên</th>
@@ -129,7 +157,10 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
             <th rowSpan={2} className={`${TH} text-right`}>Phụ thuộc</th>
             <th rowSpan={2} className={`${TH} text-right`}>{GROUP_LABEL.income}</th>
             <th colSpan={DEDUCTIONS.length} className={`${TH} border-l border-divider text-center`}>Khấu trừ</th>
-            <th rowSpan={2} className={`${TH} border-l border-divider text-right`}>Thực lĩnh</th>
+            <th rowSpan={2} className={`${TH} border-l border-divider text-right`}>
+              Thực lĩnh
+              <span className="block font-normal">so với tháng trước</span>
+            </th>
             <th rowSpan={2} className={TH}>Cờ</th>
           </tr>
           <tr>
@@ -144,7 +175,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
           {rows.map((row) => (
             <Fragment key={row.slip}>
               <tr className="border-t border-divider">
-                <td className={`${TD} ${STICKY}`}>
+                <td className={`${TD} ${STICKY} min-w-44`}>
                   <button
                     type="button"
                     aria-expanded={open === row.slip}
@@ -166,7 +197,10 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
                     {formatVnd(row.sums[group])}
                   </td>
                 ))}
-                <td className={`${TD} ${NUM} border-l border-divider font-medium`}>{formatVnd(row.net)}</td>
+                <td className={`${TD} ${NUM} border-l border-divider font-medium`}>
+                  {formatVnd(row.net)}
+                  <div className="text-[12px] font-normal text-muted">{netChangeText(row)}</div>
+                </td>
                 <td className={TD}>
                   <span className="flex flex-wrap gap-1">
                     {row.flags.map((flag) => (
@@ -229,6 +263,7 @@ function Lines({ row }: { row: SheetRow }) {
           </section>
         ) : null
       })}
+      {row.previous_net === null ? null : <p className="col-span-full m-0 text-[13px]">{`Thực lĩnh tháng trước: ${formatVnd(row.previous_net)}`}</p>}
     </div>
   )
 }
@@ -266,6 +301,12 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
               ))}
               <dt className="font-medium">Thực lĩnh</dt>
               <dd className={`m-0 ${NUM} font-medium`}>{formatVnd(row.net)}</dd>
+              {row.net_change === null ? null : (
+                <>
+                  <dt>So với tháng trước</dt>
+                  <dd className={`m-0 ${NUM}`}>{netChangeText(row)}</dd>
+                </>
+              )}
             </dl>
             <details className="mt-2">
               <summary className="cursor-pointer text-[13px] text-fg-2 mobile:py-3">{`Các khoản của ${row.employee_name}`}</summary>

@@ -1,16 +1,19 @@
 import { formatDate, formatNumber, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
   Absences,
+  DayOffer,
   EmployeeList,
-  HrOverviewData,
   HrRequestRow,
   HrRequestSummary,
+  HrToday,
   LeaveToSubmit,
+  MyCalendar,
   MyIncome,
   MyDirectLeaves,
   MyLeave,
   MyPayslips,
   MyRequests,
+  MyDay,
   MyWorkdayMonth,
   MyWorkdays,
   PayrollMonths,
@@ -18,6 +21,7 @@ import type {
   RequestPreview,
   RequestDetail,
   RequestTypes,
+  TeamCalendar,
   Upcoming,
 } from '../types/hr'
 
@@ -34,7 +38,7 @@ const API = 'vet_hrm.workspace'
 
 /** Server methods of the space (`vet_hrm/workspace.py`). */
 export const HR_METHOD = {
-  overview: `${API}.overview`,
+  today: `${API}.today`,
   requests: `${API}.request_list`,
   requestSummary: `${API}.request_summary`,
   absences: `${API}.absences`,
@@ -59,6 +63,9 @@ export const REQUEST_METHOD = {
   cancel: `${APPROVAL}.cancel`,
 } as const
 
+/** Who is away in a month (`vet_hrm/requests/team_calendar.py`): for HR and the direct managers, refused to anyone else. */
+export const TEAM_CALENDAR_METHOD = 'vet_hrm.requests.team_calendar.month_absences'
+
 const SELF_2026 = 'vet_hrm.self_2026'
 
 /** Server methods of a person's 2026 history (`vet_hrm/self_2026.py`): each reads the session user's own Employee only. */
@@ -75,7 +82,9 @@ export const PORTAL_METHOD = {
   home: `${PORTAL}.my_home`,
   punch: `${PORTAL}.my_punch`,
   workday: `${PORTAL}.my_workday`,
+  day: `${PORTAL}.my_day`,
   leave: `${PORTAL}.my_leave`,
+  calendar: `${PORTAL}.my_calendar`,
   preview: `${PORTAL}.my_request_preview`,
   consent: 'vet_hrm.checkin.give_consent',
 } as const
@@ -96,6 +105,7 @@ export const LEAVE_NOT_OPENED = 'ERP chưa mở phép năm · báo HR'
 export const HR_PATH = {
   overview: '/hr/overview',
   requests: '/hr/requests',
+  teamCalendar: '/hr/team-calendar',
   payroll: '/hr/payroll',
   employees: '/hr/employees',
   myHome: '/hr/my/home',
@@ -103,6 +113,7 @@ export const HR_PATH = {
   myLeave: '/hr/my/leave',
   myRequests: '/hr/my/requests',
   myIncome: '/hr/my/thu-nhap',
+  myTeam: '/hr/my/team',
   newRequest: '/hr/my/requests/new',
   fileOnBehalf: '/hr/requests/new',
   leaveToSubmit: '/hr/requests/to-submit',
@@ -111,6 +122,10 @@ export const HR_PATH = {
 
 /** The request form with a leave on annual leave chosen (`SHORT_LEAVE` of `vet_hrm/requests/rules.py`); the person may still change the type. */
 export const newLeavePath = `${HR_PATH.newRequest}?${new URLSearchParams({ type: 'Nghỉ phép (≤ 3 ngày)' })}`
+
+/** The request form opened on what a day needs: its type, day, session and whether it takes annual leave. */
+export const dayRequestPath = (day: string, { type, session, annual }: DayOffer): string =>
+  `${HR_PATH.newRequest}?${new URLSearchParams({ type, day, session, ...(annual ? { annual: '1' } : {}) })}`
 
 /** The page of one request: the requester's own, or the page its deciders and HR open. */
 export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
@@ -151,7 +166,7 @@ export const EMPLOYEE_STATUS_LABEL: Record<string, string> = {
 /** The label of a status, or the status itself when the screen does not know it. */
 export const statusLabel = (labels: Record<string, string>, status: string): string => labels[status] ?? status
 
-export const useHrOverview = (): Query<HrOverviewData> => useQuery(HR_METHOD.overview, undefined)
+export const useHrToday = (): Query<HrToday> => useQuery(HR_METHOD.today, undefined)
 
 /** The rows a page of "Đơn từ" adds. */
 export const REQUEST_PAGE = 50
@@ -192,8 +207,13 @@ export const useMyHome = (): Query<PortalHome> => useQuery(PORTAL_METHOD.home, u
 export const useMyDays = (month: string | null): Query<MyWorkdayMonth> =>
   useQuery(PORTAL_METHOD.workday, month ? { month } : undefined, true, { keepPrevious: true })
 
+export const useMyDay = (date: string): Query<MyDay> => useQuery(PORTAL_METHOD.day, { date })
+
 export const useMyLeave = (year: string | null): Query<MyLeave> =>
   useQuery(PORTAL_METHOD.leave, year ? { year } : undefined, true, { keepPrevious: true })
+
+/** The holidays, half Saturdays and own requests between two days (at most 92). */
+export const useMyCalendar = (from: string, to: string): Query<MyCalendar> => useQuery(PORTAL_METHOD.calendar, { from_date: from, to_date: to })
 
 /** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). */
 export const useRequestPreview = (params: Record<string, unknown> | null): Query<RequestPreview> =>
@@ -213,6 +233,9 @@ export const useRequestTypes = (employee: string | null, enabled = true): Query<
   useQuery(REQUEST_METHOD.types, employee ? { employee } : undefined, enabled)
 
 export const useRequestDetail = (name: string): Query<RequestDetail> => useQuery(REQUEST_METHOD.detail, { name })
+
+export const useTeamCalendar = (month: string, department: string): Query<TeamCalendar> =>
+  useQuery(TEAM_CALENDAR_METHOD, { month, ...(department ? { department } : {}) }, true, { keepPrevious: true })
 
 export const useLeaveToSubmit = (): Query<LeaveToSubmit[]> => useQuery(REQUEST_METHOD.leaveToSubmit, undefined)
 

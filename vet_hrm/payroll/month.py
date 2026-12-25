@@ -62,6 +62,15 @@ def owned_components(parallel: bool) -> tuple:
 INSURANCE_ON, INSURANCE_OFF = "Ép có", "Ép không"
 # The statuses in which the overrides may change: the slips are drafted from them.
 OVERRIDES_OPEN = (DRAFT, LOCKED, INPUTS)
+# The problems only the inputs step finds: the later reports keep them.
+INPUT_PROBLEMS = (
+	"overtime_without_slip",
+	"design_overtime_without_slip",
+	"design_overtime_without_price",
+	"sunday_trip_without_slip",
+	"request_outside_employment",
+	"advance_without_slip",
+)
 # The kind of a `VET Salary Advance` -> the component that takes it back from the slip.
 ADVANCE_KINDS = {"Ứng lương": ADVANCE_SALARY, "Ứng thưởng": ADVANCE_BONUS}
 

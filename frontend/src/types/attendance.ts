@@ -16,6 +16,8 @@ export interface BoardTotals {
 export interface BoardPerson {
   employee: string
   employee_name: string
+  /** Null: none set, or the reader may not read employees. */
+  department: string | null
   locked: boolean
   blocked: boolean
   /** A month of the Lark Base: its total only, no day rows. */
@@ -52,6 +54,8 @@ export interface PersonRequest {
   type: string | null
   session: string | null
   cong: number
+  /** The day is before the joining date or after the relieving date: the request counts nothing. */
+  outside_employment: boolean
 }
 
 export interface PersonDay {

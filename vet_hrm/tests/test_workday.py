@@ -11,8 +11,9 @@ from frappe.utils import getdate, now_datetime
 
 from vet_hrm.attendance import base_rules, engine, workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
-from vet_hrm.patches import base_matrix_default
+from vet_hrm.patches import base_matrix_default, day_without_credit_flag
 from vet_hrm.requests.rules import MATERNITY, MOTHERS_LEAVE
+from vet_hrm.tests.fake_requests import assign_holiday_list, give_holiday_lists
 from vet_hrm.tests.test_lark_import import COMPANY, ensure_company, make_user
 
 MONTH = "2027-01"
@@ -82,6 +83,7 @@ class TestWorkday(IntegrationTestCase):
 		cls.own_user = make_user("workday-own@example.test", "Employee")
 		cls.own = make_employee("Workday Own", cls.own_user)
 		cls.other = make_employee("Workday Other")
+		cls.holidays = give_holiday_lists(2027)
 
 	def setUp(self):
 		super().setUp()
@@ -321,6 +323,27 @@ class TestWorkday(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()
 
+	def test_the_patch_unmarks_only_the_stored_days_with_their_full_credit(self):
+		workday.recompute(MONTH)
+		record = self.record(self.own)
+		record.set("days", [])
+		both = {"morning": 0.25, "afternoon": 0.5, "day_final": 0.75}
+		for date_, day in (
+			("2027-01-04", {"day_final": 1}),
+			("2027-01-05", {"day_final": 0.5}),
+			("2027-01-06", both),
+		):
+			record.append("days", {"date": date_, "day_cap": 1, "no_credit": 1, **day})
+		for row in record.days:
+			row.db_insert()
+		for _again in range(2):
+			day_without_credit_flag.execute()
+			stored = {str(d.date): (d.no_credit, d.day_final) for d in self.record(self.own).days}
+			self.assertEqual(
+				[stored[f"2027-01-0{n}"] for n in (4, 5, 6)],
+				[(0, 1), (1, 0.5), (0, 0.75)],
+			)
+
 	def test_an_employee_reads_only_their_own_record(self):
 		workday.recompute(MONTH)
 		own, other = self.record(self.own), self.record(self.other)
@@ -357,6 +380,66 @@ class TestWorkday(IntegrationTestCase):
 				"Comment", {"reference_name": self.record(self.own).name, "content": ("like", "Locked by%")}
 			)
 		)
+
+	def test_a_month_without_a_holiday_list_is_not_locked_until_the_list_covers_it(self):
+		workday.recompute(MONTH)
+		frappe.db.set_value("Holiday List", self.holidays, "to_date", "2027-01-30")
+		with self.assertRaisesRegex(frappe.ValidationError, COMPANY):
+			workday.lock(MONTH)
+		self.assertFalse(workday.is_locked(MONTH))
+		frappe.db.set_value("Holiday List", self.holidays, "to_date", "2027-01-31")
+		self.assertGreaterEqual(workday.lock(MONTH), 2)
+		# A locked month stays as it is, whatever becomes of the list.
+		frappe.db.set_value("Holiday List", self.holidays, "to_date", "2027-01-30")
+		self.assertEqual((workday.holiday_problems(MONTH), workday.lock(MONTH)), ({}, 0))
+
+	def own_list(self, employee: str, first: str, last: str) -> None:
+		"""A holiday list of the employee's own from `first` to `last`, in force from its first day."""
+		name = f"VET HRM Workday Own {first} {last}"
+		if not frappe.db.exists("Holiday List", name):
+			frappe.get_doc(
+				{"doctype": "Holiday List", "holiday_list_name": name, "from_date": first, "to_date": last}
+			).insert(ignore_permissions=True)
+		assign_holiday_list(employee, name, first)
+
+	def problems(self) -> dict:
+		"""The problems of the two people of this class; everyone else on the site is out of the month."""
+		others = {"name": ["not in", [self.own, self.other]]}
+		frappe.db.set_value("Employee", others, {"status": "Inactive", "relieving_date": None})
+		return workday.holiday_problems(MONTH)
+
+	def test_the_company_list_is_judged_for_the_people_who_depend_on_it(self):
+		self.assertEqual(self.problems(), {})
+		# The company's list starts after the first day of the month: hrms uses it for the days before, too.
+		frappe.db.set_value("Holiday List", self.holidays, "from_date", "2027-01-15")
+		self.assertEqual(self.problems(), {"holiday_list_missing": [COMPANY]})  # once, not a line per person
+		self.own_list(self.own, "2027-01-01", "2027-12-31")
+		self.assertEqual(self.problems(), {"holiday_list_missing": [COMPANY]})
+		self.own_list(self.other, "2027-01-01", "2027-12-31")
+		self.assertEqual(self.problems(), {})
+
+	def test_a_list_is_judged_for_the_days_the_person_is_employed(self):
+		self.own_list(self.own, "2027-01-01", "2027-01-15")
+		self.own_list(self.other, "2027-01-10", "2027-12-31")
+		frappe.db.set_value(
+			"Holiday List", self.holidays, "to_date", "2027-01-05"
+		)  # the company's does not help
+		missing = "employee_holiday_list_missing"
+		self.assertEqual(self.problems(), {missing: sorted([self.own, self.other])})
+		frappe.db.set_value("Employee", self.own, "relieving_date", "2027-01-15")
+		self.assertEqual(self.problems(), {missing: [self.other]})
+		frappe.db.set_value("Employee", self.own, "relieving_date", "2027-01-16")
+		self.assertEqual(self.problems(), {missing: sorted([self.own, self.other])})
+		frappe.db.set_value("Employee", self.own, "relieving_date", "2027-01-15")
+		frappe.db.set_value("Employee", self.other, "date_of_joining", "2027-01-10")
+		self.assertEqual(self.problems(), {})
+
+	def test_the_bases_total_of_a_month_needs_no_holiday_list(self):
+		workday.recompute(MONTH)
+		frappe.db.set_value("Holiday List", self.holidays, "to_date", "2026-12-31")
+		self.assertEqual(self.problems(), {"holiday_list_missing": [COMPANY]})
+		frappe.db.set_value(workday.DOCTYPE, {"month": MONTH}, "lark", workday.LARK_COPY)
+		self.assertEqual(workday.holiday_problems(MONTH), {})
 
 	def test_hr_manager_unlocks_a_month_with_a_recorded_reason(self):
 		workday.recompute(MONTH)

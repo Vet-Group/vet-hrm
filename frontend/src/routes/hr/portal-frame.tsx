@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { cn } from '@vet/ui'
 import { HR_PATH } from '../../lib/hr-api'
 
 const TABS = [
@@ -26,7 +27,8 @@ function fadeStyle(start: boolean, end: boolean): CSSProperties | undefined {
  * The frame of the employee portal: the tabs of `/hr/my/*` over the screen of the route. Every screen inside is the
  * session user's own (the server reads the Employee of the account), so there is no one to pick. The strip shows on
  * a phone only, where the shell has no sidebar listing the same screens; it scrolls there: the active tab is brought
- * into view and an edge fades where more tabs wait.
+ * into view and an edge fades where more tabs wait. On the screen of a tab the phone hides the title from view, which the
+ * active tab says just above it.
  */
 export function PortalFrame() {
   const strip = useRef<HTMLElement>(null)
@@ -49,7 +51,7 @@ export function PortalFrame() {
   }, [pathname])
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className={cn('flex min-w-0 flex-col gap-4', TABS.some((tab) => tab.to === pathname) && 'mobile:[&_h1]:sr-only')}>
       <nav
         ref={strip}
         aria-label="Cổng nhân viên"

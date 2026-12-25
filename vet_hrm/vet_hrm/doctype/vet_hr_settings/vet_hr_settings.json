@@ -16,6 +16,7 @@
   "notices_section",
   "punch_reminders",
   "decision_notices",
+  "approver_notices",
   "leave_payout_reminder",
   "monthly_confirm_notices"
  ],
@@ -97,6 +98,13 @@
   },
   {
    "default": "0",
+   "description": "Báo cho người duyệt khi có đơn chờ họ quyết định; nhiều đơn đến trong 5 phút chỉ báo một lần. Không nêu loại đơn, người nộp, lý do hay số tiền.",
+   "fieldname": "approver_notices",
+   "fieldtype": "Check",
+   "label": "Báo người duyệt khi có đơn chờ"
+  },
+  {
+   "default": "0",
    "description": "Ngày 25/03 hằng năm, nhắc HR Manager xem báo cáo VET Leave Payout (phép tồn cần thanh lý trong lương tháng 3).",
    "fieldname": "leave_payout_reminder",
    "fieldtype": "Check",
@@ -112,7 +120,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-22 12:00:00.000000",
+ "modified": "2026-12-24 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET HR Settings",

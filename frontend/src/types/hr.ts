@@ -35,19 +35,49 @@ export interface UpcomingRow {
   name: string
   employee_name: string
   department: string | null
-  /** The date of the item (end of probation, end of contract, joining day). */
-  date: string
-  /** Days from today to `date`; negative for a joiner who started earlier this month. */
-  days: number
+  /** The date of the item (end of probation, end of contract, last working day, joining day); null: a fixed-term contract without its end date. */
+  date: string | null
+  /** Days from today to `date`; negative once it has passed. */
+  days: number | null
+  /** Family deductions only: how many dependants of the person end on `date`. */
+  count?: number
 }
 
+/** The groups of "Hạn sắp tới"; null: the person may not read that part. */
 export interface Upcoming {
   /** Probation that ends in the next 30 days and is not confirmed yet. */
-  probation: UpcomingRow[]
-  /** Contracts that end in the next 45 days. */
-  contract: UpcomingRow[]
+  probation: UpcomingRow[] | null
+  /** The newest contract of a person, when it ends in the next 45 days, ended in the last 30 or lacks its end date. */
+  contract: UpcomingRow[] | null
+  /** Past the last working day while the profile is still active. */
+  left_active: UpcomingRow[] | null
+  /** Family deductions that end this month or the next: one row per person and day, nothing of the dependant. */
+  dependants: UpcomingRow[] | null
   /** Joined this month, or joining in the next 14 days. */
-  joiners: UpcomingRow[]
+  joiners: UpcomingRow[] | null
+}
+
+/** One piece of work that waits (`vet_hrm.workspace.today`), with the count of the screen or panel it opens. */
+export type TodayWork = { count: number; urgent: boolean } & (
+  | { key: 'requests'; overdue: number; overdue_days: number; oldest_days: number }
+  /** People with unverified punches in an open month. */
+  | { key: 'attendance'; month: string }
+  /** `days`: past the last working day, of who has waited longest. */
+  | { key: 'left_active'; days: number }
+  /** `days`: to the next one that ends; null when all have ended or lack the date. */
+  | { key: 'contract'; ended: number; no_end: number; days: number | null }
+  | { key: 'probation'; days: number }
+  | { key: 'no_bank' | 'no_misa_code'; month: string }
+  | { key: 'holiday_list'; year: number }
+  | { key: 'leave_to_submit'; from_date: string }
+  | { key: 'advances' }
+)
+
+export interface HrToday {
+  /** The urgent ones first. */
+  work: TodayWork[]
+  /** The parts the server could not read: what they hold is missing from `work`. */
+  failed: string[]
 }
 
 export interface HrRequestSummary {
@@ -86,14 +116,6 @@ export interface EmployeeRow {
   date_of_joining: string | null
 }
 
-/** A count is null where the person may not read the DocType. */
-export interface HrOverviewData {
-  requests_pending: number | null
-  advances_pending: number | null
-  employees_active: number | null
-  latest_payroll_month: Pick<PayrollMonthRow, 'name' | 'month' | 'status'> | null
-}
-
 /** One row of "Đơn từ của tôi" (`vet_hrm.requests.self_service.my_requests`): a request or an advance, never an amount. */
 export interface MyRequestRow {
   doctype: 'VET HR Request' | 'VET Salary Advance'
@@ -108,6 +130,8 @@ export interface MyRequestRow {
   waiting_on: string | null
   /** The direct manager the first step waits on, when one is named. */
   approver_name: string | null
+  /** The step a pending request waits on, of how many; null when it waits on none. */
+  progress?: { step: number; steps: number } | null
   creation: string
 }
 
@@ -144,6 +168,8 @@ export interface RequestTypes {
   advance_kinds: string[]
   /** The names of the items designer overtime may list (no price). */
   design_items: string[]
+  /** The types this employee filed last, newest first: the short cuts over the list. */
+  recent?: string[]
 }
 
 export interface DesignItem {
@@ -162,6 +188,67 @@ export interface RequestEvent {
   by: string | null
   at: string | null
   note?: string | null
+}
+
+/** Where a request stands among those that wait on the reader, oldest first. */
+export interface RequestQueue {
+  position: number
+  total: number
+  previous: string | null
+  next: string | null
+}
+
+/** One absence of a colleague in the weeks around a request: never its type, its reason or its name. The days are cut to the days shown. */
+export interface TeamAbsence {
+  employee_name: string
+  from: string
+  to: string
+  /** The half of the day, only for an absence of one day that is no Saturday: there it would tell a paid leave from a sick one. */
+  session: 'Sáng' | 'Chiều' | null
+  status: 'Pending' | 'Approved'
+}
+
+/** Who else of the requester's team is away in the weeks around an absence. */
+export interface RequestTeam {
+  /** The days shown: the weeks around the request, 14 days at most. */
+  from: string
+  to: string
+  /** The people of the team, the requester among them. */
+  size: number
+  /** There are more absences than `away` lists. */
+  more: boolean
+  away: TeamAbsence[]
+}
+
+/** A month of who is away (`team_calendar.month_absences`): HR's view of everyone or a department, or a direct manager's team. */
+export interface TeamCalendar {
+  month: string
+  /** The months the reader may open; null for HR, who may open any. */
+  first_month: string | null
+  last_month: string | null
+  /** HR without a department: `people` lists only those with an absence. */
+  everyone: boolean
+  /** What HR may choose; null for a direct manager. */
+  departments: string[] | null
+  /** The active people of the view, listed or not. */
+  size: number
+  /** There are more people or absences than `people` lists. */
+  more: boolean
+  holidays: { date: string; label: string }[]
+  people: TeamCalendarPerson[]
+}
+
+export interface TeamCalendarPerson {
+  employee_name: string
+  absences: Omit<TeamAbsence, 'employee_name'>[]
+}
+
+/** The answer to a decision (`decide`). */
+export interface RequestDecision {
+  status: string
+  message: string
+  /** The next request the person may decide; null: none was found. */
+  next?: string | null
 }
 
 /** One request or advance for a reader of it (`request_detail`). */
@@ -203,6 +290,9 @@ export interface RequestDetail {
   items?: DesignItem[] | null
   /** For who decides: the request asks more annual leave than is left (the balance the portal shows; null: not opened yet). */
   over_balance?: { balance: number | null; asked: number } | null
+  /** Both for who may decide the request now, else null. */
+  queue?: RequestQueue | null
+  team?: RequestTeam | null
 }
 
 /** An approved leave HR has still to post to the ledger (`leave_to_submit`). */
@@ -245,6 +335,14 @@ export interface WorkdayDay {
   wrong_location: boolean
   no_credit: boolean
   holiday: boolean
+  /** The rest is set on the working days of a month ERP computes. The day counts less than it can. */
+  short?: boolean
+  /** An approved absence without a workday is on the day. */
+  leave?: boolean
+  /** A working day with no punch and no request: ERP stores no row for it. */
+  no_punch?: boolean
+  /** Its first punch or request came after the last run, so the 0 is not a result yet. */
+  uncounted?: boolean
 }
 
 export interface WorkdayMonthDetail {
@@ -341,14 +439,30 @@ export interface NoCreditWindow {
   out_from: string
 }
 
+/** The working hours of a session, `HH:MM`. */
+export interface SessionHours {
+  start: string
+  end: string
+}
+
+export interface DayShift {
+  morning: SessionHours
+  /** null on a half Saturday. */
+  afternoon: SessionHours | null
+}
+
 export interface PortalCheckin {
-  /** false: the Employee is not Active (suspended, inactive), so the button stays disabled. */
+  /** false: the Employee is not Active (suspended, inactive) or past the last working day, so the button stays disabled. */
   active: boolean
+  /** The profile is still Active, but the last working day has passed. */
+  past_last_day: boolean
   open: boolean
   /** The way the next punch is recorded as, as the server's engine reads it at this moment. */
   way: 'IN' | 'OUT'
   /** Set while the server's time is inside a no-credit window: a punch now earns the session nothing. */
   no_credit: NoCreditWindow | null
+  /** The working hours of today; null on a Sunday, a public holiday or without a rule in force. */
+  shift?: DayShift | null
   /** When the way, the window or the day changes (server time): the card asks again then. */
   refresh_at: string
   consent: boolean
@@ -374,6 +488,8 @@ export interface PortalHome {
     leave_left: number | null
     requests_waiting: number
     payslip: { count: number; latest: string | null }
+    /** The people a direct manager's calendar shows; 0 for anyone else. */
+    team?: number
   }
 }
 
@@ -387,6 +503,16 @@ export interface PunchAnswer {
   office_network?: boolean
 }
 
+/** What a calendar marks between two days for the session user (`my_calendar`). */
+export interface MyCalendar {
+  employee: boolean
+  holidays: { date: string; label: string }[]
+  /** Saturdays worked in the morning only. */
+  half_saturdays: string[]
+  /** Own requests that wait or are approved; "posting": approved, HR has still to post the leave. */
+  mine: { from: string; to: string; type: string; session: string | null; state: 'waiting' | 'posting' | 'approved' }[]
+}
+
 /** What the person may do with a workday month or a payslip: confirm it, or complain before confirming. */
 export interface ConfirmState {
   confirmed_on: string | null
@@ -394,8 +520,37 @@ export interface ConfirmState {
   can_complain: boolean
 }
 
+/** A step of a payslip whose numbers give the amount stored on the slip (`vet_hrm/payslip_why.py`). */
+export type PayWhyExplained = { amount: number; explained: true } & (
+  /** The days paid, left out when they are not known; `old`: those on the salary row before a change within the month;
+   *  `full`: the standard days whatever the attendance says. */
+  | { step: 'days'; standard: number; month: number; old: number; full: boolean }
+  | { step: 'old_wage' | 'wage' | 'old_lunch' | 'lunch'; monthly: number; standard: number; days: number }
+  /** An earning or a deduction shown as it stands. */
+  | { step: 'line'; label: string }
+  | { step: 'gross' }
+  /** `funds[].wage`: the insured `wage` up to the cap of the fund; `wage` null: above every cap. */
+  | { step: 'insurance'; insured: true; wage: number | null; funds: { fund: string; wage: number; rate: number }[] }
+  /** `reason` null: the slip does not prove one. */
+  | { step: 'insurance'; insured: false; reason: 'contract' | 'days' | null; from_days: number }
+  | {
+      step: 'taxable'
+      less: ({ code: 'overtime' | 'lunch' | 'insurance' | 'self'; amount: number } | { code: 'dependants'; amount: number; count: number })[]
+    }
+  /** Left out when nothing is taxable and no tax was taken. */
+  | { step: 'tax'; brackets: { part: number; rate: number; amount: number }[] }
+  | { step: 'withholding'; base: number; overtime: number; rate: number; threshold: number; reason: 'below' | 'commitment' | null }
+  | { step: 'net'; deducted: number }
+)
+
+/** One step of "Vì sao ra số này"; without `explained` it carries the stored amount alone. */
+export type PayWhyStep = PayWhyExplained | { step: Exclude<PayWhyExplained['step'], 'days' | 'line'>; amount: number; explained: false }
+
 /** A published payslip of 2027 on, with its groups of lines and `ConfirmState`. */
-export interface IncomePayslip extends ErpPayslip, ConfirmState {}
+export interface IncomePayslip extends ErpPayslip, ConfirmState {
+  /** How each figure was reached, in the order to read it; null when ERP cannot tell. */
+  why?: PayWhyStep[] | null
+}
 
 export interface MyIncome {
   employee: boolean
@@ -408,6 +563,51 @@ export interface MyWorkdayMonth extends WorkdayMonthDetail {
   months: string[]
   /** The Base's own total of a month of 2026 beside ERP's; null where there is none. */
   lark_total: number | null
+}
+
+/** Why a session is short; `at` and `limit` are times of the day, as the rule in force that day has them. */
+export interface DayReason {
+  code: 'no_punch' | 'wrong_location' | 'not_counted' | 'window' | 'late' | 'early' | 'no_in' | 'no_out' | 'without_leave' | 'replaced'
+  at?: string
+  limit?: string
+  out_from?: string
+  type?: string
+}
+
+/** A request that would raise the day, with what the day would count once it is approved. */
+export interface DayOffer {
+  type: string
+  session: string
+  annual: boolean
+  leave_days: number
+  day_final: number
+}
+
+export interface DaySession {
+  session: string
+  cong: number
+  full: number
+  reasons: DayReason[]
+  /** The types of the requests on their way that cover the session: nothing is offered beside them. */
+  waiting: string[]
+  offers: DayOffer[]
+}
+
+export type DayVerdict = NonNullable<PunchAnswer['verdict']> | 'extra' | 'not_counted' | 'no_effect'
+
+/** One own day, explained from today's data (`portal.my_day`). */
+export interface MyDay {
+  employee: boolean
+  date: string
+  /** The month is locked: nothing can be filed for it any more. */
+  closed: boolean
+  /** false: the engine has nothing to say of the day. */
+  explained: boolean
+  final: number | null
+  off: 'sunday' | 'holiday' | 'not_employed' | null
+  punches: { time: string; way: 'IN' | 'OUT'; verdict: DayVerdict }[]
+  sessions: DaySession[]
+  requests: { name: string | null; type: string; session: string | null; state: 'waiting' | 'posting' | 'approved' }[]
 }
 
 export interface MyLeaveBalance {
@@ -448,4 +648,6 @@ export interface RequestPreview {
   cong?: number
   leave_days?: number
   leave_type?: string
+  /** How many days of the request are before the joining date or after the relieving date: they add no workday. */
+  outside_days?: number
 }

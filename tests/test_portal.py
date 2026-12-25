@@ -6,6 +6,7 @@ refusals of the office (200 m) and the stored certificate are checked on a real 
 import ast
 import importlib
 import inspect
+import re
 import sys
 import types
 from datetime import date, datetime, timedelta
@@ -52,6 +53,7 @@ class _Frappe(types.ModuleType):
 		self.marked = []
 		self.consent = "v1"
 		self.status = "Active"
+		self.relieving = None
 		self.opened = True
 		self.insert_error = None
 		self.saturdays = lambda start, end: [
@@ -93,7 +95,7 @@ class _Frappe(types.ModuleType):
 		if doctype == "VET Checkin Consent":
 			return self.consent
 		if doctype == "Employee":
-			return self.status
+			return (self.status, self.relieving) if isinstance(field, list) else self.status
 		if doctype == "Employee Checkin":
 			return _Row(time=NOW, log_type="IN", custom_vet_location_ok=1, custom_vet_distance_m=33)
 		return None
@@ -156,6 +158,7 @@ def portal(monkeypatch):
 		else value
 	)
 	utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(value)
+	utils.strip_html = lambda text: re.sub("<[^>]+>", "", text)
 	fake.utils = utils
 	logged = types.ModuleType("frappe.core.doctype.access_log.access_log")
 	logged.make_access_log = lambda **kwargs: None
@@ -171,9 +174,25 @@ def portal(monkeypatch):
 	checkin.ingress_problems = lambda: []
 	checkin.BY_NETWORK = "custom_vet_office_network"
 	checkin.on_office_network = lambda: fake.at_office
+	checkin.refuse_past_last_day = lambda: fake.throw("past the last day", fake.PermissionError)
 	workday = types.ModuleType("vet_hrm.attendance.workday")
 	workday.DOCTYPE = "VET Monthly Workday"
 	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
+	workday.LARK_COPY = "copy"
+	workday.BlockedMonth = type("BlockedMonth", (Exception,), {})
+	workday.is_locked = lambda month: fake.month_locked
+	workday.month_inputs = lambda employee, month, start, end: {
+		"punches": [],
+		"requests": [],
+		"holidays": [],
+		"employed_from": start,
+		"employed_to": end,
+		"unpaid_holidays": frozenset(),
+		**fake.inputs[employee],
+	}
+	fake.inputs, fake.month_locked = {OWN: {}}, False
+	fake.employment = (date(2025, 1, 1), None)
+	workday.employment_dates = lambda employee: fake.employment
 	service = types.ModuleType("vet_hrm.requests.self_service")
 	service.MAX_ROWS = 200
 	service.leave_figures = lambda employee, day=None: {
@@ -186,8 +205,14 @@ def portal(monkeypatch):
 		},
 	}
 	service.annual_left = lambda employee, figures=None: 5.5
+	# Refuses nothing: the refusals of filing are tested on a bench.
+	service.leave_days_if_filed = lambda kind, employee, day, session, annual: (
+		0.0 if not annual else 0.25 if kind.name == "Đi trễ" else 1.0 if session == "Cả ngày" else 0.5
+	)
 	api = types.ModuleType("vet_hrm.requests.api")
 	api._holidays = lambda employee, start, end: set()
+	team = types.ModuleType("vet_hrm.requests.team_calendar")
+	team.team_size = lambda employee: 2
 	limiter = types.ModuleType("frappe.rate_limiter")
 
 	def rate_limit(**kwargs):
@@ -201,6 +226,7 @@ def portal(monkeypatch):
 	guards = types.ModuleType("vet_hrm.requests.guards")
 	guards.work_saturdays = lambda employee, leave_type, start, end: fake.saturdays(start, end)
 	guards.refuse_annual_leave = lambda *args, **kwargs: None  # tested on a bench
+	guards.NoAnnualLeave = type("NoAnnualLeave", (Exception,), {})
 	late = types.ModuleType("vet_hrm.late_early_leave")
 	late.DAY = 0.25
 	stubs = {
@@ -215,6 +241,7 @@ def portal(monkeypatch):
 		"vet_hrm.checkin": checkin,
 		"vet_hrm.attendance.workday": workday,
 		"vet_hrm.requests.self_service": service,
+		"vet_hrm.requests.team_calendar": team,
 		"vet_hrm.requests.api": api,
 		"vet_hrm.requests.guards": guards,
 		"vet_hrm.late_early_leave": late,
@@ -256,15 +283,30 @@ def test_no_my_method_of_any_module_takes_an_employee_or_a_time():
 					node.name,
 				)
 				found.append(node.name)
-	assert {"my_home", "my_punch", "my_workday", "my_leave", "my_request_preview", "my_requests"} <= set(
-		found
-	)
+	assert {
+		"my_home",
+		"my_punch",
+		"my_workday",
+		"my_day",
+		"my_leave",
+		"my_calendar",
+		"my_request_preview",
+		"my_requests",
+	} <= set(found)
 
 
 def test_every_method_names_its_verb_and_only_the_punch_writes(portal):
 	module, _ = portal
 	methods = _whitelisted(module)
-	assert set(methods) == {"my_home", "my_punch", "my_workday", "my_leave", "my_request_preview"}
+	assert set(methods) == {
+		"my_home",
+		"my_punch",
+		"my_workday",
+		"my_day",
+		"my_leave",
+		"my_calendar",
+		"my_request_preview",
+	}
 	for name, method in methods.items():
 		assert method.whitelisted_methods == (["POST"] if name == "my_punch" else ["GET"]), name
 
@@ -277,6 +319,8 @@ def test_the_punch_takes_a_position_and_nothing_else(portal):
 def _call(module, name):
 	arguments = {
 		"my_workday": ["2027-01"],
+		"my_day": ["2027-01-02"],
+		"my_calendar": ["2027-01-01", "2027-01-31"],
 		"my_punch": [10.0, 100.0],
 		"my_request_preview": ["Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-04 23:59:59"],
 	}
@@ -286,12 +330,20 @@ def _call(module, name):
 def test_no_answer_is_cached(portal):
 	module, fake = portal
 	fake.rows = {"Employee Checkin": []}
-	for name in ("my_home", "my_workday", "my_leave", "my_request_preview"):
+	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_calendar", "my_request_preview"):
 		fake.local.response_headers.clear()
 		_call(module, name)
 		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
 	fake.employee = None
-	for name in ("my_home", "my_workday", "my_leave", "my_request_preview", "my_punch"):
+	for name in (
+		"my_home",
+		"my_workday",
+		"my_day",
+		"my_leave",
+		"my_calendar",
+		"my_request_preview",
+		"my_punch",
+	):
 		fake.local.response_headers.clear()
 		try:
 			_call(module, name)
@@ -304,7 +356,7 @@ def test_an_account_without_an_employee_reads_and_writes_nothing(portal):
 	module, fake = portal
 	fake.employee = None  # a left employee has none either (`identity.employee_of`)
 	fake.rows = {"Employee Checkin": [{"time": NOW}], "VET Monthly Workday": [{"month": "2027-01"}]}
-	for name in ("my_home", "my_workday", "my_leave", "my_request_preview"):
+	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_calendar", "my_request_preview"):
 		assert _call(module, name)["employee"] is False, name
 	with pytest.raises(fake.PermissionError):
 		module.my_punch(10.0, 100.0)
@@ -377,7 +429,7 @@ def test_every_read_of_a_person_is_filtered_on_the_own_employee(portal):
 		"VET Monthly Workday": [{"month": "2027-01"}],
 		"Leave Allocation": [],
 	}
-	for name in ("my_home", "my_workday", "my_leave"):
+	for name in ("my_home", "my_workday", "my_day", "my_leave"):
 		_call(module, name)
 	person_records = {"Employee Checkin", "VET Monthly Workday", "VET HR Request", "VET Salary Advance"}
 	assert person_records <= {doctype for doctype, _ in fake.calls}
@@ -416,6 +468,27 @@ def test_the_punch_is_refused_for_an_employee_who_is_not_active(portal):
 	with pytest.raises(fake.PermissionError):
 		module.my_punch(10.0, 100.0)
 	assert fake.inserted == []
+
+
+@pytest.mark.parametrize(
+	("last_day", "allowed"),
+	[(date(2027, 1, 3), False), (date(2027, 1, 4), True), (date(2027, 1, 5), True)],
+	ids=["left yesterday", "last working day", "leaves tomorrow"],
+)
+def test_the_punch_ends_with_the_last_working_day_while_the_profile_is_still_active(
+	portal, monkeypatch, last_day, allowed
+):
+	module, fake = portal
+	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
+	fake.relieving = last_day
+	assert module.my_home()["checkin"]["active"] is allowed
+	if allowed:
+		module.my_punch(10.0, 100.0)
+	else:
+		with pytest.raises(fake.PermissionError, match="past the last day"):
+			module.my_punch(10.0, 100.0)
+	assert module.my_home()["checkin"]["past_last_day"] is not allowed
+	assert bool(fake.inserted) is allowed
 
 
 def test_the_punch_is_refused_while_punching_is_closed(portal, monkeypatch):
@@ -468,7 +541,37 @@ def test_the_office_network_opens_nothing_else(portal):
 	assert fake.inserted == [] and fake.marked == []
 
 
-def test_a_double_tap_is_refused_and_the_way_follows_the_last_punch(portal):
+def test_a_press_after_a_lost_answer_gets_the_stored_punch_and_writes_nothing(portal, monkeypatch):
+	module, fake = portal
+	stored = {
+		"time": datetime(2027, 1, 4, 9, 29, 30),
+		"log_type": "IN",
+		"custom_vet_source": "self",
+		"custom_vet_location_ok": 1,
+		"custom_vet_distance_m": 12,
+		"custom_vet_office_network": 1,
+	}
+	fake.rows = {"Employee Checkin": [stored]}
+	monkeypatch.setattr(module, "_way_of_punch", lambda now, last: "IN")
+	monkeypatch.setattr(module.workday, "settings", lambda: module.engine.Settings((), ()))
+	monkeypatch.setattr(module.engine, "check_of", lambda moment, ok, settings: ("Sáng", "on_time"))
+	answer = module.my_punch(10.0, 100.0)
+	assert (answer["time"], answer["log_type"]) == ("2027-01-04 09:29:30", "IN")
+	assert (answer["location_ok"], answer["distance_m"], answer["office_network"]) == (True, 12, True)
+	assert fake.inserted == [] and fake.marked == []
+	# A check-in HR typed earns nothing: it never stands for the person's own.
+	fake.rows = {"Employee Checkin": [{**stored, "custom_vet_source": "hr"}]}
+	with pytest.raises(fake.ValidationError):
+		module.my_punch(10.0, 100.0)
+	# Nor does a leave that was early stand for one that is not.
+	fake.rows = {"Employee Checkin": [stored]}
+	read = lambda moment, ok, settings: ("Chiều", "early" if moment == stored["time"] else "on_time")  # noqa: E731
+	monkeypatch.setattr(module.engine, "check_of", read)
+	with pytest.raises(fake.ValidationError):
+		module.my_punch(10.0, 100.0)
+
+
+def test_the_other_way_within_a_minute_is_refused_and_the_way_follows_the_last_punch(portal):
 	module, fake = portal
 	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 9, 29, 30), "log_type": "IN"}]}
 	with pytest.raises(fake.ValidationError):
@@ -512,6 +615,51 @@ def test_the_request_preview_counts_the_workdays_and_the_leave_it_would_take(por
 		"Nghỉ phép (≤ 3 ngày)", "2027-01-03 00:00:00", "2027-01-04 23:59:59", "Cả ngày"
 	)
 	assert (answer["cong"], answer["leave_days"]) == (1.0, 1.0)
+
+
+def test_the_request_preview_adds_no_workday_outside_the_employment_dates_and_tells_the_leave_taken(portal):
+	module, fake = portal
+	fake.types["Giải trình công"] = types.SimpleNamespace(
+		name="Giải trình công",
+		disabled=0,
+		target_doctype="VET HR Request",
+		leave_type=None,
+		counts_as_workday=1,
+		cong_per_shift=None,
+		may_use_annual_leave=0,
+	)
+	fake.types["Đi trễ"] = types.SimpleNamespace(
+		name="Đi trễ",
+		disabled=0,
+		target_doctype="VET HR Request",
+		leave_type=None,
+		counts_as_workday=0,
+		cong_per_shift=None,
+		may_use_annual_leave=1,
+	)
+
+	def preview(kind, first=4, last=6, annual=None):
+		answer = module.my_request_preview(
+			kind, f"2027-01-{first:02d} 00:00:00", f"2027-01-{last:02d} 23:59:59", "Cả ngày", annual
+		)
+		return answer["cong"], answer["leave_days"], answer.get("outside_days")
+
+	leave = "Nghỉ phép (≤ 3 ngày)"
+	# Monday to Wednesday. The last day of employment counts, the day after it does not; the same for the first day.
+	fake.employment = (date(2025, 1, 1), date(2027, 1, 5))
+	assert preview(leave) == (2.0, 3.0, 1)
+	assert preview("Giải trình công") == (2.0, 0.0, 1)
+	fake.employment = (date(2027, 1, 5), None)
+	assert preview(leave) == (2.0, 3.0, 1)
+	assert preview("Đi trễ", 5, 5, 1) == (0.0, 0.25, 0)
+	for dates in ((date(2025, 1, 1), date(2027, 1, 3)), (date(2027, 1, 7), None)):
+		fake.employment = dates
+		assert preview(leave) == (0.0, 3.0, 3)
+		assert preview("Giải trình công") == (0.0, 0.0, 3)
+		assert preview("Đi trễ", 5, 5, 1) == (0.0, 0.25, 1)
+	# A Sunday of employment is a plain 0, not a request outside the dates.
+	fake.employment = (date(2025, 1, 1), None)
+	assert preview(leave, 3, 3) == (0.0, 0.0, 0)
 
 
 def test_the_punch_reads_the_last_punch_under_a_lock_on_the_own_employee(portal):
@@ -569,7 +717,7 @@ def test_the_way_of_a_punch_is_the_engines_and_the_card_asks_again_when_it_chang
 	monkeypatch.setattr(module.engine, "way_of", engine_way)
 	monkeypatch.setattr(module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "on_time"))
 	monkeypatch.setattr(module.engine, "no_credit_window", lambda moment, settings: None)
-	fake.workday_settings.settings = lambda: object()
+	fake.workday_settings.settings = lambda: module.engine.Settings((), ())
 	# At 09:30 the engine reads a punch as in until 11:00; the day's last punch (an in) does not decide the way.
 	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 8, 0, 0), "log_type": "IN"}]}
 	card = module.my_home()["checkin"]
@@ -591,7 +739,7 @@ def test_the_card_names_the_no_credit_window_and_asks_again_when_it_opens_and_en
 	monkeypatch.setattr(
 		module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "no_credit")
 	)
-	fake.workday_settings.settings = lambda: object()
+	fake.workday_settings.settings = lambda: module.engine.Settings((), ())
 	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
 	card = module.my_home()["checkin"]
 	assert card["no_credit"] == {"session": "Sáng", "last_in": "08:00", "out_from": "09:30"}
@@ -621,7 +769,8 @@ def test_the_card_says_when_the_employee_is_not_active(portal):
 	module, fake = portal
 	assert module.my_home()["checkin"]["active"] is True
 	fake.status = "Suspended"
-	assert module.my_home()["checkin"]["active"] is False
+	card = module.my_home()["checkin"]
+	assert (card["active"], card["past_last_day"]) == (False, False)
 
 
 def test_the_payslip_card_keeps_the_2026_history_until_the_erp_payroll_publishes_a_slip(portal):
@@ -647,3 +796,310 @@ def test_the_payslip_card_counts_the_published_erp_slips(portal):
 	# Months only: the card reads no amount.
 	assert all(kwargs["fields"] == ["custom_vn_payroll_month"] for kwargs in slips)
 	assert all(kwargs["filters"]["employee"] == OWN for kwargs in slips)
+
+
+# ---------------------------------------------------------------- the days of a month, and one of them
+
+
+def _rules(fake):
+	from vet_hrm.attendance import base_rules, engine
+
+	fake.workday_settings.settings = lambda: engine.Settings(base_rules.SCHEDULE, base_rules.SCORES)
+	return engine
+
+
+def _stored_day(day: str, final: float, **flags) -> dict:
+	names = ("late", "early", "forgot_out", "wrong_location", "no_credit", "holiday")
+	return {
+		"date": day,
+		"morning": final,
+		"afternoon": 0,
+		"request_cong": 0,
+		"day_final": final,
+		**dict.fromkeys(names, 0),
+		**flags,
+	}
+
+
+def _month_of(fake, monkeypatch, module, today: str, days: list, record: dict | None = None):
+	fake.rows = {
+		"VET Monthly Workday": [{"month": today[:7], **(record or {})}],
+		"VET Workday Day": days,
+	}
+	monkeypatch.setattr(module, "nowdate", lambda: today)
+
+
+def test_a_past_working_day_nobody_punched_gets_a_row(portal, monkeypatch):
+	"""1 January 2027 is a holiday, the 3rd a Sunday, the 6th today; the person joined on the 2nd, a Saturday."""
+	module, fake = portal
+	_rules(fake)
+	fake.employment = (date(2027, 1, 2), None)
+	fake.inputs[OWN] = {"holidays": [date(2027, 1, 1)]}
+	_month_of(fake, monkeypatch, module, "2027-01-06", [_stored_day("2027-01-04", 1.0)])
+	days = module.my_workday("2027-01")["days"]
+	assert [day["date"] for day in days] == ["2027-01-02", "2027-01-04", "2027-01-05"]
+	assert [bool(day.get("no_punch")) for day in days] == [True, False, True]
+	assert [day["short"] for day in days] == [True, False, True]
+	assert (days[0]["day_final"], days[0]["late"], days[0]["holiday"]) == (0.0, False, False)
+
+
+def test_a_day_the_last_run_has_not_read_yet_is_not_called_empty(portal, monkeypatch):
+	module, fake = portal
+	engine = _rules(fake)
+	fake.inputs[OWN] = {"punches": [engine.Punch(datetime(2027, 1, 5, 7, 20))]}
+	_month_of(fake, monkeypatch, module, "2027-01-06", [])
+	last = module.my_workday("2027-01")["days"][-1]
+	assert (last["date"], last["no_punch"], last["uncounted"], last["short"]) == (
+		"2027-01-05",
+		False,
+		True,
+		False,
+	)
+
+
+def test_a_month_of_the_lark_copy_and_a_month_hr_reviews_keep_their_rows(portal, monkeypatch):
+	module, fake = portal
+	_rules(fake)
+	stored = [_stored_day("2026-10-05", 0.5)]
+	_month_of(fake, monkeypatch, module, "2026-11-10", stored, {"blocked": 1})
+	assert [day["date"] for day in module.my_workday("2026-10")["days"]] == ["2026-10-05"]
+	_month_of(fake, monkeypatch, module, "2027-01-20", [_stored_day("2027-01-05", 0.5)], {"blocked": 1})
+	assert [day["date"] for day in module.my_workday("2027-01")["days"]] == ["2027-01-05"]
+
+
+@pytest.mark.parametrize("lark", ["", "copy", "compare"])
+def test_no_day_before_the_cutover_is_called_short(portal, monkeypatch, lark):
+	"""`my_day` explains none of them, so the list must not send anybody there."""
+	module, fake = portal
+	_rules(fake)
+	_month_of(fake, monkeypatch, module, "2027-01-20", [_stored_day("2026-12-07", 0.5)])
+	monkeypatch.setattr(fake.db, "get_value", lambda *args, **kwargs: _Row(lark=lark, lark_total=24))
+	[day] = module.my_workday("2026-12")["days"]
+	assert (day["date"], "short" in day) == ("2026-12-07", False)
+
+
+def test_without_a_rule_in_force_the_rows_are_the_stored_ones(portal, monkeypatch):
+	module, fake = portal
+	_month_of(fake, monkeypatch, module, "2027-01-06", [_stored_day("2027-01-04", 0.5)])
+	[day] = module.my_workday("2027-01")["days"]
+	assert "short" not in day
+
+
+def test_the_day_is_year_month_day(portal):
+	module, _ = portal
+	for bad in ("2027-01", "2027-02-30", "20270104", "2027-1-4", "2027-01-04 ", "0001-01-01", "'; drop"):
+		with pytest.raises(Exception, match="YYYY-MM-DD"):
+			module.my_day(bad)
+	assert list(inspect.signature(module.my_day).parameters) == ["date"]
+
+
+KINDS = [
+	{"name": "Giải trình công", "target_doctype": "VET HR Request", "counts_as_workday": 1, "voids_punch": 1},
+	{"name": "Đi trễ", "target_doctype": "VET HR Request", "may_use_annual_leave": 1},
+	{"name": "Nghỉ phép (≤ 3 ngày)", "target_doctype": "Leave Application", "may_use_annual_leave": 1},
+	{"name": "Tăng ca", "target_doctype": "VET HR Request"},
+]
+
+
+def _asked(kind: str, status: str = "Pending", session: str | None = "Cả ngày", **more) -> dict:
+	return {"name": "VHR-1", "request_type": kind, "session": session, "status": status, **more}
+
+
+def test_a_day_without_a_punch_offers_the_explanation_and_the_leave(portal, monkeypatch):
+	module, fake = portal
+	_rules(fake)
+	fake.rows = {"VET Request Type": KINDS}
+	answer = module.my_day("2027-01-02")  # the Saturday before "now"
+	assert (answer["explained"], answer["closed"], answer["final"], answer["off"]) == (True, False, 0.0, None)
+	[session] = answer["sessions"]
+	assert session["session"] == "Sáng"
+	assert [(o["type"], o["leave_days"], o["day_final"]) for o in session["offers"]] == [
+		("Giải trình công", 0.0, 0.5),
+		("Nghỉ phép (≤ 3 ngày)", 0.5, 0.5),
+	]
+	monkeypatch.setattr(module, "nowdate", lambda: "2027-01-05")
+	[session] = module.my_day("2027-01-04")["sessions"]
+	assert [(o["type"], o["annual"], o["leave_days"], o["day_final"]) for o in session["offers"]] == [
+		("Giải trình công", False, 0.0, 1.0),
+		("Nghỉ phép (≤ 3 ngày)", True, 1.0, 1.0),
+	]
+
+
+def test_what_filing_refuses_is_not_offered(portal, monkeypatch):
+	module, fake = portal
+	engine = _rules(fake)
+	fake.rows = {"VET Request Type": KINDS}
+	clocks = ((7, 45), (11, 35), (12, 55), (16, 35))
+	fake.inputs[OWN] = {"punches": [engine.Punch(datetime(2027, 1, 4, *clock)) for clock in clocks]}
+	monkeypatch.setattr(module, "nowdate", lambda: "2027-01-05")
+	[session] = module.my_day("2027-01-04")["sessions"]
+	assert [(o["type"], o["leave_days"], o["day_final"]) for o in session["offers"]] == [
+		("Đi trễ", 0.25, 1.0)
+	]
+
+	asked = []
+
+	def refuse(kind, *args):
+		asked.append((kind.name, *args))
+
+	monkeypatch.setattr(module, "leave_days_if_filed", refuse)
+	[session] = module.my_day("2027-01-04")["sessions"]
+	assert [reason["code"] for reason in session["reasons"]] == ["late"] and session["offers"] == []
+	assert asked == [("Đi trễ", OWN, date(2027, 1, 4), "Sáng", True)]
+
+
+def test_a_locked_month_offers_nothing_and_says_so(portal):
+	module, fake = portal
+	_rules(fake)
+	fake.rows, fake.month_locked = {"VET Request Type": KINDS}, True
+	answer = module.my_day("2027-01-02")
+	assert answer["closed"] is True and answer["sessions"][0]["offers"] == []
+
+
+def test_a_request_that_waits_replaces_the_offers_and_an_overtime_one_does_not(portal):
+	module, fake = portal
+	_rules(fake)
+	fake.rows = {"VET Request Type": KINDS, "VET HR Request": [_asked("Giải trình công")]}
+	answer = module.my_day("2027-01-02")
+	assert answer["requests"] == [
+		{"name": "VHR-1", "type": "Giải trình công", "session": "Cả ngày", "state": "waiting"}
+	]
+	[session] = answer["sessions"]
+	assert (session["waiting"], session["offers"]) == (["Giải trình công"], [])
+	fake.rows["VET HR Request"] = [_asked("Tăng ca", session=None)]
+	[session] = module.my_day("2027-01-02")["sessions"]
+	assert session["waiting"] == [] and session["offers"]
+
+
+def test_an_approved_leave_hr_has_not_posted_still_waits(portal):
+	module, fake = portal
+	_rules(fake)
+	fake.rows = {
+		"VET Request Type": KINDS,
+		"VET HR Request": [_asked("Nghỉ phép (≤ 3 ngày)", "Approved", leave_application="HR-LAP-1")],
+		"Leave Application": [{"name": "HR-LAP-1", "docstatus": 0}],
+	}
+	answer = module.my_day("2027-01-02")
+	assert answer["requests"][0]["state"] == "posting"
+	assert answer["sessions"][0]["waiting"] == ["Nghỉ phép (≤ 3 ngày)"]
+	fake.rows["Leave Application"] = [
+		{"name": "HR-LAP-1", "docstatus": 2}
+	]  # HR cancelled it: the day is open again
+	answer = module.my_day("2027-01-02")
+	assert answer["requests"] == [] and answer["sessions"][0]["offers"]
+
+
+def test_a_leave_of_several_days_is_a_half_day_only_on_the_day_it_names(portal, monkeypatch):
+	"""Thursday to Saturday: filing names the Saturday as the half day, the other days are away as a whole."""
+	module, fake = portal
+	_rules(fake)
+	monkeypatch.setattr(module, "nowdate", lambda: "2027-01-11")
+	fake.rows = {
+		"VET Request Type": KINDS,
+		"VET HR Request": [_asked("Nghỉ phép (≤ 3 ngày)", session="Sáng", leave_application="HR-LAP-1")],
+		"Leave Application": [
+			{"name": "HR-LAP-1", "docstatus": 0, "half_day": 1, "half_day_date": date(2027, 1, 9)}
+		],
+	}
+	for day, session in (("2027-01-07", "Cả ngày"), ("2027-01-08", "Cả ngày"), ("2027-01-09", "Sáng")):
+		answer = module.my_day(day)
+		assert answer["requests"][0]["session"] == session
+		[short] = answer["sessions"]
+		assert (short["waiting"], short["offers"]) == (["Nghỉ phép (≤ 3 ngày)"], [])
+
+
+def test_a_day_before_the_cutover_is_larks_and_is_not_explained(portal):
+	module, fake = portal
+	_rules(fake)
+	fake.rows = {"VET Request Type": KINDS}
+	answer = module.my_day("2026-12-30")
+	assert (answer["explained"], answer["sessions"]) == (False, [])
+
+
+def test_what_the_engine_cannot_read_is_not_explained(portal, monkeypatch):
+	module, fake = portal
+	assert module.my_day("2027-01-02")["explained"] is False  # no rule in force
+	_rules(fake)
+
+	def blocked(*args):
+		raise sys.modules["vet_hrm.attendance.workday"].BlockedMonth(1)
+
+	monkeypatch.setattr(sys.modules["vet_hrm.attendance.workday"], "month_inputs", blocked)
+	assert module.my_day("2027-01-02")["explained"] is False
+
+
+# ---------------------------------------------------------------- the hours of today and what a calendar marks
+
+
+@pytest.mark.parametrize(
+	("today", "shift"),
+	[
+		(
+			datetime(2027, 1, 4, 9, 30),  # a Monday
+			{"morning": {"start": "07:30", "end": "11:30"}, "afternoon": {"start": "13:00", "end": "16:30"}},
+		),
+		(datetime(2027, 1, 9, 9, 30), {"morning": {"start": "07:30", "end": "11:30"}, "afternoon": None}),
+		(datetime(2027, 1, 10, 9, 30), None),  # a Sunday
+		(datetime(2027, 1, 1, 9, 30), None),  # a public holiday
+	],
+)
+def test_the_card_has_the_hours_of_the_day(portal, monkeypatch, today, shift):
+	module, fake = portal
+	_rules(fake)
+	monkeypatch.setattr(module.requests_api, "_holidays", lambda *_: {date(2027, 1, 1)})
+	monkeypatch.setattr(module, "now_datetime", lambda: today)
+	assert module.my_home()["checkin"]["shift"] == shift
+
+
+def test_the_card_has_no_hours_without_a_rule_in_force(portal):
+	module, _ = portal
+	assert module.my_home()["checkin"]["shift"] is None
+
+
+def test_a_calendar_marks_holidays_half_saturdays_and_own_requests(portal, monkeypatch):
+	module, fake = portal
+	monkeypatch.setattr(
+		module.requests_api, "_holidays", lambda *_: {date(2027, 1, 1), date(2027, 1, 2), date(2027, 1, 5)}
+	)
+	leave = {
+		"start_at": datetime(2027, 1, 6),
+		"end_at": datetime(2027, 1, 7, 23, 59, 59),
+		"request_type": "Nghỉ phép (≤ 3 ngày)",
+		"session": "Cả ngày",
+	}
+	fake.rows = {
+		"Holiday": [
+			{"holiday_date": date(2027, 1, 1), "description": "<p>Tết Dương lịch</p>"},
+			{"holiday_date": date(2027, 1, 2), "description": None},
+		],
+		"VET HR Request": [
+			{**leave, "name": "YC-1", "status": "Pending"},
+			{**leave, "name": "YC-2", "status": "Approved", "leave_application": "LAP-1"},
+			{**leave, "name": "YC-3", "status": "Approved", "leave_application": "LAP-2"},
+		],
+		"Leave Application": [{"name": "LAP-1", "docstatus": 0}, {"name": "LAP-2", "docstatus": 2}],
+	}
+	answer = module.my_calendar("2027-01-01", "2027-01-16")
+	assert answer["holidays"] == [
+		{"date": "2027-01-01", "label": "Tết Dương lịch"},
+		{"date": "2027-01-02", "label": "Ngày lễ"},
+		{"date": "2027-01-05", "label": "Ngày lễ"},
+	]
+	assert answer["half_saturdays"] == ["2027-01-09", "2027-01-16"]  # the 2nd is a holiday
+	assert [(row["from"], row["to"], row["state"]) for row in answer["mine"]] == [
+		("2027-01-06", "2027-01-07", "waiting"),
+		("2027-01-06", "2027-01-07", "posting"),  # the leave HR cancelled is on no day
+	]
+	[asked] = [kwargs for doctype, kwargs in fake.calls if doctype == "VET HR Request"]
+	assert asked["filters"]["employee"] == OWN
+
+
+@pytest.mark.parametrize(
+	("first", "last"),
+	[("2027-01-31", "2027-01-01"), ("2027-01-01", "2027-06-30"), ("2027-02-30", "2027-03-01"), ("x", "y")],
+)
+def test_a_calendar_refuses_days_it_cannot_show(portal, first, last):
+	module, fake = portal
+	with pytest.raises(fake.ValidationError):
+		module.my_calendar(first, last)
+	assert fake.calls == []

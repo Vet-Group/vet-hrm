@@ -17,6 +17,7 @@ import { PortalFrame } from './portal-frame'
 
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
+  useMyCalendar: vi.fn(() => ({ data: { employee: true, holidays: [], half_saturdays: [], mine: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useMyHome: vi.fn(),
   useMyDays: vi.fn(),
   useMyIncome: vi.fn(),
@@ -53,7 +54,7 @@ function at(latitude: number, longitude: number) {
 }
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
-const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, open: true, way: 'IN', no_credit: null, refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
+const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, past_last_day: false, open: true, way: 'IN', no_credit: null, refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
 const home = (over: Partial<PortalHome> = {}): PortalHome => ({
   employee: true,
   now: '2027-01-04 09:30:00',
@@ -152,7 +153,7 @@ describe('the check-in card', () => {
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: read } })
     run.mockResolvedValue({ time: '2027-01-04 09:30:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 0, office_network: true })
     card(home({ checkin: checkin({ office_network: true }) }))
-    expect(screen.getByText('Đang ở mạng văn phòng, không cần đọc vị trí')).toBeTruthy()
+    expect(screen.getByText('Đang ở mạng văn phòng')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Đọc lại vị trí' })).toBeNull()
     fireEvent.click(button())
     await waitFor(() => expect(run).toHaveBeenCalledWith({}))
@@ -240,7 +241,7 @@ describe('the check-in card', () => {
     card(home())
     expect(await screen.findByText(/ngoài phạm vi 200 m của nơi chấm công/)).toBeTruthy()
     expect((button() as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/Ngoài phạm vi 200 m/)).toBeTruthy()
+    expect(screen.getAllByText(/phạm vi/)).toHaveLength(1) // said once
     fireEvent.click(button())
     expect(run).not.toHaveBeenCalled()
   })
@@ -264,7 +265,7 @@ describe('the check-in card', () => {
     const reload = vi.fn()
     at(1.01, 100)
     render(<MemoryRouter><CheckinCard home={home()} reload={reload} /></MemoryRouter>)
-    expect(await screen.findByText(/Ngoài phạm vi 200 m/)).toBeTruthy()
+    expect(await screen.findByText(/ngoài phạm vi 200 m/)).toBeTruthy()
     at(1.0003, 100)
     show('hidden')
     expect(reload).not.toHaveBeenCalled()
@@ -279,7 +280,7 @@ describe('the check-in card', () => {
     const reload = vi.fn()
     at(1.01, 100)
     render(<MemoryRouter><CheckinCard home={home()} reload={reload} /></MemoryRouter>)
-    expect(await screen.findByText(/Ngoài phạm vi 200 m/)).toBeTruthy()
+    expect(await screen.findByText(/ngoài phạm vi 200 m/)).toBeTruthy()
     at(1.0003, 100)
     fireEvent.click(screen.getByRole('button', { name: 'Đọc lại vị trí' }))
     expect(reload).toHaveBeenCalledOnce()
@@ -434,6 +435,18 @@ describe('the home', () => {
     expect(within(cards[0]!).getByText('—')).toBeTruthy()
   })
 
+  it('says where the day stands from the hours of the rule, and nothing on a day without hours', () => {
+    const shift = { morning: { start: '07:30', end: '11:30' }, afternoon: { start: '13:00', end: '16:30' } }
+    card(home({ checkin: checkin({ shift }) }))
+    expect(screen.getByText('Còn 7 giờ đến 16:30')).toBeTruthy()
+    cleanup()
+    card(home({ checkin: checkin({ shift: { ...shift, afternoon: null } }) }))
+    expect(screen.getByText('Còn 2 giờ đến 11:30')).toBeTruthy()
+    cleanup()
+    card(home({ checkin: checkin({ shift: null }) }))
+    expect(screen.queryByText(/^Còn .* đến/)).toBeNull()
+  })
+
   it('has four cards, each count the rows of the screen it opens', () => {
     at(1.0003, 100)
     const punches = [
@@ -459,6 +472,17 @@ describe('the home', () => {
     expect(within(screen.getByRole('list', { name: 'Lượt chấm hôm nay' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringMatching(/Vị trí hợp lệ$/), expect.stringMatching(/Qua mạng văn phòng$/)])
     expect(within(cards[2]!).getByText('3')).toBeTruthy()
     expect(within(cards[3]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
+  })
+
+  it('has a card of the calendar of the team for a direct manager only', () => {
+    const cards = { workdays: { month: '2027-01', total: 3.5 }, leave_left: 5.5, requests_waiting: 0, payslip: { count: 0, latest: null } }
+    vi.mocked(api.useMyHome).mockReturnValue(answer(home({ cards: { ...cards, team: 6 } })))
+    const { rerender } = render(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    const card = screen.getByRole('link', { name: /Lịch nghỉ của nhóm/ })
+    expect([card.getAttribute('href'), within(card).getByText('6')]).toEqual(['/hr/my/team', expect.anything()])
+    vi.mocked(api.useMyHome).mockReturnValue(answer(home({ cards: { ...cards, team: 0 } })))
+    rerender(<MemoryRouter><HrPortalHome /></MemoryRouter>)
+    expect(screen.queryByRole('link', { name: /Lịch nghỉ/ })).toBeNull()
   })
 
   it('shows a dash and the short text, not 0 days, on the leave card while ERP has no allocation', () => {
@@ -500,7 +524,7 @@ describe('the workdays of a month', () => {
     expect(screen.getByText('21,5 công')).toBeTruthy()
     expect(screen.getByText('Đã chốt')).toBeTruthy()
     expect(screen.getByText('Lark ghi tháng này: 21 công')).toBeTruthy()
-    expect(screen.getByText(/Đi trễ · Có công đơn/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^03\/11\/2026, Thứ Ba: 1 công · Đi trễ · Có công đơn$/ })).toBeTruthy()
     expect(screen.getByRole('combobox', { name: 'Tháng' })).toBeTruthy()
   })
 

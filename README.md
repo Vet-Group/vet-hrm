@@ -115,7 +115,8 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - From 2027 a public holiday inside an approved mother's maternity leave earns no workday (social insurance pays the leave). While the profile
   says maternity leave and no leave is filed, no holiday is paid either, and the pay run lists the person before the workdays are locked.
 - Holiday List: Sundays as weekly offs (`weekly_off`), public holidays without it, and a Holiday List Assignment for the
-  company; the overtime multiplier depends on that flag.
+  company; the overtime multiplier depends on that flag. The workdays of a month are not locked while the list in force
+  for somebody, their own or their company's, does not cover the days they are employed in it.
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
@@ -246,6 +247,14 @@ plan; the requirements above are not. Automatic mid-month splitting is below.
   in the Base: the `CTCN` earning is the base of the salary row in force on the trip's start day over the month's
   standard days, times the credit, summed over the trips starting in the month and rounded once (taxable, outside the
   insurance). A trip of someone with no slip is listed (`sunday_trip_without_slip`). Not made in the 2026 parallel run.
+  Approved overtime of someone with no slip is listed too (`overtime_without_slip`), not in the 2026 parallel run.
+  Overtime, designer overtime and Sunday trips of someone with a slip, dated before the joining day or after the
+  relieving day, are listed (`request_outside_employment`) and not paid until HR corrects the date or the request and
+  runs the step again. Such overtime of an earlier month does not count toward the yearly overtime limit either
+  (the 2026 parallel run counts all of it); a month before a rehire that has a submitted slip does count.
+  A corrected employment date changes the workdays too: unlock, recompute and lock them first.
+  From 2027 the problems of the inputs stay listed after the slips are drafted. A relieving date changed after the inputs stops the
+  drafting when a row of the run carries the old date.
 - Designer overtime requests are filed and decided in the portal or the Desk: the requester picks items (names only)
   and whole quantities for one day; the screens never show or receive a unit price. Every employee may file one.
 - HR forces the insurance on or off per employee per month on the payroll month (`insurance_overrides`: mode, reason
@@ -342,8 +351,11 @@ absent). A payslip is a frozen record of the Lark month, not a Salary Slip: no G
    attendance copy if HR voided a December punch from Lark on ERP: the copy makes it again. The summary counts the
    skipped payslips; `employee_not_imported` names someone whose ERP record lacks the Lark key.
 3. Re-runs change nothing; a changed row amends its assignment (cancel and make again); a row deleted in Lark cancels
-   it, unless a Salary Slip exists since its date. Two rows of one employee and day are reported and none is written
-   (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never
+   it, unless a Salary Slip exists since its date. A corrected row is not written when a slip starts on or after its old
+   date, nor a row on the day of a carried-over assignment when a slip starts on or after that day. Any other new or
+   corrected row that an existing slip should have paid days of is written and listed under `backdated` (record ids in
+   the report, a count in the summary), only by the run that writes it, so keep each apply report: the slips keep their
+   figures, HR checks every slip from that date. Two rows of one employee and day are reported and none is written (hrms allows one assignment per day). A closed month that differs in a later dump is counted as drift, never
    rewritten. The report and every message hold counts, record keys and field names only, never an amount, a name or an
    account number. Left out: the OT piece rates (37.6) and the exchange rates.
 
@@ -677,7 +689,7 @@ Three notices replace Base workflows (30.A1-A4, 37.W2, 26.A1). They go out as We
 `vet_erp.contract.notices.push` to the people who subscribed in the Workspace; nothing goes to Lark. Each has a switch
 in **VET HR Settings**, **off by default on every site**, to turn on when the Base workflow it replaces is off (the
 runbook of the cutover lists them): `punch_reminders` (07:15 and 11:30 Monday to Saturday, 12:45 and 16:30 Monday to
-Friday; not on Sundays or company holidays, not before check-in opens on 2027-01-01, and not to someone on approved leave or a business trip for that part of the day), `decision_notices` (the person
+Friday; not on Sundays or company holidays, not after a person's last working day, not before check-in opens on 2027-01-01, and not to someone on approved leave or a business trip for that part of the day), `decision_notices` (the person
 who filed a request hears it was approved or rejected, kind of request only, never a reason or an amount) and
 `leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). The
 reminders are cron lines of `hooks.py` that queue one job on the `notify` queue (job id per day and slot, so a repeat
@@ -693,6 +705,12 @@ a reminder to those who have not confirmed and the count of them to the payer an
 last slip of a month is confirmed, a note to the same roles. Each goes once a month, names the kind of thing and the
 month only (no workday total, no amount), and opens the portal page of the record.
 
+A fifth switch, `approver_notices`, tells a person that a request waits for their decision: one push when
+`requests.my_work.sync` opens a new ToDo for them, after commit, with the same neutral text for every request (no type,
+person, reason or amount) and the page the bell opens. A person gets at most one push in five minutes: what arrives in
+between is one more push once they are over (`notices.remind_waiting`, a cron line of every minute), if something still
+waits on them then. A request settled before its push is not told, nor is the person whose own action made it wait.
+
 ## Confirmation of the workdays and the payslip
 
 From 2027-01 (the months before are the Base's) a person confirms their own workday month and payslip in the employee
@@ -707,6 +725,15 @@ confirmation; a recompute that changes the total voids it too. `my_file_complain
 record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). No slip of a payroll month is submitted with other amounts than its draft, or with an Additional Salary cancelled since, confirmed or not. `payroll.run.confirm` answers the employees who have not confirmed, and the
 bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides). An employee with a submitted, unreleased
 Salary Withholding that touches the month has no transfer row; the sheet "Đang giữ lương" and the report of `mark_paid` name them.
+
+Each slip comes with how its figures were reached (`payslip_why.py`, "Vì sao ra số này" on the screen): ordered steps of
+codes and numbers from the amounts stored on the slip and the salary row it was made from, with every rate, cap and
+bracket taken from `vn_payroll` and `vn_pit`. The stored amount is the truth: a step whose numbers do not give it to the
+dong (HR changed the line, the salary row was entered again) carries the amount alone (`explained` false), and the screen
+points to HR instead of showing a formula. A slip that cannot be explained (no salary row, no reviewed policy) has `why`
+null. "Công tính lương" shows the workdays the pay follows, not the payment days hrms counts, and is left out when they
+are not known: the slip keeps the days of the newest salary row only, those before a raise are read back from the amounts
+they gave. What changed since the month before is worked out on the screen from the amounts of the two slips.
 
 ## Leave year opening
 
@@ -840,6 +867,9 @@ Where the app differs from the Base on purpose:
   punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
   Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch
   outside the employment dates.
+- The attendance board shows an approved request outside the employment dates with 0 workday and the reason. The
+  request preview of the portal counts no workday for those days and says how many they are; it still tells their
+  leave, which hrms takes.
 - Check-ins must have trusted server provenance. The check-in module owns `custom_vet_source` (self/hr/import),
   `custom_vet_location_ok`, and `custom_vet_distance_m`. Missing or unknown provenance blocks only that employee's
   month (the record is marked blocked with the count of such check-ins, and a month with a blocked record cannot be
@@ -886,14 +916,36 @@ accounting voucher from the imported sheet, so there is no voucher file.
 
 ## Workspace space "Nhân sự"
 
-The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with these screens: overview, requests,
+The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with these screens: overview, requests, leave calendar,
 payroll months, the pay-run screens and employees. The screens are in `frontend/` and are compiled into the Workspace shell when the erp image
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
+The overview starts with the work of today (`today`): one row per kind of work, late requests and what stops the pay first,
+and each count is the number of rows of the screen or panel the row opens. A reader gets only the kinds they may act on;
+a kind that fails is named on the screen and does not take the others away. Two parts go one step further than the lists,
+for the readers of those fields only: how many slips of the month have no bank account or MISA code (the count, for who
+may open the pay sheet), and who loses a family deduction this month or the next (`upcoming`, for who reads permission
+level 7: the employee, the date and how many dependants, never the dependant).
 `tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
+
+The page of one request (`/hr/requests/<name>`, `requests/self_service.request_detail`) gives two more answers to a reader
+who may decide it now, null for anyone else: `queue`, its place among the requests that wait on them (their open ToDos, oldest
+first), and `team`, who else of the same direct manager (else the same department) is away in the weeks shown, as names, days
+and waiting or approved only, never the type or the reason. A health check counts as away, and a half day is told only for an
+absence of one day that is no Saturday: the session of any other differs between paid and sick leave. After a decision the
+screen opens the `next` request that `decide` answers with: one the person may still decide.
+
+The leave calendar (`requests/team_calendar.month_absences`, GET, `month` and for HR `department`) shows who is away on each
+day of a month. The HR roles read everyone or a department (`/hr/team-calendar`, menu key `hr.ops`); a direct manager reads
+the active employees who report to them and nobody else (`/hr/my/team`, from a card of the personal home page that only a
+manager gets), from last month to three months ahead; everyone else is refused, `VET HR Viewer` too. Both get names, days, half
+days and waiting or approved, never the type, the reason or the request. The length of an absence still shows, month by month,
+and a long one is easy to guess; so a reader who is not HR is not told of a request that waits on steps without the direct
+manager (maternity, suspended contract) before it is approved. The rules of one absence are shared with `team` above
+(`team_calendar.absences_between`). A month tells at most 500 absences and 500 people, and says `more` when cut.
 
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 
@@ -903,15 +955,35 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 - "Kỳ lương" (`month_steps`, GET, the pay roles): the eight steps of a month (the existing statuses of
   `VET Payroll Month`, `payroll/stepper.py`), what blocks the open step and what the last step only reported, each as a
   count with the employees it opens (no amount; blocked workdays link to the attendance board for who may open it, and
-  missing bank accounts to "Bảng lương"), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
+  missing bank accounts to "Bảng lương"), for HR Manager and HR User only who leaves in the month with annual leave not
+  taken and how many days (`leave_payout.left_on`, until the month is paid; it stops no step; until 31 March the days
+  hold the ones carried from the year before, which the report `VET Leave Payout` lists for the March payroll too: pay
+  them once), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
+  Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
+  lương" while the month is Confirmed or Paid. Somebody with only the role VET Payroll Payer cannot open this screen today:
+  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, the same refusals as
+  `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
+  out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
+  who has no row (no complete account, two records, nothing to pay), and what only deserves a look: an account number given
+  for several people (the digits are compared; one entry per account), an account number with anything but digits, spaces,
+  dots and dashes, a net pay the pay sheet flags as moved, a first pay (or no slip the month before), who works in the month
+  and has no submitted slip, a slip not confirmed, a pay HR withholds. Each reason lists employee ids and names, never an
+  account, a bank or one person's amount; each read writes one Access Log row that names the month before as well. The
+  screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
+  somebody has no row, a question names them first: `download_bank_file(month, left_out)` makes the file only when
+  `left_out` (a JSON list of employee ids) is exactly the people without a row. The button "Bank transfer file" of the Desk
+  form opens this screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
-  joiner, a leaver, a raise, a missing bank record or a missing MISA code. Only HR Manager, HR User, VET HR Viewer and VET Payroll Reader
+  joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved
+  from the submitted slips of the month before (that amount is beside the lines of the slip); a move of 10 % or more is
+  flagged unless one of the first three flags explains it. Who had a slip the month before, is still employed on the last day of this one and has no slip now
+  is listed by name (`missing`), once the month has slips. Only HR Manager, HR User, VET HR Viewer and VET Payroll Reader
   (`workspace.PAY_ROLES`; the ledger's own role reads totals only, through `ledger_totals`) may call it (`frappe.only_for` first, so any other role gets 403
-  before any pay is read); each read writes one Access Log row (`Payroll sheet read`); the rows hold the fields of
+  before any pay is read); each read writes one Access Log row (`Payroll sheet read`, naming the month before as well); the rows hold the fields of
   `payroll/sheet.py` only; the answer is `Cache-Control: private, no-store`.
 - "Thuế và bảo hiểm luật định" (`statutory_rules`, GET): the rows of `vn_pit.RULES`, `vn_payroll.RULES`, the overtime
   rules and the verified periods, each with its dates and the legal source recorded in code (`payroll/statutory.py`).
@@ -921,15 +993,32 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
 holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
-punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
-"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
+punches and four summary cards (five for a direct manager), each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
+"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month and how many approval steps a waiting one has passed, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
 (`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
 filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).
 
+A month the ERP computes lists every past working day in "Công của tôi", also one without a punch or a request (no Sunday,
+no holiday, no day outside the employment dates, not today); a month before the cutover of 2027-01-01 stays as it is stored. A day that counts
+less than a full one is marked in words and the filter "Chưa đủ công (n)" (`short=1`) shows only those. A date opens the
+day (`day=YYYY-MM-DD` in the address, `my_day(date)`): its punches and what the engine made of each, why a session is short
+with the times of the rule in force, and its requests. Under a short session stand the requests that repair it.
+`attendance/explain.py` names the candidates of a reason, and `engine.compute`, run once more with the request approved,
+decides whether it is offered and what the day would count, so there is no second copy of a rule. A session with a waiting
+request, a type the person may not file and a locked month get no button. The button opens the form with
+`?type=&day=&session=&annual=1`; the form ignores a value it would not offer.
+
+A month is shown as a calendar; `view=list` and the filter show the table. The date fields of the form for leave, late
+arrival and early leave are a calendar too (not when HR files for someone else). Both mark what `my_calendar(from_date, to_date)`
+answers (GET, 92 days at most): the public holidays of the person's own list, the half Saturdays, and the own requests that wait
+or are approved. The form offers the three types the person filed last as buttons (`recent` of `request_types`).
+
 The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an account without an active Employee, without
 the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR
-Settings), for a position that is not one, and twice within a minute, and Frappe's rate limiter holds it to five calls a
+Settings), for a position that is not one, and the other way within a minute of the last punch. The same way again within
+that minute is the same punch pressed again, for example after a lost answer: nothing is written and the stored punch is
+answered, when it is the person's own check-in (not one HR typed) and the rules read both moments the same. Frappe's rate limiter holds it to five calls a
 minute per user. It builds the Employee Checkin with the server's time and the way the engine reads that time as
 (`engine.way_of`: out for a leave, in otherwise, so the label never disagrees with `check_of`; the day's last punch decides
 only where no rule is in force) and nothing the client sends but the position; vet_erp then measures the
@@ -938,7 +1027,8 @@ answer says the session, whether the punch was on time (`engine.check_of`) and t
 position when the page opens or is shown again, and on the press only when that read is older than 90 seconds; it computes
 the distance itself from the office's fence (`my_home` returns it only to a person who agreed, with the way of the next punch and the
 moment the card must ask again: when the way changes, or at midnight) to say why the button is disabled, and the
-server decides again. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
+server decides again. Under the clock one line says where the day stands (before, in or after a session, the hours of the
+rule in force from `my_home`, `checkin.shift`) over a bar of the two sessions with the punches on it. Without the agreement the card shows the notice and one button to agree (`checkin.give_consent`).
 
 ### The 2026 history in the same screens
 
@@ -978,7 +1068,8 @@ ruff check . && ruff format --check .
 Every figure in `vn_pit.py` cites its legal source; a rule change is a new dated entry, never an edit of a past one.
 Never put real names, salaries or other personal data in code, tests, issues or pull requests.
 
-CI runs the same checks, then installs hrms and this app on a test bench and runs `bench run-tests --app vet_hrm`.
+CI runs the same checks, then installs hrms and this app on a test bench and runs `bench run-tests --app vet_hrm` in
+three parts, each on a bench of its own (`.github/test-timings.json` keeps them even).
 
 ## Release
 

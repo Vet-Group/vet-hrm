@@ -6,7 +6,8 @@ import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
 import * as payrun from '../../lib/payrun'
-import { month, row, rules, sheet } from './payrun.fixtures'
+import type { BankFileCheck, PayrunMonth } from '../../types/payrun'
+import { bankFileCheck, month, payableMonth, row, rules, sheet } from './payrun.fixtures'
 import { HrPayroll } from './payroll'
 import { HrPayrollRules } from './payroll-rules'
 import { HrPayrollSheet } from './payroll-sheet'
@@ -22,6 +23,7 @@ vi.mock('../../lib/payrun', async (original) => ({
   usePayrunMonth: vi.fn(),
   usePayrollSheet: vi.fn(),
   useStatutoryRules: vi.fn(),
+  useBankFileCheck: vi.fn(),
 }))
 vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
 
@@ -77,6 +79,26 @@ describe('Kỳ lương', () => {
     page(<HrPayroll />)
     expect(screen.queryByRole('link', { name: 'Xem trong Bảng công' })).toBeNull()
     expect(screen.getByText(/Người A/)).toBeTruthy()
+  })
+
+  it('names the company that has no holiday list for the month, in words', () => {
+    const steps = month().steps.map((step) =>
+      step.state === 'current' ? { ...step, blockers: [{ code: 'holiday_list_missing', count: 1, rows: [{ id: 'VET Test', name: 'VET Test' }] }] } : step,
+    )
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ steps })))
+    page(<HrPayroll />)
+    const blocked = within(screen.getByRole('region', { name: 'Việc chặn bước này' }))
+    expect(blocked.getByText(/Chưa gán lịch nghỉ lễ cho tháng/)).toBeTruthy()
+    expect(blocked.getByText('VET Test')).toBeTruthy()
+  })
+
+  it('names who leaves with annual leave left and the days, as a warning that stops no step', () => {
+    const rows = [{ id: 'HR-EMP-1', name: 'Nguyen Van Mau', days: 3.5 }]
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ warnings: [{ code: 'leaver_with_leave_left', count: 1, rows }] })))
+    page(<HrPayroll />)
+    const warning = within(screen.getByText(/Nghỉ việc trong tháng, còn phép năm chưa nghỉ/).closest('details') as HTMLElement)
+    expect(warning.getByText('Nguyen Van Mau (HR-EMP-1): còn 3,5 ngày')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Chốt phiếu lương' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('offers the steps the server allows, and runs one with the month', async () => {
@@ -169,6 +191,204 @@ describe('Kỳ lương', () => {
   })
 })
 
+describe('Tệp chuyển khoản lương', () => {
+  const fileUrl = (...leftOut: string[]) =>
+    `/api/method/vet_hrm.payroll.run.download_bank_file?month=2027-01&left_out=${encodeURIComponent(JSON.stringify(leftOut))}`
+  const mau = { id: 'HR-EMP-1', name: 'Nguyen Van Mau' }
+  const thi = { id: 'HR-EMP-2', name: 'Tran Thi Mau' }
+  const le = { id: 'HR-EMP-3', name: 'Le Van Mau' }
+  const hoa = { id: 'HR-EMP-4', name: 'Hoa Thi Mau' }
+  const panel = () => within(screen.getByRole('region', { name: 'Tệp chuyển khoản lương' }))
+  const names = (reason: string) =>
+    within(panel().getByText(`${reason}:`).closest('details') as HTMLElement)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  const refetch = vi.fn(() => Promise.resolve(null))
+  const open = (check: Partial<BankFileCheck> = {}, over: Partial<PayrunMonth> = {}) => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(payableMonth(over)))
+    vi.mocked(payrun.useBankFileCheck).mockReturnValue({ ...answer(bankFileCheck(check)), refetch })
+    page(<HrPayroll />)
+  }
+  const download = () => panel().getByRole('button', { name: 'Tải tệp chuyển khoản' }) as HTMLButtonElement
+  const file = () => new Response('xlsx', { headers: { 'Content-Disposition': 'attachment; filename=bank-transfer-2027-01.xlsx' } })
+  const refusal = (message: string) =>
+    new Response(JSON.stringify({ exc_type: 'VetHrmError', _server_messages: JSON.stringify([JSON.stringify({ message })]) }), { status: 417 })
+  const fetched = vi.fn<typeof fetch>()
+  let saved: string[][]
+  beforeEach(() => {
+    vi.mocked(payrun.useBankFileCheck).mockReset()
+    refetch.mockClear()
+    fetched.mockReset()
+    fetched.mockImplementation(() => Promise.resolve(file()))
+    vi.stubGlobal('fetch', fetched)
+    // jsdom has no object URLs and follows no link.
+    URL.createObjectURL = vi.fn(() => 'blob:mau')
+    URL.revokeObjectURL = vi.fn()
+    saved = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push([this.href, this.download])
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('says who is in the file and how much beside the month before, then saves one file under the name of the server', async () => {
+    open()
+    expect(
+      panel().getByText(
+        'Tệp có 42/42 người có phiếu lương, tổng 512.000.000 ₫. Tháng trước 498.000.000 ₫ (tính theo hồ sơ hôm nay), tăng 14.000.000 ₫.',
+      ),
+    ).toBeTruthy()
+    expect(panel().getByText('Không có điểm nào cần xem lại.')).toBeTruthy()
+    expect(panel().queryByRole('region')).toBeNull()
+    fireEvent.click(download())
+    expect(download().disabled).toBe(true)
+    fireEvent.click(download())
+    await waitFor(() => expect(download().disabled).toBe(false))
+    expect(fetched.mock.calls).toEqual([[fileUrl(), { credentials: 'same-origin' }]])
+    expect(saved).toEqual([['blob:mau', 'bank-transfer-2027-01.xlsx']])
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mau')
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['the server refuses the file', () => Promise.resolve(refusal('Nhân viên HR-EMP-3 không có trong tệp.')), 'Nhân viên HR-EMP-3 không có trong tệp.'],
+    ['the server cannot be reached', () => Promise.reject(new TypeError('Failed to fetch')), 'Không có kết nối tới máy chủ'],
+  ])('says why there is no file when %s, and reads the check again', async (_when, answered, said) => {
+    fetched.mockImplementationOnce(answered)
+    open()
+    fireEvent.click(download())
+    expect((await panel().findByRole('alert')).textContent).toContain(said)
+    await waitFor(() => expect(download().disabled).toBe(false))
+    expect(saved).toEqual([])
+    expect(refetch).toHaveBeenCalledTimes(1)
+    fireEvent.click(download())
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(panel().queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    [{ people: 40, with_slip: 42 }, 'Tệp có 40/42 người có phiếu lương, tổng 512.000.000 ₫.'],
+    [{ previous_total: 512000000, change: 0 }, 'Tháng trước 512.000.000 ₫ (tính theo hồ sơ hôm nay), không đổi.'],
+    [{ previous_total: 520000000, change: -8000000 }, 'Tháng trước 520.000.000 ₫ (tính theo hồ sơ hôm nay), giảm 8.000.000 ₫.'],
+    [{ previous_total: null, change: null }, 'Không có số tháng trước để so.'],
+  ])('compares the total with the month before: %o', (check, said) => {
+    open(check)
+    expect(panel().getByText(said, { exact: false })).toBeTruthy()
+  })
+
+  it('lists what only deserves a look with the names, each shared account apart, and still gives the file', () => {
+    const logged = vi.spyOn(console, 'error')
+    open({
+      change_percent: 12,
+      warnings: [
+        { code: 'shared_account', count: 2, rows: [mau, thi] },
+        { code: 'shared_account', count: 2, rows: [le, hoa] },
+        { code: 'net_changed', count: 1, rows: [le] },
+      ],
+    })
+    const look = within(panel().getByRole('region', { name: 'Nên xem lại' }))
+    const shared = look.getAllByText('Dùng chung một số tài khoản:').map((text) => text.closest('details')!.textContent)
+    expect(shared).toHaveLength(2)
+    expect(shared[0]).toMatch(/HR-EMP-1.*HR-EMP-2/)
+    expect(shared[1]).toMatch(/HR-EMP-3.*HR-EMP-4/)
+    expect(look.getAllByRole('group')).toHaveLength(3)
+    expect(names('Thực lĩnh đổi từ 12% trở lên so với tháng trước')).toEqual(['Le Van Mau (HR-EMP-3)'])
+    expect(logged).not.toHaveBeenCalled() // two entries of one key
+    expect(download().disabled).toBe(false)
+    expect(panel().queryByText('Không có điểm nào cần xem lại.')).toBeNull()
+    expect(panel().queryByRole('region', { name: 'Không có trong tệp' })).toBeNull()
+  })
+
+  it('leaves people out only after a question that names them, and counts them once on the page', async () => {
+    open(
+      {
+        blockers: [
+          { code: 'no_bank', count: 2, rows: [mau, thi] },
+          { code: 'no_net_pay', count: 1, rows: [le] },
+        ],
+        warnings: [{ code: 'withheld', count: 1, rows: [hoa] }],
+      },
+      {
+        warnings: [
+          { code: 'no_bank_account', count: 2, rows: [mau, thi] },
+          { code: 'withheld', count: 1, rows: [hoa] },
+        ],
+      },
+    )
+    expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(2)
+    expect(names('Thiếu tài khoản ngân hàng')).toEqual(['Nguyen Van Mau (HR-EMP-1)', 'Tran Thi Mau (HR-EMP-2)'])
+    expect(names('Đang giữ lương, không có trong tệp chuyển khoản')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
+    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng|Đang giữ lương/)).toHaveLength(2)
+    expect(panel().queryByRole('button', { name: 'Tải tệp chuyển khoản' })).toBeNull()
+
+    const ask = () => {
+      fireEvent.click(panel().getByRole('button', { name: 'Tải tệp, bỏ qua 3 người' }))
+      return within(screen.getByRole('dialog', { name: 'Tải tệp, bỏ qua 3 người: tháng 01/2027?' }))
+    }
+    fireEvent.click(ask().getAllByRole('button', { name: 'Đóng' })[0]!)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fetched).not.toHaveBeenCalled()
+
+    const question = ask()
+    expect(question.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Nguyen Van Mau (HR-EMP-1)',
+      'Tran Thi Mau (HR-EMP-2)',
+      'Le Van Mau (HR-EMP-3)',
+    ])
+    fireEvent.click(question.getByRole('button', { name: 'Tải tệp, bỏ qua 3 người' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-1', 'HR-EMP-2', 'HR-EMP-3')])
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
+  })
+
+  it('offers no file while nobody can be paid', () => {
+    open({ people: 0, total: 0, change: -498000000, blockers: [{ code: 'no_bank', count: 1, rows: [mau] }] })
+    expect(panel().getByText('Chưa có ai để chuyển khoản nên chưa có tệp.')).toBeTruthy()
+    expect(panel().getAllByRole('button').map((button) => button.textContent)).toEqual(['Kiểm tra lại'])
+    expect(panel().queryByRole('link')).toBeNull()
+  })
+
+  it('reads the check again when asked, busy until the answer, and says when', async () => {
+    let arrive = () => {}
+    refetch.mockImplementationOnce(() => new Promise<null>((resolve) => (arrive = () => resolve(null))))
+    open()
+    const again = panel().getByRole('button', { name: 'Kiểm tra lại' }) as HTMLButtonElement
+    fireEvent.click(again)
+    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(again.disabled).toBe(true)
+    expect(panel().getByRole('status').textContent).toBe('')
+    arrive()
+    await waitFor(() => expect(again.disabled).toBe(false))
+    expect(panel().getByRole('status').textContent).toMatch(/^Kiểm tra lúc \d\d:\d\d$/)
+  })
+
+  it('says what the account lacks when the server refuses the check, and offers no file', () => {
+    const error = { kind: 'permission' as const, status: 403, title: 'Bạn không có quyền thực hiện việc này', detail: null }
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(payableMonth()))
+    vi.mocked(payrun.useBankFileCheck).mockReturnValue({ ...answer<BankFileCheck>(bankFileCheck()), data: null, error })
+    page(<HrPayroll />)
+    expect(panel().getByText(/còn thiếu quyền: đọc tài khoản ngân hàng/)).toBeTruthy()
+    expect(panel().queryByRole('button', { name: /Tải tệp/ })).toBeNull()
+  })
+
+  it('has no file and asks for no check until the slips are submitted', () => {
+    const people = [{ code: 'no_bank_account', count: 1, rows: [mau] }]
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ can_download_bank_file: true, warnings: people })))
+    page(<HrPayroll />)
+    expect(panel().getByText('Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.')).toBeTruthy()
+    expect(screen.getByText(/Thiếu tài khoản ngân hàng/)).toBeTruthy()
+    expect(payrun.useBankFileCheck).not.toHaveBeenCalled()
+  })
+
+  it('shows nothing to a person who may not have the file, and asks the server nothing for them', () => {
+    open({}, { can_download_bank_file: false, can_run: false, actions: [] })
+    expect(screen.getByRole('list', { name: 'Các bước kỳ lương' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Tệp chuyển khoản lương' })).toBeNull()
+    expect(payrun.useBankFileCheck).not.toHaveBeenCalled()
+  })
+})
+
 describe('Bảng lương', () => {
   it('lists the slips with the sums of their groups, the totals and the flags', () => {
     vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row({ flags: ['no_bank'] }), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau' })])))
@@ -204,6 +424,52 @@ describe('Bảng lương', () => {
     const table = screen.getByRole('table', { name: 'Bảng lương' })
     expect(within(table).queryByText('Le Van Mau')).toBeNull()
     expect(within(table).getByText('Tran Thi Mau')).toBeTruthy()
+  })
+
+  const compared = () => [
+    row({ net: 11200000, previous_net: 10000000, net_change: 1200000, flags: ['net_changed'] }),
+    row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau', previous_net: 800, net_change: -100 }),
+    row({ slip: 'SAL-3', employee: 'HR-EMP-3', employee_name: 'Le Van Mau', previous_net: 700, net_change: 0 }),
+    row({ slip: 'SAL-4', employee: 'HR-EMP-4', employee_name: 'Pham Thi Mau' }),
+  ]
+
+  it.each([false, true])('says how each net pay moved, and the amount of the month before beside its lines (phone: %s)', (small) => {
+    phone(small)
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(compared())))
+    page(<HrPayrollSheet />)
+    expect(screen.getByText('Tăng 1.200.000 ₫')).toBeTruthy()
+    expect(screen.getByText('Giảm 100 ₫')).toBeTruthy()
+    expect(screen.getByText('Không đổi')).toBeTruthy()
+    expect(screen.getAllByText(/^(Tăng \d|Giảm|Không đổi)/)).toHaveLength(3)
+    if (!small) fireEvent.click(screen.getByRole('button', { name: 'Nguyen Van Mau' }))
+    expect(screen.getByText('Thực lĩnh tháng trước: 10.000.000 ₫')).toBeTruthy()
+  })
+
+  it('filters to the slips whose net pay moved a lot', () => {
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(compared())))
+    page(<HrPayrollSheet />)
+    fireEvent.click(screen.getByRole('button', { name: /Thực lĩnh đổi nhiều/ }))
+    const table = screen.getByRole('table', { name: 'Bảng lương' })
+    expect(within(table).getByText('Cộng: 1 phiếu')).toBeTruthy()
+    expect(within(table).getByText('Nguyen Van Mau')).toBeTruthy()
+  })
+
+  it('lists who had a slip the month before and has none now, each a link to the profile for who may open it', () => {
+    const missing = [{ id: 'HR-EMP-9', name: 'Hoang Van Mau' }]
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer({ ...sheet([row()]), missing }))
+    page(<HrPayrollSheet />)
+    const list = within(screen.getByRole('region', { name: 'Có phiếu tháng trước, tháng này chưa có' }))
+    expect(list.getAllByRole('listitem')).toHaveLength(1)
+    expect(list.getByRole('link', { name: 'Hoang Van Mau (HR-EMP-9)' }).getAttribute('href')).toBe(api.deskForm('employee', 'HR-EMP-9'))
+    cleanup()
+    vi.mocked(api.useHrPage).mockReturnValue(false)
+    page(<HrPayrollSheet />)
+    expect(screen.queryByRole('link', { name: /Hoang Van Mau/ })).toBeNull()
+    expect(screen.getByText('Hoang Van Mau (HR-EMP-9)')).toBeTruthy()
+    cleanup()
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row()])))
+    page(<HrPayrollSheet />)
+    expect(screen.queryByRole('region', { name: 'Có phiếu tháng trước, tháng này chưa có' })).toBeNull()
   })
 })
 

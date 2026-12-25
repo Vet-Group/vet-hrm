@@ -167,6 +167,10 @@ msgstr "Bảng lương chưa được xác minh"
 msgid "Proportional"
 msgstr "Theo tỷ lệ"
 
+#, python-brace-format
+msgid "The workdays of {0} cannot be locked: no Holiday List covers the month for {1}, so their holidays would not be paid. Make a Holiday List for these dates, assign it (Holiday List Assignment), then lock again."
+msgstr "Chưa khoá được công tháng {0}: không có lịch nghỉ lễ phủ hết tháng cho {1}, nên ngày lễ của họ sẽ không được tính công. Hãy tạo Lịch nghỉ lễ cho khoảng ngày này, gán lịch (Holiday List Assignment), rồi khoá lại."
+
 msgid "Recompute the month before locking it."
 msgstr "Hãy tính lại công của tháng trước khi khoá."
 
@@ -417,6 +421,9 @@ msgstr "Cấu trúc lương {0} chưa để tiền tệ VND nên chưa lập phi
 msgid "The inputs of the older salary rows are out of date for employees {0}. Run the step that prepares the inputs again."
 msgstr "Đầu vào của dòng lương cũ đã lỗi thời với nhân viên {0}. Chạy lại bước chuẩn bị đầu vào."
 
+msgid "The relieving date of employees {0} changed after the inputs were prepared. Unlock their workdays, recompute and lock them, then run the step that prepares the inputs again."
+msgstr "Ngày nghỉ việc của nhân viên {0} đã đổi sau khi chuẩn bị đầu vào. Mở khoá, tính lại rồi khoá bảng công của họ, sau đó chạy lại bước chuẩn bị đầu vào."
+
 msgid "Employees {0} have no locked workday record. Clear them on the attendance board and lock the month, then try again."
 msgstr "Nhân viên {0} chưa có bảng công đã khoá. Xử lý trên bảng công, khoá tháng rồi thử lại."
 
@@ -491,3 +498,24 @@ msgstr "Khoản lương {1} có số tiền trong tháng {0} không tròn đồn
 
 msgid "A salary slip of {0} does not add up to its net pay, so no total is given."
 msgstr "Có phiếu lương tháng {0} cộng các khoản không khớp thực lĩnh, nên không trả số tổng."
+
+msgid "The bank records of employees are not installed. Ask the administrator to update the app."
+msgstr "ERP chưa có phần lưu tài khoản ngân hàng của nhân viên. Nhờ người quản trị cập nhật ứng dụng."
+
+msgid "The bank records of employees lack the fields {0}. Ask the administrator to update the app."
+msgstr "Hồ sơ tài khoản ngân hàng thiếu trường {0}. Nhờ người quản trị cập nhật ứng dụng."
+
+msgid "{0} has no submitted slip, so there is no bank file. Submit the slips, then try again."
+msgstr "Tháng {0} chưa có phiếu lương đã chốt nên chưa có tệp chuyển khoản. Chốt phiếu rồi thử lại."
+
+msgid "Employees {0} have no row in the bank file, and the list of people left out does not name them."
+msgstr "Nhân viên {0} không có trong tệp chuyển khoản mà danh sách bỏ qua chưa nêu."
+
+msgid "Employees {0} are on the list of people left out, but no longer belong on it."
+msgstr "Nhân viên {0} có trong danh sách bỏ qua nhưng nay không còn thuộc danh sách này."
+
+msgid "Look at the list again, then download the file."
+msgstr "Xem lại danh sách rồi tải lại tệp."
+
+msgid "The bank file of {0} has nothing to transfer yet. Complete the bank accounts or release the withheld pay, then try again."
+msgstr "Tệp chuyển khoản tháng {0} chưa có khoản nào để chuyển. Bổ sung tài khoản ngân hàng hoặc ngừng giữ lương rồi thử lại."

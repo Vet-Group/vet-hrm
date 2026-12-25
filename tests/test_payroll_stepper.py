@@ -27,6 +27,12 @@ def test_the_steps_are_the_statuses_a_month_moves_through_in_order():
 		assert rules.can_move(current, wanted) or current == rules.PAID or wanted == rules.INPUTS
 
 
+def test_the_screen_has_words_for_every_problem_of_the_inputs_step():
+	screen = Path(__file__).parents[1] / "frontend/src/lib/payrun.ts"
+	labels = screen.read_text(encoding="utf-8").split("PROBLEM_LABEL", 1)[1]
+	assert [code for code in rules.INPUT_PROBLEMS if f"\n  {code}: '" not in labels] == []
+
+
 def test_every_action_is_a_whitelisted_post_step_of_the_run():
 	tree = ast.parse((Path(stepper.__file__).parent / "run.py").read_text(encoding="utf-8"))
 	posts = {

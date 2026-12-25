@@ -9,6 +9,52 @@ from vet_hrm.attendance import engine as E
 from vet_hrm.requests import rules as R
 
 
+@pytest.mark.parametrize(
+	("first", "last", "shown"),
+	[
+		((2027, 2, 17), (2027, 2, 18), ((2027, 2, 15), (2027, 2, 20))),  # inside one week
+		((2027, 2, 19), (2027, 2, 22), ((2027, 2, 15), (2027, 2, 27))),  # Friday to Monday: both weeks
+		((2027, 2, 21), (2027, 2, 21), ((2027, 2, 15), (2027, 2, 21))),  # a Sunday alone is shown
+		((2027, 2, 19), (2027, 3, 1), ((2027, 2, 19), (2027, 3, 1))),  # its weeks are too many: its own days
+		((2027, 2, 1), (2027, 7, 31), ((2027, 2, 1), (2027, 2, 14))),  # and those are cut at two weeks
+	],
+)
+def test_the_days_shown_around_an_absence_are_its_weeks_and_never_more_than_two(first, last, shown):
+	window = R.team_window(date(*first), date(*last))
+	assert window == tuple(date(*day) for day in shown)
+	assert (window[1] - window[0]).days < R.TEAM_DAYS
+
+
+@pytest.mark.parametrize(
+	("start", "end", "session", "shown"),
+	[
+		(date(2027, 2, 17), date(2027, 2, 17), R.AFTERNOON, (17, 17, R.AFTERNOON)),  # half a day
+		(date(2027, 2, 17), date(2027, 2, 17), R.FULL_DAY, (17, 17, None)),
+		(
+			date(2027, 2, 20),
+			date(2027, 2, 20),
+			R.MORNING,
+			(20, 20, None),
+		),  # a Saturday: the session tells the type
+		(date(2027, 2, 19), date(2027, 2, 20), R.MORNING, (19, 20, None)),  # so does the one of a range
+		(
+			date(2026, 11, 2),
+			date(2027, 5, 1),
+			None,
+			(1, 28, None),
+		),  # months of leave: only the days asked for
+		(date(2027, 1, 30), date(2027, 2, 1), R.MORNING, (1, 1, None)),  # cut to one day, still no half day
+		(date(2027, 2, 28), date(2027, 3, 2), None, (28, 28, None)),
+	],
+)
+def test_an_absence_is_told_by_its_days_in_the_window_and_a_session_that_tells_no_type(
+	start, end, session, shown
+):
+	first, last = R.month_bounds("2027-02")
+	told = R.absence_shown(start, end, session, first, last)
+	assert told == {"from": date(2027, 2, shown[0]), "to": date(2027, 2, shown[1]), "session": shown[2]}
+
+
 def test_every_seeded_chain_parses_into_known_steps():
 	for kind in R.REQUEST_TYPES:
 		assert R.steps(kind["approval_chain"])[-1] in (R.QLTT, R.HCNS, R.CEO), kind["request_type"]

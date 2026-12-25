@@ -117,7 +117,11 @@ FIELDS = {
 	"Travel Request": {PII: ("cell_number", "prefered_email", "date_of_birth", "passport_number")},
 	"Appointment Letter": {PII: ("address",)},
 	"Employee External Work History": {PII: ("address", "contact"), PAY: ("salary",)},
-	"Employee Promotion": {PAY: ("current_ctc", "revised_ctc")},
+	"Employee Promotion": {
+		# A copy of the e-mail of the Employee, which may be the personal one.
+		PII: ("employee_email",),
+		PAY: ("current_ctc", "revised_ctc", "current_base", "revised_base", "ctc_breakup"),
+	},
 	"Job Offer": {PAY: ("base", "variable", "ctc", "gross")},
 	"Job Offer Component": {PAY: ("per_cycle", "yearly")},
 	"Full and Final Statement": {
@@ -236,6 +240,20 @@ FIELDS = {
 	REHEARSAL_LINE: {PAY: ("lark_value", "erp_value", "difference")},
 	EMPLOYEE_BANK: {BANK: ("bank", "bank_account_no", "account_holder")},
 }
+
+# Fields of `FIELDS` that hrms adds after the oldest release this app runs on: (DocType, field) -> that release (major,
+# minor). Listed ahead, so the first migrate on it closes them. Below it they may be missing; no other listed field may.
+ADDED_BY_HRMS = {
+	("Employee Promotion", field): (16, 62)
+	for field in ("employee_email", "current_base", "revised_base", "ctc_breakup")
+}
+
+
+def may_be_absent(doctype: str, field: str, hrms_version: str) -> bool:
+	"""Whether the installed hrms, of `hrms_version`, is too old to have the listed field."""
+	since = ADDED_BY_HRMS.get((doctype, field))
+	return since is not None and tuple(int(part) for part in hrms_version.split(".")[:2]) < since
+
 
 # (DocType, role, level) the inventory does not report: the role reads and writes the level on its own record only,
 # which the DocType's `has_permission` hook enforces. The requester of a salary advance enters and reads their own amount.

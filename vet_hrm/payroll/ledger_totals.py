@@ -142,14 +142,12 @@ def _slip_month(month: str) -> list[tuple[str, str, dict[str, int], list[tuple[s
 				shown
 			)
 		)
-	try:
-		stray_slips.refuse(run.company, month)
-	except VetHrmError:
+	if stray_slips.names(run.company, month):
 		raise VetHrmError(
 			_(
 				"Payroll of {0} has salary slips its payroll steps did not make. Ask HR to delete or cancel them, then try again."
 			).format(shown)
-		) from None
+		)
 	if any(slip.currency != "VND" for slip in slips):
 		raise VetHrmError(_("Payroll of {0} has salary slips in another currency than VND.").format(shown))
 	lines: dict[str, list[tuple[str, float]]] = {slip.name: [] for slip in slips}

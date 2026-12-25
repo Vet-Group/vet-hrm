@@ -18,7 +18,8 @@ never an amount, a name or an account number.
   `VET Lark Payslip` per employee and closed month from 2025-07 to config `payslips_through` (`YYYY-MM`; none without it).
 - An assignment is matched by `custom_lark_legacy_key`. A second run on the same dumps changes nothing; a row whose
   values changed is amended (cancelled and made again); a row in neither dump is cancelled, unless a slip exists since its
-  date (then it is only counted for HR). Two rows of one employee and day are reported and none is written. A closed
+  date (then it is only counted for HR). A row written although a slip already pays days of it is listed under
+  `backdated`. Two rows of one employee and day are reported and none is written. A closed
   month is frozen: a payslip that exists is never rewritten, a difference is counted as drift.
 - Config `december_only` runs the payslip step alone, for the month 2026-12 alone: banks, employee banks and salary
   assignments are ERP's from the cutover, and a copy of the Base would undo what HR changed there since. Unless
@@ -35,7 +36,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import frappe
-from frappe.utils import cint, flt, getdate, nowdate
+from frappe.utils import cint, flt, get_first_day, getdate, nowdate
 from frappe.utils.synchronization import filelock
 
 from vet_hrm import access, lark_import, lark_map, lark_pay_map, vn_payroll
@@ -206,8 +207,21 @@ def _slip_since(employee: str, from_date) -> bool:
 	)
 
 
+def _has_slip_days(name: str) -> bool:
+	"""A Salary Slip of the employee pays days on which this assignment is the one in force. A slip pays its month from
+	the first day: after a raise it starts on the newest row, and the days before come in as inputs."""
+	employee, start = frappe.db.get_value(SSA, name, ["employee", "from_date"])
+	filters = {"employee": employee, "docstatus": ["<", 2], "end_date": [">=", start]}
+	later = {"employee": employee, "docstatus": 1, "from_date": [">", start]}
+	following = frappe.db.get_value(SSA, later, "from_date", order_by="from_date asc")
+	return any(
+		not following or get_first_day(day) < following
+		for day in frappe.get_all("Salary Slip", filters, pluck="start_date")
+	)
+
+
 def assignments(ctx: frappe._dict) -> None:
-	known = lark_import._known(SSA)
+	known, written = lark_import._known(SSA), []
 	for row in ctx.plan["assignments"]:
 		employee = _employee(ctx, "assignments", row[KEY], row["employee_key"])
 		if not employee:
@@ -218,16 +232,17 @@ def assignments(ctx: frappe._dict) -> None:
 				"Employee", employee, ["company", "date_of_joining", "relieving_date"]
 			)
 			structure = _structure(ctx, company, row["regime"], row["from_date"])
-			# One assignment per day: the one on this date, unless it is this row's own (known) or can be replaced.
-			held = (
-				None
-				if row[KEY] in known
-				else frappe.db.get_value(
-					SSA,
-					{"employee": employee, "from_date": row["from_date"], "docstatus": 1},
-					["name", KEY],
-					as_dict=True,
-				)
+			# One assignment per day: another one on this date blocks the row, unless it can be replaced.
+			held = frappe.db.get_value(
+				SSA,
+				{
+					"employee": employee,
+					"from_date": row["from_date"],
+					"docstatus": 1,
+					"name": ["!=", known.get(row[KEY], "")],
+				},
+				["name", KEY],
+				as_dict=True,
 			)
 			replaceable = bool(held) and (held[KEY] or "").startswith(CARRY_PREFIX)
 			# hrms refuses a start before the joining day or after the relieving day: counted for HR, not an error.
@@ -253,15 +268,12 @@ def assignments(ctx: frappe._dict) -> None:
 				"from_date": row["from_date"],
 				**{field: row[field] for field in SSA_VALUES},
 			}
-			if replaceable:
-				# A generated carry-over gives way to the real salary row, unless a slip was made on it.
-				if _slip_since(employee, row["from_date"]):
-					ctx.report["skipped"].setdefault("assignments", []).append(
-						{"record": row[KEY], "reasons": ["slip_since_start"]}
-					)
-					return "blocked"
-				frappe.get_doc(SSA, held.name).cancel()
-				frappe.db.set_value(SSA, held.name, KEY, None, update_modified=False)
+			# A generated carry-over gives way to the real salary row, unless a slip was made on it.
+			if replaceable and _slip_since(employee, row["from_date"]):
+				ctx.report["skipped"].setdefault("assignments", []).append(
+					{"record": row[KEY], "reasons": ["slip_since_start"]}
+				)
+				return "blocked"
 			name = known.get(row[KEY])
 			if name:
 				doc = frappe.get_doc(SSA, name)
@@ -274,6 +286,10 @@ def assignments(ctx: frappe._dict) -> None:
 					return "blocked"
 				doc.cancel()
 				lark_import._changed(ctx, "assignments", row[KEY], changed)
+			# Only now that nothing blocks the row: a "blocked" return keeps what was cancelled before it.
+			if replaceable:
+				frappe.get_doc(SSA, held.name).cancel()
+				frappe.db.set_value(SSA, held.name, KEY, None, update_modified=False)
 			# The key is unique: a cancelled assignment gives it up to the new one.
 			for cancelled in frappe.get_all(SSA, {KEY: row[KEY], "docstatus": 2}, pluck="name"):
 				frappe.db.set_value(SSA, cancelled, KEY, None, update_modified=False)
@@ -288,9 +304,12 @@ def assignments(ctx: frappe._dict) -> None:
 			doc.docstatus = 1  # submitted on insert, as the leave allocations of the profile import
 			doc.insert(ignore_permissions=True)
 			known[row[KEY]] = doc.name
+			written.append(row[KEY])
 			return "amended" if name else "created"
 
 		lark_import._guarded(ctx, "assignments", row[KEY], write)
+	# Written all the same, but HR has to know: these slips were made before the row. Read once every row is in place.
+	ctx.report["backdated"] = [key for key in written if _has_slip_days(known[key])]
 
 
 def deleted_assignments(ctx: frappe._dict) -> None:
@@ -404,6 +423,7 @@ def _run(
 		"apply_problems": problems,
 		"steps": {},
 		"changed": {},
+		"backdated": [],
 		"drift": {},
 		"errors": [],
 	}
@@ -430,6 +450,8 @@ def _run(
 			if done.get(key) != counted:
 				report["steps"][key] = {"rolled_back": counted}
 				report["changed"].pop(key, None)
+				if key == "assignments":
+					report["backdated"] = []
 		report["failed_step"] = f"{step.__name__ if step else '-'}: {type(e).__name__}"
 		# A database error quotes the row it refused: only its class leaves here.
 		raise safe_error(e, name=f"in {step.__name__ if step else 'the run'}") from None
@@ -450,5 +472,6 @@ def _run(
 		"mode": report["mode"],
 		"steps": report["steps"],
 		"skipped": {step: len(records) for step, records in report["skipped"].items()},
+		"backdated": len(report["backdated"]),
 		"errors": len(report["errors"]),
 	}

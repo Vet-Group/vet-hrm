@@ -1,5 +1,5 @@
-import { todayInVietnam, useQuery, type Query } from '@vet/ui'
-import type { PayrollSheet, PayrunMonth, StatutoryRow } from '../types/payrun'
+import { formatPercent, formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
+import type { BankFileCheck, PayrollSheet, PayrunMonth, SheetRow, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
 const RUN = 'vet_hrm.payroll.run'
@@ -11,6 +11,7 @@ export const PAYRUN_METHOD = {
   createMonth: `${API}.create_month`,
   sheet: `${API}.sheet_of`,
   rules: `${API}.statutory_rules`,
+  bankFileCheck: `${RUN}.bank_file_check`,
 } as const
 
 export const PAYRUN_PATH = {
@@ -26,6 +27,12 @@ export const usePayrollSheet = (month: string | null): Query<PayrollSheet> =>
   useQuery(PAYRUN_METHOD.sheet, month ? { month } : undefined, month !== null)
 
 export const useStatutoryRules = (): Query<StatutoryRow[]> => useQuery(PAYRUN_METHOD.rules, undefined)
+
+export const useBankFileCheck = (month: string): Query<BankFileCheck> => useQuery(PAYRUN_METHOD.bankFileCheck, { month })
+
+/** The payment file (.xlsx) of a month. The server makes it only when `leftOut` names exactly the people without a row. */
+export const bankFileUrl = (month: string, leftOut: string[]): string =>
+  `/api/method/${RUN}.download_bank_file?${new URLSearchParams({ month, left_out: JSON.stringify(leftOut) }).toString()}`
 
 /** A step of the run (`vet_hrm.payroll.run`): the method, the label of its button, and whether it asks for a reason. */
 export const RUN_ACTION: Record<string, { method: string; label: string; reason?: true }> = {
@@ -60,11 +67,13 @@ export function newMonthOptions(today: string = todayInVietnam()): string[] {
 /** What a problem is, in words (a code the screen does not know is shown as it is). */
 export const PROBLEM_LABEL: Record<string, string> = {
   policy_unverified: 'Tháng chưa có chính sách đã duyệt',
+  holiday_list_missing: 'Chưa gán lịch nghỉ lễ cho tháng, ngày lễ sẽ không được tính công',
+  employee_holiday_list_missing: 'Lịch nghỉ lễ riêng của nhân viên không phủ hết tháng',
   workday_blocked: 'Bảng công bị chặn vì chấm công chưa xác minh',
   inputs_entered_outside_the_run: 'Đầu vào nhập ngoài kỳ lương, cần huỷ trước',
   maternity_without_leave: 'Hồ sơ ghi nghỉ thai sản nhưng chưa có đơn, công lễ đang tính 0',
   workday_not_locked: 'Chưa có bảng công đã khoá',
-  withheld: 'Đang giữ lương, không có trong file chuyển khoản',
+  withheld: 'Đang giữ lương, không có trong tệp chuyển khoản',
   no_draft_slips: 'Chưa có phiếu lương nháp',
   slips_not_submitted: 'Phiếu lương chưa chốt',
   no_bank_account: 'Thiếu tài khoản ngân hàng',
@@ -76,9 +85,31 @@ export const PROBLEM_LABEL: Record<string, string> = {
   additional_salary_before_new_row: 'Khoản thêm đề ngày trước dòng lương mới',
   negative_net_pay: 'Thực lĩnh âm',
   advance_without_slip: 'Ứng lương của người không có phiếu',
+  overtime_without_slip: 'Tăng ca của người không có phiếu',
   sunday_trip_without_slip: 'Công tác Chủ nhật của người không có phiếu',
+  design_overtime_without_slip: 'Tăng ca thiết kế của người không có phiếu',
+  design_overtime_without_price: 'Tăng ca thiết kế chưa có đơn giá, chưa trả',
+  request_outside_employment: 'Tăng ca hoặc công tác Chủ nhật trước ngày vào làm hoặc sau ngày nghỉ việc, chưa trả',
+  leaver_with_leave_left: 'Nghỉ việc trong tháng, còn phép năm chưa nghỉ',
   joiner_without_day_rows: 'Người mới vào chưa có công từng ngày',
 }
+
+/** What `bank_file_check` found, in words; `{percent}` is the server's. */
+const BANK_FILE_LABEL: Record<string, string> = {
+  no_bank: 'Thiếu tài khoản ngân hàng',
+  duplicate_bank: 'Có hai tài khoản, cần chọn một',
+  no_net_pay: 'Không có tiền để chuyển',
+  shared_account: 'Dùng chung một số tài khoản',
+  odd_account: 'Số tài khoản có ký tự lạ',
+  net_changed: 'Thực lĩnh đổi từ {percent} trở lên so với tháng trước',
+  first_pay: 'Nhận lương lần đầu, hoặc tháng trước không có phiếu lương',
+  no_slip: 'Làm việc trong tháng nhưng chưa có phiếu đã chốt',
+  unconfirmed: 'Chưa xác nhận phiếu lương',
+  withheld: 'Đang giữ lương, không có trong tệp chuyển khoản',
+}
+
+export const bankFileLabel = (code: string, percent: number): string =>
+  (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))
 
 export const MILESTONE_LABEL: Record<string, string> = {
   workday_notice_on: 'Gửi phiếu công',
@@ -93,6 +124,13 @@ export const FLAG_LABEL: Record<string, string> = {
   raise: 'Tăng lương',
   no_bank: 'Thiếu tài khoản ngân hàng',
   no_misa_code: 'Thiếu mã MISA',
+  net_changed: 'Thực lĩnh đổi nhiều',
+}
+
+/** How the net pay of a person moved from the month before, in words; null when that month has no slip to compare. */
+export function netChangeText({ net_change: change }: Pick<SheetRow, 'net_change'>): string | null {
+  if (change === null) return null
+  return change === 0 ? 'Không đổi' : `${change > 0 ? 'Tăng' : 'Giảm'} ${formatVnd(Math.abs(change))}`
 }
 
 export const GROUP_LABEL: Record<string, string> = {

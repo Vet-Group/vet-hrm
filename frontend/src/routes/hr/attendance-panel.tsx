@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, DetailPanel, ErrorNotice, Field, FieldRow, Input, QueryState, ReasonField, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
 import { ATTENDANCE_METHOD, CHIP, REASON_LABEL, WEEKDAY, usePersonMonth } from '../../lib/attendance-api'
@@ -128,11 +128,16 @@ function PersonBody({
 }
 
 function Days({ days, day, fromBase }: { days: PersonDay[]; day: string | null; fromBase: boolean }) {
+  // Opened at a day: that day is brought into the panel's view, below the totals.
+  const chosen = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    chosen.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [day])
   if (!days.length) return <Empty>{fromBase ? 'Tháng này chỉ có tổng công của Lark, không có từng ngày.' : 'Tháng này chưa có ngày nào.'}</Empty>
   return (
     <ol aria-label="Công từng ngày" className="m-0 flex list-none flex-col p-0">
       {days.map((row) => (
-        <li key={row.date} aria-current={row.date === day ? 'date' : undefined} className={`flex flex-col gap-1 border-t border-divider px-2 py-2 ${row.date === day ? 'bg-selected' : ''}`}>
+        <li key={row.date} ref={row.date === day ? chosen : undefined} aria-current={row.date === day ? 'date' : undefined} className={`flex flex-col gap-1 border-t border-divider px-2 py-2 ${row.date === day ? 'bg-selected' : ''}`}>
           <div className="flex items-baseline justify-between gap-3">
             <span className="font-medium">{dayTitle(row.date)}</span>
             <span className={`${NUMBER} text-[13px]`}>{`Sáng ${formatNumber(row.morning)} · Chiều ${formatNumber(row.afternoon)} · Tính ${formatNumber(row.day_final)}`}</span>
@@ -149,7 +154,7 @@ function Days({ days, day, fromBase }: { days: PersonDay[]; day: string | null; 
           {row.reasons.length ? <p className="m-0 text-[13px] text-danger-strong">{`Cần HR xem: ${row.reasons.map((reason) => REASON_LABEL[reason]).join(', ')}`}</p> : null}
           {row.requests.map((request, index) => (
             <p key={index} className="m-0 text-[13px] text-muted">
-              {`${request.type ?? 'Đơn riêng tư'}${request.session ? ` · ${request.session}` : ''} · ${formatNumber(request.cong)} công`}
+              {`${request.type ?? 'Đơn riêng tư'}${request.session ? ` · ${request.session}` : ''} · ${formatNumber(request.cong)} công${request.outside_employment ? ' (trước ngày vào làm hoặc sau ngày nghỉ việc)' : ''}`}
             </p>
           ))}
         </li>

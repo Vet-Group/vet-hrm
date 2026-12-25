@@ -1,5 +1,5 @@
 """The employee portal of the HR space (`/hr/my/*`): the home with its check-in card and summary cards, the punch itself,
-the workdays of any month, the annual leave and the preview of a request.
+the workdays of any month, the annual leave, the days a calendar marks and the preview of a request.
 
 None of these methods takes an Employee: each reads or writes for the Employee whose confirmed identity is the session
 user (`identity.employee_of`), so a person never reaches another's record, whatever the roles of the account. A left
@@ -16,26 +16,31 @@ from datetime import date, datetime, timedelta
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
-from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
+from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate, strip_html
 
 from vet_hrm import checkin, confirm, leave_rules, self_2026, vet_contract
-from vet_hrm.attendance import engine, workday
+from vet_hrm.attendance import engine, explain, workday
 from vet_hrm.errors import safe_error
+from vet_hrm.lark_map import CUTOVER
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import refuse_annual_leave, work_saturdays
-from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_figures
+from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_days_if_filed, leave_figures
+from vet_hrm.requests.team_calendar import team_size
 
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
 ALLOCATION, LEDGER = "Leave Allocation", "Leave Ledger Entry"
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+DAY = re.compile(r"2[0-9]{3}-[0-9]{2}-[0-9]{2}")
 # A second punch within this time of the last one is a double tap, not a second punch.
 PUNCH_GAP_SECONDS = 60
 # One person taps a few times a minute at most (a retry, a second tab); the gap above refuses the rest by itself.
 PUNCHES_PER_MINUTE = 5
 MONTHS_LISTED = 36
+# A calendar shows one month with the weeks around it (42 days); a request form may ask for two.
+CALENDAR_DAYS = 92
 _own, _safe = self_2026._own, self_2026._safe
 
 
@@ -63,7 +68,9 @@ def _last_punch_locked(employee: str, day):
 	before this one, which the snapshot of a plain read (taken earlier in the request) would not."""
 	day = getdate(day)
 	[last] = frappe.db.sql(
-		"select `time`, `log_type` from `tabEmployee Checkin` where `employee` = %s and `time` >= %s and `time` < %s "
+		"select `time`, `log_type`, `custom_vet_source`, `custom_vet_location_ok`, `custom_vet_distance_m`, "
+		"`custom_vet_office_network` "
+		"from `tabEmployee Checkin` where `employee` = %s and `time` >= %s and `time` < %s "
 		"order by `time` desc limit 1 for update",
 		(employee, f"{day} 00:00:00", f"{day + timedelta(days=1)} 00:00:00"),
 		as_dict=True,
@@ -113,15 +120,46 @@ def _no_credit(moment, settings, punches: list = ()) -> dict | None:
 		punched, verdict = engine.check_of(get_datetime(row.time), bool(row.custom_vet_location_ok), settings)
 		if punched == session and verdict not in ("no_credit", "wrong_location"):
 			return None
-	return {"session": session, "last_in": _clock(last_in), "out_from": _clock(out_from)}
-
-
-def _clock(minutes: int) -> str:
-	return f"{minutes // 60:02d}:{minutes % 60:02d}"
+	return {"session": session, "last_in": explain.clock(last_in), "out_from": explain.clock(out_from)}
 
 
 def _refuse_account() -> None:
 	frappe.throw(_("Tài khoản chưa gắn với hồ sơ nhân viên đang làm."), frappe.PermissionError)
+
+
+def _not_working(employee: str, today, for_update: bool = False) -> str | None:
+	"""Why the person may not punch: "inactive" (the profile is not Active), "past_last_day" (`today` is after the
+	`relieving_date` of an Active one: HR may set the date weeks before anyone changes the status), or None."""
+	status, last_day = frappe.db.get_value(
+		"Employee", employee, ["status", "relieving_date"], for_update=for_update
+	)
+	if status != "Active":
+		return "inactive"
+	return "past_last_day" if last_day and getdate(last_day) < today else None
+
+
+def _shift(employee: str, day) -> dict | None:
+	"""The working hours of `day` as "HH:MM", by session, for the card to tell how the day stands: no afternoon on a half
+	Saturday. None on a Sunday, on a public holiday of the person and without a rule in force. Shown only: the punch is
+	judged by the engine."""
+	if day.weekday() == R.SUNDAY or day in requests_api._holidays(employee, day, day):
+		return None
+	try:
+		rows = engine.schedule_on(day, workday.settings())
+		hours = {
+			key: {
+				"start": _hour_text(rows[(session, engine.IN)].work_start),
+				"end": _hour_text(rows[(session, engine.OUT)].work_end),
+			}
+			for key, session in (("morning", R.MORNING), ("afternoon", R.AFTERNOON))
+		}
+	except (ValueError, KeyError):
+		return None
+	return {**hours, "afternoon": None} if R.saturdays(day, day) else hours
+
+
+def _hour_text(hour: float | None) -> str:
+	return explain.clock(round(engine.required_hour(hour) * 60))
 
 
 # ---------------------------------------------------------------- home
@@ -130,7 +168,7 @@ def _refuse_account() -> None:
 @frappe.whitelist(methods=["GET"])
 def my_home() -> dict:
 	"""The home of the session user: the server's clock, the check-in card (consent, the office's fence, today's punches)
-	and the four summary cards, each count the rows of the screen it opens."""
+	and the summary cards, each count the rows of the screen it opens (`team`: the calendar of a direct manager's team)."""
 	employee = _own()
 	now = now_datetime()
 	if not employee:
@@ -144,11 +182,14 @@ def _home(employee: str, now) -> dict:
 	consent = _consented(employee)
 	opened = _is_open()
 	way, no_credit, refresh_at = _way(now, punches)
+	not_working = _not_working(employee, today)
 	card = {
-		"active": frappe.db.get_value("Employee", employee, "status") == "Active",
+		"active": not not_working,
+		"past_last_day": not_working == "past_last_day",
 		"open": opened,
 		"way": way,
 		"no_credit": no_credit,
+		"shift": _shift(employee, today),
 		"refresh_at": _stamp(refresh_at),
 		"consent": consent,
 		"punches": [
@@ -180,6 +221,7 @@ def _home(employee: str, now) -> dict:
 			"workdays": {"month": month, "total": None if total is None else flt(total)},
 			"leave_left": annual_left(employee),
 			"requests_waiting": _waiting(employee),
+			"team": 0 if not_working else team_size(employee),
 			"payslip": {
 				"count": len(months),
 				"latest": max(months) if months else None,
@@ -231,14 +273,19 @@ def _payslip_months(employee: str) -> set[str]:
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=PUNCHES_PER_MINUTE, seconds=60, ip_based=False, user_based=True)
 def my_punch(latitude: float | None = None, longitude: float | None = None) -> dict:
-	"""Punch for the session user's own Employee, now. Refused without an active Employee, without the agreement to the
-	location notice, while punching is closed, outside the office (vet_erp, in the save) and twice within a minute. From the
-	office's own network no position is needed, and one that was sent is not looked at.
-	Answers the session of the punch, whether it was on time, and the verdict on its place."""
+	"""Punch for the session user's own Employee, now. Refused without an active Employee, after the last working day,
+	without the agreement to the location notice, while punching is closed, outside the office (vet_erp, in the save) and
+	the other way within a minute. The same way again within the minute is the same punch, pressed twice or pressed again
+	because its answer was lost: nothing is written and the stored punch is answered. From the office's own network no
+	position is needed, and one that was sent is not looked at. Answers the session of the punch, whether it was on time,
+	and the verdict on its place."""
 	employee = _own()
 	# The lock holds a second request of the same person until this one is saved, so the gap and the way below are read
 	# after the first punch and never beside it.
-	if not employee or frappe.db.get_value("Employee", employee, "status", for_update=True) != "Active":
+	not_working = _not_working(employee, getdate(now_datetime()), for_update=True) if employee else "inactive"
+	if not_working == "past_last_day":
+		checkin.refuse_past_last_day()
+	if not_working:
 		_refuse_account()
 	if not _consented(employee):
 		frappe.throw(
@@ -261,14 +308,18 @@ def my_punch(latitude: float | None = None, longitude: float | None = None) -> d
 		frappe.throw(_("Không đọc được vị trí hợp lệ của thiết bị."))
 	now = now_datetime()
 	last = _last_punch_locked(employee, now)
+	way = _way_of_punch(now, last)
 	if last and (now - get_datetime(last.time)).total_seconds() < PUNCH_GAP_SECONDS:
+		if _same_punch(last, way, now):
+			# From the locked row: a plain read would miss a punch committed after this request began.
+			return {**_feedback(last), "office_network": bool(last.get(checkin.BY_NETWORK))}
 		frappe.throw(_("Bạn vừa chấm công lúc {0}. Đợi một phút để chấm lại.").format(_stamp(last.time)[11:]))
 	try:
 		doc = frappe.get_doc(
 			{
 				"doctype": PUNCH,
 				"employee": employee,
-				"log_type": _way_of_punch(now, last),
+				"log_type": way,
 				"time": now,
 				"latitude": lat,
 				"longitude": lng,
@@ -281,7 +332,23 @@ def my_punch(latitude: float | None = None, longitude: float | None = None) -> d
 	if by_network:
 		# After the insert: the field is above the person's permission level, so the insert would drop it.
 		frappe.db.set_value(PUNCH, doc.name, checkin.BY_NETWORK, 1, update_modified=False)
-	return {**_feedback(doc.name), "office_network": by_network}
+	fields = ["time", "log_type", "custom_vet_location_ok", "custom_vet_distance_m"]
+	stored = frappe.db.get_value(PUNCH, doc.name, fields, as_dict=True)
+	return {**_feedback(stored), "office_network": by_network}
+
+
+def _same_punch(last, way: str, now) -> bool:
+	"""Whether a press now, within a minute of `last`, would only store it again: the person's own check-in (one typed by
+	HR earns nothing), the same way, and the same reading by the rules (a leave of 16:29 is early, one of 16:30 is not)."""
+	if last.custom_vet_source != "self" or last.log_type != way:
+		return False
+	try:
+		settings, place = workday.settings(), bool(last.custom_vet_location_ok)
+		return engine.check_of(get_datetime(last.time), place, settings) == engine.check_of(
+			now, place, settings
+		)
+	except (ValueError, KeyError):
+		return False
 
 
 def _way_of_punch(now, last) -> str:
@@ -292,10 +359,7 @@ def _way_of_punch(now, last) -> str:
 		return "OUT" if last and last.log_type == "IN" else "IN"
 
 
-def _feedback(name: str) -> dict:
-	row = frappe.db.get_value(
-		PUNCH, name, ["time", "log_type", "custom_vet_location_ok", "custom_vet_distance_m"], as_dict=True
-	)
+def _feedback(row) -> dict:
 	session = verdict = None
 	try:
 		settings = workday.settings()
@@ -345,7 +409,239 @@ def _workday(employee: str, month: str) -> dict:
 			workday.DOCTYPE, {"employee": employee, "month": month}, ["lark", "lark_total"], as_dict=True
 		)
 		answer["lark_total"] = flt(values.lark_total) if values and values.lark else None
+	# A month before the cutover was worked by the rules of the Base: its rows stay as they are stored, and no day is judged.
+	if answer["found"] and month >= str(CUTOVER)[:7] and not answer["totals"]["blocked"]:
+		answer["days"] = _marked_days(employee, month, answer["days"])
 	return answer
+
+
+# Without a rule in force, or with a check-in HR still has to review, nothing can be said about a day.
+UNEXPLAINED = (ValueError, KeyError)
+
+
+def _inputs(employee: str, month: str) -> dict:
+	try:
+		return workday.month_inputs(employee, month, *workday.employment_dates(employee))
+	except workday.BlockedMonth as blocked:
+		raise ValueError("unverified check-ins") from blocked
+
+
+def _marked_days(employee: str, month: str, rows: list) -> list:
+	"""The day rows of a month ERP computes, with every past working day in it: one nobody punched has no stored row. On
+	each of them `short` says that it counts less than it can and `leave` that an approved absence without pay is on it;
+	`uncounted` is a day whose first punch or request came after the last run, so its 0 is not a result yet."""
+	try:
+		settings, inputs = workday.settings(), _inputs(employee, month)
+		today = getdate(nowdate())
+		past = [day for day in R.days(*R.month_bounds(month)) if day < today]
+		reach = explain.reach(inputs, settings, past)
+	except UNEXPLAINED:
+		return rows
+	known = {punch.time.date() for punch in inputs["punches"]} | {r.date for r in inputs["requests"]}
+	by_date = {row["date"]: row for row in rows}
+	for day, can in reach.items():
+		row = by_date.get(str(day))
+		if not row:
+			row = by_date[str(day)] = {
+				"date": str(day),
+				**dict.fromkeys(self_2026.DAY_FLOATS, 0.0),
+				**dict.fromkeys(self_2026.DAY_FLAGS, False),
+				"no_punch": day not in known,
+				"uncounted": day in known,
+			}
+		row["short"] = not row.get("uncounted") and row["day_final"] < can.total
+		row["leave"] = can.away
+	return [by_date[day] for day in sorted(by_date)]
+
+
+@frappe.whitelist(methods=["GET"])
+def my_day(date: str) -> dict:
+	"""One day ("YYYY-MM-DD") of the session user, explained from today's data: the punches with what the engine made of
+	each, the requests on the day, and, for a past day that counts less than it can, why each short session is short and
+	the requests that would raise it. `closed`: the month is locked, so nothing is offered. `explained` is false where the
+	engine has nothing to say (a day before the cutover, which is Lark's, no rule in force, a check-in HR has to review).
+	Writes nothing."""
+	employee = _own()
+	try:
+		day = datetime.strptime(date, "%Y-%m-%d").date() if DAY.fullmatch(date) else None
+	except ValueError:
+		day = None
+	if not day:
+		frappe.throw(_("The day is written YYYY-MM-DD."), frappe.ValidationError)
+	if not employee:
+		return {"employee": False, "date": date}
+	return _safe(_explained_day, employee, day)
+
+
+def _explained_day(employee: str, day) -> dict:
+	month = str(day)[:7]
+	kinds = {
+		kind.name: kind
+		for kind in frappe.get_all(
+			REQUEST_TYPE,
+			fields=[
+				"name",
+				"disabled",
+				"target_doctype",
+				"leave_type",
+				"counts_as_workday",
+				"voids_punch",
+				"cong_per_shift",
+				"may_use_annual_leave",
+			],
+		)
+	}
+	requests = _day_requests(employee, day)
+	answer = {
+		"employee": True,
+		"date": str(day),
+		"closed": workday.is_locked(month),
+		"explained": False,
+		"final": None,
+		"off": None,
+		"punches": [],
+		"sessions": [],
+		"requests": requests,
+	}
+	if day < CUTOVER:
+		return answer
+	waiting = [
+		(row["type"], row["session"])
+		for row in requests
+		if row["state"] != "approved" and _changes_a_day(kinds.get(row["type"]))
+	]
+
+	def leave_days(offer: dict) -> float | None:
+		if answer["closed"]:
+			return None
+		return leave_days_if_filed(kinds[offer["type"]], employee, day, offer["session"], offer["annual"])
+
+	try:
+		inputs = _inputs(employee, month)
+		past = day < getdate(nowdate())
+		answer |= explain.explain(inputs, workday.settings(), day, past, kinds, waiting, leave_days)
+	except UNEXPLAINED:
+		return answer
+	answer["explained"] = True
+	# An approved leave without a request of its own (posted straight to the ledger) is on the day all the same.
+	listed = {row["type"] for row in requests if row["state"] == "approved"}
+	answer["requests"] += [
+		{"name": None, "type": row.type, "session": row.session, "state": "approved"}
+		for row in inputs["requests"]
+		if row.date == day and row.type not in listed
+	]
+	return answer
+
+
+def _changes_a_day(kind) -> bool:
+	return bool(kind) and (
+		kind.target_doctype == R.LEAVE_APPLICATION
+		or bool(kind.counts_as_workday)
+		or kind.name in engine.LATE_EARLY_TYPES
+	)
+
+
+def _requests_between(employee: str, first, last) -> list:
+	"""The own requests that touch `first`..`last` and are not refused, oldest first, each with its `state` and its
+	`leave`, the Leave Application it made: "waiting" for a decision, "approved", or "posting", an approved leave HR has
+	not submitted yet, which counts nothing until then. A leave HR cancelled is on no day."""
+	rows = frappe.get_all(
+		REQUEST,
+		filters={
+			"employee": employee,
+			"status": ["in", [R.PENDING, R.APPROVED]],
+			"start_at": ["<=", f"{last} 23:59:59"],
+			"end_at": [">=", f"{first} 00:00:00"],
+		},
+		fields=["name", "request_type", "session", "status", "leave_application", "start_at", "end_at"],
+		order_by="start_at asc, creation asc",
+	)
+	names = [row.leave_application for row in rows if row.leave_application]
+	leaves = {
+		leave.name: leave
+		for leave in (
+			frappe.get_all(
+				R.LEAVE_APPLICATION,
+				filters={"name": ["in", names], "employee": employee},
+				fields=["name", "docstatus", "half_day", "half_day_date"],
+			)
+			if names
+			else []
+		)
+	}
+	for row in rows:
+		row.leave = leaves.get(row.leave_application)
+		row.state = "waiting" if row.status == R.PENDING else "approved"
+		if row.state == "approved" and row.leave and row.leave.docstatus == 0:
+			row.state = "posting"
+	return [row for row in rows if not (row.leave and row.leave.docstatus == 2)]
+
+
+def _day_requests(employee: str, day) -> list[dict]:
+	"""The own requests on `day` (`_requests_between`). A leave of several days is a half day on one of them only, the one
+	its Leave Application names."""
+	asked = []
+	for row in _requests_between(employee, day, day):
+		half = row.leave and row.leave.half_day and getdate(row.leave.half_day_date) == day
+		session = R.FULL_DAY if row.leave and not half else row.session
+		asked.append({"name": row.name, "type": row.request_type, "session": session, "state": row.state})
+	return asked
+
+
+# ---------------------------------------------------------------- calendar
+
+
+@frappe.whitelist(methods=["GET"])
+def my_calendar(from_date: str, to_date: str) -> dict:
+	"""What a calendar marks between two days ("YYYY-MM-DD") for the session user: the public holidays of their own list
+	with their names, the Saturdays that are half a day, and their own requests that wait or are approved."""
+	employee = _own()
+	try:
+		if not (DAY.fullmatch(from_date) and DAY.fullmatch(to_date)):
+			raise ValueError
+		first, last = date.fromisoformat(from_date), date.fromisoformat(to_date)
+		if not 0 <= (last - first).days < CALENDAR_DAYS:
+			raise ValueError
+	except ValueError:
+		frappe.throw(_("Khoảng ngày của lịch không hợp lệ."), frappe.ValidationError)
+	if not employee:
+		return {"employee": False, "holidays": [], "half_saturdays": [], "mine": []}
+	return _safe(_calendar, employee, first, last)
+
+
+def _calendar(employee: str, first, last) -> dict:
+	holidays = sorted(requests_api._holidays(employee, first, last))
+	return {
+		"employee": True,
+		"holidays": [{"date": str(day), "label": name} for day, name in _named(holidays)],
+		"half_saturdays": [str(day) for day in R.saturdays(first, last, holidays)],
+		"mine": [
+			{
+				"from": str(getdate(row.start_at)),
+				"to": str(getdate(row.end_at)),
+				"type": row.request_type,
+				"session": row.session,
+				"state": row.state,
+			}
+			for row in _requests_between(employee, first, last)
+		],
+	}
+
+
+def _named(holidays: list) -> list[tuple]:
+	"""Each holiday with its name. The list in force for the person already chose the days; a public holiday has one name
+	whichever list writes it, so any list that has the day names it."""
+	if not holidays:
+		return []
+	names = {
+		getdate(row.holiday_date): strip_html(row.description or "").strip()
+		for row in frappe.get_all(
+			"Holiday",
+			filters={"parenttype": "Holiday List", "weekly_off": 0, "holiday_date": ["in", holidays]},
+			fields=["holiday_date", "description"],
+		)
+	}
+	return [(day, names.get(day) or _("Ngày lễ")) for day in holidays]
 
 
 # ---------------------------------------------------------------- annual leave
@@ -475,7 +771,9 @@ def my_request_preview(
 	uses_annual_leave: int | None = None,
 ) -> dict:
 	"""What a request of the session user would count if it were filed and approved: the workdays it adds and the days of
-	annual leave it takes. Reads nothing of the person but their holiday list; writes nothing."""
+	annual leave it takes. A day outside the employment dates adds no workday; `outside_days` counts them, and their leave
+	is told because the leave ledger takes it. Reads nothing of the person but their holiday list and employment dates;
+	writes nothing."""
 	employee = _own()
 	if not employee:
 		return {"employee": False}
@@ -522,6 +820,8 @@ def my_request_preview(
 
 def _preview(employee: str, kind, first, last, session: str | None, annual: bool) -> dict:
 	holidays = requests_api._holidays(employee, first, last)
+	dates = workday.employment_dates(employee)
+	outside = {day for day in R.days(first, last) if not engine.employed_on(day, *dates)}
 	cong = leave_days = 0.0
 	if kind.target_doctype == R.LEAVE_APPLICATION:
 		leave_type = R.filing_leave_type(kind.leave_type, annual)
@@ -537,7 +837,7 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 			if day.weekday() == R.SUNDAY or day in holidays:
 				continue
 			credit = R.session_cong(session if half and day == first else R.FULL_DAY, None, day)
-			cong += credit if paid else 0.0
+			cong += credit if paid and day not in outside else 0.0
 			whole = 0.5 if day == half_day or day in half_saturdays else 1.0
 			leave_days += whole if leave_type == R.ANNUAL_LEAVE else 0.0
 	else:
@@ -546,9 +846,10 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 		while month <= last:
 			cong += sum(
 				credit
-				for _day, credit in R.request_days(
+				for day, credit in R.request_days(
 					first, last, month, session, earns, kind.cong_per_shift, holidays
 				)
+				if day not in outside
 			)
 			month = (month + timedelta(days=32)).replace(day=1)
 		if annual and kind.name in engine.LATE_EARLY_TYPES:
@@ -558,4 +859,5 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 		"cong": round(cong, engine.PLACES),
 		"leave_days": round(leave_days, engine.PLACES),
 		"leave_type": R.ANNUAL_LEAVE,
+		"outside_days": len(outside),
 	}

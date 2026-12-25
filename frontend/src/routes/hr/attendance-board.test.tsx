@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { BrowserRouter, MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
@@ -22,6 +22,7 @@ const totals = { punch_total: 18, request_total: 2, holiday_credit: 1, manual_ex
 const person = (employee: string, name: string, extra: Partial<BoardPerson> = {}): BoardPerson => ({
   employee,
   employee_name: name,
+  department: null,
   locked: false,
   blocked: false,
   from_base: false,
@@ -62,6 +63,12 @@ const panel = (extra: Partial<PersonMonth> = {}): PersonMonth => ({
 
 const run = vi.fn()
 const page = (path = `/?month=${MONTH}`) => render(<MemoryRouter initialEntries={[path]}><HrAttendanceBoard /></MemoryRouter>)
+
+/** One key as the browser gives it: the value set, then the event. */
+const typeInto = (input: HTMLInputElement, value: string) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
@@ -107,10 +114,144 @@ describe('the grid', () => {
     expect(within(row).getByLabelText('Nghỉ phép')).toBeTruthy()
   })
 
+  it('shows the most serious mark of a day and keeps the row of one line, with every word in the name of the cell', () => {
+    page()
+    const cell = within(screen.getByRole('row', { name: /Người A/ })).getByLabelText('Thiếu lượt chấm, Sai vị trí')
+    expect(cell.textContent).toBe('Th')
+    expect(cell.title).toBe('Thiếu lượt chấm, Sai vị trí')
+    // the mark and the corner dot, then a cell with one mark and no dot
+    expect(cell.querySelectorAll('[aria-hidden]')).toHaveLength(2)
+    expect(within(screen.getByRole('row', { name: /Người A/ })).getByLabelText('Đi trễ').querySelectorAll('[aria-hidden]')).toHaveLength(1)
+  })
+
+  it('names a holiday once in the head and marks only who does not have it', () => {
+    const people = [
+      person('HR-EMP-1', 'Người A', { days: { '1': ['holiday'] } }),
+      person('HR-EMP-2', 'Người B', { days: { '1': ['holiday', 'late'] } }),
+      person('HR-EMP-3', 'Người C', { days: { '1': ['holiday'], '4': ['holiday'] } }),
+      person('HR-EMP-4', 'Người D', { days: { '1': ['early'] } }),
+      person('HR-EMP-5', 'Người E', { days: {} }),
+      person('HR-EMP-6', 'Người F', { days: {}, from_base: true }),
+    ]
+    vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board({ people, queue: [] })))
+    page()
+    expect(screen.getByRole('columnheader', { name: 'Ngày 1, Thứ sáu, ngày lễ' }).textContent).toBe('1Lễ')
+    const first = (name: string) => within(screen.getByRole('row', { name: new RegExp(name) })).getAllByRole('cell')[0]!
+    expect(['Người A', 'Người B', 'Người C', 'Người D', 'Người E', 'Người F'].map((name) => first(name).getAttribute('aria-label'))).toEqual([
+      null,
+      'Đi trễ',
+      null,
+      'Về sớm, Không có ngày lễ',
+      'Không có ngày lễ',
+      null,
+    ])
+    // A holiday of one person's own list is no holiday of the company: it stays a mark in the row.
+    expect(screen.getByRole('columnheader', { name: 'Ngày 4, Thứ hai' })).toBeTruthy()
+    expect(within(screen.getByRole('row', { name: /Người C/ })).getByLabelText('Ngày lễ')).toBeTruthy()
+  })
+
+  it('opens a person at the day of the cell, and the cells are no tab stops', () => {
+    page()
+    const row = screen.getByRole('row', { name: /Người A/ })
+    expect(within(row).getAllByRole('button')).toHaveLength(1)
+    expect(row.querySelectorAll('td [tabindex], td a, td button')).toHaveLength(0)
+    fireEvent.click(within(row).getByLabelText('Thiếu lượt chấm, Sai vị trí').firstElementChild!)
+    expect(api.usePersonMonth).toHaveBeenLastCalledWith('HR-EMP-1', MONTH)
+    const days = within(screen.getByRole('list', { name: 'Công từng ngày' })).getAllByRole('listitem')
+    expect(days.filter((item) => item.getAttribute('aria-current') === 'date').map((item) => item.textContent)).toEqual([expect.stringContaining('05/01/2027')])
+  })
+
+  it('opens a person without a day from the name', () => {
+    page()
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Người B' }))
+    expect(api.usePersonMonth).toHaveBeenLastCalledWith('HR-EMP-2', MONTH)
+    expect(document.querySelector('li[aria-current=date]')).toBeNull()
+  })
+
   it('opens a person from the queue on the day that needs HR', () => {
     page()
     fireEvent.click(within(screen.getByRole('region', { name: 'Danh sách việc cần xử lý' })).getAllByRole('button', { name: 'Xem' })[0]!)
     expect(api.usePersonMonth).toHaveBeenLastCalledWith('HR-EMP-1', MONTH)
+  })
+})
+
+describe('the filters', () => {
+  const people = [
+    person('HR-EMP-1', 'Nguyễn Thị Đào', { department: 'Kho' }),
+    person('HR-EMP-2', 'Trần Dũng', { department: 'Thiết kế', days: { '4': ['late'] }, blocked: true }),
+    person('HR-EMP-3', 'Lê Nguyên', { department: 'Kho', days: {} }),
+  ]
+  beforeEach(() => void vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board({ people, queue: queue.filter((row) => row.kind === 'blocked') }))))
+  const names = () => within(screen.getByRole('table')).getAllByRole('rowheader').map((cell) => cell.querySelector('button')!.textContent)
+  const cards = () => within(screen.getByRole('list', { name: 'Công từng người' })).getAllByRole('listitem')
+
+  it('finds a name typed without its marks, in the grid and in the cards, and says how many of how many', () => {
+    page()
+    const search = screen.getByRole('searchbox', { name: 'Tìm theo tên' })
+    fireEvent.change(search, { target: { value: 'nguyen' } })
+    expect(names()).toEqual(['Nguyễn Thị Đào', 'Lê Nguyên'])
+    expect(cards()).toHaveLength(2)
+    expect(screen.getByRole('heading', { name: 'Công từng người (2 trong 3)' })).toBeTruthy()
+    fireEvent.change(search, { target: { value: 'dao' } })
+    expect(names()).toEqual(['Nguyễn Thị Đào'])
+  })
+
+  it('keeps every letter typed before the address follows', () => {
+    window.history.replaceState(null, '', `/?month=${MONTH}`)
+    render(<BrowserRouter><HrAttendanceBoard /></BrowserRouter>)
+    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Tìm theo tên' })
+    // Both keys in one act, so the second one comes while the address of the first is still pending.
+    act(() => {
+      typeInto(search, 'd')
+      expect(search.value).toBe('d')
+      typeInto(search, `${search.value}ũ`)
+    })
+    expect(search.value).toBe('dũ')
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('dũ')
+    expect(names()).toEqual(['Trần Dũng'])
+  })
+
+  it('keeps a filter chosen beside an open panel when the panel closes', () => {
+    page()
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Trần Dũng' }))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm theo tên' }), { target: { value: 'dung' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }))
+    expect(screen.queryByRole('button', { name: 'Đóng' })).toBeNull()
+    expect(names()).toEqual(['Trần Dũng'])
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Tìm theo tên' }).value).toBe('dung')
+  })
+
+  it('keeps who is in the queue or has a danger mark, as many as the toggle says', () => {
+    page()
+    const toggle = screen.getByRole('button', { name: 'Chỉ người cần xem (2)' })
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(names()).toEqual(['Nguyễn Thị Đào', 'Trần Dũng'])
+    fireEvent.click(toggle)
+    expect(names()).toHaveLength(3)
+  })
+
+  it('reads every filter from the address, the one the overview opens among them', () => {
+    page(`/?month=${MONTH}&show=blocked`)
+    expect(names()).toEqual(['Trần Dũng'])
+    expect(screen.getByRole('button', { name: 'Chưa xác thực (1)' }).getAttribute('aria-pressed')).toBe('true')
+    cleanup()
+    page(`/?month=${MONTH}&department=Kho&q=le`)
+    expect(names()).toEqual(['Lê Nguyên'])
+    expect((screen.getByLabelText('Phòng ban') as HTMLSelectElement).value).toBe('Kho')
+  })
+
+  it('says so when nobody matches, and clears the filters', () => {
+    page(`/?month=${MONTH}&q=khong-co`)
+    expect(screen.getByText('Không có ai khớp bộ lọc.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
+    expect(names()).toHaveLength(3)
+  })
+
+  it('has no department filter where the reader may not see the departments', () => {
+    vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board()))
+    page()
+    expect(screen.queryByLabelText('Phòng ban')).toBeNull()
   })
 })
 
@@ -173,6 +314,29 @@ describe('the panel of a person', () => {
     expect(days.getAllByRole('listitem')[1]?.getAttribute('aria-current')).toBe('date')
   })
 
+  it('brings the chosen day into view, also in a browser whose scrolling answers with a promise, and closes again', () => {
+    const scroll = vi.fn(() => Promise.resolve())
+    Object.assign(Element.prototype, { scrollIntoView: scroll })
+    try {
+      page(`/?month=${MONTH}&open=HR-EMP-1&day=2027-01-05`)
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(() => cleanup()).not.toThrow()
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+  })
+
+  it('says why a request outside the employment dates has no credit', () => {
+    const requests = [
+      { type: 'Giải trình công', session: 'Sáng', cong: 0, outside_employment: true },
+      { type: 'Giải trình công', session: 'Chiều', cong: 0.5, outside_employment: false },
+    ]
+    vi.mocked(api.usePersonMonth).mockReturnValue(answer(panel({ days: [{ ...panel().days[0]!, requests }] })))
+    page(`/?month=${MONTH}&open=HR-EMP-1`)
+    expect(screen.getByText('Giải trình công · Sáng · 0 công (trước ngày vào làm hoặc sau ngày nghỉ việc)')).toBeTruthy()
+    expect(screen.getByText('Giải trình công · Chiều · 0,5 công')).toBeTruthy()
+  })
+
   it('does not offer to edit a locked person, nor a month of the Base', () => {
     vi.mocked(api.usePersonMonth).mockReturnValue(answer(panel({ locked: true })))
     page(`/?month=${MONTH}&open=HR-EMP-1`)
@@ -182,6 +346,19 @@ describe('the panel of a person', () => {
     page(`/?month=${MONTH}&open=HR-EMP-1`)
     expect(screen.queryByRole('button', { name: 'Sửa công HR' })).toBeNull()
     expect(screen.getByText('Tháng này chỉ có tổng công của Lark, không có từng ngày.')).toBeTruthy()
+  })
+
+  it('asks before an unsaved edit is left for another person, not for another day of the same one', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    page(`/?month=${MONTH}&open=HR-EMP-1`)
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa công HR' }))
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Quên chấm' } })
+    fireEvent.click(screen.getByRole('row', { name: /Người A/ }).querySelectorAll('td')[4]!)
+    expect(confirm).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Người B' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText<HTMLInputElement>('Lý do').value).toBe('Quên chấm')
+    confirm.mockRestore()
   })
 
   it('needs a reason and numbers inside the standard days to save HR\'s credit', async () => {

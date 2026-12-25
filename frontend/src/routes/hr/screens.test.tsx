@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { Absences, EmployeeRow, HrOverviewData, HrRequestRow, HrRequestSummary, Upcoming } from '../../types/hr'
+import type { Absences, EmployeeRow, HrRequestRow, HrRequestSummary, HrToday, TodayWork, Upcoming } from '../../types/hr'
 import { HrEmployees } from './employees'
 import { HrOverview } from './overview'
 import { HrRequests } from './requests'
 
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
-  useHrOverview: vi.fn(),
+  useHrToday: vi.fn(),
   useHrRequestSummary: vi.fn(),
   useHrAbsences: vi.fn(),
   useHrUpcoming: vi.fn(),
@@ -40,51 +40,83 @@ const summary: HrRequestSummary = {
   oldest_pending_days: 6,
 }
 const noAbsences: Absences = { today: [], upcoming: [] }
-const noUpcoming: Upcoming = { probation: [], contract: [], joiners: [] }
+const noUpcoming: Upcoming = { probation: [], contract: [], left_active: [], dependants: [], joiners: [] }
+const noWork: HrToday = { work: [], failed: [] }
 
-describe('the overview', () => {
-  const data: HrOverviewData = {
-    requests_pending: 7,
-    advances_pending: 2,
-    employees_active: 120,
-    latest_payroll_month: { name: '2026-11', month: '2026-11', status: 'Published' },
-  }
-
+describe('the overview, the work of today', () => {
   beforeEach(() => {
-    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
     vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
     vi.mocked(api.useHrUpcoming).mockReturnValue(answer(noUpcoming))
   })
-
-  it('counts what waits and links each card to its list', () => {
-    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
+  const show = (work: TodayWork[], failed: string[] = []) => {
+    vi.mocked(api.useHrToday).mockReturnValue(answer<HrToday>({ work, failed }))
     page(<HrOverview />)
-    const hrefs = Object.fromEntries(screen.getAllByRole('link').map((link) => [link.textContent?.trim(), link.getAttribute('href')]))
-    expect(hrefs['Đơn từ chờ duyệt 7 Cũ nhất chờ 6 ngày 2 đơn quá 3 ngày']).toBe('/hr/requests?status=Pending')
-    expect(hrefs['Ứng lương chờ duyệt 2']).toBe('/desk/vet-salary-advance?status=Pending')
-    expect(hrefs['Tháng lương mới nhất Tháng 11/2026 Đã công bố']).toBe('/hr/payroll')
-    expect(hrefs['Nhân viên đang làm 120']).toBe('/hr/employees')
+    return within(screen.getByRole('region', { name: 'Việc hôm nay' }))
+  }
+
+  it('has a row for each piece of work, in the order of the server, and the whole row opens where it is done', () => {
+    const panel = show([
+      { key: 'requests', count: 7, urgent: true, overdue: 2, overdue_days: 3, oldest_days: 6 },
+      { key: 'attendance', count: 2, urgent: true, month: '2026-11' },
+      { key: 'left_active', count: 1, urgent: true, days: 12 },
+      { key: 'contract', count: 4, urgent: true, ended: 1, no_end: 1, days: 20 },
+      { key: 'probation', count: 1, urgent: false, days: 5 },
+      { key: 'no_bank', count: 3, urgent: false, month: '2026-11' },
+      { key: 'no_misa_code', count: 2, urgent: false, month: '2026-11' },
+      { key: 'holiday_list', count: 1, urgent: false, year: 2027 },
+      { key: 'leave_to_submit', count: 2, urgent: false, from_date: '2026-12-10' },
+      { key: 'advances', count: 1, urgent: false },
+    ])
+    expect(panel.getAllByRole('link').map((link) => [link.textContent?.replace(/\s+/g, ' ').trim(), link.getAttribute('href')])).toEqual([
+      ['7 Đơn chờ duyệt Gấp 2 đơn quá 3 ngày · cũ nhất chờ 6 ngày→', '/hr/requests?status=Pending'],
+      ['2 Người có chấm công chưa xác thực Gấp Tháng 11/2026 chưa khoá công được→', '/hr/attendance?month=2026-11&show=blocked'],
+      ['1 Đã qua ngày nghỉ việc, hồ sơ vẫn đang làm Gấp Lâu nhất quá 12 ngày→', '#han-left_active'],
+      ['4 Hết hợp đồng Gấp 1 đã hết · 1 thiếu ngày kết thúc · gần nhất còn 20 ngày→', '#han-contract'],
+      ['1 Hết thử việc Gần nhất còn 5 ngày→', '#han-probation'],
+      ['3 Thiếu tài khoản ngân hàng Bảng lương tháng 11/2026→', '/hr/pay-sheet?month=2026-11&flag=no_bank'],
+      ['2 Thiếu mã MISA Bảng lương tháng 11/2026→', '/hr/pay-sheet?month=2026-11&flag=no_misa_code'],
+      ['1 Chưa gán lịch nghỉ lễ năm 2027 →', '/desk/holiday-list-assignment'],
+      ['2 Phép chờ ghi sổ Sớm nhất nghỉ từ 10/12/2026→', '/hr/requests/to-submit'],
+      ['1 Ứng lương chờ duyệt →', '/desk/vet-salary-advance?status=Pending'],
+    ])
   })
 
-  it('shows a dash where the person may not read what is counted', () => {
-    vi.mocked(api.useHrOverview).mockReturnValue(answer({ ...data, advances_pending: null, latest_payroll_month: null }))
-    page(<HrOverview />)
-    expect(screen.getByRole('link', { name: 'Ứng lương chờ duyệt —' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Tháng lương mới nhất —' })).toBeTruthy()
+  it('says how long the oldest request waited when none is late, with no badge', () => {
+    const panel = show([{ key: 'requests', count: 1, urgent: false, overdue: 0, overdue_days: 3, oldest_days: 0 }])
+    expect(panel.getByText('Cũ nhất chờ dưới 1 ngày')).toBeTruthy()
+    expect(panel.queryByText('Gấp')).toBeNull()
+  })
+
+  it('jumps to the group of the dates it counts', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(
+      answer<Upcoming>({ ...noUpcoming, probation: [{ name: 'HR-EMP-1', employee_name: 'Nguyen Van A', department: null, date: '2026-12-24', days: 5 }] }),
+    )
+    const link = show([{ key: 'probation', count: 1, urgent: false, days: 5 }]).getByRole('link')
+    const group = document.getElementById(link.getAttribute('href')!.slice(1))!
+    expect(within(group).getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('says calmly that nothing waits', () => {
+    expect(show([]).getByText('Hôm nay không còn việc nào chờ.')).toBeTruthy()
+  })
+
+  it('names the parts that could not be read, and does not say that nothing waits', () => {
+    const panel = show([], ['pay', 'attendance'])
+    expect(panel.getByRole('alert').textContent).toContain('Chưa đọc được: bảng lương, bảng công.')
+    expect(panel.getByRole('button', { name: 'Thử lại' })).toBeTruthy()
+    expect(panel.queryByText('Hôm nay không còn việc nào chờ.')).toBeNull()
   })
 })
 
-describe('the overview, absences and pending types', () => {
+describe('the overview, who is away', () => {
   beforeEach(() => {
+    vi.mocked(api.useHrToday).mockReturnValue(answer(noWork))
     vi.mocked(api.useHrUpcoming).mockReturnValue(answer(noUpcoming))
   })
 
-  const data: HrOverviewData = { requests_pending: 0, advances_pending: 0, employees_active: 1, latest_payroll_month: null }
   const away = (name: string, request_type: string | null, start_at: string, end_at: string) => ({ name, employee_name: name, request_type, start_at, end_at })
 
   it('lists who is away today and in the next 7 days with dd/mm dates', () => {
-    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
-    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
     vi.mocked(api.useHrAbsences).mockReturnValue(
       answer<Absences>({
         today: [away('Nguyen Van A', 'Nghỉ phép (≤ 3 ngày)', '2026-12-19 08:00:00', '2026-12-19 17:00:00'), away('Tran Thi B', null, '2026-12-18 08:00:00', '2026-12-22 17:00:00')],
@@ -98,48 +130,28 @@ describe('the overview, absences and pending types', () => {
   })
 
   it('says so when nobody is away', () => {
-    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
-    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
     vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
     page(<HrOverview />)
     expect(screen.getByText('Hôm nay không ai vắng.')).toBeTruthy()
     expect(screen.getByText('Không có ai nghỉ trong 7 ngày tới.')).toBeTruthy()
   })
-
-  it('counts the pending requests by type, health types in one private bucket', () => {
-    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
-    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
-    vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
-    page(<HrOverview />)
-    const section = screen.getByRole('region', { name: 'Chờ duyệt theo loại' })
-    expect(within(section).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Tăng ca4', 'Đơn riêng tư3'])
-  })
-
-  it('shows no aging note when nothing is pending', () => {
-    vi.mocked(api.useHrOverview).mockReturnValue(answer({ ...data, requests_pending: 0 }))
-    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer({ ...summary, pending_by_type: [], pending_overdue: 0, oldest_pending_days: null }))
-    vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
-    page(<HrOverview />)
-    expect(screen.getByRole('link', { name: 'Đơn từ chờ duyệt 0' })).toBeTruthy()
-    expect(screen.getByText('Không có đơn nào chờ duyệt.')).toBeTruthy()
-  })
 })
 
 describe('the overview, upcoming dates', () => {
-  const data: HrOverviewData = { requests_pending: 0, advances_pending: 0, employees_active: 1, latest_payroll_month: null }
   const due = (name: string, date: string, days: number) => ({ name: `HR-EMP-${name}`, employee_name: name, department: 'Kho - VET', date, days })
 
   beforeEach(() => {
-    vi.mocked(api.useHrOverview).mockReturnValue(answer(data))
-    vi.mocked(api.useHrRequestSummary).mockReturnValue(answer(summary))
+    vi.mocked(api.useHrToday).mockReturnValue(answer(noWork))
     vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
   })
 
-  it('lists the dates with a link to the employee, dd/mm and the days left, and hides empty groups', () => {
+  it('lists the dates with a link to the employee, dd/mm/yyyy and the days left, and hides empty groups', () => {
     vi.mocked(api.useHrUpcoming).mockReturnValue(
       answer<Upcoming>({
         probation: [due('Nguyen Van A', '2026-12-19', 0), due('Tran Thi B', '2027-01-10', 22)],
         contract: [],
+        left_active: [],
+        dependants: [],
         joiners: [due('Le Van C', '2026-12-01', -18), due('Pham Thi D', '2026-12-28', 9)],
       }),
     )
@@ -147,14 +159,65 @@ describe('the overview, upcoming dates', () => {
     const panel = screen.getByRole('region', { name: 'Hạn sắp tới' })
     expect(within(panel).queryByRole('list', { name: 'Hết hợp đồng' })).toBeNull()
     expect(within(within(panel).getByRole('list', { name: 'Hết thử việc' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Nguyen Van A · Kho - VET19/12 · hôm nay',
-      'Tran Thi B · Kho - VET10/01 · còn 22 ngày',
+      'Nguyen Van A · Kho - VET19/12/2026 · hôm nay',
+      'Tran Thi B · Kho - VET10/01/2027 · còn 22 ngày',
     ])
     expect(within(within(panel).getByRole('list', { name: 'Người mới' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Le Van C · Kho - VET01/12',
-      'Pham Thi D · Kho - VET28/12 · sắp vào · còn 9 ngày',
+      'Le Van C · Kho - VET01/12/2026',
+      'Pham Thi D · Kho - VET28/12/2026 · sắp vào · còn 9 ngày',
     ])
     expect(within(panel).getByRole('link', { name: 'Nguyen Van A' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-Nguyen%20Van%20A')
+  })
+
+  it('says in words that a contract has ended or a last working day has passed', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(
+      answer<Upcoming>({
+        ...noUpcoming,
+        contract: [due('Nguyen Van A', '2026-12-09', -10), due('Tran Thi B', '2027-01-08', 20)],
+        left_active: [due('Le Van C', '2026-12-18', -1)],
+      }),
+    )
+    page(<HrOverview />)
+    const panel = within(screen.getByRole('region', { name: 'Hạn sắp tới' }))
+    const items = (name: string) => within(panel.getByRole('list', { name })).getAllByRole('listitem').map((item) => item.textContent)
+    expect(items('Hết hợp đồng')).toEqual(['Nguyen Van A · Kho - VET09/12/2026 · đã hết 10 ngày', 'Tran Thi B · Kho - VET08/01/2027 · còn 20 ngày'])
+    expect(items('Đã qua ngày nghỉ việc, hồ sơ vẫn đang làm')).toEqual(['Le Van C · Kho - VET18/12/2026 · quá 1 ngày'])
+  })
+
+  it('says that a fixed-term contract lacks its end date', () => {
+    const noEnd = { ...due('Nguyen Van A', '', 0), date: null, days: null }
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, contract: [noEnd] }))
+    page(<HrOverview />)
+    const list = within(screen.getByRole('region', { name: 'Hạn sắp tới' })).getByRole('list', { name: 'Hết hợp đồng' })
+    expect(within(list).getByRole('listitem').textContent).toBe('Nguyen Van A · Kho - VETthiếu ngày kết thúc')
+  })
+
+  it('names the part the person may not see, and does not say that nothing is due', () => {
+    for (const others of [{}, { left_active: [due('Le Van C', '2026-12-18', -1)] }]) {
+      vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, ...others, contract: null }))
+      page(<HrOverview />)
+      const panel = within(screen.getByRole('region', { name: 'Hạn sắp tới' }))
+      expect(panel.getByText('Bạn không có quyền xem: Hết hợp đồng.')).toBeTruthy()
+      expect(panel.queryByText('Không có hạn nào trong 45 ngày tới.')).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('says in one sentence that the person may read none of the dates', () => {
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ probation: null, contract: null, left_active: null, dependants: null, joiners: null }))
+    page(<HrOverview />)
+    expect(screen.getByRole('region', { name: 'Hạn sắp tới' }).textContent).toBe('Bạn không có quyền xem hồ sơ nhân viên.')
+  })
+
+  it('says whose family deductions end and how many, on each day they do', () => {
+    const ends = (date: string, days: number, count: number) => ({ ...due('Nguyen Van A', date, days), count })
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ ...noUpcoming, dependants: [ends('2026-12-31', 12, 2), ends('2027-01-31', 43, 1)] }))
+    page(<HrOverview />)
+    const list = within(screen.getByRole('region', { name: 'Hạn sắp tới' })).getByRole('list', { name: 'Hết giảm trừ người phụ thuộc' })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Nguyen Van A · Kho - VET2 người · 31/12/2026 · còn 12 ngày',
+      'Nguyen Van A · Kho - VET31/01/2027 · còn 43 ngày',
+    ])
   })
 
   it('says so when no date is coming up', () => {
@@ -178,7 +241,33 @@ describe('the requests', () => {
     expect(api.useHrRequests).toHaveBeenLastCalledWith('Pending', 1)
     const table = screen.getByRole('table', { name: 'Đơn từ' })
     expect(within(table).getByRole('link', { name: 'Nguyen Van Thu' }).getAttribute('href')).toBe('/hr/requests/VHR-00001')
-    expect(within(table).getByText('Chờ duyệt')).toBeTruthy()
+    // The chip above names the status of them all; only the list of every status says it on each row.
+    expect(within(table).queryByText('Chờ duyệt')).toBeNull()
+    cleanup()
+    page(<HrRequests />)
+    expect(within(screen.getByRole('table', { name: 'Đơn từ' })).getByText('Chờ duyệt')).toBeTruthy()
+  })
+
+  it('opens a request from anywhere on its row, but not on a selected text or a click with a key held', () => {
+    const Address = () => <output>{useLocation().pathname}</output>
+    vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+    page(
+      <>
+        <Address />
+        <HrRequests />
+      </>,
+      '/hr/requests',
+    )
+    const cell = within(screen.getByRole('table', { name: 'Đơn từ' })).getByText('Nghỉ phép')
+    const path = () => document.querySelector('output')?.textContent
+    fireEvent.click(cell, { ctrlKey: true })
+    expect(path()).toBe('/hr/requests')
+    const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'phép' } as Selection)
+    fireEvent.click(cell)
+    expect(path()).toBe('/hr/requests')
+    selection.mockRestore()
+    fireEvent.click(cell)
+    expect(path()).toBe('/hr/requests/VHR-00001')
   })
 
   it('shows how long a pending request waited, with a badge past the limit', () => {
@@ -231,6 +320,10 @@ describe('the requests', () => {
     page(<HrRequests />)
     expect(screen.queryByRole('table')).toBeNull()
     expect(within(screen.getByRole('list', { name: 'Đơn từ' })).getByRole('link').getAttribute('href')).toBe('/hr/requests/VHR-00001')
+    cleanup()
+    vi.mocked(api.useHrRequests).mockReturnValue(answer([{ ...first, waiting_days: 0, overdue: false }]))
+    page(<HrRequests />)
+    expect(screen.getByText('Đã chờ dưới 1 ngày')).toBeTruthy()
   })
 
   it('says so when there is no request', () => {

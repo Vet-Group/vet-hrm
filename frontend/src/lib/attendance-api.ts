@@ -1,5 +1,5 @@
 import { todayInVietnam, useQuery, type Query } from '@vet/ui'
-import type { AttendanceBoard, Chip, DayReason, PersonMonth, QueueRow } from '../types/attendance'
+import type { AttendanceBoard, BoardPerson, Chip, DayReason, PersonMonth, QueueRow } from '../types/attendance'
 
 const BOARD = 'vet_hrm.attendance.board'
 
@@ -25,12 +25,43 @@ export const CHIP: Record<Chip, { letter: string; label: string; box: string }> 
   early: { letter: 'S', label: 'Về sớm', box: 'bg-warn-bg text-warn' },
   missing: { letter: 'Th', label: 'Thiếu lượt chấm', box: 'bg-danger-bg text-danger-strong' },
   wrong_location: { letter: 'V', label: 'Sai vị trí', box: 'bg-danger-bg text-danger-strong' },
-  no_credit: { letter: 'K', label: 'Không tính công', box: 'bg-neutral-bg text-neutral' },
+  no_credit: { letter: 'K', label: 'Có buổi không tính công', box: 'bg-neutral-bg text-neutral' },
   leave: { letter: 'P', label: 'Nghỉ phép', box: 'bg-info-bg text-info' },
   holiday: { letter: 'L', label: 'Ngày lễ', box: 'bg-neutral-bg text-neutral' },
   request: { letter: 'Đ', label: 'Công đơn', box: 'bg-success-bg text-success' },
 }
-export const CHIP_ORDER: Chip[] = ['late', 'early', 'missing', 'wrong_location', 'no_credit', 'leave', 'holiday', 'request']
+/** The most serious first: the mark a cell shows when a day has several. */
+export const CHIP_ORDER: Chip[] = ['missing', 'wrong_location', 'no_credit', 'late', 'early', 'leave', 'request', 'holiday']
+
+/** The days that are a holiday of the company: more than half of the people have it (a joiner or another holiday list may not). */
+export function holidaysOf(people: BoardPerson[]): Set<number> {
+  const counted = people.filter((person) => !person.from_base)
+  const having = new Map<number, number>()
+  for (const { days } of counted) for (const [day, chips] of Object.entries(days)) if (chips.includes('holiday')) having.set(Number(day), (having.get(Number(day)) ?? 0) + 1)
+  return new Set([...having].filter(([, n]) => n * 2 > counted.length).map(([day]) => day))
+}
+
+/** Text to compare: without marks, so "nguyen" finds "Nguyễn" and "dung" finds "Dũng" and "Đung". */
+const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase()
+
+/** What the board shows: everyone, who HR must look at, or whose unverified punches keep the month open. */
+export type BoardShow = 'attention' | 'blocked' | null
+export interface BoardFilter {
+  name: string
+  department: string
+  show: BoardShow
+}
+
+/** The people of a board that match the filters, and how many the two toggles would leave of those the others match. */
+export function filterBoard({ people, queue }: AttendanceBoard, { name, department, show }: BoardFilter): { people: BoardPerson[]; attention: number; blocked: number } {
+  const wanted = plain(name.trim())
+  const queued = new Set(queue.map((row) => row.employee))
+  const danger = ({ days }: BoardPerson) => Object.values(days).some((chips) => chips.includes('missing') || chips.includes('wrong_location'))
+  const matching = people.filter((person) => plain(person.employee_name).includes(wanted) && (!department || person.department === department))
+  const attention = matching.filter((person) => queued.has(person.employee) || danger(person))
+  const blocked = matching.filter((person) => person.blocked)
+  return { people: show === 'attention' ? attention : show === 'blocked' ? blocked : matching, attention: attention.length, blocked: blocked.length }
+}
 
 export const REASON_LABEL: Record<DayReason, string> = {
   missing: CHIP.missing.label,

@@ -1,0 +1,10 @@
+/** What `space.tsx` loads on the first visit to a screen outside the employee portal. */
+export { HrAttendanceBoard } from './attendance-board'
+export { HrEmployees } from './employees'
+export { HrLeaveToSubmit } from './leave-to-submit'
+export { HrOverview } from './overview'
+export { HrPayroll } from './payroll'
+export { HrPayrollRules } from './payroll-rules'
+export { HrPayrollSheet } from './payroll-sheet'
+export { HrRequests } from './requests'
+export { HrSettings } from './settings'

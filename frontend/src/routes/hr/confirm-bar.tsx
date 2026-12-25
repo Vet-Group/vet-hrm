@@ -23,7 +23,7 @@ export function ConfirmBar({ kind, month, state, reload }: { kind: keyof typeof 
   const [confirming, setConfirming] = useState(false)
   const [filed, setFiled] = useState(false)
 
-  if (state.confirmed_on) return <Badge tone="success">{`Đã xác nhận lúc ${formatServerDayTime(state.confirmed_on)}`}</Badge>
+  if (state.confirmed_on) return <Badge tone="success" className="self-start">{`Đã xác nhận lúc ${formatServerDayTime(state.confirmed_on)}`}</Badge>
   if (!state.can_confirm && !state.can_complain) return null
 
   async function accept() {

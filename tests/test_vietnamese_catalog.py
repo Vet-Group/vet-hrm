@@ -7,7 +7,8 @@ import string
 from collections import Counter
 from pathlib import Path
 
-CATALOG = Path(__file__).resolve().parents[1] / "vet_hrm" / "locale" / "vi.po"
+APP = Path(__file__).resolve().parents[1] / "vet_hrm"
+CATALOG = APP / "locale" / "vi.po"
 # Markup that must come through unchanged: printf placeholders, HTML tags, code in backticks.
 MARKUP = re.compile(r"%(?:\([^)]*\))?[sd%]|<[^>]+>|`[^`]*`")
 ENTRY = re.compile(r'^(msgctxt|msgid|msgstr) (".*")$|^(".*")$')
@@ -52,6 +53,25 @@ def shape(text: str):
 
 def test_translations_keep_the_placeholders():
 	assert [source for source, text in entries() if text and shape(source) != shape(text)] == []
+
+
+def sentences(module: str, *functions: str) -> set[str]:
+	"""What the functions of a module say through `_()`."""
+	return {
+		call.args[0].value
+		for function in ast.walk(ast.parse((APP / module).read_text(encoding="utf-8")))
+		if isinstance(function, ast.FunctionDef) and function.name in functions
+		for call in ast.walk(function)
+		if isinstance(call, ast.Call) and getattr(call.func, "id", None) == "_"
+	}
+
+
+def test_every_refusal_of_the_bank_file_is_said_in_vietnamese():
+	said = sentences("payroll/stray_slips.py", "refuse") | sentences(
+		"payroll/run.py", "_refuse_unverified", "_payment_month", "_refuse_unpayable", "_bank_workbook"
+	)
+	assert len(said) > 10
+	assert said - {source for source, text in entries() if text} == set()
 
 
 def test_catalog_has_translations_and_no_fuzzy_header():
