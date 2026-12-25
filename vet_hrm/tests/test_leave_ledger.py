@@ -289,19 +289,7 @@ class TestLeaveLedger(IntegrationTestCase):
 		for days in (-1.25, 0.5):
 			with self.subTest(days=days):
 				frappe.db.savepoint("one_adjustment")
-				frappe.get_doc(
-					{
-						"doctype": "Leave Ledger Entry",
-						"employee": self.employee,
-						"leave_type": ANNUAL_LEAVE,
-						"transaction_type": "Leave Adjustment",
-						"transaction_name": f"test:{days}",
-						"leaves": days,
-						"from_date": "2027-01-01",
-						"to_date": "2027-12-31",
-						"docstatus": 1,
-					}
-				).db_insert(set_name=f"test-adjustment-{days}")
+				leave_ledger._insert(self.employee, f"test:ADJ:{days}", days, "2027-01-01", YEAR_END)
 				balance = portal._leave(self.employee, 2027)["balance"]
 				self.assertEqual(balance["adjusted"], days)
 				parts = balance["carried"] + balance["seniority"] + balance["accrued"] + balance["adjusted"]
