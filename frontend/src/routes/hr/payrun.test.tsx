@@ -544,6 +544,19 @@ describe('Thuế và bảo hiểm luật định', () => {
     for (const text of ['5%', /10\.000\.000/, /01\/07\/2026 – nay/, /Law A/]) expect(within(row).getByText(text)).toBeTruthy()
   })
 
+  it('says the codes of the server in words', () => {
+    const base = { region: null, from: null, through: null, source: 'Law' }
+    vi.mocked(payrun.useStatutoryRules).mockReturnValue(
+      answer([
+        { ...base, area: 'pit' as const, code: 'exempt_overtime', value: 'TC', unit: 'text' as const },
+        { ...base, area: 'insurance' as const, code: 'KPCD_DN', value: 0.02, unit: 'rate' as const, side: 'employer' as const },
+        { ...base, area: 'overtime' as const, code: 'coefficient_CN', value: 2, unit: 'multiple' as const },
+      ]),
+    )
+    page(<HrPayrollRules />)
+    for (const text of ['Tăng ca, làm đêm trong giới hạn luật', 'Kinh phí công đoàn (công ty)', 'Hệ số làm thêm: Chủ nhật']) expect(screen.getByText(text)).toBeTruthy()
+  })
+
   it('shows an unknown amount as unverified, not as zero', () => {
     vi.mocked(payrun.useStatutoryRules).mockReturnValue(answer([{ area: 'pit' as const, code: 'lunch_exempt', value: null, unit: 'vnd' as const, region: null, from: '2026-01-01', through: '2026-06-30', source: 'Law A' }]))
     page(<HrPayrollRules />)
