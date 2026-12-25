@@ -283,6 +283,33 @@ class TestLeaveLedger(IntegrationTestCase):
 		shown = portal._leave(self.employee, 2027)["balance"]["pending"]
 		self.assertEqual(shown, leave.total_leave_days - 0.5)
 
+	def test_the_parts_of_the_leave_page_add_up_to_what_is_left(self):
+		self.allocate(10)
+		self.assertEqual(portal._leave(self.employee, 2027)["balance"]["adjusted"], 0)
+		for days in (-1.25, 0.5):
+			with self.subTest(days=days):
+				frappe.db.savepoint("one_adjustment")
+				frappe.get_doc(
+					{
+						"doctype": "Leave Ledger Entry",
+						"employee": self.employee,
+						"leave_type": ANNUAL_LEAVE,
+						"transaction_type": "Leave Adjustment",
+						"transaction_name": f"test:{days}",
+						"leaves": days,
+						"from_date": "2027-01-01",
+						"to_date": "2027-12-31",
+						"docstatus": 1,
+					}
+				).db_insert(set_name=f"test-adjustment-{days}")
+				balance = portal._leave(self.employee, 2027)["balance"]
+				self.assertEqual(balance["adjusted"], days)
+				parts = balance["carried"] + balance["seniority"] + balance["accrued"] + balance["adjusted"]
+				self.assertAlmostEqual(
+					parts - balance["expired"] - balance["used"], balance["left"], places=3
+				)
+				frappe.db.rollback(save_point="one_adjustment")
+
 	def test_only_annual_leave_goes_without_its_saturday_over_the_year_end(self):
 		"""The ledger gives no other type its Saturdays back, and hrms does not split one that has no allocation."""
 		for kind, half_day in (
