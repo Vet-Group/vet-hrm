@@ -606,7 +606,7 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 	others, dependants = [call for call in workspace.frappe.calls if call[0] != "Employee"]
 	assert (dependants[0], dependants[1]["fields"]) == (
 		"VET Employee Dependant",
-		["parent", "registered_to"],
+		["parent", "full_name", "registered_from", "registered_to"],
 	)
 	assert (others[0], others[1]["fields"]) == ("VET Employment Contract", list(workspace.CONTRACT_FIELDS))
 	assert not {"date_of_birth", "birthday"} & _listed(workspace)
@@ -630,12 +630,12 @@ def test_the_employee_list_says_how_many_match_with_the_same_filters(workspace):
 	assert counted["filters"] == listed["filters"]
 
 
-def _dependant(employee, end, start=date(2026, 1, 1)):
+def _dependant(employee, end, start=date(2026, 1, 1), name="Secret Child"):
 	return {
 		"parent": employee,
 		"registered_from": start,
 		"registered_to": end,
-		"full_name": "Secret Child",
+		"full_name": name,
 		"birth_date": date(2020, 1, 1),
 	}
 
@@ -643,9 +643,9 @@ def _dependant(employee, end, start=date(2026, 1, 1)):
 def test_the_deductions_that_end_this_month_or_the_next_are_counted_by_person_and_day(workspace):
 	workspace.frappe.dependants = [
 		_dependant("a", date(2026, 12, 31)),
-		_dependant("a", date(2026, 12, 31)),
-		_dependant("a", date(2027, 1, 31)),
-		_dependant("b", date(2026, 12, 1)),
+		_dependant("a", date(2026, 12, 31), name="Second Child"),
+		_dependant("a", date(2027, 1, 31), name="Third Child"),
+		_dependant("b", date(2026, 12, 1), name="Other Child"),
 		_dependant("b", date(2026, 11, 30)),
 		_dependant("b", date(2027, 2, 1)),
 		_dependant("b", date(2026, 12, 31), start=None),  # counts in no month
@@ -661,6 +661,24 @@ def test_the_deductions_that_end_this_month_or_the_next_are_counted_by_person_an
 		("a", date(2027, 1, 31), 43, 1),
 	]
 	assert set(rows[0]) == {"name", "employee_name", "department", "date", "days", "count"}
+
+
+@pytest.mark.parametrize(
+	("start", "end", "name", "ends"),
+	[
+		(date(2027, 1, 1), None, " secret child ", 0),  # renewed without an end
+		(date(2027, 1, 31), date(2027, 12, 31), "Secret Child", 0),  # the next month still counts
+		(date(2027, 2, 1), None, "Secret Child", 1),  # January has no deduction
+		(date(2027, 1, 1), None, "Second Child", 1),  # another dependant
+		(date(2026, 1, 1), date(2026, 6, 30), "Secret Child", 1),  # an older row
+	],
+)
+def test_a_deduction_that_a_next_row_goes_on_with_does_not_end(workspace, start, end, name, ends):
+	workspace.frappe.dependants = [
+		_dependant("a", date(2026, 12, 31)),
+		_dependant("a", end, start=start, name=name),
+	]
+	assert len(_upcoming(workspace, [_employee("a")])["dependants"]) == ends
 
 
 def test_only_hr_reads_that_a_deduction_ends(workspace):

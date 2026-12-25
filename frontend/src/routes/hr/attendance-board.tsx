@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Field, Input, Notice, PageHeader, QueryState, ReasonDialog, Select, formatDate, formatNumber, useMutation } from '@vet/ui'
 import { ATTENDANCE_METHOD, QUEUE_KIND_LABEL, REASON_LABEL, askedMonth, filterBoard, monthOptions, useAttendanceBoard, type BoardFilter } from '../../lib/attendance-api'
@@ -27,8 +27,11 @@ export function HrAttendanceBoard() {
   const opened = (useLocation().state as { panel?: boolean } | null)?.panel === true
 
   const change = (next: Record<string, string | null>) => {
-    if (unsaved.current && !window.confirm(LEAVE_QUESTION)) return
-    unsaved.current = false
+    // Another day of the same person keeps the panel, and the edit in it.
+    if ('month' in next || next.open !== open) {
+      if (unsaved.current && !window.confirm(LEAVE_QUESTION)) return
+      unsaved.current = false
+    }
     setDone(null)
     // Closing a panel this screen opened goes back to the board's own history entry.
     if (next.open === null && !('month' in next) && opened) return void navigate(-1)
@@ -104,14 +107,21 @@ export function HrAttendanceBoard() {
 /** Everyone's month under the filters of the address: the grid, and cards on a phone. */
 function People({ month, board, open, day, onOpen }: { month: string; board: AttendanceBoard; open: string | null; day: string | null; onOpen: (employee: string, day: string | null) => void }) {
   const [params, setParams] = useSearchParams()
-  const { state } = useLocation()
   const name = params.get('q') ?? ''
+  // The box keeps its own text: the router writes the address in a transition, too late for fast typing.
+  const [typed, setTyped] = useState(name)
+  const sent = useRef(name)
+  useEffect(() => {
+    if (name === sent.current) return
+    sent.current = name
+    setTyped(name)
+  }, [name])
   const department = params.get('department') ?? ''
   const asked = params.get('show')
   const show: BoardFilter['show'] = asked === 'attention' || asked === 'blocked' ? asked : null
   const found = useMemo(() => filterBoard(board, { name, department, show }), [board, name, department, show])
   const departments = useMemo(() => [...new Set(board.people.flatMap((person) => person.department ?? []))].sort((a, b) => a.localeCompare(b, 'vi')), [board])
-  // The open panel stays as it is, and so does its history entry (`state`).
+  // The open panel stays. Its history entry loses `panel`, so closing it no longer goes back to the older filters.
   const set = (next: Record<string, string | null>) =>
     setParams(
       (previous) => {
@@ -122,7 +132,7 @@ function People({ month, board, open, day, onOpen }: { month: string; board: Att
         }
         return merged
       },
-      { replace: true, state },
+      { replace: true },
     )
   const all = board.people.length
   if (!all)
@@ -137,7 +147,16 @@ function People({ month, board, open, day, onOpen }: { month: string; board: Att
       <h2 className="m-0 text-[15px] font-semibold" aria-live="polite">{`Công từng người (${shown === all ? all : `${shown} trong ${all}`})`}</h2>
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Tìm theo tên" className="w-[220px] mobile:w-full">
-          <Input type="search" value={name} maxLength={80} onChange={(event) => set({ q: event.target.value })} />
+          <Input
+            type="search"
+            value={typed}
+            maxLength={80}
+            onChange={(event) => {
+              sent.current = event.target.value
+              setTyped(event.target.value)
+              set({ q: event.target.value })
+            }}
+          />
         </Field>
         {departments.length ? (
           <Field label="Phòng ban" className="w-[220px] mobile:w-full">

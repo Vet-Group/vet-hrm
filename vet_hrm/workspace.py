@@ -347,25 +347,40 @@ def _left_active(today) -> list[dict] | None:
 	return _upcoming(LEFT_FIELDS, [["relieving_date", "is", "set"], ["relieving_date", "<", today]], today)
 
 
+def _goes_on(row, other) -> bool:
+	"""Whether `other` registers the same dependant past the end of `row`, with no month without a deduction between."""
+	end = row["registered_to"]
+	return (
+		(other["parent"], other["full_name"].strip().casefold())
+		== (row["parent"], row["full_name"].strip().casefold())
+		and (not other["registered_to"] or other["registered_to"] > end)
+		and other["registered_from"] < (end.replace(day=1) + timedelta(days=62)).replace(day=1)
+	)
+
+
 def _dependants(today) -> list[dict] | None:
 	"""Active employees with a family deduction that ends this month or the next, soonest first: `count` dependants of a
-	person end on `date`. Nothing else of a dependant leaves here. None for who may not read their field level."""
+	person end on `date`, without those whose next row goes on after it. Nothing else of a dependant leaves here. None
+	for who may not read their field level."""
 	may_read = set(frappe.get_roles()) & set(access_fields.LEVEL_ROLES[access_fields.PII])
 	if not may_read or not frappe.has_permission(EMPLOYEE, "read"):
 		return None
 	first = today.replace(day=1)
 	last = (first + timedelta(days=62)).replace(day=1) - timedelta(days=1)
+	registered = frappe.get_all(
+		DEPENDANT,
+		filters=[
+			["parenttype", "=", EMPLOYEE],
+			["registered_from", "is", "set"],  # a row without a start counts in no month
+		],
+		fields=["parent", "full_name", "registered_from", "registered_to"],
+	)
 	ends = Counter(
 		(row["parent"], row["registered_to"])
-		for row in frappe.get_all(
-			DEPENDANT,
-			filters=[
-				["parenttype", "=", EMPLOYEE],
-				["registered_from", "is", "set"],  # a row without a start counts in no month
-				*_between("registered_to", first, last),
-			],
-			fields=["parent", "registered_to"],
-		)
+		for row in registered
+		if row["registered_to"]
+		and first <= row["registered_to"] <= last
+		and not any(_goes_on(row, other) for other in registered)
 	)
 	if not ends:
 		return []

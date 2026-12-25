@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { BrowserRouter, MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
@@ -63,6 +63,12 @@ const panel = (extra: Partial<PersonMonth> = {}): PersonMonth => ({
 
 const run = vi.fn()
 const page = (path = `/?month=${MONTH}`) => render(<MemoryRouter initialEntries={[path]}><HrAttendanceBoard /></MemoryRouter>)
+
+/** One key as the browser gives it: the value set, then the event. */
+const typeInto = (input: HTMLInputElement, value: string) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
@@ -190,6 +196,31 @@ describe('the filters', () => {
     expect(names()).toEqual(['Nguyễn Thị Đào'])
   })
 
+  it('keeps every letter typed before the address follows', () => {
+    window.history.replaceState(null, '', `/?month=${MONTH}`)
+    render(<BrowserRouter><HrAttendanceBoard /></BrowserRouter>)
+    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Tìm theo tên' })
+    // Both keys in one act, so the second one comes while the address of the first is still pending.
+    act(() => {
+      typeInto(search, 'd')
+      expect(search.value).toBe('d')
+      typeInto(search, `${search.value}ũ`)
+    })
+    expect(search.value).toBe('dũ')
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('dũ')
+    expect(names()).toEqual(['Trần Dũng'])
+  })
+
+  it('keeps a filter chosen beside an open panel when the panel closes', () => {
+    page()
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Trần Dũng' }))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm theo tên' }), { target: { value: 'dung' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }))
+    expect(screen.queryByRole('button', { name: 'Đóng' })).toBeNull()
+    expect(names()).toEqual(['Trần Dũng'])
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Tìm theo tên' }).value).toBe('dung')
+  })
+
   it('keeps who is in the queue or has a danger mark, as many as the toggle says', () => {
     page()
     const toggle = screen.getByRole('button', { name: 'Chỉ người cần xem (2)' })
@@ -315,6 +346,19 @@ describe('the panel of a person', () => {
     page(`/?month=${MONTH}&open=HR-EMP-1`)
     expect(screen.queryByRole('button', { name: 'Sửa công HR' })).toBeNull()
     expect(screen.getByText('Tháng này chỉ có tổng công của Lark, không có từng ngày.')).toBeTruthy()
+  })
+
+  it('asks before an unsaved edit is left for another person, not for another day of the same one', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    page(`/?month=${MONTH}&open=HR-EMP-1`)
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa công HR' }))
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Quên chấm' } })
+    fireEvent.click(screen.getByRole('row', { name: /Người A/ }).querySelectorAll('td')[4]!)
+    expect(confirm).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Người B' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText<HTMLInputElement>('Lý do').value).toBe('Quên chấm')
+    confirm.mockRestore()
   })
 
   it('needs a reason and numbers inside the standard days to save HR\'s credit', async () => {
