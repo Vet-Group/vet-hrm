@@ -38,7 +38,7 @@ from vet_hrm.payroll import (
 )
 from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.payroll import month as rules
-from vet_hrm.requests.rules import ANNUAL_LEAVE
+from vet_hrm.requests.rules import ANNUAL_LEAVE, MATERNITY, MOTHERS_LEAVE
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
@@ -1424,11 +1424,55 @@ class TestPayrollRun(IntegrationTestCase):
 		got, found = self._check()
 		self.assertEqual(found["no_slip"], [cancelled.employee])
 		self.assertEqual(found["no_net_pay"], [self.part_time.employee])
-		# Nothing is to fix for either, so neither holds the file back.
-		self.assertEqual(got["blockers"], [])
 		self.assertEqual((got["people"], got["with_slip"]), (1, 2))
 		rows = self._download("Administrator", *found["no_slip"], *found["no_net_pay"])[1:]
 		self.assertEqual([row[0] for row in rows], [self.official.employee])
+
+	def test_a_month_without_pay_is_to_look_at_unless_one_leave_covers_it(self):
+		"""Told with the drafts, while the inputs can still be corrected, and by the check before the bank file."""
+		mother, unseen = (self._person(number, OFFICIAL, "progressive") for number in (3, 4))
+		nothing = {"custom_vn_full_cong": 0, "custom_vn_childcare": 0, "custom_vn_responsibility": 0}
+		for person in (mother, unseen):
+			frappe.db.set_value("Salary Structure Assignment", {"employee": person.employee}, nothing)
+		# Joined after the paid holiday, and not one punch reached ERP.
+		frappe.db.set_value("Employee", unseen.employee, "date_of_joining", date(2027, 1, 4))
+		leave = frappe.get_doc(
+			{
+				"doctype": "Leave Application",
+				"employee": mother.employee,
+				"leave_type": MATERNITY,
+				"custom_request_type": MOTHERS_LEAVE,
+				"from_date": date(2026, 12, 15),
+				"to_date": calendar.month_bounds(MONTH)[1],
+				"status": "Approved",
+				"docstatus": 1,
+			}
+		)
+		leave.name = frappe.generate_hash(length=10)
+		leave.db_insert()  # the approval chain is not what this test is about
+		self._month()
+		self._go(rules.DRAFTED)
+		self.assertEqual([self._slip(person).net_pay for person in (mother, unseen)], [0, 0])
+		self.assertEqual(self._problems(), {"no_net_pay": [unseen.employee]})
+		run.publish(MONTH)
+		run.confirm(MONTH)
+		self._bank_records(mother, unseen)
+		run.submit_slips(MONTH)
+		got, found = self._check()
+		self.assertEqual([problem["code"] for problem in got["blockers"]], ["no_net_pay"])
+		self.assertEqual((found["no_net_pay"], found["on_leave"]), ([unseen.employee], [mother.employee]))
+		with self.assertRaises(VetHrmError) as unnamed:
+			self._download("Administrator", unseen.employee)
+		self.assertIn(f"{mother.employee} have no row", str(unnamed.exception))
+		rows = self._download("Administrator", mother.employee, unseen.employee)[1:]
+		self.assertEqual({row[0] for row in rows}, {self.official.employee, self.part_time.employee})
+		# A day short of the month, or a leave the company pays, explains no slip of zero.
+		for change in ({"to_date": date(2027, 1, 30)}, {"leave_type": ANNUAL_LEAVE}, {"status": "Rejected"}):
+			frappe.db.set_value("Leave Application", leave.name, change)
+			self.assertEqual(self._check()[1]["no_net_pay"], sorted((mother.employee, unseen.employee)))
+			frappe.db.set_value(
+				"Leave Application", leave.name, {field: leave.get(field) for field in change}
+			)
 
 	def test_the_check_names_who_the_run_could_make_no_slip_for(self):
 		unpaid = self._person(3, OFFICIAL, "progressive").employee
