@@ -112,6 +112,8 @@ export interface MyRequestRow {
   waiting_on: string | null
   /** The direct manager the first step waits on, when one is named. */
   approver_name: string | null
+  /** The step a pending request waits on, of how many; null when it waits on none. */
+  progress?: { step: number; steps: number } | null
   creation: string
 }
 
@@ -170,6 +172,44 @@ export interface RequestEvent {
   note?: string | null
 }
 
+/** Where a request stands among those that wait on the reader, oldest first. */
+export interface RequestQueue {
+  position: number
+  total: number
+  previous: string | null
+  next: string | null
+}
+
+/** One absence of a colleague in the weeks around a request: never its type, its reason or its name. The days are cut to the days shown. */
+export interface TeamAbsence {
+  employee_name: string
+  from: string
+  to: string
+  /** The half of the day, only for an absence of one day that is no Saturday: there it would tell a paid leave from a sick one. */
+  session: 'Sáng' | 'Chiều' | null
+  status: 'Pending' | 'Approved'
+}
+
+/** Who else of the requester's team is away in the weeks around an absence. */
+export interface RequestTeam {
+  /** The days shown: the weeks around the request, 14 days at most. */
+  from: string
+  to: string
+  /** The people of the team, the requester among them. */
+  size: number
+  /** There are more absences than `away` lists. */
+  more: boolean
+  away: TeamAbsence[]
+}
+
+/** The answer to a decision (`decide`). */
+export interface RequestDecision {
+  status: string
+  message: string
+  /** The next request the person may decide; null: none was found. */
+  next?: string | null
+}
+
 /** One request or advance for a reader of it (`request_detail`). */
 export interface RequestDetail {
   doctype: 'VET HR Request' | 'VET Salary Advance'
@@ -209,6 +249,9 @@ export interface RequestDetail {
   items?: DesignItem[] | null
   /** For who decides: the request asks more annual leave than is left (the balance the portal shows; null: not opened yet). */
   over_balance?: { balance: number | null; asked: number } | null
+  /** Both for who may decide the request now, else null. */
+  queue?: RequestQueue | null
+  team?: RequestTeam | null
 }
 
 /** An approved leave HR has still to post to the ledger (`leave_to_submit`). */

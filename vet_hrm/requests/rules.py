@@ -229,6 +229,20 @@ def days(start: date, end: date) -> list[date]:
 	return [start + timedelta(days=n) for n in range((end - start).days + 1)]
 
 
+# The most days the strip of who else is away shows.
+TEAM_DAYS = 14
+
+
+def team_window(first: date, last: date) -> tuple[date, date]:
+	"""The days shown around an absence of `first` to `last`: its weeks, Monday to Saturday (to Sunday when it ends on
+	one). When those are more than `TEAM_DAYS`, its own days from the first one, cut there."""
+	start = first - timedelta(days=first.weekday())
+	end = max(last, last + timedelta(days=5 - last.weekday()))
+	if (end - start).days < TEAM_DAYS:
+		return start, end
+	return first, min(last, first + timedelta(days=TEAM_DAYS - 1))
+
+
 def session_cong(session: str | None, cong_per_shift: float | None, day: date) -> float:
 	"""Workday credit of one day of a request: the type's credit of a session, else half a day for a morning or an
 	afternoon and a whole day otherwise; a Saturday is a half day from SATURDAY_HALF_FROM and a whole one before."""

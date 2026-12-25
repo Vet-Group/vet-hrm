@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
@@ -222,7 +222,33 @@ describe('the requests', () => {
     expect(api.useHrRequests).toHaveBeenLastCalledWith('Pending', 1)
     const table = screen.getByRole('table', { name: 'Đơn từ' })
     expect(within(table).getByRole('link', { name: 'Nguyen Van Thu' }).getAttribute('href')).toBe('/hr/requests/VHR-00001')
-    expect(within(table).getByText('Chờ duyệt')).toBeTruthy()
+    // The chip above names the status of them all; only the list of every status says it on each row.
+    expect(within(table).queryByText('Chờ duyệt')).toBeNull()
+    cleanup()
+    page(<HrRequests />)
+    expect(within(screen.getByRole('table', { name: 'Đơn từ' })).getByText('Chờ duyệt')).toBeTruthy()
+  })
+
+  it('opens a request from anywhere on its row, but not on a selected text or a click with a key held', () => {
+    const Address = () => <output>{useLocation().pathname}</output>
+    vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+    page(
+      <>
+        <Address />
+        <HrRequests />
+      </>,
+      '/hr/requests',
+    )
+    const cell = within(screen.getByRole('table', { name: 'Đơn từ' })).getByText('Nghỉ phép')
+    const path = () => document.querySelector('output')?.textContent
+    fireEvent.click(cell, { ctrlKey: true })
+    expect(path()).toBe('/hr/requests')
+    const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'phép' } as Selection)
+    fireEvent.click(cell)
+    expect(path()).toBe('/hr/requests')
+    selection.mockRestore()
+    fireEvent.click(cell)
+    expect(path()).toBe('/hr/requests/VHR-00001')
   })
 
   it('shows how long a pending request waited, with a badge past the limit', () => {
@@ -275,6 +301,10 @@ describe('the requests', () => {
     page(<HrRequests />)
     expect(screen.queryByRole('table')).toBeNull()
     expect(within(screen.getByRole('list', { name: 'Đơn từ' })).getByRole('link').getAttribute('href')).toBe('/hr/requests/VHR-00001')
+    cleanup()
+    vi.mocked(api.useHrRequests).mockReturnValue(answer([{ ...first, waiting_days: 0, overdue: false }]))
+    page(<HrRequests />)
+    expect(screen.getByText('Đã chờ dưới 1 ngày')).toBeTruthy()
   })
 
   it('says so when there is no request', () => {
