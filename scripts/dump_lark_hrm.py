@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -37,6 +38,7 @@ from vet_hrm.lark_map import write_private
 PAGE = 2000  # the most lark-cli returns per ndjson page
 PAGE_FILE = "page.ndjson"
 TOKEN_ENV = "LARK_HRM_BASE_TOKEN"
+RETRY_WAITS = (5, 20)  # seconds before the second and the third try of one read
 
 
 def lark_cli() -> str:
@@ -55,10 +57,15 @@ def redact(text: str, args: list[str]) -> str:
 
 
 def run_cli(args: list[str], cwd: Path) -> str:
-	done = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False)
-	if done.returncode:
-		raise SystemExit(f"lark-cli failed ({done.returncode}): {redact(done.stderr.strip()[-500:], args)}")
-	return done.stdout
+	"""The output of one read. A read that fails is tried again: one network timeout must not end a whole copy."""
+	for wait in (*RETRY_WAITS, None):
+		done = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False)
+		if not done.returncode:
+			return done.stdout
+		if wait is not None:
+			print(f"lark-cli failed ({done.returncode}), trying again in {wait} s", file=sys.stderr)
+			time.sleep(wait)
+	raise SystemExit(f"lark-cli failed ({done.returncode}): {redact(done.stderr.strip()[-500:], args)}")
 
 
 def in_git_tree(path: Path) -> bool:

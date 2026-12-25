@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import stat
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -126,6 +127,33 @@ def test_dump_files_are_private(tmp_path):
 def test_the_base_token_is_redacted():
 	args = ["lark-cli", "base", "+record-list", "--base-token", "bascnSECRET123", "--as", "user"]
 	assert dump_lark_hrm.redact("no access to bascnSECRET123/tbl", args) == "no access to [redacted]/tbl"
+
+
+def _cli_answers(monkeypatch, *codes: int) -> tuple[list, list]:
+	"""lark-cli that exits with `codes` in turn; the calls made and the seconds waited."""
+	calls, waits, left = [], [], list(codes)
+
+	def run(args, **_):
+		calls.append(args)
+		code = left.pop(0)
+		return subprocess.CompletedProcess(args, code, stdout="rows", stderr="timeout on made-up-token")
+
+	monkeypatch.setattr(dump_lark_hrm.subprocess, "run", run)
+	monkeypatch.setattr(dump_lark_hrm.time, "sleep", waits.append)
+	return calls, waits
+
+
+def test_a_read_that_fails_once_is_tried_again(monkeypatch, tmp_path):
+	calls, waits = _cli_answers(monkeypatch, 4, 0)
+	assert dump_lark_hrm.run_cli(["lark-cli"], tmp_path) == "rows"
+	assert (len(calls), waits) == (2, [5])
+
+
+def test_a_read_that_keeps_failing_ends_the_dump_without_the_token(monkeypatch, tmp_path):
+	calls, waits = _cli_answers(monkeypatch, 4, 4, 4)
+	with pytest.raises(SystemExit, match=r"failed \(4\): timeout on \[redacted\]"):
+		dump_lark_hrm.run_cli(["lark-cli", "--base-token", "made-up-token"], tmp_path)
+	assert (len(calls), waits) == (3, [5, 20])
 
 
 def test_a_field_lark_does_not_know_fails_the_dump(tmp_path):
