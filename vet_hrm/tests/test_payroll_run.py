@@ -7,6 +7,7 @@ import io
 import json
 import random
 import re
+import sys
 from collections import defaultdict
 from datetime import date
 from unittest.mock import patch
@@ -1484,32 +1485,43 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(frappe.db.count("Access Log", {"reference_document": MONTH}), logs)
 		self.assertEqual(run.bank_file_check(MONTH)["people"], 2)
 
-	def test_a_failure_inside_the_check_leaves_no_account_and_no_pay_in_the_error_log(self):
-		self._month()
-		self._go(rules.CONFIRMED)
-		# On `self`: the log prints the locals of this frame too.
-		self.secrets = [self._bank_records()[self.official.employee]["account"]]
-		run.submit_slips(MONTH)
-		self.secrets.append(str(int(self._slip(self.official).net_pay)))
+	def _assert_a_failure_tells_no_secret(self, read, inside, title: str) -> None:
+		"""`read` fails in the function `inside` (a patch) with a message that quotes `self.secrets`: neither what is
+		logged nor what is raised holds one. The secrets are on `self`: a traceback prints the locals of this frame too."""
+		logged = []
+
+		def log_error(**row):
+			logged.append((row, sys.exc_info()[1]))  # the error tracker takes the error being handled
+
 		with (
 			patch.dict(frappe.local.conf, {"developer_mode": 1}),  # only then does a traceback hold locals
-			patch.object(bank_file, "summary", side_effect=ValueError(" ".join(self.secrets))),
+			patch.object(*inside, side_effect=ValueError(" ".join(self.secrets))),
+			patch.object(frappe, "log_error", log_error),
 		):
 			try:
-				run.bank_file_check(MONTH)
+				read(MONTH)
 			except VetHrmError as error:
 				self.assertEqual(str(error), f"ValueError on {run.DOCTYPE} {MONTH}")
-				self.assertIsNone(error.__cause__)
+				self.assertEqual((error.__cause__, error.__context__), (None, None))
 				# What Frappe logs for an error that leaves a request, before vet_erp cleans the row.
 				left = frappe.get_traceback(with_context=True)
 			else:
 				self.fail("the failure was swallowed")
+		# Deferred: a row written now would go with the rollback of the read.
+		self.assertEqual(logged, [({"title": title, "message": "ValueError", "defer_insert": True}, None)])
 		self.assertIn("VetHrmError", left)
 		self.assertIn("with the net pay of 2026-12", left)  # a local of the read: they are printed
-		row = frappe.get_last_doc("Error Log", {"method": ["like", "%bank file check%"]})
-		self.assertEqual(row.error, "ValueError")
-		logged = f"{left} {row.method}"
-		self.assertEqual([secret for secret in self.secrets if secret in logged], [])
+		self.assertEqual([secret for secret in self.secrets if secret in left], [])
+
+	def test_a_failure_inside_the_check_leaves_no_account_and_no_pay_in_the_error_log(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self.secrets = [self._bank_records()[self.official.employee]["account"]]
+		run.submit_slips(MONTH)
+		self.secrets.append(str(int(self._slip(self.official).net_pay)))
+		self._assert_a_failure_tells_no_secret(
+			run.bank_file_check, (bank_file, "summary"), f"ValueError in the bank file check of {MONTH}"
+		)
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()

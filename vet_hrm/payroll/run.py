@@ -1168,11 +1168,13 @@ def bank_file_check(month: str) -> dict:
 	try:
 		return _bank_check(doc, before)
 	except Exception as error:
-		# As in `payrun.sheet_of`: the traceback of this error never reaches the frames of `_bank_check`.
-		frappe.log_error(
-			title=f"{type(error).__name__} in the bank file check of {doc.name}", message=type(error).__name__
-		)
-		raise safe_error(error, DOCTYPE, doc.name) from None
+		failed, safe = type(error).__name__, safe_error(error, DOCTYPE, doc.name)
+	# After the `except`: the error tracker takes the error being handled, and its message and frames can hold pay.
+	# Deferred: a read ends with a rollback.
+	frappe.log_error(
+		title=f"{failed} in the bank file check of {doc.name}", message=failed, defer_insert=True
+	)
+	raise safe from None
 
 
 @frappe.whitelist(methods=["GET"])
