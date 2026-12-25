@@ -920,9 +920,22 @@ payroll months, the pay-run screens and employees. The screens are in `frontend/
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
+The overview starts with the work of today (`today`): one row per kind of work, late requests and what stops the pay first,
+and each count is the number of rows of the screen or panel the row opens. A reader gets only the kinds they may act on;
+a kind that fails is named on the screen and does not take the others away. Two parts go one step further than the lists,
+for the readers of those fields only: how many slips of the month have no bank account or MISA code (the count, for who
+may open the pay sheet), and who loses a family deduction this month or the next (`upcoming`, for who reads permission
+level 7: the employee, the date and how many dependants, never the dependant).
 `tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
+
+The page of one request (`/hr/requests/<name>`, `requests/self_service.request_detail`) gives two more answers to a reader
+who may decide it now, null for anyone else: `queue`, its place among the requests that wait on them (their open ToDos, oldest
+first), and `team`, who else of the same direct manager (else the same department) is away in the weeks shown, as names, days
+and waiting or approved only, never the type or the reason. A health check counts as away, and a half day is told only for an
+absence of one day that is no Saturday: the session of any other differs between paid and sick leave. After a decision the
+screen opens the `next` request that `decide` answers with: one the person may still decide.
 
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 
@@ -957,7 +970,7 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
 holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
 punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
-"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
+"Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month and how many approval steps a waiting one has passed, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
 (`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
 filtered on the own Employee, every answer is `Cache-Control: private, no-store`, and a failure carries no message (`safe_error`).

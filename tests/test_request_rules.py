@@ -9,6 +9,22 @@ from vet_hrm.attendance import engine as E
 from vet_hrm.requests import rules as R
 
 
+@pytest.mark.parametrize(
+	("first", "last", "shown"),
+	[
+		((2027, 2, 17), (2027, 2, 18), ((2027, 2, 15), (2027, 2, 20))),  # inside one week
+		((2027, 2, 19), (2027, 2, 22), ((2027, 2, 15), (2027, 2, 27))),  # Friday to Monday: both weeks
+		((2027, 2, 21), (2027, 2, 21), ((2027, 2, 15), (2027, 2, 21))),  # a Sunday alone is shown
+		((2027, 2, 19), (2027, 3, 1), ((2027, 2, 19), (2027, 3, 1))),  # its weeks are too many: its own days
+		((2027, 2, 1), (2027, 7, 31), ((2027, 2, 1), (2027, 2, 14))),  # and those are cut at two weeks
+	],
+)
+def test_the_days_shown_around_an_absence_are_its_weeks_and_never_more_than_two(first, last, shown):
+	window = R.team_window(date(*first), date(*last))
+	assert window == tuple(date(*day) for day in shown)
+	assert (window[1] - window[0]).days < R.TEAM_DAYS
+
+
 def test_every_seeded_chain_parses_into_known_steps():
 	for kind in R.REQUEST_TYPES:
 		assert R.steps(kind["approval_chain"])[-1] in (R.QLTT, R.HCNS, R.CEO), kind["request_type"]

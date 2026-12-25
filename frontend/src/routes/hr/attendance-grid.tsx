@@ -1,13 +1,14 @@
-import { Badge, formatNumber } from '@vet/ui'
-import { CHIP, CHIP_ORDER, WEEKDAY, daysOf } from '../../lib/attendance-api'
+import { memo, useMemo, type CSSProperties, type MouseEvent } from 'react'
+import { Badge, formatNumber, todayInVietnam } from '@vet/ui'
+import { CHIP, CHIP_ORDER, WEEKDAY, daysOf, holidaysOf } from '../../lib/attendance-api'
 import type { BoardPerson, BoardTotals, Chip } from '../../types/attendance'
-import { TD, TH } from './table'
 
 const SUNDAY = 0
 const NUMBER = 'tabular-nums'
+const NO_HOLIDAY = 'Không có ngày lễ'
 
-/** The totals of a month in the order the screen reads them: label and value. */
-export function totalsOf(totals: BoardTotals): [string, string][] {
+/** The parts of a month's total in the order the screen reads them: label and value. */
+function partsOf(totals: BoardTotals): [string, string][] {
   return [
     ['Công chấm', formatNumber(totals.punch_total)],
     ['Công đơn', formatNumber(totals.request_total)],
@@ -17,100 +18,195 @@ export function totalsOf(totals: BoardTotals): [string, string][] {
   ]
 }
 
-const words = (chips: Chip[]): string => chips.map((chip) => CHIP[chip].label).join(', ')
+const MARK = 'inline-flex min-w-5 justify-center rounded-pill px-1 text-[12px] leading-[18px] font-medium'
 
-/** What a legend and a cell share: the letter of a chip on its tone, the words kept for a screen reader and a hover. */
-export function ChipMark({ chip }: { chip: Chip }) {
-  return (
-    <span title={CHIP[chip].label} aria-hidden className={`inline-flex min-w-5 justify-center rounded-pill px-1 text-[12px] font-medium ${CHIP[chip].box}`}>
-      {CHIP[chip].letter}
-    </span>
-  )
-}
+/** What a legend and a cell share: the letter of a chip on its tone; the words are on what holds it. */
+const ChipMark = ({ chip }: { chip: Chip }) => (
+  <span aria-hidden className={`${MARK} ${CHIP[chip].box}`}>
+    {CHIP[chip].letter}
+  </span>
+)
+
+/** The day is a holiday of the others and not of this person. */
+const NoHolidayMark = () => (
+  <span aria-hidden className={`${MARK} text-muted line-through`}>
+    {CHIP.holiday.letter}
+  </span>
+)
+
+/** The corner of a cell that holds more than the mark it shows. */
+const More = ({ className }: { className: string }) => <span aria-hidden className={`size-1.5 rounded-pill bg-fg ${className}`} />
 
 export function Legend() {
   return (
-    <ul aria-label="Chú giải" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[13px] text-muted">
+    <ul aria-label="Chú giải" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[13px] text-muted mobile:hidden">
       {CHIP_ORDER.map((chip) => (
         <li key={chip} className="flex items-center gap-1.5">
           <ChipMark chip={chip} />
           <span>{CHIP[chip].label}</span>
         </li>
       ))}
+      <li className="flex items-center gap-1.5">
+        <NoHolidayMark />
+        <span>{NO_HOLIDAY}</span>
+      </li>
+      <li className="flex items-center gap-1.5">
+        <More className="inline-block" />
+        <span>Còn dấu khác</span>
+      </li>
     </ul>
   )
 }
 
 function StateBadges({ person }: { person: BoardPerson }) {
+  if (!person.blocked && !person.from_base) return null
   return (
-  <>
-    {person.blocked ? <Badge tone="danger">Chưa xác thực</Badge> : null}
-    {person.from_base ? <Badge tone="neutral">Số của Lark</Badge> : null}
-  </>
+    <span className="flex flex-wrap gap-1">
+      {person.blocked ? <Badge tone="danger">Chưa xác thực</Badge> : null}
+      {person.from_base ? <Badge tone="neutral">Số của Lark</Badge> : null}
+    </span>
   )
 }
 
-/** Employee by day of the month, with the month's totals. The name stays on the left and the total on the right. */
-export function BoardGrid({ month, people, open, onOpen }: { month: string; people: BoardPerson[]; open: string | null; onOpen: (employee: string) => void }) {
-  const days = daysOf(month)
-  const head = `${TH} whitespace-nowrap px-2 text-center`
-  const totalHeads = ['Công chấm', 'Công đơn', 'Công lễ', 'HR thêm', 'Ghi đè']
+interface DayColumn {
+  day: number
+  weekday: number
+  /** A holiday of the month: said once in the head, not in every row. */
+  holiday: boolean
+  today: boolean
+  /** The look of every cell of the column. */
+  cell: string
+}
+
+/** Widths in px: 31 days, the name and the total are 1,015, so a month fits a 1366px screen beside the open menu. */
+const NAME = 180
+const TOTAL = 60
+const DAY = 25
+
+const shade = ({ weekday, holiday }: Pick<DayColumn, 'weekday' | 'holiday'>): string => (weekday === SUNDAY ? 'bg-selected' : holiday ? 'bg-neutral-bg' : '')
+const HEAD = 'sticky top-0 border-b border-line py-1.5 text-[12.5px] font-medium text-muted'
+// The column of the day under the pointer: a tall tint of the cell itself, cut by the clip around the table. CSS only.
+const CROSS = "relative hover:after:pointer-events-none hover:after:absolute hover:after:inset-x-0 hover:after:-inset-y-[9999px] hover:after:z-[15] hover:after:bg-fg/5 hover:after:content-['']"
+
+/** Employee by day of the month. The head, the name and the total stay in view; the parts of the total are in the person's panel. */
+export function BoardGrid({
+  month,
+  people,
+  everyone,
+  open,
+  day,
+  onOpen,
+}: {
+  month: string
+  people: BoardPerson[]
+  /** The people of the month, filtered out or not: what makes a day a holiday of the company. */
+  everyone: BoardPerson[]
+  open: string | null
+  /** The day the panel is open at ("2027-02-04"). */
+  day: string | null
+  onOpen: (employee: string, day: string | null) => void
+}) {
+  const columns = useMemo<DayColumn[]>(() => {
+    const holidays = holidaysOf(everyone)
+    const today = todayInVietnam()
+    return daysOf(month).map(({ day: number, weekday }) => {
+      const holiday = holidays.has(number)
+      const now = `${month}-${String(number).padStart(2, '0')}` === today
+      return {
+        day: number,
+        weekday,
+        holiday,
+        today: now,
+        cell: `border-t border-divider p-0 text-center ${now ? 'border-x border-x-fg-2' : ''} ${shade({ weekday, holiday })} ${CROSS}`,
+      }
+    })
+  }, [month, everyone])
+
+  // One handler for the whole grid: a cell opens its day, the name opens the person (and is the way of the keyboard).
+  const click = (event: MouseEvent<HTMLElement>) => {
+    const at = event.target as HTMLElement
+    const employee = at.closest('tr')?.dataset.employee
+    if (!employee) return
+    const number = at.closest('td')?.dataset.day
+    if (number) onOpen(employee, `${month}-${number.padStart(2, '0')}`)
+    else if (at.closest('button')) onOpen(employee, null)
+  }
+
+  const width: CSSProperties = { minWidth: NAME + TOTAL + DAY * columns.length }
   return (
-    <div className="overflow-x-auto mobile:hidden">
-      <table aria-label={`Bảng công ${month}`} className="w-full border-collapse text-[13px]">
-        <thead>
-          <tr>
-            <th scope="col" className={`${TH} sticky left-0 z-10 min-w-[200px] bg-surface`}>
-              Nhân viên
-            </th>
-            {days.map(({ day, weekday }) => (
-              <th key={day} scope="col" aria-label={`Ngày ${day}, ${WEEKDAY[weekday]}`} className={`${TH} min-w-[34px] whitespace-nowrap px-1 text-center ${weekday === SUNDAY ? 'bg-selected' : ''}`}>
-                <span className={NUMBER}>{day}</span>
-                <span className="block text-[12px] font-normal">{weekday === SUNDAY ? 'CN' : `T${weekday + 1}`}</span>
+    <div className="max-h-[max(320px,calc(100dvh-96px))] overflow-auto mobile:hidden">
+      <div className="overflow-clip" style={width}>
+        <table aria-label={`Bảng công ${month}`} className="w-full table-fixed border-separate border-spacing-0 text-[13px]">
+          <thead>
+            <tr>
+              <th scope="col" style={{ width: NAME }} className={`${HEAD} left-0 z-30 bg-surface px-3 text-left`}>
+                Nhân viên
               </th>
-            ))}
-            {totalHeads.map((label) => (
-              <th key={label} scope="col" className={`${head} text-right`}>
-                {label}
-              </th>
-            ))}
-            <th scope="col" className={`${head} sticky right-0 z-10 bg-surface text-right`}>
-              Tổng công
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {people.map((person) => (
-            <tr key={person.employee} aria-current={open === person.employee ? 'true' : undefined} className="group border-t border-divider">
-              <th scope="row" className={`${TD} sticky left-0 z-10 ${open === person.employee ? 'bg-selected' : 'bg-surface'} text-left font-normal`}>
-                <button type="button" onClick={() => onOpen(person.employee)} className="min-h-6 text-left font-medium text-fg underline-offset-2 hover:underline">
-                  {person.employee_name}
-                </button>
-                <span className="flex flex-wrap gap-1"><StateBadges person={person} /></span>
-              </th>
-              {days.map(({ day, weekday }) => {
-                const chips = (person.days[String(day)] ?? []).slice().sort((a, b) => CHIP_ORDER.indexOf(a) - CHIP_ORDER.indexOf(b))
-                return (
-                  <td key={day} aria-label={chips.length ? words(chips) : undefined} className={`px-0.5 py-2.5 text-center align-top ${weekday === SUNDAY ? 'bg-selected' : ''}`}>
-                    <span className="flex flex-col items-center gap-0.5">
-                      {chips.map((chip) => (
-                        <ChipMark key={chip} chip={chip} />
-                      ))}
-                    </span>
-                  </td>
-                )
-              })}
-              {totalsOf(person.totals).map(([label, value]) => (
-                <td key={label} className={`${TD} text-right ${NUMBER}`}>
-                  {person.from_base && label !== 'Ghi đè' ? '—' : value}
-                </td>
+              {columns.map((column) => (
+                <th
+                  key={column.day}
+                  scope="col"
+                  aria-current={column.today ? 'date' : undefined}
+                  aria-label={`Ngày ${column.day}, ${WEEKDAY[column.weekday]}${column.holiday ? ', ngày lễ' : ''}${column.today ? ', hôm nay' : ''}`}
+                  title={`${WEEKDAY[column.weekday]}${column.holiday ? ', ngày lễ' : ''}${column.today ? ', hôm nay' : ''}`}
+                  className={`${HEAD} z-10 px-0 text-center ${shade(column) || 'bg-surface'} ${column.today ? 'border-x border-t border-x-fg-2 border-t-fg-2 text-fg' : ''}`}
+                >
+                  <span className={`block ${NUMBER} ${column.today ? 'font-semibold' : ''}`}>{column.day}</span>
+                  <span className="block text-[12px] font-normal">{column.holiday ? 'Lễ' : column.weekday === SUNDAY ? 'CN' : `T${column.weekday + 1}`}</span>
+                </th>
               ))}
-              <td className={`${TD} sticky right-0 z-10 ${open === person.employee ? 'bg-selected' : 'bg-surface'} text-right font-semibold ${NUMBER}`}>{formatNumber(person.totals.month_total)}</td>
+              <th scope="col" style={{ width: TOTAL }} className={`${HEAD} right-0 z-30 bg-surface px-2 text-right`}>
+                Tổng công
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody onClick={click}>
+            {people.map((person) => (
+              <PersonRow key={person.employee} person={person} columns={columns} open={open === person.employee} openDay={open === person.employee && day ? Number(day.slice(8)) : null} />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
+  )
+}
+
+/** Memoized: a filter, the panel or a reload of the same data draws only the rows that change. */
+const PersonRow = memo(function PersonRow({ person, columns, open, openDay }: { person: BoardPerson; columns: DayColumn[]; open: boolean; openDay: number | null }) {
+  const side = `sticky z-20 border-t border-divider ${open ? 'bg-selected' : 'bg-surface group-hover:bg-selected'}`
+  return (
+    <tr data-employee={person.employee} aria-current={open ? 'true' : undefined} className={`group h-9 ${open ? 'bg-selected' : 'hover:bg-selected'}`}>
+      <th scope="row" className={`${side} left-0 px-3 py-0.5 text-left font-normal`}>
+        <button type="button" title={person.employee_name} className="line-clamp-2 min-h-6 text-left leading-4 font-medium text-fg underline-offset-2 hover:underline">
+          {person.employee_name}
+        </button>
+        <StateBadges person={person} />
+      </th>
+      {columns.map((column) => (
+        <DayCell key={column.day} column={column} chips={person.days[String(column.day)]} noHoliday={column.holiday && !person.from_base} chosen={openDay === column.day} />
+      ))}
+      <td className={`${side} right-0 px-2 text-right font-semibold ${NUMBER}`}>{formatNumber(person.totals.month_total)}</td>
+    </tr>
+  )
+})
+
+/** The most serious mark of a day, with a dot when there are more; every word is in the name and the hover of the cell. */
+function DayCell({ column, chips = [], noHoliday, chosen }: { column: DayColumn; chips?: Chip[]; noHoliday: boolean; chosen: boolean }) {
+  // The head says the holiday: a row says only who does not have it.
+  const marks = CHIP_ORDER.filter((chip) => chips.includes(chip) && !(column.holiday && chip === 'holiday'))
+  const without = noHoliday && !chips.includes('holiday')
+  const words = [...marks.map((chip) => CHIP[chip].label), ...(without ? [NO_HOLIDAY] : [])].join(', ')
+  return (
+    <td data-day={column.day} aria-label={words || undefined} title={words || undefined} className={`cursor-pointer ${column.cell} ${chosen ? 'outline-2 -outline-offset-2 outline-ring' : ''}`}>
+      {marks[0] ? (
+        <span className="relative inline-block align-middle">
+          <ChipMark chip={marks[0]} />
+          {marks.length + Number(without) > 1 ? <More className="absolute -top-0.5 -right-0.5 ring-1 ring-surface" /> : null}
+        </span>
+      ) : without ? (
+        <NoHolidayMark />
+      ) : null}
+    </td>
   )
 }
 
@@ -130,8 +226,8 @@ export function BoardCards({ people, open, onOpen }: { people: BoardPerson[]; op
               <span className="font-medium">{person.employee_name}</span>
               <strong className={`text-[18px] font-semibold ${NUMBER}`}>{`${formatNumber(person.totals.month_total)} công`}</strong>
             </span>
-            <span className="text-[13px] text-muted">{totalsOf(person.totals).map(([label, value]) => `${label} ${value}`).join(' · ')}</span>
-            <span className="flex flex-wrap gap-1"><StateBadges person={person} /></span>
+            <span className="text-[13px] text-muted">{partsOf(person.totals).map(([label, value]) => `${label} ${value}`).join(' · ')}</span>
+            <StateBadges person={person} />
           </button>
         </li>
       ))}

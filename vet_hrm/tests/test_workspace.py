@@ -1,11 +1,18 @@
-"""The panel "Hạn sắp tới" of the HR space (`vet_hrm.workspace.upcoming`) on a real site: which contract of a person counts,
-who left while the profile is still active, the year without a holiday list, and who reads it. Made-up people only; each
-test is rolled back to a savepoint. The windows are in `tests/test_workspace.py`."""
+"""The overview of the HR space on a real site: "Hạn sắp tới" (`vet_hrm.workspace.upcoming`), which contract of a person
+counts, who left while the profile is still active, whose family deduction ends and who reads it; and "Việc hôm nay"
+(`vet_hrm.workspace.today`), whose counts are the rows of the screens they open. Made-up people only; each test is rolled
+back to a savepoint. The windows are in `tests/test_workspace.py`."""
+
+from unittest.mock import patch
 
 import frappe
-from frappe.utils import add_days, getdate, nowdate
+from frappe.utils import add_days, add_months, get_last_day, getdate, now_datetime, nowdate
 
 from vet_hrm import workspace
+from vet_hrm.attendance import board, workday
+from vet_hrm.payroll import payrun
+from vet_hrm.requests import approval, rules
+from vet_hrm.setup import DEPENDANT_TABLE
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_requests import BOARD, RequestsCase
 
@@ -89,3 +96,210 @@ class TestUpcoming(RequestsCase):
 		self.assertIsNone(workspace._holiday_year(getdate("2027-11-30")))
 		self.assertEqual(workspace._holiday_year(getdate("2027-12-01")), 2028)
 		self.assertEqual(workspace._holiday_year(getdate("2028-01-05")), 2028)
+
+	def test_the_board_alone_gets_none_for_every_part_it_may_not_read(self):
+		self.contract(self.requester, -345, 20)
+		self.dependant(self.requester, 0)
+		self.assertFalse(frappe.has_permission("Employee", "read", user=BOARD))
+		frappe.set_user(BOARD)
+		self.assertEqual(
+			workspace.upcoming(),
+			dict.fromkeys(("probation", "contract", "left_active", "dependants", "joiners")),
+		)
+
+	def dependant(self, employee: str, months: int, count: int = 1, **values) -> None:
+		"""`count` dependants of a person whose deduction ends on the last day of the month `months` from this one."""
+		doc = frappe.get_doc("Employee", employee)
+		for number in range(count):
+			doc.append(
+				DEPENDANT_TABLE,
+				{
+					"full_name": f"Made-up Child {number}",
+					"relation": "Con",
+					"registered_from": "2026-01-01",
+					"registered_to": get_last_day(add_months(nowdate(), months)),
+					**values,
+				},
+			)
+		doc.flags.ignore_mandatory = True
+		doc.save(ignore_permissions=True)
+
+	def test_who_loses_a_family_deduction_this_month_or_the_next_is_listed_without_the_dependant(self):
+		self.dependant(self.requester, 0, count=2)
+		self.dependant(self.other, 1)
+		self.dependant(self.manager, 2)  # later
+		self.dependant(self.hr, 0)
+		frappe.db.set_value("Employee", self.hr, "status", "Left")
+		mine = {self.requester, self.other, self.manager, self.hr}
+		rows = [row for row in self.upcoming()["dependants"] if row["name"] in mine]
+		self.assertEqual(
+			[(row["name"], row["count"], getdate(row["date"])) for row in rows],
+			[
+				(self.requester, 2, get_last_day(nowdate())),
+				(self.other, 1, get_last_day(add_months(nowdate(), 1))),
+			],
+		)
+		self.assertEqual(set(rows[0]), {"name", "employee_name", "department", "date", "days", "count"})
+
+
+class TestToday(RequestsCase):
+	"""Each count of "Việc hôm nay" is the number of rows of the screen it opens."""
+
+	def setUp(self):
+		super().setUp()
+		fake.make_user(HR_READER, "HR User")
+
+	def as_hr(self, method, *args, **kwargs):
+		frappe.set_user(HR_READER)
+		try:
+			return method(*args, **kwargs)
+		finally:
+			frappe.set_user("Administrator")
+
+	def work(self) -> dict:
+		answer = self.as_hr(workspace.today)
+		self.assertEqual(answer["failed"], [])
+		return {(row["key"], row.get("month")): row for row in answer["work"]}
+
+	def workday(self, employee: str, month: str, **values) -> None:
+		doc = frappe.get_doc(
+			{
+				"doctype": workday.DOCTYPE,
+				"employee": employee,
+				"month": month,
+				**dict.fromkeys(workday.TOTALS, 0.0),
+				**values,
+			}
+		)
+		doc.flags.workday_calculation = True
+		doc.insert(ignore_permissions=True)
+
+	def pending(self, days_ago: int) -> str:
+		doc = self.request()
+		frappe.db.set_value(
+			doc.doctype,
+			doc.name,
+			{"status": rules.PENDING, "creation": add_days(now_datetime(), -days_ago)},
+			update_modified=False,
+		)
+		return doc.name
+
+	def test_the_requests_are_the_rows_of_the_pending_list(self):
+		self.pending(0)
+		self.pending(5)
+		entry = self.work()["requests", None]
+		listed = self.as_hr(workspace.request_list, status=rules.PENDING, limit=200, pages=5)
+		self.assertEqual(entry["count"], len(listed))
+		self.assertEqual(entry["overdue"], sum(row["overdue"] for row in listed))
+		self.assertEqual(entry["oldest_days"], listed[0]["waiting_days"])
+		self.assertTrue(entry["urgent"])
+
+	def test_the_blocked_people_are_those_of_the_board_of_each_open_month(self):
+		self.workday(self.requester, "2027-01", blocked=1, unverified_checkins=2)
+		self.workday(self.other, "2027-01", blocked=1, unverified_checkins=1)
+		self.workday(self.manager, "2027-01")
+		self.workday(self.requester, "2027-02", blocked=1, unverified_checkins=1)
+		work = self.work()
+		for month in ("2027-01", "2027-02"):
+			people = self.as_hr(board.board, month)["people"]
+			self.assertEqual(work["attendance", month]["count"], sum(p["blocked"] for p in people))
+		self.assertGreaterEqual(work["attendance", "2027-01"]["count"], 2)
+
+	def test_the_dates_are_the_rows_of_the_panel_beside_them(self):
+		frappe.db.set_value("Employee", self.other, "relieving_date", add_days(nowdate(), -3))
+		frappe.db.set_value("Employee", self.requester, "scheduled_confirmation_date", add_days(nowdate(), 4))
+		work, dates = self.work(), self.as_hr(workspace.upcoming)
+		for key in ("left_active", "probation"):
+			self.assertEqual(work[key, None]["count"], len(dates[key]))
+		self.assertGreaterEqual(work["left_active", None]["days"], 3)
+
+	def test_the_leave_to_post_is_the_list_of_its_screen(self):
+		rows = [{"name": "L-1", "from_date": getdate("2027-01-04"), "to_date": getdate("2027-01-05")}]
+		with patch.object(approval, "leave_awaiting_submit", lambda: rows):
+			entry = self.work()["leave_to_submit", None]
+		self.assertEqual((entry["count"], entry["from_date"]), (1, rows[0]["from_date"]))
+
+	def pay_month(self, month: str, status: str, people: list[str]) -> None:
+		"""A payroll month with a draft slip of each person, written as rows: no pay is computed."""
+		frappe.get_doc(
+			{
+				"doctype": "VET Payroll Month",
+				"name": month,
+				"month": month,
+				"company": fake.COMPANY,
+				"status": status,
+			}
+		).db_insert()
+		for employee in people:
+			frappe.get_doc(
+				{
+					"doctype": "Salary Slip",
+					"name": f"TODAY-{month}-{employee}",
+					"employee": employee,
+					"employee_name": employee,
+					"company": fake.COMPANY,
+					"custom_vn_payroll_month": month,
+					"custom_vn_paid_via_lark": 0,
+				}
+			).db_insert()
+
+	def test_the_gaps_of_the_pay_are_the_flags_of_the_pay_sheet(self):
+		people = [self.requester, self.other, self.manager]
+		frappe.db.set_value("Employee", self.requester, "custom_misa_code", "TODAY-1")
+		frappe.get_doc(
+			{"doctype": "VET Employee Bank", "name": "TODAY-BANK", "employee": self.other}
+		).db_insert()
+		self.pay_month("2098-01", "Confirmed", people)
+		work, flags = self.work(), payrun._sheet("2098-01")["totals"]["flags"]
+		self.assertEqual((flags["no_bank"], flags["no_misa_code"]), (2, 2))
+		for key in ("no_bank", "no_misa_code"):
+			self.assertEqual(work[key, "2098-01"]["count"], flags[key])
+		self.assertTrue(work["no_bank", "2098-01"]["urgent"])
+		# Paid: the account holds nothing up any more, the MISA file still needs the code.
+		frappe.db.set_value("VET Payroll Month", "2098-01", "status", "Paid")
+		self.assertEqual({key for key, month in self.work() if month == "2098-01"}, {"no_misa_code"})
+
+	def test_the_board_is_told_of_the_requests_at_its_step_alone(self):
+		name = self.pending(0)
+		self.workday(self.requester, "2027-01", blocked=1)
+		frappe.set_user(BOARD)
+		before = sum(row["count"] for row in workspace.today()["work"])
+		frappe.db.set_value("VET HR Request", name, "waiting_on", rules.CEO)
+		answer = workspace.today()
+		self.assertEqual([row["key"] for row in answer["work"]], ["requests"])
+		self.assertEqual(answer["work"][0]["count"], before + 1)
+		self.assertEqual(answer["failed"], [])
+
+	def queries(self) -> int:
+		counted, run = [], frappe.db.sql
+
+		def sql(*args, **kwargs):
+			counted.append(1)
+			return run(*args, **kwargs)
+
+		with patch.object(frappe.db, "sql", sql):
+			self.as_hr(workspace.today)
+		return len(counted)
+
+	def test_the_queries_do_not_grow_with_the_people(self):
+		def fill(people: list[str], month: str) -> None:
+			for employee in people:
+				self.workday(employee, month, blocked=1)
+				frappe.db.set_value("Employee", employee, "relieving_date", add_days(nowdate(), -3))
+			self.pending(5)
+
+		fill([self.requester], "2027-01")
+		self.pay_month("2098-01", "Slips drafted", [self.requester])
+		# Both from empty caches, so a read of each person's record would show; a new employee empties some of them anyway.
+		frappe.clear_cache()
+		few = self.queries()
+		more = [fake.make_employee(f"Test Today {n}") for n in range(8)]
+		fill([*more, self.other], "2027-01")
+		self.pay_month("2098-02", "Slips drafted", [self.requester, self.other, *more])
+		frappe.clear_cache()
+		many, warm = self.queries(), self.queries()
+		print(
+			f"queries of today: {few} with 1 person and {many} with 10 from empty caches, {warm} after that"
+		)
+		self.assertLessEqual(many, few)
+		self.assertLessEqual(warm, 25)

@@ -92,6 +92,16 @@ class TestAttendanceBoard(RequestsCase):
 		self.assertEqual([row["request"] for row in queue if row["kind"] == "pending"], [pending.name])
 		self.assertEqual(len(queue), 4)
 
+	def test_each_person_has_their_department_for_who_may_read_employees(self):
+		def departments(user: str) -> dict:
+			people = self.as_user(user, board.board, MONTH)["people"]
+			return {p["employee"]: p["department"] for p in people}
+
+		expected = frappe.db.get_value("Employee", self.late, "department")
+		self.assertTrue(expected)
+		self.assertEqual(departments(HR_USER)[self.late], expected)
+		self.assertIsNone(departments(BOARD)[self.late])
+
 	def test_a_request_that_covers_a_missing_punch_takes_it_off_the_queue(self):
 		self.by_date[self.missing] = [
 			{
