@@ -1,25 +1,28 @@
 """The staff confirmation of a workday month and of a payslip, the complaint, and the monthly cards (`vet_hrm.confirm`,
 `vet_hrm.notices`) on the made-up people of `fake_requests`: a person confirms and reads their own records and nobody
-else's, a month that is not published shows nothing, every read of a slip writes an Access Log row, and the cards go out
-only behind their switch and carry no amount. The Web Push helper is replaced by a recorder. Each test is rolled back to
-a savepoint."""
+else's, a month that is not published shows nothing, every read of a slip writes an Access Log row and tells how its own
+figures were reached, and the cards go out only behind their switch and carry no amount. The Web Push helper is replaced
+by a recorder. Each test is rolled back to a savepoint."""
 
-from datetime import datetime
+import random
+from datetime import date, datetime
 from unittest import mock
 
 import frappe
 
 from vet_hrm import access_fields as A
-from vet_hrm import confirm, guards, notices, portal
+from vet_hrm import confirm, guards, notices, portal, vn_payroll
 from vet_hrm.attendance import workday
 from vet_hrm.payroll import run
 from vet_hrm.requests import self_service
+from vet_hrm.setup import SALARY_COMPONENTS
+from vet_hrm.tests import fake_payroll
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.fake_pay import fake_amount
 from vet_hrm.tests.test_access import raw_insert
 from vet_hrm.tests.test_requests import LEVEL_0, OTHER, REQUESTER, RequestsCase
 
-MONTH = "2027-01"
+MONTH, FEBRUARY = "2027-01", "2027-02"
 AFTER = "2027-02-03"  # the month is over
 PAYER_USER = "req-payer@example.test"
 SWITCH = notices.MONTHLY
@@ -246,6 +249,138 @@ class TestPayslips(ConfirmCase):
 	def test_hr_sees_who_has_not_confirmed(self):
 		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
 		self.assertEqual(run.unconfirmed(frappe.get_doc(confirm.PAYROLL_MONTH, MONTH)), [self.other])
+
+
+class TestPayslipWhy(ConfirmCase):
+	"""How the figures of the own slip were reached: January's slips have no salary row behind them, February's are stored as
+	the payroll run stores them."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.get_doc({"doctype": confirm.PAYROLL_MONTH, "month": FEBRUARY, "company": fake.COMPANY}).insert(
+			ignore_permissions=True
+		)
+		frappe.db.set_value(confirm.PAYROLL_MONTH, FEBRUARY, "status", "Published")
+		self.pay = {employee: self.made_slip(employee, seed) for seed, employee in enumerate(self.paid)}
+
+	def made_slip(self, employee: str, seed: int) -> dict:
+		"""A slip of February with the amounts of its structure's formulas, and its salary row, whose pay it returns."""
+		end, region = date(2027, 2, 28), vn_payroll.PAYROLL_REGION
+		structure = vn_payroll.structure_name("progressive", end, "VHRQ", region)
+		pay = fake_payroll.assignment(random.Random(seed))
+		fields = {
+			"custom_vn_month_days": 20,
+			"custom_vn_standard_days": 20,
+			"custom_vn_paid_days": 18.5,
+			"custom_vn_insured": 1,
+			"custom_vn_dependants": 1,
+		}
+		amounts = vn_payroll.evaluate("progressive", end, {**pay, **fields}, region=region)
+		tables, total = {"earnings": [], "deductions": []}, {"earnings": 0, "deductions": 0}
+		for name, abbr, kind, extra in SALARY_COMPONENTS:
+			if amounts.get(abbr):
+				table, memo = f"{kind.lower()}s", int(bool(extra.get("do_not_include_in_total")))
+				tables[table].append(
+					{
+						"salary_component": name,
+						"abbr": abbr,
+						"amount": amounts[abbr],
+						"do_not_include_in_total": memo,
+					}
+				)
+				total[table] += 0 if memo else amounts[abbr]
+		record = {"employee": employee, "company": fake.COMPANY, "salary_structure": structure}
+		raw_insert(
+			{
+				"doctype": "Salary Slip",
+				**record,
+				"posting_date": end,
+				"start_date": f"{FEBRUARY}-01",
+				"end_date": end,
+				"currency": "VND",
+				"exchange_rate": 1,
+				"payment_days": 28,
+				"gross_pay": total["earnings"],
+				"total_deduction": total["deductions"],
+				"net_pay": total["earnings"] - total["deductions"],
+				"custom_vn_payroll_month": FEBRUARY,
+				"custom_vn_payroll_region": region,
+				**fields,
+				**tables,
+			}
+		)
+		raw_insert(
+			{
+				"doctype": "Salary Structure Assignment",
+				**record,
+				"from_date": f"{MONTH}-01",
+				"docstatus": 1,
+				**pay,
+			}
+		)
+		return pay
+
+	def read(self, user: str) -> dict:
+		"""month -> the slip `user` is shown."""
+		return {slip["month"]: slip for slip in self.as_user(user, confirm.my_payslips)["slips"]}
+
+	def test_the_own_slip_comes_with_how_each_figure_was_reached(self):
+		slip = self.read(REQUESTER)[FEBRUARY]
+		steps = {step["step"]: step for step in slip["why"]}
+		self.assertEqual([step["step"] for step in slip["why"] if not step["explained"]], [])
+		self.assertEqual(steps["wage"]["monthly"], self.pay[self.requester]["base"])
+		self.assertEqual(steps["insurance"]["wage"], self.pay[self.requester]["custom_vn_si_base"])
+		self.assertEqual((steps["gross"]["amount"], steps["net"]["amount"]), (slip["gross"], slip["net"]))
+		self.assertEqual(
+			steps["days"]["amount"], 18.5
+		)  # the pay follows these, not the payment days hrms counts
+
+	def test_nobody_gets_the_explanation_of_another(self):
+		for user, own, other in (
+			(REQUESTER, self.requester, self.other),
+			(OTHER, self.other, self.requester),
+		):
+			answer = frappe.as_json(self.as_user(user, confirm.my_payslips))
+			self.assertIn(str(self.pay[own]["base"]), answer)
+			self.assertNotIn(str(self.pay[other]["base"]), answer)
+
+	def test_a_slip_without_its_salary_row_still_answers(self):
+		january = self.read(REQUESTER)[MONTH]
+		self.assertIsNone(january["why"])
+		self.assertEqual(january["net"], self.paid[self.requester])
+		frappe.db.delete(confirm.ASSIGNMENT, {"employee": self.requester})
+		february = self.read(REQUESTER)[FEBRUARY]
+		self.assertIsNone(february["why"])
+		self.assertTrue(february["earnings"] and february["net"])
+
+	def test_an_amount_changed_on_the_slip_comes_without_a_formula(self):
+		name = frappe.db.get_value(
+			"Salary Slip", {"employee": self.requester, "custom_vn_payroll_month": FEBRUARY}
+		)
+		changed = fake_amount()
+		frappe.db.set_value("Salary Detail", {"parent": name, "abbr": "LTC"}, "amount", changed)
+		steps = {step["step"]: step for step in self.read(REQUESTER)[FEBRUARY]["why"]}
+		self.assertEqual({key for key, step in steps.items() if not step["explained"]}, {"wage", "gross"})
+		self.assertEqual(steps["wage"], {"step": "wage", "amount": changed, "explained": False})
+
+	def test_a_failure_to_explain_shows_the_slips_and_logs_once_without_an_amount(self):
+		secret = fake_amount()
+		for place, name in ((confirm.payslip_why, "facts"), (confirm, "_behind")):
+			with (
+				self.subTest(name),
+				mock.patch.object(place, name, side_effect=TypeError(f"amount {secret}")),
+				mock.patch.object(frappe, "log_error") as log,
+			):
+				slips = self.read(REQUESTER)
+				self.assertEqual([slip["why"] for slip in slips.values()], [None, None])
+				self.assertEqual(slips[MONTH]["net"], self.paid[self.requester])
+				log.assert_called_once()
+				self.assertNotIn(str(secret), repr(log.call_args_list))
+
+	def test_the_salary_rows_are_read_once_for_all_the_slips(self):
+		with mock.patch.object(frappe, "get_all", wraps=frappe.get_all) as read:
+			self.assertEqual(len(self.read(REQUESTER)), 2)
+		self.assertEqual([call.args[:1] for call in read.call_args_list].count((confirm.ASSIGNMENT,)), 1)
 
 
 class TestComplaint(ConfirmCase):

@@ -1,6 +1,7 @@
 """The readable labels of a Lark payslip (`vet_hrm.payslip_labels`): every column of the Base has one, in a known unit."""
 
 import re
+from pathlib import Path
 
 from vet_hrm import lark_fields as F
 from vet_hrm import payslip_labels as P
@@ -30,6 +31,14 @@ def test_the_labels_are_vietnamese_without_the_prefix_of_the_base():
 	for label, _ in (line for line in P.LINES.values() if line[0]):
 		assert label == label.strip() and label[0].isupper()
 		assert not re.match(r"^\d[A-Z]_", label)
+
+
+def test_the_screen_knows_the_lines_of_the_older_salary_row_by_their_ending():
+	# It drops the ending to add the two parts of a month with a raise, so the rest must be the label of the other part.
+	screen = Path(__file__).parents[1] / "frontend/src/routes/hr/pay-why.tsx"
+	ending = re.search(r"const OLD_PAY = '(.+)'", screen.read_text(encoding="utf-8"))[1]
+	for name in ("Luong theo cong", "Phu cap an trua"):
+		assert P.COMPONENTS[f"{name} LS cu"] == P.COMPONENTS[name] + ending
 
 
 def test_the_take_home_line_is_a_column_of_table_41():
