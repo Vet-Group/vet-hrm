@@ -574,7 +574,11 @@ Employees, a disabled User, a User bound to another Employee, a User holding Adm
 or HR User (`user_privileged`), a User holding an Employee User Permission on another Employee
 (`employee_permission_elsewhere`; never deleted here). A bound `user_id` is never changed: a differing e-mail is listed as `drift` for HR. A
 `user_id` set by hand is listed in `needs_confirm` and confirmed only when its employee id is in `"confirm_manual":
-[...]`. The confirmation fields are at permlevel 6, which no role has a rule on (levels 7 to 9 belong to the access baseline). HR binds a joiner with the POST method
+[...]`. Before an apply, look at `possible_duplicate`: these employees may already work on another ERP account (same name, or the
+same mailbox name). If so, do not apply for that employee yet: HR corrects the company e-mail (and the Lark user's
+e-mail) in Lark to the account in use, and after the next import `provision` binds that account itself. Setting only
+`user_id` by hand is not enough: while an identity e-mail differs, the employee is listed as `drift`, is never confirmed
+and its User Permission is not corrected. See `docs/runbooks/keycloak.md` of erp, "One account per person". The confirmation fields are at permlevel 6, which no role has a rule on (levels 7 to 9 belong to the access baseline). HR binds a joiner with the POST method
 `vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the
 same site flag as the import.
 ## Requests and approvals
