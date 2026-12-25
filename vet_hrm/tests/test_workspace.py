@@ -70,6 +70,17 @@ class TestUpcoming(RequestsCase):
 		self.contract(self.requester, -345, None)
 		self.assertEqual(self.days("contract"), {self.requester: None})
 
+	def test_who_works_without_a_contract_is_listed_until_one_is_entered(self):
+		people = {self.requester, self.other, self.manager, self.hr}
+		for employee in people:
+			frappe.db.set_value("Employee", employee, "date_of_joining", add_days(nowdate(), -30))
+		self.contract(self.other, -30, None, OPEN_ENDED)
+		self.contract(self.manager, -30, None, OPEN_ENDED, ADDENDUM)  # no contract by itself
+		frappe.db.set_value("Employee", self.hr, "date_of_joining", add_days(nowdate(), 1))
+		self.assertEqual(self.days("no_contract"), {self.requester: -30, self.manager: -30})
+		self.contract(self.requester, -30, 30, "Thử việc")
+		self.assertEqual(self.days("no_contract"), {self.manager: -30})
+
 	def test_the_board_which_may_not_read_contracts_gets_none_and_no_error(self):
 		self.contract(self.requester, -345, 20)
 		self.assertFalse(frappe.has_permission("VET Employment Contract", "read", user=BOARD))
@@ -104,7 +115,7 @@ class TestUpcoming(RequestsCase):
 		frappe.set_user(BOARD)
 		self.assertEqual(
 			workspace.upcoming(),
-			dict.fromkeys(("probation", "contract", "left_active", "dependants", "joiners")),
+			dict.fromkeys(("probation", "contract", "no_contract", "left_active", "dependants", "joiners")),
 		)
 
 	def dependant(self, employee: str, months: int, count: int = 1, **values) -> None:
@@ -209,7 +220,7 @@ class TestToday(RequestsCase):
 		frappe.db.set_value("Employee", self.other, "relieving_date", add_days(nowdate(), -3))
 		frappe.db.set_value("Employee", self.requester, "scheduled_confirmation_date", add_days(nowdate(), 4))
 		work, dates = self.work(), self.as_hr(workspace.upcoming)
-		for key in ("left_active", "probation"):
+		for key in ("left_active", "probation", "no_contract"):
 			self.assertEqual(work[key, None]["count"], len(dates[key]))
 		self.assertGreaterEqual(work["left_active", None]["days"], 3)
 
