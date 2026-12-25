@@ -28,11 +28,18 @@ permissions:
   contents: read
 
 jobs:
+  # The bench tests run in three parts, each on a bench of its own. Frappe gives every module to one part, by the
+  # seconds of .github/test-timings.json (read from the log of a run; a module it does not name counts as the median of
+  # the others), so an old file makes the parts uneven but leaves no test out. What needs no part runs in the first.
   tests:
-    name: tests
+    name: tests (${{ matrix.part }}/3)
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     services:
       redis-cache:
         image: redis:8.6-alpine
@@ -91,16 +98,20 @@ jobs:
 
       # The pure tests (the payroll rules) and the check that the app uses vet_erp only through the contract need no
       # site.
-      - uses: actions/setup-python@v6
+      - if: matrix.part == 1
+        uses: actions/setup-python@v6
         with:
           python-version: '3.14'
       - name: Child-app contract
+        if: matrix.part == 1
         run: python3 erp/scripts/child_app_contract.py app
 
       - name: Child app hooks
+        if: matrix.part == 1
         run: python3 erp/scripts/child_app_hooks.py app
 
       - name: Pure tests
+        if: matrix.part == 1
         run: |
           # Pinned with hashes: this job has a checkout of erp on disk.
           python -m pip install --quiet --require-hashes -r app/.github/ci-requirements.txt
@@ -166,10 +177,14 @@ jobs:
             bench --site test_site install-app vet_hrm"
 
       - name: Tests
-        run: docker exec -e CI=Yes vet-ci-bench bench --site test_site run-tests --app vet_hrm
+        run: |
+          docker exec -e CI=Yes vet-ci-bench bench --site test_site run-tests --app vet_hrm \
+            --shard ${{ matrix.part }}/3 \
+            --timings-path /home/frappe/frappe-bench/apps/vet_hrm/.github/test-timings.json
 
       # Last: it puts the test site back to the version before vet-hrm#81, then upgrades it as a deploy does.
       - name: Upgrade by migrate
+        if: matrix.part == 1
         run: |
           docker exec vet-ci-bench bash -c "set -euo pipefail
             upgrade=vet_hrm.tests.upgrade_designer_ot_prices
