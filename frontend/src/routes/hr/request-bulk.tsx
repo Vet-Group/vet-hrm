@@ -73,7 +73,8 @@ export function ApproveBar({ rows, onClear, onDone }: { rows: HrRequestRow[]; on
         </BulkBar>
       </div>
       <ConfirmDialog open={asking} title={`${label}?`} confirmLabel={label} busy={approve.busy} error={error} onConfirm={() => void confirm()} onClose={() => setAsking(false)}>
-        <ul aria-label="Đơn sẽ duyệt" className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13.5px]">
+        {/* A long list scrolls on a phone: a full-height box would put its confirm button where the bar's was just tapped. */}
+        <ul aria-label="Đơn sẽ duyệt" className="m-0 flex list-none flex-col gap-1.5 overflow-y-auto p-0 text-[13.5px] mobile:max-h-[40dvh]">
           {rows.map((row) => (
             <li key={row.name}>{rowText(row)}</li>
           ))}
