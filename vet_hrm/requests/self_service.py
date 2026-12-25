@@ -27,6 +27,7 @@ from vet_hrm.requests.guards import leave_kind, refuse_annual_leave, work_saturd
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
 LEAVE = R.LEAVE_APPLICATION
 ADVANCE_KINDS = ("Ứng lương", "Ứng thưởng")
+LARK_KEY = "lark38:"  # starts the note of an advance copied from Lark, before its record id
 MAX_ROWS = 200
 TEAM_AWAY_ROWS = 50
 NEXT_TRIES = 10
@@ -426,6 +427,11 @@ def _doctype_of(name: str) -> str:
 	frappe.throw(_("Không tìm thấy đơn {0}.").format(name), frappe.DoesNotExistError)
 
 
+def _advance_note(doc) -> str | None:
+	"""The note of the person who decided an advance; None for one copied from Lark, whose note is the import's key."""
+	return None if (doc.decision_note or "").startswith(LARK_KEY) else doc.decision_note
+
+
 def _history(doc) -> list[dict]:
 	"""What happened to `doc`, oldest first: filed, sent, each step approved, rejected or cancelled, from its Versions
 	(the advance keeps none: its decision fields alone)."""
@@ -440,7 +446,7 @@ def _history(doc) -> list[dict]:
 					"action": action,
 					"by": _full_name(doc.decided_by),
 					"at": doc.decided_on,
-					"note": doc.decision_note,
+					"note": _advance_note(doc),
 				}
 			)
 		elif doc.status == R.CANCELLED:
@@ -534,7 +540,12 @@ def request_detail(name: str) -> dict:
 		"team": None,
 	}
 	if doctype == ADVANCE:
-		return answer | {"label": doc.kind, "start": doc.advance_date, "is_advance": True}
+		return answer | {
+			"label": doc.kind,
+			"start": doc.advance_date,
+			"is_advance": True,
+			"decision_note": _advance_note(doc),
+		}
 	is_health = cint(doc.is_health)
 	knows_type = hr or own or not is_health
 	if not knows_type:

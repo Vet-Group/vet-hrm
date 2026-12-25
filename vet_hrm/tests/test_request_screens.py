@@ -467,6 +467,20 @@ class TestPrivacy(ScreensCase):
 			[t for t in frappe.get_all("ToDo", {"reference_name": name}, pluck="description") if HEALTH in t]
 		)
 
+	def test_an_advance_copied_from_lark_hides_the_key_of_the_import(self):
+		name = self.as_user(REQUESTER, screens.file_advance, "Ứng lương", "2027-01-10", fake.FAKE_AMOUNT)[
+			"name"
+		]
+		for stored, shown in (("lark38:recMadeUp", None), ("Chi ngày 10", "Chi ngày 10")):
+			frappe.db.set_value(
+				approval.ADVANCE,
+				name,
+				{"status": rules.APPROVED, "decision_note": stored},
+			)
+			detail = self.as_user(REQUESTER, screens.request_detail, name)
+			self.assertEqual(detail["decision_note"], shown)
+			self.assertEqual(detail["history"][-1]["note"], shown)
+
 	def test_an_advance_answers_no_amount(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.as_user(REQUESTER, screens.file_advance, "Ứng lương", "2027-01-10", 0)
