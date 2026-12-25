@@ -672,7 +672,7 @@ export interface MyLeaveEntry {
   from: string
   to: string
   days: number
-  kind: 'allocation' | 'carry' | 'leave' | 'expired' | 'closed' | 'adjustment'
+  kind: 'allocation' | 'carry' | 'leave' | 'expired' | 'closed' | 'used' | 'adjustment'
 }
 
 export interface MyLeave {

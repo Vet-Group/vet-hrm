@@ -777,6 +777,8 @@ def _ledger_kind(row) -> str:
 		return "leave"
 	if row.transaction_type == "Leave Allocation":
 		return "carry" if row.is_carry_forward else "allocation"
+	if row.transaction_type == "Leave Encashment":
+		return "used"  # hrms counts these as leave taken, so the balance shows them there and not as an adjustment
 	return "adjustment"
 
 
