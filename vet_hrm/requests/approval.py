@@ -18,6 +18,7 @@ from frappe import _
 from vet_erp.contract.notices import notify_record
 
 from vet_hrm.identity import employee_of
+from vet_hrm.requests import private
 from vet_hrm.requests import rules as R
 
 REQUEST, ADVANCE = "VET HR Request", "VET Salary Advance"
@@ -126,6 +127,8 @@ def request_permission(doc, ptype=None, user=None):
 		return True
 	if doc.employee and doc.employee == employee_of(user):
 		return True
+	if doc.is_health and not private.allowed():
+		return False
 	if ptype == "read" and waits_on(doc, user):
 		return True
 	return False
@@ -138,6 +141,8 @@ def request_query(user=None):
 	# The same steps as `waits_on`: the named direct manager at that step, the board at the CEO step.
 	table = f"`tab{REQUEST}`"
 	pending = f"{table}.status = {frappe.db.escape(R.PENDING)}"
+	if not private.allowed():
+		pending += f" and {table}.is_health = 0"
 	conditions = [
 		f"({pending} and {table}.waiting_on = {frappe.db.escape(R.QLTT)}"
 		f" and {table}.current_approver = {frappe.db.escape(user)})"
@@ -339,8 +344,9 @@ def phone(doc, approved: bool) -> None:
 def bell(doc, users, text: str) -> None:
 	"""A notice in the Workspace bell (`NOTICE_SUBJECTS` of vet_contract.py) about `doc` to each of `users` who may read
 	it, never to oneself: `notify_record` checks both again and opens the request's page."""
-	for user in sorted(set(filter(None, users)) - {frappe.session.user}):
-		notify_record(doc.doctype, user, doc.name, text)
+	with private.without_type():  # `subject` names no health type
+		for user in sorted(set(filter(None, users)) - {frappe.session.user}):
+			notify_record(doc.doctype, user, doc.name, text)
 
 
 # ---------------------------------------------------------------- actions

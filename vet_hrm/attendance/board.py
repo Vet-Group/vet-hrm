@@ -152,11 +152,11 @@ def _totals(record: dict, days: list[dict]) -> dict:
 	}
 
 
-def _pending(month: str, hr: bool) -> list[dict]:
-	"""Pending requests that touch the month: they can still change its total."""
+def _pending(month: str) -> list[dict]:
+	"""Pending requests that touch the month: they can still change its total. A private one has no type and no hours for
+	anyone but HR."""
 	first, last = calendar.month_bounds(month)
-	rows = frappe.get_list(
-		REQUEST,
+	rows = workspace._requests(
 		filters=[
 			["status", "=", workspace.PENDING],
 			["start_at", "<=", f"{last} 23:59:59"],
@@ -173,11 +173,11 @@ def _pending(month: str, hr: bool) -> list[dict]:
 			"employee_name": row["employee_name"] or row["employee"],
 			"date": str(row["start_at"])[:10],
 			"request": row["name"],
-			"request_type": _type(row["request_type"], hr),
+			"request_type": row["request_type"],
 			"start_at": str(row["start_at"]),
 			"end_at": str(row["end_at"]),
 		}
-		for row in rows
+		for row in workspace._hide_health_types(rows)
 	]
 
 
@@ -233,7 +233,7 @@ def board(month: str) -> dict:
 	locked_count = sum(1 for p in people if p["locked"])
 	locked = bool(people) and locked_count == len(people)
 	if not locked:
-		queue += _pending(month, hr)
+		queue += _pending(month)
 	queue.sort(key=lambda row: (row["employee_name"], row["date"] or ""))
 	return {
 		"month": month,

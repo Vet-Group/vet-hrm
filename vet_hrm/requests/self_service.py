@@ -5,7 +5,7 @@ Who may do what stays in `approval` (the permission hooks, `send`, `approve`, `r
 checks the record's read right first, every write goes through those actions. The answers carry fixed fields only:
 no amount (an advance's amount is level 8 and never read here), no pay field, and for a health type no reason to
 anyone but HR. These screens also leave a health type, and the notes of its decisions, out of what a decider reads;
-the record itself still names its type to its deciders, as the permission rules of `approval` always did.
+the record itself, which names its type, is refused to those deciders everywhere else (`private.without_type`).
 What tells a health type apart is left out with it (`_without_type`): its steps, who approved before, its hours.
 """
 
@@ -21,7 +21,7 @@ from vet_hrm.attendance import workday
 from vet_hrm.identity import employee_of
 from vet_hrm.leave_rules import QUARTER_DAY
 from vet_hrm.payroll import design_overtime
-from vet_hrm.requests import approval, design_items
+from vet_hrm.requests import approval, design_items, private
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import leave_kind, refuse_annual_leave, work_saturdays
 from vet_hrm.requests.team_calendar import absences_between
@@ -32,7 +32,6 @@ ADVANCE_KINDS = ("Ứng lương", "Ứng thưởng")
 LARK_KEY = "lark38:"  # starts the note of an advance copied from Lark, before its record id
 MAX_ROWS = 200
 TEAM_AWAY_ROWS = 50
-NEXT_TRIES = 10
 # The form offers the few types a person files most: read from this many of their last requests.
 RECENT_REQUESTS, RECENT_TYPES = 20, 3
 # What a person reads of their own request in the list; `approval_chain` and `current_approver` only shape the row.
@@ -524,7 +523,8 @@ def request_detail(name: str) -> dict:
 	do now. Refused to anyone the record's read rule refuses."""
 	doctype = _doctype_of(name)
 	doc = frappe.get_doc(doctype, name)
-	doc.check_permission("read")
+	with private.without_type():
+		doc.check_permission("read")
 	user = frappe.session.user
 	hr = approval.is_hr(user)
 	own = approval.is_requester(doc, user)
@@ -555,7 +555,7 @@ def request_detail(name: str) -> dict:
 		}
 	is_health = cint(doc.is_health)
 	if may_decide:
-		answer["queue"] = _queue(doc, user)
+		answer["queue"] = _queue(doc)
 		# A health check is no leave, but a reader who is not told the type would know it by a missing strip.
 		if doc.request_type in workspace.ABSENCE_TYPES or is_health:
 			answer["team"] = _team(doc)
@@ -667,10 +667,12 @@ def to_decide_count() -> int:
 	return 0 if approval.is_hr() else len(_to_decide())
 
 
-def _queue(doc, user: str) -> dict:
-	"""Where `doc` stands among the requests that wait on `user`, and its neighbours. It takes its place by age also when
-	it has no ToDo of theirs (someone who became HR after it was sent)."""
-	names = [name for _creation, name in sorted({*_waiting_on(user), (doc.creation, doc.name)})]
+def _queue(doc) -> dict:
+	"""Where `doc` stands among the requests that wait on the session user (`_to_decide`, the rows of "Đơn chờ bạn duyệt"),
+	and its neighbours."""
+	names = [
+		name for _creation, name in sorted({*map(_age, _to_decide()), (get_datetime(doc.creation), doc.name)})
+	]
 	at = names.index(doc.name)
 	return {
 		"position": at + 1,
@@ -680,16 +682,15 @@ def _queue(doc, user: str) -> dict:
 	}
 
 
-def _next_waiting(user: str, decided: tuple) -> str | None:
-	"""The request to decide after `decided` (its creation and name): the next younger one, else the oldest left. One that
-	is no longer theirs to decide (a ToDo left behind by a changed role or approver) is passed over."""
-	waiting = _waiting_on(user)
+def _age(row) -> tuple:
+	return row.creation, row.name
+
+
+def _next_waiting(decided: tuple) -> str | None:
+	"""The request to decide after `decided` (its creation and name): the next younger one, else the oldest left."""
+	waiting = [_age(row) for row in _to_decide()]
 	ordered = [row for row in waiting if row > decided] + [row for row in waiting if row < decided]
-	# shortcut: looks at the first NEXT_TRIES only, so None is no proof that nothing waits; raise it if ToDos go stale.
-	for _creation, name in ordered[:NEXT_TRIES]:
-		if approval.may_decide(frappe.get_doc(REQUEST, name), user):
-			return name
-	return None
+	return ordered[0][1] if ordered else None
 
 
 def _team(doc) -> dict | None:
@@ -830,7 +831,7 @@ def decide(name: str, action: str, note: str | None = None) -> dict:
 			status, message = None, _("Đã duyệt đơn của {0}.").format(before.employee_name or name)
 		else:
 			message = _approved_message(name, before)
-	following = _next_waiting(frappe.session.user, (before.creation, before.name))
+	following = _next_waiting((before.creation, before.name))
 	return {"status": status, "message": message, "next": following}
 
 

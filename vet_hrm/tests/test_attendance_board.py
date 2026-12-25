@@ -231,6 +231,20 @@ class TestAttendanceBoard(RequestsCase):
 		self.assertEqual(seen[HR_USER]["days"][0]["requests"][0]["type"], "Nghỉ Ốm đau (Bản thân)")
 		self.assertIsNone(seen[BOARD]["days"][0]["requests"][0]["type"])
 
+	def test_the_viewer_reads_neither_the_type_nor_the_hours_of_a_private_request_that_waits(self):
+		kind = "Nghỉ khám sức khoẻ định kỳ"
+		name = self.request(
+			REQUESTER, kind=kind, start_at="2027-01-11 07:30:00", end_at="2027-01-11 11:30:00"
+		).name
+		frappe.db.set_value(REQUEST, name, {"status": rules.PENDING, "waiting_on": rules.CEO})
+		seen = {}
+		for user in (HR_USER, BOARD):
+			queue = self.as_user(user, board.board, MONTH)["queue"]
+			[row] = [row for row in queue if row.get("request") == name]
+			seen[user] = (row["request_type"], row["start_at"], row["end_at"])
+		self.assertEqual(seen[HR_USER], (kind, "2027-01-11 07:30:00", "2027-01-11 11:30:00"))
+		self.assertEqual(seen[BOARD], (None, "2027-01-11 00:00:00", "2027-01-11 23:59:59"))
+
 	def test_the_viewer_does_not_read_the_reason_of_an_adjustment(self):
 		self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0.5, 0, 0, "Doctor's note")
 		seen = {user: self.as_user(user, board.person_month, self.late, MONTH) for user in (HR_USER, BOARD)}
