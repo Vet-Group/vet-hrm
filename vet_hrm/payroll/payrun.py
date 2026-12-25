@@ -312,11 +312,10 @@ def sheet_of(month: str) -> dict:
 	try:
 		return _sheet(month)
 	except Exception as error:
-		# The amounts are only in the frames of `_sheet`: the traceback of this error, logged with its locals, never holds them.
-		frappe.log_error(
-			title=f"{type(error).__name__} in the payroll sheet of {month}", message=type(error).__name__
-		)
-		raise safe_error(error, DOCTYPE, month) from None
+		failed, safe = type(error).__name__, safe_error(error, DOCTYPE, month)
+	# After the `except`, as in `run.bank_file_check`: the amounts are only in the message and the frames of that error.
+	frappe.log_error(title=f"{failed} in the payroll sheet of {month}", message=failed, defer_insert=True)
+	raise safe from None
 
 
 @frappe.whitelist(methods=["GET"])

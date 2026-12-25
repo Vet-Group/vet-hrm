@@ -1844,6 +1844,14 @@ class TestPayrollRun(IntegrationTestCase):
 		read = {"reference_document": MONTH, "method": ["like", "%2026-12%"]}
 		self.assertEqual(frappe.db.count("Access Log", read), 3)
 
+	def test_a_failure_inside_the_pay_sheet_leaves_no_pay_in_the_error_log(self):
+		self._month()
+		self._go(rules.DRAFTED)
+		self.secrets = [str(int(self._slip(self.official).net_pay))]
+		self._assert_a_failure_tells_no_secret(
+			payrun.sheet_of, (sheet, "totals"), f"ValueError in the payroll sheet of {MONTH}"
+		)
+
 	def test_every_salary_component_falls_in_a_group_of_the_sheet(self):
 		for _name, abbr, kind, extra in SALARY_COMPONENTS:
 			group = sheet.group_of("earnings" if kind == "Earning" else "deductions", abbr)
