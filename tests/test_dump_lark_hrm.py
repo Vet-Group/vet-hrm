@@ -136,7 +136,7 @@ def _cli_answers(monkeypatch, *codes: int) -> tuple[list, list]:
 	def run(args, **_):
 		calls.append(args)
 		code = left.pop(0)
-		return subprocess.CompletedProcess(args, code, stdout="rows", stderr="timeout on made-up-token")
+		return subprocess.CompletedProcess(args, code, stdout="rows", stderr="made-up-token" + "x" * 495)
 
 	monkeypatch.setattr(dump_lark_hrm.subprocess, "run", run)
 	monkeypatch.setattr(dump_lark_hrm.time, "sleep", waits.append)
@@ -151,9 +151,10 @@ def test_a_read_that_fails_once_is_tried_again(monkeypatch, tmp_path):
 
 def test_a_read_that_keeps_failing_ends_the_dump_without_the_token(monkeypatch, tmp_path):
 	calls, waits = _cli_answers(monkeypatch, 4, 4, 4)
-	with pytest.raises(SystemExit, match=r"failed \(4\): timeout on \[redacted\]"):
+	with pytest.raises(SystemExit, match=r"failed \(4\): ") as error:
 		dump_lark_hrm.run_cli(["lark-cli", "--base-token", "made-up-token"], tmp_path)
 	assert (len(calls), waits) == (3, [5, 20])
+	assert "token" not in str(error.value)  # redacted before the text is cut
 
 
 def test_a_field_lark_does_not_know_fails_the_dump(tmp_path):

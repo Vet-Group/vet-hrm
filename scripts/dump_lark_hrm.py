@@ -65,7 +65,7 @@ def run_cli(args: list[str], cwd: Path) -> str:
 		if wait is not None:
 			print(f"lark-cli failed ({done.returncode}), trying again in {wait} s", file=sys.stderr)
 			time.sleep(wait)
-	raise SystemExit(f"lark-cli failed ({done.returncode}): {redact(done.stderr.strip()[-500:], args)}")
+	raise SystemExit(f"lark-cli failed ({done.returncode}): {redact(done.stderr.strip(), args)[-500:]}")
 
 
 def in_git_tree(path: Path) -> bool:
