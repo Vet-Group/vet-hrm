@@ -18,7 +18,7 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate, strip_html
 
-from vet_hrm import checkin, confirm, leave_rules, self_2026, vet_contract
+from vet_hrm import checkin, confirm, leave_ledger, leave_rules, self_2026, vet_contract
 from vet_hrm.attendance import engine, explain, workday
 from vet_hrm.errors import safe_error
 from vet_hrm.lark_map import CUTOVER
@@ -669,6 +669,18 @@ def my_leave(year: int | None = None) -> dict:
 	return _safe(_leave, employee, year)
 
 
+def _open_credit(employee: str, allocation) -> float:
+	"""The halves of Saturdays that the ledger gives back for the leaves hrms counts as pending: the same ones, whole."""
+	span = ["between", (allocation.from_date, allocation.to_date)]
+	leaves = frappe.get_all(
+		R.LEAVE_APPLICATION,
+		filters={"employee": employee, "leave_type": R.ANNUAL_LEAVE, "status": "Open"},
+		or_filters={"from_date": span, "to_date": span},
+		fields=["employee", "from_date", "to_date", "half_day", "half_day_date"],
+	)
+	return sum(leave_ledger.leave_credit(leave) for leave in leaves)
+
+
 def _leave(employee: str, year: int) -> dict:
 	today = getdate(nowdate())
 	this_year = year == today.year
@@ -740,7 +752,7 @@ def _leave(employee: str, year: int) -> dict:
 			"accrued": max(flt(allocation.new_leaves_allocated) - seniority, 0.0),
 			"expired": flt(used.get("expired_leaves")),
 			"used": flt(used.get("leaves_taken")),
-			"pending": flt(used.get("leaves_pending_approval")),
+			"pending": flt(used.get("leaves_pending_approval")) - _open_credit(employee, allocation),
 			"left": annual_left(employee, figures) if this_year else flt(used.get("remaining_leaves"), 2),
 		},
 		"ledger": [

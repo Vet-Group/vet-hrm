@@ -20,7 +20,7 @@ WITHHELD_SHEET = "Đang giữ lương"
 # The three parts of the bank record a transfer needs, in the sheet's order.
 BANK_PARTS = ("bank", "account", "holder")
 # The reasons of the check before the download, in the order a person reads them: who has no row until HR fixes it, then
-# what stops nothing but deserves a look.
+# what needs no fix but deserves a look.
 BLOCKERS = ("no_bank", "duplicate_bank", "no_net_pay")
 WARNINGS = (
 	"shared_account",
@@ -131,8 +131,8 @@ def changes(
 def without_slip(
 	now: dict[str, float], before: dict[str, float], staff: set[str], employed: set[str]
 ) -> list[str]:
-	"""Who works in the month and has no slip in it (`now`): the `staff` the run makes slips for, and who had pay the month
-	before and is `employed` up to the end of this one."""
+	"""Who works in the month and has no slip in it (`now`): the `staff` of the month, also who the run could make no slip
+	for, and who had pay the month before and is `employed` up to the end of this one."""
 	return sorted((staff | {e for e, net in before.items() if net > 0 and e in employed}) - set(now))
 
 

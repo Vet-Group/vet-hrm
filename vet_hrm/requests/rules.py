@@ -145,7 +145,7 @@ REQUEST_TYPES = (
 	_type("Tạm hoãn Hợp đồng lao động", GROUP_4, _HC, leave_type=SUSPENSION, **_LEAVE),
 )
 
-# The most leave days (hrms `total_leave_days`: deducted days, holidays aside) a type's approval chain covers. A
+# The most leave days (`leave_ledger.days_taken`: holidays aside, a Saturday of annual leave half) a type's chain covers. A
 # longer leave needs the longer type and its longer chain; a short leave may still take the stricter type.
 MAX_LEAVE_DAYS = {HALF_DAY_LEAVE: 0.5, SHORT_LEAVE: 3}
 # A late arrival or an early leave names one day and one of these sessions (37 form of the Base).

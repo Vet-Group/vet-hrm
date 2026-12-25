@@ -29,11 +29,14 @@ import {
   PAYRUN_PATH,
   PROBLEM_LABEL,
   RUN_ACTION,
-  RUN_CONSEQUENCE,
   bankFileLabel,
   bankFileUrl,
   netChangeText,
   newMonthOptions,
+  notInFile,
+  peopleIn,
+  runConsequence,
+  toLookAt,
   useBankFileCheck,
   usePayrunMonth,
 } from '../../lib/payrun'
@@ -335,7 +338,7 @@ function ActionButton({ action, month, slips, primary, onDone }: { action: strin
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
   if (!step) return null
-  const consequence = RUN_CONSEQUENCE[action]
+  const consequence = runConsequence(action, month)
   const label = monthLabel(month)
   const run = async () => {
     setError(null)
@@ -443,8 +446,8 @@ function BankFileBody({ month }: { month: string }) {
               ? 'Không có số tháng trước để so.'
               : `Tháng trước ${formatVnd(check.previous_total)} (tính theo hồ sơ hôm nay), ${netChangeText({ net_change: check.change })?.toLowerCase()}.`}
           </p>
-          {reasons('Không có trong tệp', check.blockers, check.change_percent)}
-          {reasons('Nên xem lại', check.warnings, check.change_percent)}
+          {reasons('Không có trong tệp', notInFile(check), check.change_percent)}
+          {reasons('Nên xem lại', toLookAt(check), check.change_percent)}
           {check.blockers.length || check.warnings.length ? null : <p className="m-0 text-[13.5px]">Không có điểm nào cần xem lại.</p>}
           {error ? <ErrorNotice error={error} /> : null}
           <div className="flex flex-wrap items-center gap-3">
@@ -453,7 +456,7 @@ function BankFileBody({ month }: { month: string }) {
             ) : check.blockers.length ? (
               <LeaveOut month={month} check={check} saving={saving} onConfirm={(leftOut) => void download(leftOut)} />
             ) : (
-              <Button size="touch" loading={saving} onClick={() => void download([])}>
+              <Button size="touch" loading={saving} onClick={() => void download(peopleIn(notInFile(check)))}>
                 Tải tệp chuyển khoản
               </Button>
             )}
@@ -473,8 +476,9 @@ function BankFileBody({ month }: { month: string }) {
 /** Asks for the file without the people who have no row in it, by the names the question shows. */
 function LeaveOut({ month, check, saving, onConfirm }: { month: string; check: BankFileCheck; saving: boolean; onConfirm: (leftOut: string[]) => void }) {
   const [asking, setAsking] = useState(false)
-  const people = [...new Set(check.blockers.flatMap((problem) => problem.rows.map((row) => row.id)))]
-  const label = `Tải tệp, bỏ qua ${formatNumber(people.length)} người`
+  const absent = notInFile(check)
+  const leftOut = peopleIn(absent)
+  const label = `Tải tệp, bỏ qua ${formatNumber(leftOut.length)} người`
   return (
     <>
       <Button size="touch" loading={saving} onClick={() => setAsking(true)}>
@@ -487,12 +491,12 @@ function LeaveOut({ month, check, saving, onConfirm }: { month: string; check: B
         busy={false}
         onConfirm={() => {
           setAsking(false)
-          onConfirm(people)
+          onConfirm(leftOut)
         }}
         onClose={() => setAsking(false)}
       >
         <p className="m-0">Những người dưới đây không có trong tệp.</p>
-        {check.blockers.map((problem) => (
+        {absent.map((problem) => (
           <div key={problem.code}>
             <p className="m-0 font-medium">{bankFileLabel(problem.code, check.change_percent)}</p>
             <Rows rows={problem.rows} />

@@ -730,6 +730,20 @@ class TestLeaveInvariants(ApprovalCase):
 		self.assertEqual(half.total_leave_days, 0.5)
 		self.assertTrue(self.ask(half))
 
+	def test_the_limit_counts_a_saturday_as_the_half_day_the_ledger_takes(self):
+		first = self.leave(from_date="2026-12-31", to_date="2027-01-02").insert(ignore_permissions=True)
+		self.assertEqual(first.total_leave_days, 2)  # Thursday and the whole Saturday: 1 January is a holiday
+		self.ask(first)
+		second = self.leave(from_date="2027-01-04", to_date="2027-01-04").insert(ignore_permissions=True)
+		self.ask(second)
+		self.leave(
+			from_date="2027-01-05",
+			to_date="2027-01-05",
+			half_day=1,
+			half_day_date="2027-01-05",
+			custom_session=rules.MORNING,
+		).insert(ignore_permissions=True)  # 1.5 + 1 + 0.5: the three days of the type
+
 	def test_a_forgotten_draft_does_not_count_against_the_limit_of_a_type(self):
 		self.leave(from_date="2027-02-01", to_date="2027-02-03").insert(ignore_permissions=True)
 		self.leave(from_date="2027-02-04", to_date="2027-02-05").insert(ignore_permissions=True)

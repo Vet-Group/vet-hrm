@@ -621,10 +621,12 @@ Department names to ordered user lists; `apply=1` saves it. From 2026-11-01 a Sa
 its afternoon is off: a paid leave may span Saturdays but is never a whole Saturday alone, and a Saturday half day is
 the morning. hrms deducts a whole day for every Saturday of a range except the one named as the half day, so name one
 as the half day (hrms keeps one half day per leave: each further Saturday of a range deducts a whole day).
+An annual leave that has one day only before or after 31 March or 31 December names none: hrms posts such a leave in two
+parts and counts a part of one day as half a day. `leave_ledger` gives the half of each Saturday back.
 
 A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
-and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as hrms
-`total_leave_days`, together with the same Leave Type's leave next to it: touching, or only Sundays and holidays
+and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as
+`leave_ledger.days_taken`, together with the same Leave Type's leave next to it: touching, or only Sundays and holidays
 between). A Saturday half day is the morning. Asking again after an edit cancels every live approval of older details,
 so one stays live.
 Submitting the leave (the ledger entry) stays HR's step and needs an approval of its current details; it is refused on
@@ -1010,18 +1012,19 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
   Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
   lương" while the month is Confirmed or Paid. Somebody with only the role VET Payroll Payer cannot open this screen today:
-  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, the same refusals as
-  `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
+  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, for the same people and
+  months as `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
   out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
-  who has no row (no complete account, two records, nothing to pay), and what only deserves a look: an account number given
-  for several people (the digits are compared; one entry per account), an account number with anything but digits, spaces,
-  dots and dashes, a net pay the pay sheet flags as moved, a first pay (or no slip the month before), who works in the month
-  and has no submitted slip, a slip not confirmed, a pay HR withholds. Each reason lists employee ids and names, never an
+  who has no row (no complete account, two records, nothing to pay, a pay HR withholds, who works in the month and has no
+  submitted slip), and what only deserves a look: an account number given for several people (the digits are compared; one
+  entry per account), an account number with anything but digits, spaces, dots and dashes, a net pay the pay sheet flags as
+  moved, a first pay (or no slip the month before), a slip not confirmed. Each reason lists employee ids and names, never an
   account, a bank or one person's amount; each read writes one Access Log row that names the month before as well. The
   screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
-  somebody has no row, a question names them first: `download_bank_file(month, left_out)` makes the file only when
-  `left_out` (a JSON list of employee ids) is exactly the people without a row. The button "Bank transfer file" of the Desk
-  form opens this screen.
+  a slip has no row because of its account or its amount, a question names everybody left out first.
+  `download_bank_file(month, left_out)` makes the file only when `left_out` (a JSON list of employee ids) names everybody
+  without a row and nobody who has one by now. The button "Bank transfer file" of the Desk form opens this
+  screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
   joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved

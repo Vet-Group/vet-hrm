@@ -186,6 +186,9 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     return start && end ? { request_type: kind.name, start_at: start, end_at: end, session: values.session, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
   })()
 
+  // Up to December 2026 people are paid from Lark, and nothing copies a request filed here to it.
+  const firstDay = !kind ? '' : leave ? values.from : atOneTime || hasItems ? values.day : values.start.slice(0, 10)
+
   /** What is missing, by field; all of it at once, so each field says its own. */
   function problems(): Partial<Record<'choice' | 'from' | 'amount' | 'day' | 'start' | 'end' | 'items', string>> {
     if (!kind && !advance) return { choice: 'Chọn loại đơn.' }
@@ -378,6 +381,11 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       ) : null}
 
       <PreviewLine params={preview} excused={atOneTime && usesAnnualLeave ? kind?.name : undefined} />
+      {firstDay && firstDay < '2027-01-01' ? (
+        <p role="status" className="m-0 text-[13px] text-warn">
+          Công và lương đến hết tháng 12/2026 tính theo Lark. Đơn này không đổi lương tháng 12: nộp trên Lark hoặc báo HR.
+        </p>
+      ) : null}
 
       {chain.length ? (
         <Panel label="Người duyệt">
