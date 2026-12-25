@@ -907,7 +907,7 @@ accounting voucher from the imported sheet, so there is no voucher file.
 
 ## Workspace space "Nhân sự"
 
-The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with these screens: overview, requests,
+The Workspace (React app of erp) shows an HR space (`/hr`, feature key `hr.page`) with these screens: overview, requests, leave calendar,
 payroll months, the pay-run screens and employees. The screens are in `frontend/` and are compiled into the Workspace shell when the erp image
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
@@ -928,6 +928,13 @@ first), and `team`, who else of the same direct manager (else the same departmen
 and waiting or approved only, never the type or the reason. A health check counts as away, and a half day is told only for an
 absence of one day that is no Saturday: the session of any other differs between paid and sick leave. After a decision the
 screen opens the `next` request that `decide` answers with: one the person may still decide.
+
+The leave calendar (`requests/team_calendar.month_absences`, GET, `month` and for HR `department`) shows who is away on each
+day of a month. The HR roles read everyone or a department (`/hr/team-calendar`, menu key `hr.ops`); a direct manager reads
+the active employees who report to them and nobody else (`/hr/my/team`, from a card of the personal home page that only a
+manager gets); everyone else is refused, `VET HR Viewer` too. Both get names, days, half days and waiting or approved, never
+the type, the reason or the request, so nothing in the answer tells a sick leave from another one. The rules of one absence
+are shared with `team` above (`rules.absence_shown`). A month tells at most 500 absences and 500 people, and says `more` when cut.
 
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 
@@ -961,7 +968,7 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
 holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
-punches and four summary cards, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
+punches and four summary cards (five for a direct manager), each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
 "Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month and how many approval steps a waiting one has passed, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
 (`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and

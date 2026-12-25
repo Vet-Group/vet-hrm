@@ -23,6 +23,7 @@ from vet_hrm.payroll import design_overtime
 from vet_hrm.requests import approval, design_items
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import leave_kind, refuse_annual_leave, work_saturdays
+from vet_hrm.requests.team_calendar import absences_between
 
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
 LEAVE = R.LEAVE_APPLICATION
@@ -626,8 +627,7 @@ def _team(doc) -> dict | None:
 	The reader is whoever decides the step now: often that manager, but also HR, the board, or a leave approver who is
 	not the manager of these people. It tells them what the decision needs and no more: names and days of the
 	requester's colleagues. Never a type, a reason or the name of a request, to HR neither: a sick or maternity leave is
-	health data. So nothing here may differ by type: a health check counts though it is no leave, the days are cut to
-	the days shown (a leave of months would tell its type), and `_half_day` drops a session that would tell."""
+	health data (`absences_between`)."""
 	person = frappe.db.get_value("Employee", doc.employee, ["reports_to", "department"], as_dict=True)
 	field = next((field for field in ("reports_to", "department") if person and person[field]), None)
 	if not field:
@@ -636,52 +636,14 @@ def _team(doc) -> dict | None:
 		frappe.get_all("Employee", filters={"status": "Active", field: person[field]}, pluck="name")
 	) - {doc.employee}
 	start, end = R.team_window(getdate(doc.start_at), getdate(doc.end_at))
-	rows = (
-		frappe.get_all(
-			REQUEST,
-			filters=[
-				["employee", "in", sorted(others)],
-				["status", "in", [R.PENDING, R.APPROVED]],
-				["start_at", "<", add_days(end, 1)],
-				["end_at", ">=", start],
-			],
-			or_filters=[["request_type", "in", list(workspace.ABSENCE_TYPES)], ["is_health", "=", 1]],
-			fields=["employee_name", "start_at", "end_at", "session", "status"],
-			order_by="employee_name asc, employee asc, start_at asc",
-			limit_page_length=TEAM_AWAY_ROWS + 1,
-		)
-		if others
-		else []
-	)
+	away, more = absences_between(sorted(others), start, end, TEAM_AWAY_ROWS)
 	return {
 		"from": start,
 		"to": end,
 		"size": len(others) + 1,
-		"more": len(rows) > TEAM_AWAY_ROWS,
-		"away": [
-			{
-				"employee_name": row.employee_name,
-				"from": max(getdate(row.start_at), start),
-				"to": min(getdate(row.end_at), end),
-				"session": _half_day(row),
-				"status": row.status,
-			}
-			for row in rows[:TEAM_AWAY_ROWS]
-		],
+		"more": more,
+		"away": [absence for _employee, absence in away],
 	}
-
-
-def _half_day(row) -> str | None:
-	"""The half of the day an absence of one day takes, else None. A leave with a Saturday in it names a morning when it
-	is paid and none when it is sick, maternity or unpaid (`_leave`), so the session there would tell the two apart."""
-	day = getdate(row.start_at)
-	if (
-		row.session not in (R.MORNING, R.AFTERNOON)
-		or day != getdate(row.end_at)
-		or day.weekday() == R.SATURDAY
-	):
-		return None
-	return row.session
 
 
 def _overtime(doc) -> dict | None:

@@ -27,6 +27,7 @@ from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import refuse_annual_leave, work_saturdays
 from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_days_if_filed, leave_figures
+from vet_hrm.requests.team_calendar import team_size
 
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
@@ -167,7 +168,7 @@ def _hour_text(hour: float | None) -> str:
 @frappe.whitelist(methods=["GET"])
 def my_home() -> dict:
 	"""The home of the session user: the server's clock, the check-in card (consent, the office's fence, today's punches)
-	and the four summary cards, each count the rows of the screen it opens."""
+	and the summary cards, each count the rows of the screen it opens (`team`: the calendar of a direct manager's team)."""
 	employee = _own()
 	now = now_datetime()
 	if not employee:
@@ -220,6 +221,7 @@ def _home(employee: str, now) -> dict:
 			"workdays": {"month": month, "total": None if total is None else flt(total)},
 			"leave_left": annual_left(employee),
 			"requests_waiting": _waiting(employee),
+			"team": 0 if not_working else team_size(employee),
 			"payslip": {
 				"count": len(months),
 				"latest": max(months) if months else None,
