@@ -6,6 +6,7 @@ refusals of the office (200 m) and the stored certificate are checked on a real 
 import ast
 import importlib
 import inspect
+import re
 import sys
 import types
 from datetime import date, datetime, timedelta
@@ -157,6 +158,7 @@ def portal(monkeypatch):
 		else value
 	)
 	utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(value)
+	utils.strip_html = lambda text: re.sub("<[^>]+>", "", text)
 	fake.utils = utils
 	logged = types.ModuleType("frappe.core.doctype.access_log.access_log")
 	logged.make_access_log = lambda **kwargs: None
@@ -284,6 +286,7 @@ def test_no_my_method_of_any_module_takes_an_employee_or_a_time():
 		"my_workday",
 		"my_day",
 		"my_leave",
+		"my_calendar",
 		"my_request_preview",
 		"my_requests",
 	} <= set(found)
@@ -292,7 +295,15 @@ def test_no_my_method_of_any_module_takes_an_employee_or_a_time():
 def test_every_method_names_its_verb_and_only_the_punch_writes(portal):
 	module, _ = portal
 	methods = _whitelisted(module)
-	assert set(methods) == {"my_home", "my_punch", "my_workday", "my_day", "my_leave", "my_request_preview"}
+	assert set(methods) == {
+		"my_home",
+		"my_punch",
+		"my_workday",
+		"my_day",
+		"my_leave",
+		"my_calendar",
+		"my_request_preview",
+	}
 	for name, method in methods.items():
 		assert method.whitelisted_methods == (["POST"] if name == "my_punch" else ["GET"]), name
 
@@ -306,6 +317,7 @@ def _call(module, name):
 	arguments = {
 		"my_workday": ["2027-01"],
 		"my_day": ["2027-01-02"],
+		"my_calendar": ["2027-01-01", "2027-01-31"],
 		"my_punch": [10.0, 100.0],
 		"my_request_preview": ["Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-04 23:59:59"],
 	}
@@ -315,12 +327,20 @@ def _call(module, name):
 def test_no_answer_is_cached(portal):
 	module, fake = portal
 	fake.rows = {"Employee Checkin": []}
-	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_request_preview"):
+	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_calendar", "my_request_preview"):
 		fake.local.response_headers.clear()
 		_call(module, name)
 		assert fake.local.response_headers["Cache-Control"] == "private, no-store", name
 	fake.employee = None
-	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_request_preview", "my_punch"):
+	for name in (
+		"my_home",
+		"my_workday",
+		"my_day",
+		"my_leave",
+		"my_calendar",
+		"my_request_preview",
+		"my_punch",
+	):
 		fake.local.response_headers.clear()
 		try:
 			_call(module, name)
@@ -333,7 +353,7 @@ def test_an_account_without_an_employee_reads_and_writes_nothing(portal):
 	module, fake = portal
 	fake.employee = None  # a left employee has none either (`identity.employee_of`)
 	fake.rows = {"Employee Checkin": [{"time": NOW}], "VET Monthly Workday": [{"month": "2027-01"}]}
-	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_request_preview"):
+	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_calendar", "my_request_preview"):
 		assert _call(module, name)["employee"] is False, name
 	with pytest.raises(fake.PermissionError):
 		module.my_punch(10.0, 100.0)
@@ -518,7 +538,37 @@ def test_the_office_network_opens_nothing_else(portal):
 	assert fake.inserted == [] and fake.marked == []
 
 
-def test_a_double_tap_is_refused_and_the_way_follows_the_last_punch(portal):
+def test_a_press_after_a_lost_answer_gets_the_stored_punch_and_writes_nothing(portal, monkeypatch):
+	module, fake = portal
+	stored = {
+		"time": datetime(2027, 1, 4, 9, 29, 30),
+		"log_type": "IN",
+		"custom_vet_source": "self",
+		"custom_vet_location_ok": 1,
+		"custom_vet_distance_m": 12,
+		"custom_vet_office_network": 1,
+	}
+	fake.rows = {"Employee Checkin": [stored]}
+	monkeypatch.setattr(module, "_way_of_punch", lambda now, last: "IN")
+	monkeypatch.setattr(module.workday, "settings", lambda: module.engine.Settings((), ()))
+	monkeypatch.setattr(module.engine, "check_of", lambda moment, ok, settings: ("Sáng", "on_time"))
+	answer = module.my_punch(10.0, 100.0)
+	assert (answer["time"], answer["log_type"]) == ("2027-01-04 09:29:30", "IN")
+	assert (answer["location_ok"], answer["distance_m"], answer["office_network"]) == (True, 12, True)
+	assert fake.inserted == [] and fake.marked == []
+	# A check-in HR typed earns nothing: it never stands for the person's own.
+	fake.rows = {"Employee Checkin": [{**stored, "custom_vet_source": "hr"}]}
+	with pytest.raises(fake.ValidationError):
+		module.my_punch(10.0, 100.0)
+	# Nor does a leave that was early stand for one that is not.
+	fake.rows = {"Employee Checkin": [stored]}
+	read = lambda moment, ok, settings: ("Chiều", "early" if moment == stored["time"] else "on_time")  # noqa: E731
+	monkeypatch.setattr(module.engine, "check_of", read)
+	with pytest.raises(fake.ValidationError):
+		module.my_punch(10.0, 100.0)
+
+
+def test_the_other_way_within_a_minute_is_refused_and_the_way_follows_the_last_punch(portal):
 	module, fake = portal
 	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 9, 29, 30), "log_type": "IN"}]}
 	with pytest.raises(fake.ValidationError):
@@ -664,7 +714,7 @@ def test_the_way_of_a_punch_is_the_engines_and_the_card_asks_again_when_it_chang
 	monkeypatch.setattr(module.engine, "way_of", engine_way)
 	monkeypatch.setattr(module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "on_time"))
 	monkeypatch.setattr(module.engine, "no_credit_window", lambda moment, settings: None)
-	fake.workday_settings.settings = lambda: object()
+	fake.workday_settings.settings = lambda: module.engine.Settings((), ())
 	# At 09:30 the engine reads a punch as in until 11:00; the day's last punch (an in) does not decide the way.
 	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 8, 0, 0), "log_type": "IN"}]}
 	card = module.my_home()["checkin"]
@@ -686,7 +736,7 @@ def test_the_card_names_the_no_credit_window_and_asks_again_when_it_opens_and_en
 	monkeypatch.setattr(
 		module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "no_credit")
 	)
-	fake.workday_settings.settings = lambda: object()
+	fake.workday_settings.settings = lambda: module.engine.Settings((), ())
 	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
 	card = module.my_home()["checkin"]
 	assert card["no_credit"] == {"session": "Sáng", "last_in": "08:00", "out_from": "09:30"}
@@ -973,3 +1023,80 @@ def test_what_the_engine_cannot_read_is_not_explained(portal, monkeypatch):
 
 	monkeypatch.setattr(sys.modules["vet_hrm.attendance.workday"], "month_inputs", blocked)
 	assert module.my_day("2027-01-02")["explained"] is False
+
+
+# ---------------------------------------------------------------- the hours of today and what a calendar marks
+
+
+@pytest.mark.parametrize(
+	("today", "shift"),
+	[
+		(
+			datetime(2027, 1, 4, 9, 30),  # a Monday
+			{"morning": {"start": "07:30", "end": "11:30"}, "afternoon": {"start": "13:00", "end": "16:30"}},
+		),
+		(datetime(2027, 1, 9, 9, 30), {"morning": {"start": "07:30", "end": "11:30"}, "afternoon": None}),
+		(datetime(2027, 1, 10, 9, 30), None),  # a Sunday
+		(datetime(2027, 1, 1, 9, 30), None),  # a public holiday
+	],
+)
+def test_the_card_has_the_hours_of_the_day(portal, monkeypatch, today, shift):
+	module, fake = portal
+	_rules(fake)
+	monkeypatch.setattr(module.requests_api, "_holidays", lambda *_: {date(2027, 1, 1)})
+	monkeypatch.setattr(module, "now_datetime", lambda: today)
+	assert module.my_home()["checkin"]["shift"] == shift
+
+
+def test_the_card_has_no_hours_without_a_rule_in_force(portal):
+	module, _ = portal
+	assert module.my_home()["checkin"]["shift"] is None
+
+
+def test_a_calendar_marks_holidays_half_saturdays_and_own_requests(portal, monkeypatch):
+	module, fake = portal
+	monkeypatch.setattr(
+		module.requests_api, "_holidays", lambda *_: {date(2027, 1, 1), date(2027, 1, 2), date(2027, 1, 5)}
+	)
+	leave = {
+		"start_at": datetime(2027, 1, 6),
+		"end_at": datetime(2027, 1, 7, 23, 59, 59),
+		"request_type": "Nghỉ phép (≤ 3 ngày)",
+		"session": "Cả ngày",
+	}
+	fake.rows = {
+		"Holiday": [
+			{"holiday_date": date(2027, 1, 1), "description": "<p>Tết Dương lịch</p>"},
+			{"holiday_date": date(2027, 1, 2), "description": None},
+		],
+		"VET HR Request": [
+			{**leave, "name": "YC-1", "status": "Pending"},
+			{**leave, "name": "YC-2", "status": "Approved", "leave_application": "LAP-1"},
+			{**leave, "name": "YC-3", "status": "Approved", "leave_application": "LAP-2"},
+		],
+		"Leave Application": [{"name": "LAP-1", "docstatus": 0}, {"name": "LAP-2", "docstatus": 2}],
+	}
+	answer = module.my_calendar("2027-01-01", "2027-01-16")
+	assert answer["holidays"] == [
+		{"date": "2027-01-01", "label": "Tết Dương lịch"},
+		{"date": "2027-01-02", "label": "Ngày lễ"},
+		{"date": "2027-01-05", "label": "Ngày lễ"},
+	]
+	assert answer["half_saturdays"] == ["2027-01-09", "2027-01-16"]  # the 2nd is a holiday
+	assert [(row["from"], row["to"], row["state"]) for row in answer["mine"]] == [
+		("2027-01-06", "2027-01-07", "waiting"),
+		("2027-01-06", "2027-01-07", "posting"),  # the leave HR cancelled is on no day
+	]
+	[asked] = [kwargs for doctype, kwargs in fake.calls if doctype == "VET HR Request"]
+	assert asked["filters"]["employee"] == OWN
+
+
+@pytest.mark.parametrize(
+	("first", "last"),
+	[("2027-01-31", "2027-01-01"), ("2027-01-01", "2027-06-30"), ("2027-02-30", "2027-03-01"), ("x", "y")],
+)
+def test_a_calendar_refuses_days_it_cannot_show(portal, first, last):
+	module, fake = portal
+	with pytest.raises(fake.ValidationError):
+		module.my_calendar(first, last)
+	assert fake.calls == []

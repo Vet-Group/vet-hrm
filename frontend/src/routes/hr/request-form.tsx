@@ -19,6 +19,7 @@ import {
 } from '@vet/ui'
 import { REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestPreview, useRequestTypes } from '../../lib/hr-api'
 import type { RequestType, RequestTypes } from '../../types/hr'
+import { DayPicker } from './day-picker'
 import { useLeaveGuard } from './leave-guard'
 import { dayOf } from './period-filter'
 import { Panel } from './table'
@@ -258,6 +259,14 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     }
   }
 
+  const recent = values.choice ? [] : (data.recent ?? [])
+  // The calendar is the session user's own, so HR filing for someone else types the dates.
+  const picker = onBehalf || !kind ? null : leave ? (
+    <DayPicker from={values.from} to={halfDay ? '' : values.to} range={!halfDay} onPick={(from, to) => set({ from, to })} />
+  ) : atOneTime || hasItems ? (
+    <DayPicker from={values.day} to="" range={false} onPick={(day) => set({ day })} />
+  ) : null
+
   const chain = advance ? ['HR hoặc Ban giám đốc'] : kind ? (usesAnnualLeave && kind.steps_with_annual_leave ? kind.steps_with_annual_leave : kind.steps).map(stepLabel) : []
   const manager = kind?.steps[0] === 'Quản lý trực tiếp' ? (data.manager_name ?? 'HR (chưa có quản lý trực tiếp)') : null
   return (
@@ -283,6 +292,15 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           </optgroup>
         </Select>
       </Field>
+      {recent.length ? (
+        <div role="group" aria-label="Loại đơn vừa dùng" className="flex flex-wrap gap-2">
+          {recent.map((name) => (
+            <Button key={name} size="touch" onClick={() => choose(`${TYPE}${name}`)}>
+              {name}
+            </Button>
+          ))}
+        </div>
+      ) : null}
 
       {advance ? (
         <>
@@ -297,7 +315,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
 
       {kind && leave ? (
         <>
-          <div className="grid grid-cols-2 gap-3 mobile:grid-cols-1">
+          <div className="grid grid-cols-2 gap-3">
             <Field label={halfDay ? 'Ngày nghỉ' : 'Từ ngày'} error={wrong.from}>
               <Input type="date" value={values.from} onChange={(event) => set({ from: event.target.value, to: values.to && values.to < event.target.value ? event.target.value : values.to })} />
             </Field>
@@ -307,6 +325,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
               </Field>
             )}
           </div>
+          {picker}
           {halfDay ? (
             <SessionField value={values.session || 'Sáng'} onChange={(session) => set({ session })} options={HALF_DAY_SESSIONS} />
           ) : oneDay ? (
@@ -321,6 +340,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           <Field label="Ngày" error={wrong.day}>
             <Input type="date" value={values.day} onChange={(event) => set({ day: event.target.value })} />
           </Field>
+          {picker}
           <SessionField value={oneTimeSession} onChange={(session) => set({ session })} options={oneTimeSessions} />
           {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} note="Trừ 0,25 ngày phép năm, đơn đi thêm bước HR." /> : null}
         </>
@@ -331,6 +351,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
           <Field label="Ngày tăng ca" error={wrong.day}>
             <Input type="date" value={values.day} onChange={(event) => set({ day: event.target.value })} />
           </Field>
+          {picker}
           <DesignItems choices={data.design_items} rows={values.items} tried={tried} onChange={(items) => set({ items })} />
         </>
       ) : null}

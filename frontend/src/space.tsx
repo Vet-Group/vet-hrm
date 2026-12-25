@@ -1,22 +1,27 @@
+import { lazy, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
-import { HrAttendanceBoard } from './routes/hr/attendance-board'
-import { HrEmployees } from './routes/hr/employees'
-import { HrLeaveToSubmit } from './routes/hr/leave-to-submit'
 import { HrMyDays } from './routes/hr/my-days'
 import { HrMyIncome } from './routes/hr/my-income'
 import { HrMyLeave } from './routes/hr/my-leave'
 import { HrMyRequests } from './routes/hr/my-requests'
-import { HrOverview } from './routes/hr/overview'
-import { HrPayroll } from './routes/hr/payroll'
-import { HrPayrollRules } from './routes/hr/payroll-rules'
-import { HrPayrollSheet } from './routes/hr/payroll-sheet'
 import { HrPortalHome } from './routes/hr/portal-home'
 import { PortalFrame } from './routes/hr/portal-frame'
 import { HrRequestDetail } from './routes/hr/request-detail'
 import { HrRequestForm } from './routes/hr/request-form'
-import { HrRequests } from './routes/hr/requests'
-import { HrSettings } from './routes/hr/settings'
+
+/** The screens of HR, the managers and payroll, one file of their own: a phone that only checks in never loads them. */
+const desk = (name: keyof typeof import('./routes/hr/desk')) =>
+  lazy(async () => ({ default: (await import('./routes/hr/desk'))[name] as ComponentType }))
+const HrAttendanceBoard = desk('HrAttendanceBoard')
+const HrEmployees = desk('HrEmployees')
+const HrLeaveToSubmit = desk('HrLeaveToSubmit')
+const HrOverview = desk('HrOverview')
+const HrPayroll = desk('HrPayroll')
+const HrPayrollRules = desk('HrPayrollRules')
+const HrPayrollSheet = desk('HrPayrollSheet')
+const HrRequests = desk('HrRequests')
+const HrSettings = desk('HrSettings')
 
 /**
  * The screens of the HR space (ADR-14): the Workspace shell compiles this module into its build and mounts it at

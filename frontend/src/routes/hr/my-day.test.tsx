@@ -12,6 +12,7 @@ import { HrRequestForm } from './request-form'
 
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
+  useMyCalendar: vi.fn(() => ({ data: { employee: true, holidays: [], half_saturdays: [], mine: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useMyDays: vi.fn(),
   useMyDay: vi.fn(),
   useMyWorkdays: vi.fn(() => ({ data: { employee: true, year: 2027, rows: [] }, loading: false, error: null, offline: false, reload: () => {} })),
@@ -89,8 +90,8 @@ afterEach(cleanup)
 describe('the days of a month', () => {
   it('says in words which days count less than they can and which had no punch', () => {
     open()
-    const [full, late, empty, away] = dates().map((button) => button.textContent)
-    expect(full).toBe('04/01/2027')
+    const [full, late, empty, away] = dates().map((button) => button.getAttribute('aria-label'))
+    expect(full).toBe('04/01/2027, Thứ Hai: 1 công')
     expect(late).toContain('Chưa đủ công')
     expect(late).toContain('Đi trễ')
     expect(empty).toContain('Chưa đủ công')
@@ -109,6 +110,22 @@ describe('the days of a month', () => {
     expect(address().get('short')).toBe('1')
     fireEvent.click(filter)
     expect(dates()).toHaveLength(4)
+  })
+
+  it('says on a day that a request for it waits', () => {
+    const mine = [{ from: '2027-01-05', to: '2027-01-05', type: 'Đi trễ', session: 'Sáng', state: 'waiting' as const }]
+    vi.mocked(api.useMyCalendar).mockReturnValueOnce(answer({ employee: true, holidays: [], half_saturdays: [], mine }))
+    open()
+    expect(dates()[1]!.getAttribute('aria-label')).toContain('Đơn Đi trễ chờ duyệt')
+    expect(dates()[0]!.getAttribute('aria-label')).not.toContain('Đơn')
+  })
+
+  it('shows the same days as a table, and keeps that in the address', () => {
+    open()
+    expect(screen.queryByRole('columnheader', { name: 'Ngày' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Xem dạng bảng' }))
+    expect(screen.getByRole('columnheader', { name: 'Ngày' })).toBeTruthy()
+    expect(address().get('view')).toBe('list')
   })
 
   it('has no filter in a month that is not marked, as a copy of Lark', () => {

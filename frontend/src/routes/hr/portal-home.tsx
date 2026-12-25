@@ -6,12 +6,15 @@ import type { PortalHome } from '../../types/hr'
 import { CheckinCard } from './checkin-card'
 import { Empty, Panel } from './table'
 
-/** "Chấm công": the check-in card, today's punches and four summary cards, each count the rows of the screen it opens. */
+/** "Chấm công": the check-in card, today's punches beside it (under it on a phone) and four summary cards, each count the
+ *  rows of the screen it opens. */
 export function HrPortalHome() {
   const query = useMyHome()
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader title="Chấm công" />
+      <div className="mobile:sr-only">
+        <PageHeader title="Chấm công" />
+      </div>
       <QueryState query={query}>
         {(home) =>
           home.employee ? (
@@ -30,25 +33,27 @@ function Home({ home, reload }: { home: PortalHome; reload: () => void }) {
   const punches = home.checkin?.punches ?? []
   return (
     <>
-      <CheckinCard home={home} reload={reload} />
+      <div className="grid grid-cols-[minmax(0,440px)_minmax(0,1fr)] items-start gap-4 mobile:grid-cols-1">
+        <CheckinCard home={home} reload={reload} />
+        <section aria-label="Lượt chấm hôm nay" className="flex min-w-0 flex-col gap-2">
+          <h2 className="m-0 text-[14px] font-medium">{`Lượt chấm hôm nay (${punches.length})`}</h2>
+          <Panel label="Lượt chấm hôm nay">
+            {punches.length ? (
+              <ul aria-label="Lượt chấm hôm nay" className="m-0 list-none p-0">
+                {punches.map((punch) => (
+                  <li key={punch.time} className="flex flex-wrap items-baseline justify-between gap-x-4 border-t border-divider px-4 py-3 first:border-t-0">
+                    <span className="text-[13.5px] font-medium tabular-nums">{clockText(parseStamp(punch.time))}</span>
+                    <span className="text-[12.5px] text-muted">{`${punch.log_type === 'IN' ? 'Vào' : 'Ra'} · ${punch.office_network ? 'Qua mạng văn phòng' : punch.location_ok ? 'Vị trí hợp lệ' : 'Vị trí không hợp lệ'}`}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>Hôm nay bạn chưa chấm công lần nào.</Empty>
+            )}
+          </Panel>
+        </section>
+      </div>
       <Cards home={home} />
-      <section aria-label="Lượt chấm hôm nay" className="flex min-w-0 flex-col gap-2">
-        <h2 className="m-0 text-[14px] font-medium">{`Lượt chấm hôm nay (${punches.length})`}</h2>
-        <Panel label="Lượt chấm hôm nay">
-          {punches.length ? (
-            <ul aria-label="Lượt chấm hôm nay" className="m-0 list-none p-0">
-              {punches.map((punch) => (
-                <li key={punch.time} className="flex flex-wrap items-baseline justify-between gap-x-4 border-t border-divider px-4 py-3 first:border-t-0">
-                  <span className="text-[13.5px] font-medium tabular-nums">{clockText(parseStamp(punch.time))}</span>
-                  <span className="text-[12.5px] text-muted">{`${punch.log_type === 'IN' ? 'Vào' : 'Ra'} · ${punch.office_network ? 'Qua mạng văn phòng' : punch.location_ok ? 'Vị trí hợp lệ' : 'Vị trí không hợp lệ'}`}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>Hôm nay bạn chưa chấm công lần nào.</Empty>
-          )}
-        </Panel>
-      </section>
     </>
   )
 }

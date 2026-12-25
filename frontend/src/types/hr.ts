@@ -148,6 +148,8 @@ export interface RequestTypes {
   advance_kinds: string[]
   /** The names of the items designer overtime may list (no price). */
   design_items: string[]
+  /** The types this employee filed last, newest first: the short cuts over the list. */
+  recent?: string[]
 }
 
 export interface DesignItem {
@@ -353,6 +355,18 @@ export interface NoCreditWindow {
   out_from: string
 }
 
+/** The working hours of a session, `HH:MM`. */
+export interface SessionHours {
+  start: string
+  end: string
+}
+
+export interface DayShift {
+  morning: SessionHours
+  /** null on a half Saturday. */
+  afternoon: SessionHours | null
+}
+
 export interface PortalCheckin {
   /** false: the Employee is not Active (suspended, inactive) or past the last working day, so the button stays disabled. */
   active: boolean
@@ -363,6 +377,8 @@ export interface PortalCheckin {
   way: 'IN' | 'OUT'
   /** Set while the server's time is inside a no-credit window: a punch now earns the session nothing. */
   no_credit: NoCreditWindow | null
+  /** The working hours of today; null on a Sunday, a public holiday or without a rule in force. */
+  shift?: DayShift | null
   /** When the way, the window or the day changes (server time): the card asks again then. */
   refresh_at: string
   consent: boolean
@@ -399,6 +415,16 @@ export interface PunchAnswer {
   location_ok: boolean
   distance_m: number
   office_network?: boolean
+}
+
+/** What a calendar marks between two days for the session user (`my_calendar`). */
+export interface MyCalendar {
+  employee: boolean
+  holidays: { date: string; label: string }[]
+  /** Saturdays worked in the morning only. */
+  half_saturdays: string[]
+  /** Own requests that wait or are approved; "posting": approved, HR has still to post the leave. */
+  mine: { from: string; to: string; type: string; session: string | null; state: 'waiting' | 'posting' | 'approved' }[]
 }
 
 /** What the person may do with a workday month or a payslip: confirm it, or complain before confirming. */
