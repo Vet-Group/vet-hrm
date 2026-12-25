@@ -308,7 +308,7 @@ describe('Tệp chuyển khoản lương', () => {
           { code: 'no_net_pay', count: 1, rows: [le] },
         ],
         warnings: [
-          { code: 'no_slip', count: 1, rows: [mai] },
+          { code: 'no_slip', count: 2, rows: [mai, hoa] },
           { code: 'withheld', count: 1, rows: [hoa] },
         ],
       },
@@ -341,21 +341,23 @@ describe('Tệp chuyển khoản lương', () => {
       'Le Van Mau (HR-EMP-3)',
       'Mai Van Mau (HR-EMP-5)',
       'Hoa Thi Mau (HR-EMP-4)',
+      'Hoa Thi Mau (HR-EMP-4)',
     ])
     fireEvent.click(question.getByRole('button', { name: 'Tải tệp, bỏ qua 5 người' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     await waitFor(() => expect(saved).toHaveLength(1))
-    // The server knows who has no slip and whose pay it withholds: only the people to fix are agreed to.
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-1', 'HR-EMP-2', 'HR-EMP-3')])
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-1', 'HR-EMP-2', 'HR-EMP-3', 'HR-EMP-5', 'HR-EMP-4')])
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
   })
 
-  it('names who is held back without a question when nobody is to fix', () => {
+  it('names who is held back without a question when nobody is to fix, and tells the server who was named', async () => {
     open({ warnings: [{ code: 'withheld', count: 1, rows: [hoa] }] })
     expect(names('Đang giữ lương')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
     expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(1)
     expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
-    expect(download().disabled).toBe(false)
+    fireEvent.click(download())
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-4')])
   })
 
   it('offers no file while nobody can be paid', () => {

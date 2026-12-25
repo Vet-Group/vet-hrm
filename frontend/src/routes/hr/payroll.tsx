@@ -35,6 +35,7 @@ import {
   netChangeText,
   newMonthOptions,
   notInFile,
+  peopleIn,
   toLookAt,
   useBankFileCheck,
   usePayrunMonth,
@@ -455,7 +456,7 @@ function BankFileBody({ month }: { month: string }) {
             ) : check.blockers.length ? (
               <LeaveOut month={month} check={check} saving={saving} onConfirm={(leftOut) => void download(leftOut)} />
             ) : (
-              <Button size="touch" loading={saving} onClick={() => void download([])}>
+              <Button size="touch" loading={saving} onClick={() => void download(peopleIn(notInFile(check)))}>
                 Tải tệp chuyển khoản
               </Button>
             )}
@@ -476,8 +477,8 @@ function BankFileBody({ month }: { month: string }) {
 function LeaveOut({ month, check, saving, onConfirm }: { month: string; check: BankFileCheck; saving: boolean; onConfirm: (leftOut: string[]) => void }) {
   const [asking, setAsking] = useState(false)
   const absent = notInFile(check)
-  const people = (problems: PayrunProblem[]) => [...new Set(problems.flatMap((problem) => problem.rows.map((row) => row.id)))]
-  const label = `Tải tệp, bỏ qua ${formatNumber(people(absent).length)} người`
+  const leftOut = peopleIn(absent)
+  const label = `Tải tệp, bỏ qua ${formatNumber(leftOut.length)} người`
   return (
     <>
       <Button size="touch" loading={saving} onClick={() => setAsking(true)}>
@@ -490,7 +491,7 @@ function LeaveOut({ month, check, saving, onConfirm }: { month: string; check: B
         busy={false}
         onConfirm={() => {
           setAsking(false)
-          onConfirm(people(check.blockers))
+          onConfirm(leftOut)
         }}
         onClose={() => setAsking(false)}
       >

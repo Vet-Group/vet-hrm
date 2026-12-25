@@ -1106,7 +1106,8 @@ def _bank_check(doc, month_before: str) -> dict:
 	rows, found = _transfers(doc, slips)
 	rows_before = _transfers(before, slips_before)[0] if slips_before else None
 	net, net_before = sheet.net_by_person(slips), sheet.net_by_person(slips_before)
-	staff = {person.employee for person in _staff(doc)[0]}
+	kept, skipped = _staff(doc)
+	staff = {person.employee for person in kept} | {e for ids in skipped.values() for e in ids}
 	people = {
 		person.name: person
 		for person in frappe.get_all(
@@ -1171,18 +1172,15 @@ def bank_file_check(month: str) -> dict:
 def _bank_workbook(doc, named: set[str]) -> bytes:
 	"""The bank file of `download_bank_file`, with its Access Log row: nothing of it is read outside this function."""
 	rows, problems = bank_rows(doc)
-	withheld = problems.pop("withheld", [])
+	withheld = problems.get("withheld", [])
 	missing = {employee for ids in problems.values() for employee in ids}
-	if missing != named:
-		new = _(
+	new, gone = missing - named, named & {row[bank_file.COLUMNS[0]] for row in rows}
+	if new or gone:
+		unnamed = _(
 			"Employees {0} have no row in the bank file, and the list of people left out does not name them."
 		)
-		gone = _("Employees {0} are on the list of people left out, but no longer belong on it.")
-		told = [
-			text.format(", ".join(sorted(ids)))
-			for text, ids in ((new, missing - named), (gone, named - missing))
-			if ids
-		]
+		listed = _("Employees {0} are on the list of people left out, but no longer belong on it.")
+		told = [text.format(", ".join(sorted(ids))) for text, ids in ((unnamed, new), (listed, gone)) if ids]
 		frappe.throw(" ".join([*told, _("Look at the list again, then download the file.")]), VetHrmError)
 	if not rows:
 		frappe.throw(
@@ -1198,7 +1196,7 @@ def _bank_workbook(doc, named: set[str]) -> bytes:
 		document=doc.name,
 		file_type="xlsx",
 		method="Export bank file"
-		+ (", with people left out" if missing else "")
+		+ (", with people left out" if missing.difference(withheld) else "")
 		+ (", with unconfirmed slips" if waiting else "")
 		+ (", without withheld pay" if withheld else ""),
 	)
@@ -1208,10 +1206,11 @@ def _bank_workbook(doc, named: set[str]) -> bytes:
 @frappe.whitelist(methods=["GET"])
 def download_bank_file(month: str, left_out: str = "[]") -> None:
 	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. An employee
-	without a complete bank record or with nothing to transfer has no row. `left_out` is the JSON list of the employee ids
-	the reader was told have none (`blockers` of `bank_file_check`): refused, with the ids of the difference, unless they are
-	exactly those, so a file never misses somebody its reader did not see. An employee whose pay HR withholds has no row
-	either and blocks nothing: a sheet of its own names them. One Access Log row a file."""
+	without a complete bank record, with nothing to transfer or whose pay HR withholds has no row. `left_out` is the JSON
+	list of the employee ids the reader was told have none (`blockers`, `withheld` and `no_slip` of `bank_file_check`):
+	refused, with the ids, when a submitted slip has no row and is not on the list, or somebody on it has a row by now, so a
+	file never misses or pays somebody against what its reader saw. A sheet of its own names the withheld pay. One Access
+	Log row a file."""
 	doc = _payment_month(month)
 	named = {str(employee) for employee in json.loads(left_out)}
 	content = without_values(lambda: _bank_workbook(doc, named), "the bank file", DOCTYPE, doc.name)

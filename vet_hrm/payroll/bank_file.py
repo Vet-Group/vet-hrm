@@ -131,8 +131,8 @@ def changes(
 def without_slip(
 	now: dict[str, float], before: dict[str, float], staff: set[str], employed: set[str]
 ) -> list[str]:
-	"""Who works in the month and has no slip in it (`now`): the `staff` the run makes slips for, and who had pay the month
-	before and is `employed` up to the end of this one."""
+	"""Who works in the month and has no slip in it (`now`): the `staff` of the month, also who the run could make no slip
+	for, and who had pay the month before and is `employed` up to the end of this one."""
 	return sorted((staff | {e for e, net in before.items() if net > 0 and e in employed}) - set(now))
 
 
