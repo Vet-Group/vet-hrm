@@ -12,6 +12,7 @@ import { HrRequestForm } from './request-form'
 
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
+  useMyCalendar: vi.fn(() => ({ data: { employee: true, holidays: [], half_saturdays: [], mine: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useMyDays: vi.fn(),
   useMyDay: vi.fn(),
   useMyWorkdays: vi.fn(() => ({ data: { employee: true, year: 2027, rows: [] }, loading: false, error: null, offline: false, reload: () => {} })),
@@ -89,8 +90,8 @@ afterEach(cleanup)
 describe('the days of a month', () => {
   it('says in words which days count less than they can and which had no punch', () => {
     open()
-    const [full, late, empty, away] = dates().map((button) => button.textContent)
-    expect(full).toBe('04/01/2027')
+    const [full, late, empty, away] = dates().map((button) => button.getAttribute('aria-label'))
+    expect(full).toBe('04/01/2027, Thứ Hai: 1 công')
     expect(late).toContain('Chưa đủ công')
     expect(late).toContain('Đi trễ')
     expect(empty).toContain('Chưa đủ công')

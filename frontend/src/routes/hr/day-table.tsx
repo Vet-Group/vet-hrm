@@ -19,6 +19,12 @@ const DAY_FLAG_LABEL: [keyof WorkdayDay, string][] = [
   ['leave', 'Nghỉ theo đơn'],
 ]
 
+/** What is said of a day besides its công. */
+export function dayFlags(day: WorkdayDay): string[] {
+  const flags = DAY_FLAG_LABEL.filter(([key]) => day[key]).map(([, label]) => label)
+  return day.request_cong > 0 ? [...flags, 'Có công đơn'] : flags
+}
+
 /** The day rows of a month: the points of each session, the credit of requests, and what is said of the day under its
  *  date. A date is a button that opens the day under its row; `open` is the one opened. */
 export function DayRows({ days, label, open, onOpen }: { days: WorkdayDay[]; label: string; open: string | null; onOpen: (date: string | null) => void }) {
@@ -44,8 +50,7 @@ export function DayRows({ days, label, open, onOpen }: { days: WorkdayDay[]; lab
 }
 
 function DayRow({ day, open, onOpen }: { day: WorkdayDay; open: boolean; onOpen: (date: string | null) => void }) {
-  const flags = DAY_FLAG_LABEL.filter(([key]) => day[key]).map(([, label]) => label)
-  if (day.request_cong > 0) flags.push('Có công đơn')
+  const flags = dayFlags(day)
   const row = useRef<HTMLTableRowElement>(null)
   // A link to one day (`?day=`) opens the month at that day, clear of the shell's sticky header.
   const linked = useRef(open)

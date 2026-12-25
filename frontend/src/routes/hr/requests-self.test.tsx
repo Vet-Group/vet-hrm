@@ -14,6 +14,7 @@ import { HrSettings } from './settings'
 
 vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
+  useMyCalendar: vi.fn(() => ({ data: { employee: true, holidays: [], half_saturdays: [], mine: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useMyRequests: vi.fn(),
   useMyDirectLeaves: vi.fn(() => ({ data: { employee: true, year: 2026, leaves: [] }, loading: false, error: null, offline: false, reload: () => {} })),
   useRequestTypes: vi.fn(),

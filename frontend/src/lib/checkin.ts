@@ -1,4 +1,4 @@
-import type { PortalCheckin, PunchAnswer } from '../types/hr'
+import type { DayShift, PortalCheckin, PortalPunch, PunchAnswer } from '../types/hr'
 
 /** Where the device is, as the card knows it: being read, read (with the distance to the office), or why it is not. */
 export type Place =
@@ -122,3 +122,42 @@ export const VERDICT_LABEL: Record<NonNullable<PunchAnswer['verdict']>, string> 
 }
 
 export const LOG_LABEL = { IN: 'Vào', OUT: 'Ra' } as const
+
+const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5))
+const minuteOfDay = (moment: Date): number => moment.getHours() * 60 + moment.getMinutes()
+
+/** "2 giờ 05 phút", "40 phút". */
+export const spanOfMinutes = (minutes: number): string =>
+  minutes < 60 ? `${minutes} phút` : `${Math.floor(minutes / 60)} giờ${minutes % 60 ? ` ${two(minutes % 60)} phút` : ''}`
+
+/** How the working day stands at `now`, in a few words: before it, the lunch break, what is left of it, or over. */
+export function dayStanding(now: Date, shift: DayShift): string {
+  const at = minuteOfDay(now)
+  const { morning, afternoon } = shift
+  const end = (afternoon ?? morning).end
+  if (at < minutesOf(morning.start)) return `Giờ làm bắt đầu lúc ${morning.start}`
+  if (at >= minutesOf(end)) return `Đã hết giờ làm (${end})`
+  if (afternoon && at >= minutesOf(morning.end) && at < minutesOf(afternoon.start)) return `Nghỉ trưa đến ${afternoon.start}`
+  return `Còn ${spanOfMinutes(minutesOf(end) - at)} đến ${end}`
+}
+
+export interface DayTrack {
+  /** The sessions, the part of them that has passed, and the punches, as percentages of the line. */
+  sessions: { from: number; width: number; passed: number }[]
+  punches: { at: number; way: 'IN' | 'OUT' }[]
+}
+
+/** The day as a line: half an hour before the first hour of work to half an hour after the last, or as far as the punches go. */
+export function dayTrack(now: Date, shift: DayShift, punches: PortalPunch[]): DayTrack {
+  const sessions = [shift.morning, shift.afternoon].flatMap((session) => (session ? [{ start: minutesOf(session.start), end: minutesOf(session.end) }] : []))
+  const punched = punches.map((punch) => ({ minute: minuteOfDay(parseStamp(punch.time)), way: punch.log_type }))
+  const minutes = punched.map(({ minute }) => minute)
+  const first = Math.min((sessions[0]?.start ?? 0) - 30, ...minutes)
+  const last = Math.max((sessions.at(-1)?.end ?? 0) + 30, ...minutes)
+  const at = (minute: number): number => Math.min(100, Math.max(0, ((minute - first) / (last - first)) * 100))
+  const here = minuteOfDay(now)
+  return {
+    sessions: sessions.map(({ start, end }) => ({ from: at(start), width: at(end) - at(start), passed: Math.min(1, Math.max(0, (here - start) / (end - start))) })),
+    punches: punched.map(({ minute, way }) => ({ at: at(minute), way })),
+  }
+}

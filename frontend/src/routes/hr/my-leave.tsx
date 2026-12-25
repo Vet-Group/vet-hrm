@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, Field, PageHeader, Select, QueryState, formatDate, formatNumber } from '@vet/ui'
+import { Button, Field, PageHeader, SERIES_FILL, Select, QueryState, cn, formatDate, formatNumber } from '@vet/ui'
 import { newLeavePath, useMyLeave } from '../../lib/hr-api'
 import type { LeaveBalance, MyLeave, MyLeaveBalance, MyLeaveEntry } from '../../types/hr'
 import { periodOf } from './period-filter'
@@ -36,7 +36,7 @@ export function HrMyLeave() {
       <QueryState query={query}>
         {(data) => (
           <>
-            {data.employee ? (
+            {data.employee && data.years.length > 1 ? (
               <Field label="Năm" className="max-w-[240px]">
                 <Select value={String(data.year)} onChange={(event) => setParams({ year: event.target.value }, { replace: true })}>
                   {data.years.map((value) => (
@@ -72,35 +72,37 @@ function Leave({ data }: { data: MyLeave }) {
       </>
     )
   return (
-    <>
+    <div className="grid grid-cols-2 items-start gap-4 mobile:grid-cols-1">
       <Balance balance={data.balance} />
-      <OtherLeave balances={data.others} />
-      <section aria-label="Sổ phép" className="flex min-w-0 flex-col gap-2">
-        <h2 className="m-0 text-[14px] font-medium">Sổ phép</h2>
-        <Panel label="Sổ phép">
-          {data.ledger.length ? (
-            <ul aria-label="Sổ phép" className="m-0 list-none p-0">
-              {data.ledger.map((entry, index) => (
-                <li
-                  key={`${entry.kind}-${entry.from}-${index}`}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-divider px-4 py-3 first:border-t-0"
-                >
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="text-[13.5px] font-medium">{KIND_LABEL[entry.kind]}</span>
-                    <span className="text-[12.5px] text-muted">
-                      {entry.to !== entry.from ? `${formatDate(entry.from)} – ${formatDate(entry.to)}` : formatDate(entry.from)}
+      <div className="flex min-w-0 flex-col gap-4">
+        <OtherLeave balances={data.others} />
+        <section aria-label="Sổ phép" className="flex min-w-0 flex-col gap-2">
+          <h2 className="m-0 text-[14px] font-medium">Sổ phép</h2>
+          <Panel label="Sổ phép">
+            {data.ledger.length ? (
+              <ul aria-label="Sổ phép" className="m-0 list-none p-0">
+                {data.ledger.map((entry, index) => (
+                  <li
+                    key={`${entry.kind}-${entry.from}-${index}`}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-divider px-4 py-3 first:border-t-0"
+                  >
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-[13.5px] font-medium">{KIND_LABEL[entry.kind]}</span>
+                      <span className="text-[12.5px] text-muted">
+                        {entry.to !== entry.from ? `${formatDate(entry.from)} – ${formatDate(entry.to)}` : formatDate(entry.from)}
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-[13.5px] font-medium tabular-nums">{`${entry.days > 0 ? '+' : ''}${formatNumber(entry.days)}`}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>{`Năm ${data.year} chưa có dòng nào trong sổ phép.`}</Empty>
-          )}
-        </Panel>
-      </section>
-    </>
+                    <span className="text-[13.5px] font-medium tabular-nums">{`${entry.days > 0 ? '+' : ''}${formatNumber(entry.days)}`}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>{`Năm ${data.year} chưa có dòng nào trong sổ phép.`}</Empty>
+            )}
+          </Panel>
+        </section>
+      </div>
+    </div>
   )
 }
 
@@ -126,7 +128,13 @@ function OtherLeave({ balances }: { balances: LeaveBalance[] }) {
   )
 }
 
+/** What is left first, then the year as one bar (used, waiting, left), then where the days came from. */
 function Balance({ balance }: { balance: MyLeaveBalance }) {
+  const parts = [
+    { label: 'Đã dùng', value: balance.used, fill: SERIES_FILL[1] },
+    { label: 'Đang chờ duyệt', value: balance.pending, fill: 'bg-warn-dot' },
+  ]
+  const left = Math.max(balance.left ?? 0, 0)
   const rows: [string, string, string?][] = [
     ['Tổng được cấp', days(balance.opening), `Từ ${formatDate(balance.from)} đến ${formatDate(balance.to)}`],
     [
@@ -137,14 +145,31 @@ function Balance({ balance }: { balance: MyLeaveBalance }) {
     ['Phép thâm niên', days(balance.seniority)],
     ['Phép tích luỹ hằng tháng', days(balance.accrued)],
     ...(balance.expired > 0 ? ([['Đã hết hạn', days(balance.expired)]] as [string, string][]) : []),
-    ['Đã dùng', days(balance.used)],
-    ['Đang chờ duyệt', days(balance.pending)],
   ]
   return (
     <section aria-label="Số dư phép năm" className="rounded-card border border-line bg-surface">
+      <div className="flex flex-col gap-3 px-4 py-4">
+        <p className="m-0 flex items-baseline gap-2">
+          <span className="text-[14px] font-medium">Còn lại</span>
+          <strong className="text-[28px] font-semibold leading-none tabular-nums">{balance.left === null ? '—' : days(balance.left)}</strong>
+        </p>
+        <div aria-hidden className="flex h-2.5 gap-0.5 overflow-hidden rounded-pill">
+          {parts.map(({ label, value, fill }) => (value > 0 ? <span key={label} className={cn('min-w-1', fill)} style={{ flex: `${value} 0 0` }} /> : null))}
+          <span className="min-w-1 bg-line" style={{ flex: `${left} 0 0` }} />
+        </div>
+        <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
+          {parts.map(({ label, value, fill }) => (
+            <div key={label} className="flex items-center gap-1.5">
+              <span aria-hidden className={cn('size-2.5 rounded-[3px]', fill)} />
+              <dt className="text-fg-2">{label}</dt>
+              <dd className="m-0 font-medium tabular-nums">{days(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
       <dl className="m-0 flex flex-col">
         {rows.map(([label, value, note]) => (
-          <div key={label} className="flex flex-col gap-0.5 border-t border-divider px-4 py-3 first:border-t-0">
+          <div key={label} className="flex flex-col gap-0.5 border-t border-divider px-4 py-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4">
               <dt className="text-[13.5px] text-fg-2">{label}</dt>
               <dd className="m-0 text-[13.5px] font-medium tabular-nums">{value}</dd>
@@ -152,10 +177,6 @@ function Balance({ balance }: { balance: MyLeaveBalance }) {
             {note ? <span className="text-[12.5px] text-muted">{note}</span> : null}
           </div>
         ))}
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 border-t border-divider px-4 py-3">
-          <dt className="text-[14px] font-medium">Còn lại</dt>
-          <dd className="m-0 text-[18px] font-semibold tabular-nums">{balance.left === null ? '—' : days(balance.left)}</dd>
-        </div>
       </dl>
     </section>
   )
