@@ -329,6 +329,7 @@ describe('Tệp chuyển khoản lương', () => {
       {
         warnings: [
           { code: 'no_bank_account', count: 2, rows: [mau, thi] },
+          { code: 'no_net_pay', count: 1, rows: [le] },
           { code: 'withheld', count: 1, rows: [hoa] },
         ],
       },
@@ -337,7 +338,7 @@ describe('Tệp chuyển khoản lương', () => {
     expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
     expect(names('Thiếu tài khoản ngân hàng')).toEqual(['Nguyen Van Mau (HR-EMP-1)', 'Tran Thi Mau (HR-EMP-2)'])
     expect(names('Đang giữ lương')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
-    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng|Đang giữ lương/)).toHaveLength(2)
+    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng|Thực lĩnh bằng 0|Đang giữ lương/)).toHaveLength(3)
     expect(panel().queryByRole('button', { name: 'Tải tệp chuyển khoản' })).toBeNull()
 
     const ask = () => {
