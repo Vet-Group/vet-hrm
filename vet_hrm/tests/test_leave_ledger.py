@@ -352,6 +352,17 @@ class TestLeaveLedger(IntegrationTestCase):
 		"""The balance on the last day of the year as hrms reports it once 31 March has passed."""
 		return flt(get_leave_balance_on(self.employee, ANNUAL_LEAVE, YEAR_END, to_date=YEAR_END))
 
+	def test_the_parts_of_the_leave_page_add_up_once_the_carried_days_have_expired(self):
+		self.carried(2, 10)
+		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
+			self.request("2027-04-01")  # a quarter day: used, not an adjustment
+		leave_ledger._insert(self.employee, "test:ADJ:1", -1.25, "2027-01-01", YEAR_END)
+		balance = portal._leave(self.employee, 2027)["balance"]  # as of 31 December
+		self.assertEqual((balance["adjusted"], balance["used"]), (-1.25, 0.25))
+		self.assertGreater(balance["expired"], 0)
+		parts = balance["carried"] + balance["seniority"] + balance["accrued"] + balance["adjusted"]
+		self.assertAlmostEqual(parts - balance["expired"] - balance["used"], balance["left"], places=3)
+
 	def test_the_quarter_days_come_from_the_carried_days_first_and_31_march_is_still_inside(self):
 		self.carried(1, 1)
 		days = ("2027-01-05", "2027-03-31", "2027-04-01")
