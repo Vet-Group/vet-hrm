@@ -679,9 +679,10 @@ Request Type**): a late arrival or an early leave on annual leave goes manager, 
 (half day, short, over 3 days) carry the switch "Dùng phép năm" on the form: off, the leave is filed as leave without
 pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
-a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than the balance the portal
-shows (`self_service.annual_left`, one figure for the home, "Phép năm" and this warning) is flagged to who decides it
-("Vượt phép: còn X, xin Y"); it never blocks the decision. When it fits, who decides it and HR read the days asked and left in one line
+a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than is left is flagged to who decides it
+("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
+balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
+annual leave approved already that HR has not posted yet. When it fits, who decides it and HR read the days asked and left in one line
 (`annual_leave` of `request_detail`); nobody else does, and never for a private request.
 
 Whoever decides a health request without being HR is not told its type, nor what gives it away (`self_service._without_type`):
@@ -689,9 +690,11 @@ no steps, no earlier approval, whole days in place of hours, and the same senten
 
 `self_service.approve_many(names)` (POST) approves up to `rules.BULK_LIMIT` requests from the list in one call, each through
 `approval.approve` with its own checks, Version rows and notices. Only the everyday kinds of `rules.BULK_KINDS` (half-day and short leave on
-annual leave, late arrival, early leave, explanation of the punches), and never beyond the annual leave left, the leaves of one person
-in the call counted together. Anything else is refused with a reason that does not tell what the request is; one refusal undoes
-nothing but itself. The rows are locked in the order of their names, so a second click or another decider finds them decided.
+annual leave, late arrival, early leave, explanation of the punches), and never beyond the annual leave left, read again for each
+request. Anything else is refused with a reason that does not tell what the request is; one refusal undoes nothing but itself, one
+unexpected error undoes the whole call. The rows are locked in the order of their names, so a second click or another decider finds
+them decided; who approved a request last is told that they did, and nobody else is. When no answer comes back, the page reads the
+list again and says that the outcome is not known.
 There is no rejecting of several.
 
 ## Staff notices
@@ -945,8 +948,9 @@ has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to th
 The list of requests (`/hr/requests`) keeps its filters in the address: status, type, department and a text in the name. The
 server filters both the rows and the counts of the status chips (`request_list`, `request_summary`), and `request_filters` gives the
 choices. Who is not HR is offered no health type and is refused one with the words for a type that does not exist: an answer, an empty
-one too, would tell whose private request it is. `can_bulk` marks the rows the reader may approve several at a time; it costs two
-queries for the page, whatever its length, and does not look at the leave left.
+one too, would tell whose private request it is. `can_bulk` marks the rows the reader may approve several at a time, and only
+those carry `uses_annual_leave` and `reason`, which the question before the approval shows as the page of the request does; the
+three cost at most three queries for the page, whatever its length, and do not look at the leave left.
 
 The page of one request (`/hr/requests/<name>`, `requests/self_service.request_detail`) gives two more answers to a reader
 who may decide it now, null for anyone else: `queue`, its place among the requests that wait on them (their open ToDos, oldest

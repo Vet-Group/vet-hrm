@@ -48,6 +48,8 @@ export function HrRequests() {
   // One list: another filter starts with nothing ticked and without the last result.
   const list = JSON.stringify(filter)
   const [done, setDone] = useState<{ list: string; outcome: BulkOutcome } | null>(null)
+  // Dropped, not hidden: coming back to the first list would show it again and take the focus from the filter.
+  if (done && done.list !== list) setDone(null)
   const total = counts ? (status ? (counts[status] ?? 0) : Object.values(counts).reduce((sum, n) => sum + n, 0)) : null
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -278,7 +280,7 @@ function RequestList({
                 </span>
                 <span className="text-[13.5px]">{row.request_type ?? 'Đơn riêng tư'}</span>
                 {row.items ? <span className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{itemsText(row.items)}</span> : null}
-                <span className="text-[12.5px] text-muted">{spanText(row.start_at, row.end_at)}</span>
+                <span className="text-[12.5px] text-muted">{spanText(row.start_at, row.end_at, row.session)}</span>
                 {row.waiting_days === null ? null : (
                   <span className="text-[12.5px] text-muted">
                     <Waited label={`Đã chờ ${waitedLabel(row.waiting_days).toLowerCase()}`} overdue={row.overdue} />
@@ -327,7 +329,7 @@ function RequestList({
                     {row.request_type ?? 'Đơn riêng tư'}
                     {row.items ? <div className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{itemsText(row.items)}</div> : null}
                   </td>
-                  <td className={CELL}>{spanText(row.start_at, row.end_at)}</td>
+                  <td className={CELL}>{spanText(row.start_at, row.end_at, row.session)}</td>
                   {status ? null : (
                     <td className={CELL}>
                       <RequestBadge row={row} />
