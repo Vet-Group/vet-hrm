@@ -399,7 +399,7 @@ class TestToDecide(ScreensCase):
 
 	def test_a_row_is_the_row_of_the_list_of_hr_with_its_tick(self):
 		late = self.file(kind="Đi trễ", start_at="2027-01-05 00:00:00", end_at="2027-01-05 00:00:00")
-		home = self.file(kind="Làm việc từ xa", **LEAVE_DAY)
+		home = self.file(kind="Làm việc từ xa / tại nhà", **LEAVE_DAY)
 		self.assertEqual(
 			{row["name"]: row["can_bulk"] for row in self.rows(MANAGER)}, {late: True, home: False}
 		)
