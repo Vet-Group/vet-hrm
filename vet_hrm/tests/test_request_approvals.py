@@ -383,6 +383,54 @@ class TestMonth(ApprovalCase):
 		self.assertEqual(api.month_overtime_employees("2027-02"), set())
 		self.assertEqual(api.month_requests(self.requester, "2027-02"), [])
 
+	def test_the_requests_of_many_people_are_those_of_each(self):
+		# One person has the holiday list of the company and a leave; the other a list of their own and a request that
+		# began in the month before. The holidays are read once for the days of everybody's requests, and each person
+		# keeps only their own.
+		own = frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": "VET HRM Requests Test Own List",
+				"from_date": "2026-12-01",
+				"to_date": "2027-12-31",
+				"holidays": [
+					{"holiday_date": day, "description": "Made-up holiday"}
+					for day in ("2026-12-31", "2027-01-05")
+				],
+			}
+		).insert(ignore_permissions=True)
+		fake.assign_holiday_list(self.other, own.name, "2026-12-01")
+
+		def approved(user: str, start: str, end: str, **values) -> None:
+			remote = {"kind": "Làm việc từ xa / tại nhà", "session": rules.FULL_DAY}
+			name = self.request(as_user=user, end_at="2027-01-04 16:30:00", **remote).name
+			times = {"start_at": f"{start} 07:30:00", "end_at": f"{end} 16:30:00"}
+			frappe.db.set_value(REQUEST, name, {"status": rules.APPROVED, **times, **values})
+
+		approved(REQUESTER, "2027-01-01", "2027-01-02", override_cong=1)
+		approved(REQUESTER, "2027-01-04", "2027-01-06")
+		approved(OTHER, "2026-12-30", "2027-01-02", override_cong=2)
+		approved(OTHER, "2027-01-04", "2027-01-06")
+		leave = self.leave(from_date="2027-01-11", to_date="2027-01-11", status="Approved")
+		leave.insert(ignore_permissions=True)
+		frappe.db.set_value("Leave Application", leave.name, "docstatus", 1)
+		many = api.month_requests_of([self.requester, self.other, self.manager], "2027-01")
+		self.assertEqual(
+			many, {who: api.month_requests(who, "2027-01") for who in (self.requester, self.other)}
+		)
+
+		def cong(who: str) -> list[tuple]:
+			return [(row["date"].day, row["cong"]) for row in many[who]]
+
+		# 1 January is a holiday of the company's list, so the 2nd holds the whole credit HR gave.
+		self.assertEqual(cong(self.requester)[0], (2, 1.0))
+		self.assertEqual([day for day, _ in cong(self.requester)], [2, 4, 5, 6, 11])
+		# Not of the other list, which has 31 December: that credit is spread over three days.
+		self.assertEqual(cong(self.other)[:2], [(1, 0.667), (2, 0.667)])
+		self.assertEqual([day for day, _ in cong(self.other)], [1, 2, 4, 6])
+		self.assertEqual(api.month_requests_of([], "2027-01"), {})
+		self.assertEqual(api.month_requests_of([self.manager], "2027-01"), {})
+
 
 class TestCarryOver(ApprovalCase):
 	def test_a_second_run_changes_nothing_and_a_withdrawn_request_is_cancelled(self):
