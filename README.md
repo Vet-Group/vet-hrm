@@ -622,8 +622,8 @@ An annual leave that has one day only before or after 31 March or 31 December na
 parts and counts a part of one day as half a day. `leave_ledger` gives the half of each Saturday back.
 
 A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
-and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as hrms
-`total_leave_days`, together with the same Leave Type's leave next to it: touching, or only Sundays and holidays
+and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as
+`leave_ledger.days_taken`, together with the same Leave Type's leave next to it: touching, or only Sundays and holidays
 between). A Saturday half day is the morning. Asking again after an edit cancels every live approval of older details,
 so one stays live.
 Submitting the leave (the ledger entry) stays HR's step and needs an approval of its current details; it is refused on
