@@ -52,17 +52,18 @@ export interface PayrunMonth {
 
 /** The answer of `vet_hrm.payroll.run.bank_file_check`: people by name, never an account or the pay of one of them. */
 export interface BankFileCheck {
-  /** Who has a row in the file, and their net pay in all. */
+  /** Who has a row in the file, of the `with_slip` people with a submitted slip, and their net pay in all. */
   people: number
+  with_slip: number
   total: number
-  /** The file of the month before by the same rules; null when that month has no slips. */
+  /** The file of the month before by the same rules; null when there is none the reader may compare with. */
   previous_total: number | null
   change: number | null
   /** From how many percent a net pay that moved is listed. */
   change_percent: number
   /** Who has no row until HR fixes it. */
   blockers: PayrunProblem[]
-  /** What stops nothing. */
+  /** What stops nothing. A `shared_account` is one entry for each account, so the code can come more than once. */
   warnings: PayrunProblem[]
 }
 

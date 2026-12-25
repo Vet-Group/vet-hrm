@@ -12,6 +12,7 @@ import {
   Select,
   QueryState,
   ReasonDialog,
+  formatClock,
   formatDate,
   formatNumber,
   formatVnd,
@@ -36,6 +37,7 @@ import {
   useBankFileCheck,
   usePayrunMonth,
 } from '../../lib/payrun'
+import { saveFile } from '../../lib/save-file'
 import type { BankFileCheck, PayrunMilestone, PayrunMonth, PayrunProblem, PayrunRow, PayrunStep } from '../../types/payrun'
 import { ConfirmDialog } from './confirm-dialog'
 import { Empty, Panel, StatusBadge } from './table'
@@ -146,8 +148,8 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
   // The server refuses the payment file while a slip is a draft.
   const fileReady = data.can_download_bank_file && !data.steps.some((step) => step.blockers.some((problem) => problem.code === 'slips_not_submitted'))
   const bankFile = data.can_download_bank_file ? <BankFile month={data.month} ready={fileReady} /> : null
-  // The panel of the payment file names who has no account: the page counts them once.
-  const warnings = fileReady ? data.warnings.filter((problem) => problem.code !== 'no_bank_account') : data.warnings
+  // The panel of the payment file names who has no account and whose pay is withheld: the page counts them once.
+  const warnings = fileReady ? data.warnings.filter((problem) => !['no_bank_account', 'withheld'].includes(problem.code)) : data.warnings
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {phone ? (
@@ -404,17 +406,30 @@ function BankFile({ month, ready }: { month: string; ready: boolean }) {
 function BankFileBody({ month }: { month: string }) {
   const query = useBankFileCheck(month)
   const [reading, setReading] = useState(false)
+  const [readAt, setReadAt] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<UiError | null>(null)
   const readAgain = async () => {
     setReading(true)
+    setReadAt('')
     await query.refetch?.().catch(() => null)
+    setReadAt(formatClock(new Date()))
     setReading(false)
+  }
+  // The check is read again after a refusal and after a file: the records it was made from may have changed since.
+  const download = async (leftOut: string[]) => {
+    setSaving(true)
+    setError(null)
+    await saveFile(bankFileUrl(month, leftOut)).catch((failure) => setError(failure as UiError))
+    await readAgain()
+    setSaving(false)
   }
   const reasons = (title: string, problems: PayrunProblem[], percent: number) =>
     problems.length ? (
       <section aria-label={title} className="flex flex-col gap-2">
         <h3 className="m-0 text-[13.5px] font-medium">{title}</h3>
         {problems.map((problem) => (
-          <Problem key={problem.code} month={month} problem={problem} label={bankFileLabel(problem.code, percent)} />
+          <Problem key={`${problem.code} ${problem.rows[0]?.id}`} month={month} problem={problem} label={bankFileLabel(problem.code, percent)} />
         ))}
       </section>
     ) : null
@@ -423,29 +438,31 @@ function BankFileBody({ month }: { month: string }) {
       {(check) => (
         <>
           <p className="m-0 text-[13.5px]">
-            {`${formatNumber(check.people)} người, tổng ${formatVnd(check.total)}. `}
+            {`Tệp có ${formatNumber(check.people)}/${formatNumber(check.with_slip)} người có phiếu lương, tổng ${formatVnd(check.total)}. `}
             {check.previous_total === null
-              ? 'Không có phiếu lương tháng trước để so.'
-              : `Tháng trước ${formatVnd(check.previous_total)}, ${netChangeText({ net_change: check.change })?.toLowerCase()}.`}
+              ? 'Không có số tháng trước để so.'
+              : `Tháng trước ${formatVnd(check.previous_total)} (tính theo hồ sơ hôm nay), ${netChangeText({ net_change: check.change })?.toLowerCase()}.`}
           </p>
-          {reasons('Cần sửa trước khi tải', check.blockers, check.change_percent)}
+          {reasons('Không có trong tệp', check.blockers, check.change_percent)}
           {reasons('Nên xem lại', check.warnings, check.change_percent)}
           {check.blockers.length || check.warnings.length ? null : <p className="m-0 text-[13.5px]">Không có điểm nào cần xem lại.</p>}
+          {error ? <ErrorNotice error={error} /> : null}
           <div className="flex flex-wrap items-center gap-3">
             {check.people === 0 ? (
               <p className="m-0 text-[13.5px]">Chưa có ai để chuyển khoản nên chưa có tệp.</p>
             ) : check.blockers.length ? (
-              <LeaveOut month={month} check={check} />
+              <LeaveOut month={month} check={check} saving={saving} onConfirm={(leftOut) => void download(leftOut)} />
             ) : (
-              <Button size="touch" asChild>
-                <a href={bankFileUrl(month)} download>
-                  Tải tệp chuyển khoản
-                </a>
+              <Button size="touch" loading={saving} onClick={() => void download([])}>
+                Tải tệp chuyển khoản
               </Button>
             )}
             <Button size="touch" loading={reading} onClick={() => void readAgain()}>
               Kiểm tra lại
             </Button>
+            <span role="status" className="text-[13px] text-muted">
+              {readAt ? `Kiểm tra lúc ${readAt}` : ''}
+            </span>
           </div>
         </>
       )}
@@ -453,14 +470,14 @@ function BankFileBody({ month }: { month: string }) {
   )
 }
 
-/** Downloads the file without the people who have no row in it, once a question has named them. */
-function LeaveOut({ month, check }: { month: string; check: BankFileCheck }) {
+/** Asks for the file without the people who have no row in it, by the names the question shows. */
+function LeaveOut({ month, check, saving, onConfirm }: { month: string; check: BankFileCheck; saving: boolean; onConfirm: (leftOut: string[]) => void }) {
   const [asking, setAsking] = useState(false)
-  const people = new Set(check.blockers.flatMap((problem) => problem.rows.map((row) => row.id))).size
-  const label = `Tải tệp, bỏ qua ${formatNumber(people)} người`
+  const people = [...new Set(check.blockers.flatMap((problem) => problem.rows.map((row) => row.id)))]
+  const label = `Tải tệp, bỏ qua ${formatNumber(people.length)} người`
   return (
     <>
-      <Button size="touch" onClick={() => setAsking(true)}>
+      <Button size="touch" loading={saving} onClick={() => setAsking(true)}>
         {label}
       </Button>
       <ConfirmDialog
@@ -469,13 +486,12 @@ function LeaveOut({ month, check }: { month: string; check: BankFileCheck }) {
         confirmLabel={label}
         busy={false}
         onConfirm={() => {
-          // As the plain link does: a `download` the server refuses leaves the page where it is.
-          Object.assign(document.createElement('a'), { href: bankFileUrl(month, true), download: '' }).click()
           setAsking(false)
+          onConfirm(people)
         }}
         onClose={() => setAsking(false)}
       >
-        <p className="m-0">Những người dưới đây không có trong tệp. Ai có lương phải nhận thì cần trả bằng cách khác.</p>
+        <p className="m-0">Những người dưới đây không có trong tệp.</p>
         {check.blockers.map((problem) => (
           <div key={problem.code}>
             <p className="m-0 font-medium">{bankFileLabel(problem.code, check.change_percent)}</p>

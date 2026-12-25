@@ -90,6 +90,7 @@ export const payableMonth = (over: Partial<PayrunMonth> = {}): PayrunMonth => {
 /** The check of a payment file with nothing to look at. */
 export const bankFileCheck = (over: Partial<BankFileCheck> = {}): BankFileCheck => ({
   people: 42,
+  with_slip: 42,
   total: 512000000,
   previous_total: 498000000,
   change: 14000000,

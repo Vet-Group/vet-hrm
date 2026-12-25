@@ -30,9 +30,9 @@ export const useStatutoryRules = (): Query<StatutoryRow[]> => useQuery(PAYRUN_ME
 
 export const useBankFileCheck = (month: string): Query<BankFileCheck> => useQuery(PAYRUN_METHOD.bankFileCheck, { month })
 
-/** The payment file (.xlsx) of a month. The server refuses it while somebody has no row, unless they are left out. */
-export const bankFileUrl = (month: string, leaveOut = false): string =>
-  `/api/method/${RUN}.download_bank_file?month=${encodeURIComponent(month)}${leaveOut ? '&allow_missing=1' : ''}`
+/** The payment file (.xlsx) of a month. The server makes it only when `leftOut` names exactly the people without a row. */
+export const bankFileUrl = (month: string, leftOut: string[]): string =>
+  `/api/method/${RUN}.download_bank_file?${new URLSearchParams({ month, left_out: JSON.stringify(leftOut) }).toString()}`
 
 /** A step of the run (`vet_hrm.payroll.run`): the method, the label of its button, and whether it asks for a reason. */
 export const RUN_ACTION: Record<string, { method: string; label: string; reason?: true }> = {
@@ -73,7 +73,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   inputs_entered_outside_the_run: 'Đầu vào nhập ngoài kỳ lương, cần huỷ trước',
   maternity_without_leave: 'Hồ sơ ghi nghỉ thai sản nhưng chưa có đơn, công lễ đang tính 0',
   workday_not_locked: 'Chưa có bảng công đã khoá',
-  withheld: 'Đang giữ lương, không có trong file chuyển khoản',
+  withheld: 'Đang giữ lương, không có trong tệp chuyển khoản',
   no_draft_slips: 'Chưa có phiếu lương nháp',
   slips_not_submitted: 'Phiếu lương chưa chốt',
   no_bank_account: 'Thiếu tài khoản ngân hàng',
@@ -96,15 +96,16 @@ export const PROBLEM_LABEL: Record<string, string> = {
 
 /** What `bank_file_check` found, in words; `{percent}` is the server's. */
 const BANK_FILE_LABEL: Record<string, string> = {
-  no_bank: 'Chưa có tài khoản ngân hàng',
+  no_bank: 'Thiếu tài khoản ngân hàng',
   duplicate_bank: 'Có hai tài khoản, cần chọn một',
   no_net_pay: 'Không có tiền để chuyển',
   shared_account: 'Dùng chung một số tài khoản',
-  net_changed: 'Thực nhận đổi từ {percent} trở lên so với tháng trước',
-  first_pay: 'Nhận lương lần đầu',
-  no_pay_now: 'Tháng trước có lương, tháng này không',
+  odd_account: 'Số tài khoản có ký tự lạ',
+  net_changed: 'Thực lĩnh đổi từ {percent} trở lên so với tháng trước',
+  first_pay: 'Nhận lương lần đầu, hoặc tháng trước không có phiếu lương',
+  no_slip: 'Làm việc trong tháng nhưng chưa có phiếu đã chốt',
   unconfirmed: 'Chưa xác nhận phiếu lương',
-  withheld: 'HR đang giữ lương',
+  withheld: 'Đang giữ lương, không có trong tệp chuyển khoản',
 }
 
 export const bankFileLabel = (code: string, percent: number): string =>
