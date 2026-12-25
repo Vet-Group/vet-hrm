@@ -81,9 +81,14 @@ def net_by_person(slips) -> dict[str, float]:
 	return nets
 
 
-def net_moved(previous: float, net: float) -> bool:
-	"""Whether a net pay moved from the month before by `NET_CHANGE_PERCENT` of it or more, up or down."""
-	return net != previous and abs(net - previous) * 100 >= NET_CHANGE_PERCENT * abs(previous)
+def net_changed(previous: float | None, net: float, flags: list[str]) -> bool:
+	"""Whether a person's net pay moved from the month before (`previous`, None: no slip then, not compared) by
+	`NET_CHANGE_PERCENT` of it or more, up or down, and none of the `flags` of the slip explains it."""
+	return (
+		previous not in (None, net)
+		and abs(net - previous) * 100 >= NET_CHANGE_PERCENT * abs(previous)
+		and not {NEW_JOINER, LEAVER, RAISE} & set(flags)
+	)
 
 
 def employed_through(person, end: date) -> bool:
@@ -99,7 +104,7 @@ def row(
 	not compared) and `person_net` that of this month, over all the person's slips (`net_by_person`): each of two slips of
 	one person carries the change of the person."""
 	change = None if previous_net is None else person_net - previous_net
-	if change and net_moved(previous_net, person_net) and not {NEW_JOINER, LEAVER, RAISE} & set(flags):
+	if net_changed(previous_net, person_net, flags):
 		flags = [*flags, NET_CHANGED]
 	sums = {
 		group: sum(item["amount"] for item in lines if item["group"] == group)

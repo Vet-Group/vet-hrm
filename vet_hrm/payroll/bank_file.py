@@ -6,8 +6,9 @@ Nothing here stores a file: the .xlsx is built in memory and streamed to the pay
 """
 
 import io
+import re
 
-from vet_hrm.payroll.sheet import net_by_person, net_moved
+from vet_hrm.payroll.sheet import net_changed
 
 COLUMNS = ("Mã nhân viên", "Ngân hàng", "Số tài khoản", "Tên chủ tài khoản", "Số tiền")
 SHEET = "Chuyển lương"
@@ -21,19 +22,29 @@ BANK_PARTS = ("bank", "account", "holder")
 # The reasons of the check before the download, in the order a person reads them: who has no row until HR fixes it, then
 # what stops nothing but deserves a look.
 BLOCKERS = ("no_bank", "duplicate_bank", "no_net_pay")
-WARNINGS = ("shared_account", "net_changed", "first_pay", "no_pay_now", "unconfirmed", "withheld")
+WARNINGS = (
+	"shared_account",
+	"odd_account",
+	"net_changed",
+	"first_pay",
+	"no_slip",
+	"unconfirmed",
+	"withheld",
+)
 
 
 def rows(slips: list[dict], banks: dict[str, dict]) -> tuple[list[dict], dict[str, list[str]]]:
 	"""(the sheet rows, the problems). `slips`: `employee` and `net_pay`; `banks`: employee -> `bank`, `account`, `holder`.
 	Problems map a reason to employee ids, never a value: `no_bank` (no record, or a part of it empty) and `no_net_pay`
-	(nothing to transfer). Such an employee has no row."""
+	(nothing to transfer on any slip). Such an employee has no row."""
 	problems = {"no_bank": [], "no_net_pay": []}
+	with_pay = {slip["employee"] for slip in slips if (slip["net_pay"] or 0) > 0}
 	out = []
 	for slip in sorted(slips, key=lambda s: s["employee"]):
 		employee = slip["employee"]
 		if not slip["net_pay"] or slip["net_pay"] < 0:
-			problems["no_net_pay"].append(employee)
+			if employee not in with_pay:
+				problems["no_net_pay"].append(employee)
 			continue
 		bank = banks.get(employee) or {}
 		if not all(str(bank.get(part) or "").strip() for part in BANK_PARTS):
@@ -81,37 +92,48 @@ def summary(sheet_rows: list[dict], rows_before: list[dict] | None) -> dict:
 	}
 
 
-def shared_accounts(sheet_rows: list[dict]) -> list[str]:
-	"""The employees whose pay goes to an account of the same bank as somebody else's, those of one account together.
-	Spaces, dots and dashes in the number are only a way of typing it."""
-	holders: dict[tuple[str, str], set[str]] = {}
+def shared_accounts(sheet_rows: list[dict]) -> list[list[str]]:
+	"""The employees of each account that is given for more than one of them. Only the digits of the number are compared:
+	one bank is written in several ways, and the rest of the number is a way of typing it."""
+	holders: dict[str, set[str]] = {}
 	for row in sheet_rows:
-		account = "".join(filter(str.isalnum, row[COLUMNS[2]])).casefold()
-		holders.setdefault((row[COLUMNS[1]], account), set()).add(row[COLUMNS[0]])
-	return [employee for people in holders.values() if len(people) > 1 for employee in sorted(people)]
+		if digits := re.sub(r"[^0-9]", "", row[COLUMNS[2]]):
+			holders.setdefault(digits, set()).add(row[COLUMNS[0]])
+	return [sorted(people) for people in holders.values() if len(people) > 1]
+
+
+def odd_accounts(sheet_rows: list[dict]) -> list[str]:
+	"""The employees whose account number holds anything but digits, spaces, dots and dashes, or no digit at all."""
+	return [
+		row[COLUMNS[0]] for row in sheet_rows if not re.fullmatch(r"[ .-]*[0-9][0-9 .-]*", row[COLUMNS[2]])
+	]
 
 
 def changes(
 	sheet_rows: list[dict],
+	now: dict[str, float],
 	before: dict[str, float],
-	with_slip: set[str],
+	flags: dict[str, list[str]],
 	paid_earlier: set[str],
-	employed: set[str],
 ) -> dict[str, list[str]]:
-	"""Whose pay differs from the month before, as reason -> employee ids. `before` is the net pay of each person of that
-	month (empty: nothing to compare), `with_slip` who has a slip now, `paid_earlier` who had one in any month before this
-	one, `employed` who is employed up to the end of it. Somebody back after a month without pay has a change, not a first
-	pay."""
-	paid = net_by_person({"employee": row[COLUMNS[0]], "net_pay": row[COLUMNS[4]]} for row in sheet_rows)
+	"""Whose pay differs from the month before, as reason -> employee ids. `now` and `before` are the net pay of each person
+	with a slip in the two months (`before` empty: nothing to compare), `flags` those of the pay sheet: `net_changed` names
+	the people the sheet flags. The sheet does not compare who had no slip then: they are a `first_pay` here, and so is,
+	with nothing to compare, who is not in `paid_earlier` (had a slip in any month before this one)."""
 	return {
-		"net_changed": [
-			e for e, net in paid.items() if before and e in paid_earlier and net_moved(before.get(e, 0), net)
+		"net_changed": [e for e, net in now.items() if net_changed(before.get(e), net, flags[e])],
+		"first_pay": [
+			row[COLUMNS[0]] for row in sheet_rows if row[COLUMNS[0]] not in (before or paid_earlier)
 		],
-		"first_pay": [e for e in paid if e not in paid_earlier],
-		"no_pay_now": sorted(
-			e for e, net in before.items() if net > 0 and e not in with_slip and e in employed
-		),
 	}
+
+
+def without_slip(
+	now: dict[str, float], before: dict[str, float], staff: set[str], employed: set[str]
+) -> list[str]:
+	"""Who works in the month and has no slip in it (`now`): the `staff` the run makes slips for, and who had pay the month
+	before and is `employed` up to the end of this one."""
+	return sorted((staff | {e for e, net in before.items() if net > 0 and e in employed}) - set(now))
 
 
 def workbook_bytes(sheet_rows: list[dict], unconfirmed: list[str] = (), withheld: list[str] = ()) -> bytes:

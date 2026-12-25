@@ -1077,44 +1077,72 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 	return _transfers(doc, _submitted(doc))
 
 
+def slip_flags(people: dict, start, end) -> dict[str, list[str]]:
+	"""employee -> the flags of their slip on the pay sheet, for the sheet and for the check before the bank file. `people`:
+	employee -> the fields of the Employee that `sheet.flags` reads."""
+	ids = list(people) or [""]
+	history: dict[str, list] = {}
+	for row in frappe.get_all(
+		ASSIGNMENT,
+		{"employee": ["in", ids], "docstatus": 1, "from_date": ["<=", end]},
+		["employee", "from_date", "base"],
+		order_by="from_date desc",
+	):
+		history.setdefault(row.employee, []).append((row.from_date, row.base))
+	banked = set(frappe.get_all(BANK_DOCTYPE, {"employee": ["in", ids]}, pluck="employee"))
+	return {
+		employee: sheet.flags(person, start, end, history.get(employee, []), employee in banked)
+		for employee, person in people.items()
+	}
+
+
 def _bank_check(doc, month_before: str) -> dict:
 	"""The answer of `bank_file_check`, and the only frames that hold its amounts and accounts."""
 	start, end = calendar.month_bounds(doc.month)
 	before = frappe._dict(company=doc.company, month=month_before)
-	slips, slips_before = _submitted(doc), _submitted(before)
+	slips = _submitted(doc)
+	slips_before = _submitted(before)
 	rows, found = _transfers(doc, slips)
 	rows_before = _transfers(before, slips_before)[0] if slips_before else None
-	with_slip, net_before = {slip.employee for slip in slips}, sheet.net_by_person(slips_before)
+	net, net_before = sheet.net_by_person(slips), sheet.net_by_person(slips_before)
+	staff = {person.employee for person in _staff(doc)[0]}
 	people = {
 		person.name: person
 		for person in frappe.get_all(
 			"Employee",
-			{"name": ["in", [*with_slip, *net_before, *found.get("withheld", [])]]},
-			["name", "employee_name", "relieving_date", "status"],
+			{"name": ["in", [*{*net, *net_before, *staff, *found.get("withheld", [])}]]},
+			["name", "employee_name", "date_of_joining", "relieving_date", "status", "custom_misa_code"],
 		)
 	}
-	earlier = {"employee": ["in", [*with_slip]], "docstatus": 1, "end_date": ["<", start]}
+	earlier = {"employee": ["in", [*net]], "docstatus": 1, "end_date": ["<", start]}
 	found |= bank_file.changes(
 		rows,
+		net,
 		net_before,
-		with_slip,
+		slip_flags(people, start, end),
 		paid_earlier=set(frappe.get_all(SLIP, earlier, pluck="employee")),
-		employed={name for name, person in people.items() if sheet.employed_through(person, end)},
 	)
-	found |= {"shared_account": bank_file.shared_accounts(rows), "unconfirmed": unconfirmed(doc)}
+	employed = {name for name, person in people.items() if sheet.employed_through(person, end)}
+	found |= {
+		"odd_account": bank_file.odd_accounts(rows),
+		"no_slip": bank_file.without_slip(net, net_before, staff, employed),
+		"unconfirmed": unconfirmed(doc),
+	}
+	# A shared account is an entry of its own, so that two couples stay apart.
+	groups = {reason: [ids] for reason, ids in found.items() if ids}
+	groups["shared_account"] = bank_file.shared_accounts(rows)
 
 	def listed(reasons: tuple) -> list[dict]:
 		# An employee with two slips is one person of a reason.
 		return [
-			stepper.item(
-				reason, [{"id": e, "name": people[e].employee_name} for e in dict.fromkeys(found[reason])]
-			)
+			stepper.item(reason, [{"id": e, "name": people[e].employee_name} for e in dict.fromkeys(ids)])
 			for reason in reasons
-			if found.get(reason)
+			for ids in groups.get(reason, [])
 		]
 
 	return {
 		**bank_file.summary(rows, rows_before),
+		"with_slip": len(net),
 		"change_percent": sheet.NET_CHANGE_PERCENT,
 		"blockers": listed(bank_file.BLOCKERS),
 		"warnings": listed(bank_file.WARNINGS),
@@ -1124,9 +1152,9 @@ def _bank_check(doc, month_before: str) -> dict:
 @frappe.whitelist(methods=["GET"])
 def bank_file_check(month: str) -> dict:
 	"""What to look at before `download_bank_file`, for the same people and with the same refusals: how many people the
-	file pays and how much in all, beside the month before, who has no row until HR fixes it (`blockers`) and what stops
-	nothing (`warnings`), each with the employee ids and names. Never an account, a bank or the pay of one person. One
-	Access Log row a read, which names both months, never cached."""
+	file pays (`people`, of the `with_slip` who have a submitted slip) and how much in all, beside the month before, who has
+	no row until HR fixes it (`blockers`) and what stops nothing (`warnings`), each with the employee ids and names. Never an
+	account, a bank or the pay of one person. One Access Log row a read, which names both months, never cached."""
 	doc = _payment_month(month)
 	_refuse_unpayable(doc)
 	before = previous_month(calendar.month_bounds(doc.month)[0])

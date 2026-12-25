@@ -9,6 +9,7 @@ import pytest
 
 from vet_hrm import vn_payroll
 from vet_hrm.payroll import bank_file, month, overtime
+from vet_hrm.payroll import sheet as pay_sheet
 from vet_hrm.tests import fake_run as fake
 
 DAYS = 22.5  # the month's standard days (a half Saturday)
@@ -290,56 +291,83 @@ def test_two_records_of_one_employee_give_no_row_and_a_reason_of_their_own():
 	assert problems == {"no_bank": ["E3"], "duplicate_bank": ["E1"]}
 
 
-def test_one_account_typed_in_two_ways_is_shared_and_the_people_of_an_account_stay_together():
+def test_a_person_with_pay_on_one_of_two_slips_is_not_listed_without_pay():
+	paid = {"bank": "Bank A", "account": "0123456789", "holder": "Holder"}
+	lines = [
+		{"employee": employee, "net_pay": net}
+		for employee, net in (("E1", 0), ("E1", 1000), ("E2", 0), ("E3", 0), ("E3", 1000))
+	]
+	rows, problems = bank_file.rows(lines, {"E1": paid, "E2": paid})
+	assert [row[bank_file.COLUMNS[0]] for row in rows] == ["E1"]
+	assert problems == {"no_net_pay": ["E2"], "no_bank": ["E3"]}
+
+
+def test_one_account_is_shared_however_it_is_typed_and_each_account_is_a_group_of_its_own():
 	rows = [
 		transfer("E1", account="0123 456.789"),
 		transfer("E2", account="55-55"),
-		transfer("E3", account="0123-456-789"),
+		transfer("E3", account="0123-456-789", bank="Bank A, city branch"),
 		transfer("E4", account="5555"),
 	]
-	assert bank_file.shared_accounts(rows) == ["E1", "E3", "E2", "E4"]
+	assert bank_file.shared_accounts(rows) == [["E1", "E3"], ["E2", "E4"]]
 
 
-def test_the_same_number_at_another_bank_and_two_slips_of_one_person_are_no_shared_account():
+def test_two_slips_of_one_person_and_accounts_without_a_digit_are_no_shared_account():
 	rows = [
 		transfer("E1"),
 		transfer("E1"),
-		transfer("E2", bank="Bank B"),
-		transfer("E3", account="123456789"),  # a leading zero is part of the number
+		transfer("E2", account="123456789"),  # a leading zero is part of the number
+		transfer("E3", account="-"),
+		transfer("E4", account="none"),
 	]
 	assert bank_file.shared_accounts(rows) == []
 
 
-def test_a_changed_pay_is_listed_from_the_limit_on_and_the_slips_of_a_person_are_added():
-	rows = [
-		transfer("E1", 1099),
-		transfer("E2", 1100),
-		transfer("E3", 901),
-		transfer("E4", 900),
-		transfer("E5", 600),
-		transfer("E5", 450),
-	]
-	everyone = {"E1", "E2", "E3", "E4", "E5"}
-	got = bank_file.changes(rows, dict.fromkeys(everyone, 1000), everyone, everyone, everyone)
-	assert got == {"net_changed": ["E2", "E4"], "first_pay": [], "no_pay_now": []}
+def test_an_account_number_with_another_character_or_no_digit_is_odd():
+	accounts = {
+		"E1": "0123 456.789-0",
+		"E2": "0123456789 (old)",
+		"E3": "O123456789",
+		"E4": "0123\u2013456789",
+		"E5": "-",
+	}
+	rows = [transfer(employee, account=account) for employee, account in accounts.items()]
+	assert bank_file.odd_accounts(rows) == ["E2", "E3", "E4", "E5"]
 
 
-def test_a_first_pay_a_return_and_a_missing_pay_are_told_apart():
-	rows = [transfer("back"), transfer("new"), transfer("same")]
-	before = {"same": 1000, "gone": 1000, "left": 1000, "held": 1000, "unpaid": 0}
-	got = bank_file.changes(
-		rows,
-		before,
-		with_slip={"back", "new", "same", "held"},
-		paid_earlier={"back", "same", "held"},
-		employed={"back", "new", "same", "gone", "held", "unpaid"},
+def test_a_changed_pay_is_the_one_the_pay_sheet_flags():
+	now = {"E1": 1099, "E2": 1100, "E3": 901, "E4": 900, "E5": 1500, "E6": 1500, "E7": 1500, "E8": 0}
+	flags = {employee: [] for employee in now} | {
+		"E5": [pay_sheet.NEW_JOINER],
+		"E6": [pay_sheet.LEAVER, pay_sheet.NO_BANK],
+		"E7": [pay_sheet.RAISE],
+		"E8": [pay_sheet.NO_BANK],
+	}
+	# E8 has no row in the file: the sheet flags them all the same.
+	rows = [transfer(employee, net) for employee, net in now.items() if net]
+	got = bank_file.changes(rows, now, dict.fromkeys(now, 1000), flags, set(now))
+	assert got == {"net_changed": ["E2", "E4", "E8"], "first_pay": []}
+
+
+def test_who_had_no_slip_the_month_before_is_a_first_pay_and_not_a_change():
+	rows, now = (
+		[transfer("back"), transfer("new"), transfer("same")],
+		dict.fromkeys(("back", "new", "same"), 1000),
 	)
-	assert got == {"net_changed": ["back"], "first_pay": ["new"], "no_pay_now": ["gone"]}
+	flags = {employee: [] for employee in now}
+	got = bank_file.changes(rows, now, {"same": 1000}, flags, paid_earlier={"back", "same"})
+	assert got == {"net_changed": [], "first_pay": ["back", "new"]}
+	# With no month to compare only a pay that is the first of all is told.
+	got = bank_file.changes(rows, now, {}, flags, paid_earlier={"back", "same"})
+	assert got == {"net_changed": [], "first_pay": ["new"]}
 
 
-def test_nothing_is_a_change_when_the_month_before_has_no_slips():
-	got = bank_file.changes([transfer("E1")], {}, {"E1"}, {"E1"}, {"E1"})
-	assert got == {"net_changed": [], "first_pay": [], "no_pay_now": []}
+def test_who_works_in_the_month_without_a_slip_is_named_once():
+	now = {"paid": 1000, "zero": 0}
+	before = {"paid": 1000, "gone": 1000, "both": 1000, "left": 1000, "unpaid": 0}
+	staff = {"paid", "zero", "new", "both", "leaver"}
+	employed = {"paid", "zero", "new", "both", "gone", "unpaid"}
+	assert bank_file.without_slip(now, before, staff, employed) == ["both", "gone", "leaver", "new"]
 
 
 def test_the_total_is_set_beside_the_file_of_the_month_before():

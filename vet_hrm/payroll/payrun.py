@@ -277,34 +277,9 @@ def _sheet(month: str) -> dict:
 			["name", "date_of_joining", "relieving_date", "status", "custom_misa_code"],
 		)
 	}
-	history: dict[str, list] = {}
-	for row in frappe.get_all(
-		"Salary Structure Assignment",
-		{"employee": ["in", ids or [""]], "docstatus": 1, "from_date": ["<=", end]},
-		["employee", "from_date", "base"],
-		order_by="from_date desc",
-	):
-		history.setdefault(row.employee, []).append((getdate(row.from_date), row.base))
-	banked = set(frappe.get_all(BANK, {"employee": ["in", ids or [""]]}, pluck="employee"))
+	flags = run.slip_flags(people, start, end)
 	rows = [
-		sheet.row(
-			slip,
-			lines[slip.name],
-			sheet.flags(
-				{
-					**people[slip.employee],
-					"date_of_joining": getdate(people[slip.employee].date_of_joining),
-					"relieving_date": people[slip.employee].relieving_date
-					and getdate(people[slip.employee].relieving_date),
-				},
-				start,
-				end,
-				history.get(slip.employee, []),
-				slip.employee in banked,
-			),
-			before.get(slip.employee),
-			now[slip.employee],
-		)
+		sheet.row(slip, lines[slip.name], flags[slip.employee], before.get(slip.employee), now[slip.employee])
 		for slip in slips
 	]
 	# Before the slips of the month are made everyone would be missing.

@@ -1319,10 +1319,10 @@ class TestPayrollRun(IntegrationTestCase):
 		records = self._bank_records(gone)
 		run.submit_slips(MONTH)
 		official, part_time = self.official.employee, self.part_time.employee
-		# The same account of the same bank, typed in two ways.
-		bank, account = records[official]["bank"], records[official]["account"]
+		# The same account, typed in two ways and at a bank of another name.
+		account = records[official]["account"]
 		typed = f"{account[:4]} {account[4:8]}.{account[8:]}"
-		frappe.db.set_value("VET Employee Bank", part_time, {"bank": bank, "bank_account_no": typed})
+		frappe.db.set_value("VET Employee Bank", part_time, "bank_account_no", typed)
 		net = {person.employee: self._slip(person).net_pay for person in (self.official, self.part_time)}
 		self._slip_before(self.official, net[official] * 2)
 		self._slip_before(gone, 1000)
@@ -1334,11 +1334,11 @@ class TestPayrollRun(IntegrationTestCase):
 				"shared_account": sorted((official, part_time)),
 				"net_changed": [official],
 				"first_pay": [part_time],
-				"no_pay_now": [gone.employee],
+				"no_slip": [gone.employee],
 				"unconfirmed": sorted((official, part_time)),
 			},
 		)
-		self.assertEqual((got["blockers"], got["people"]), ([], 2))
+		self.assertEqual((got["blockers"], got["people"], got["with_slip"]), ([], 2, 2))
 		self.assertEqual(got["total"], sum(net.values()))
 		self.assertEqual(got["previous_total"], net[official] * 2 + 1000)
 		self.assertEqual(got["change"], got["total"] - got["previous_total"])
@@ -1349,6 +1349,35 @@ class TestPayrollRun(IntegrationTestCase):
 		for value in (typed, *(value for record in records.values() for value in record.values())):
 			self.assertNotIn(value, text)
 		self.assertFalse({str(int(amount)) for amount in net.values()} & set(re.findall(r"\d+", text)))
+
+		with patch.object(bank_file, "shared_accounts", return_value=[[official], [part_time]]):
+			shared = [p for p in run.bank_file_check(MONTH)["warnings"] if p["code"] == "shared_account"]
+		self.assertEqual(
+			[[row["id"] for row in problem["rows"]] for problem in shared], [[official], [part_time]]
+		)
+
+		def flagged() -> list[str]:
+			return [
+				row["employee"] for row in payrun.sheet_of(MONTH)["rows"] if "net_changed" in row["flags"]
+			]
+
+		self.assertEqual(flagged(), [official])
+		# What the pay sheet explains is a change on neither screen.
+		frappe.db.set_value("Employee", official, "date_of_joining", START)
+		self.assertEqual((flagged(), self._check()[1].get("net_changed")), ([], None))
+
+	def test_the_check_names_a_cancelled_slip_and_a_slip_without_pay(self):
+		cancelled = self._person(3, OFFICIAL, "progressive")
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records(cancelled)
+		run.submit_slips(MONTH)
+		self._slip(cancelled).cancel()
+		frappe.db.set_value("Salary Slip", self._slip(self.part_time).name, "net_pay", 0)
+		got, found = self._check()
+		self.assertEqual(found["no_slip"], [cancelled.employee])
+		self.assertEqual(found["no_net_pay"], [self.part_time.employee])
+		self.assertEqual((got["people"], got["with_slip"]), (1, 2))
 
 	def test_the_check_names_who_has_no_row_in_the_bank_file_and_why(self):
 		self._month()
