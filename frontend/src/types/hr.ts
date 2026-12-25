@@ -42,7 +42,7 @@ export interface UpcomingRow {
   name: string
   employee_name: string
   department: string | null
-  /** The date of the item (end of probation, end of contract, last working day, joining day); null: a fixed-term contract without its end date. */
+  /** The date of the item (end of probation, end of contract, last working day, joining day); null: a fixed-term or trial contract without its end date. */
   date: string | null
   /** Days from today to `date`; negative once it has passed. */
   days: number | null
@@ -56,6 +56,8 @@ export interface Upcoming {
   probation: UpcomingRow[] | null
   /** The newest contract of a person, when it ends in the next 45 days, ended in the last 30 or lacks its end date. */
   contract: UpcomingRow[] | null
+  /** Who works already without any contract on file; `date` is the joining day. */
+  no_contract: UpcomingRow[] | null
   /** Past the last working day while the profile is still active. */
   left_active: UpcomingRow[] | null
   /** Family deductions that end this month or the next: one row per person and day, nothing of the dependant. */
@@ -71,6 +73,7 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'attendance'; month: string }
   /** `days`: past the last working day, of who has waited longest. */
   | { key: 'left_active'; days: number }
+  | { key: 'no_contract' }
   /** `days`: to the next one that ends; null when all have ended or lack the date. */
   | { key: 'contract'; ended: number; no_end: number; days: number | null }
   | { key: 'probation'; days: number }

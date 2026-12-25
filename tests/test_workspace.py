@@ -470,6 +470,7 @@ OPERATORS = {
 	"<=": operator.le,
 	"<": operator.lt,
 	"in": lambda have, value: have in value,
+	"not in": lambda have, value: have not in value,
 }
 
 
@@ -586,11 +587,36 @@ def test_a_fixed_term_contract_without_an_end_date_is_listed_after_the_dated_one
 		_contract("no end", -400, None),
 		_contract("dated", -400, 20),
 		_contract("open", -400, None, "Không thời hạn"),
+		_contract("trial", -20, None, "Thử việc"),
 		_contract("renewed", -400, None),
 		_contract("renewed", -10, 300),
 	]
-	assert _contract_ends(workspace, *contracts) == [("dated", 20), ("no end", None)]
+	assert _contract_ends(workspace, *contracts) == [("dated", 20), ("no end", None), ("trial", None)]
 	assert workspace.upcoming()["contract"][1]["date"] is None
+
+
+def test_who_works_without_any_contract_is_listed_the_longest_first(workspace):
+	today = NOW.date()
+	people = {"has one": -90, "addendum only": -60, "nothing": -30, "today": 0, "tomorrow": 1}
+	employees = [_employee(name, date_of_joining=today + timedelta(days=d)) for name, d in people.items()]
+	employees.append(_employee("left", date_of_joining=today - timedelta(days=90), status="Left"))
+	employees.append(_employee("no joining date"))
+	assert [row["name"] for row in _upcoming(workspace, employees)["no_contract"]] == [
+		"has one",
+		"addendum only",
+		"nothing",
+		"today",
+	]
+	workspace.frappe.contracts = [
+		_contract("has one", -90, -40),  # an ended contract is the business of the group of contract ends
+		_contract("addendum only", -60, None, document="Phụ lục hợp đồng"),
+	]
+	rows = _upcoming(workspace, employees)["no_contract"]
+	assert [(row["name"], row["days"]) for row in rows] == [
+		("addendum only", -60),
+		("nothing", -30),
+		("today", 0),
+	]
 
 
 def test_who_may_not_read_contracts_gets_none_and_no_error(workspace):
@@ -675,6 +701,7 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 	assert workspace.upcoming() == {
 		"probation": [],
 		"contract": [],
+		"no_contract": [],
 		"left_active": [],
 		"dependants": [],
 		"joiners": [],
@@ -685,15 +712,18 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 		assert kwargs["limit_page_length"] == workspace.UPCOMING_LIMIT
 	assert [kwargs["fields"] for kwargs in employees] == [
 		list(workspace.PROBATION_FIELDS),
+		list(workspace.JOINER_FIELDS),
 		list(workspace.LEFT_FIELDS),
 		list(workspace.JOINER_FIELDS),
 	]
-	others, dependants = [call for call in workspace.frappe.calls if call[0] != "Employee"]
+	*contracts, dependants = [call for call in workspace.frappe.calls if call[0] != "Employee"]
 	assert (dependants[0], dependants[1]["fields"]) == (
 		"VET Employee Dependant",
 		["parent", "full_name", "registered_from", "registered_to"],
 	)
-	assert (others[0], others[1]["fields"]) == ("VET Employment Contract", list(workspace.CONTRACT_FIELDS))
+	assert [(doctype, kwargs["fields"]) for doctype, kwargs in contracts] == [
+		("VET Employment Contract", list(workspace.CONTRACT_FIELDS))
+	] * 2
 	assert not {"date_of_birth", "birthday"} & _listed(workspace)
 
 
