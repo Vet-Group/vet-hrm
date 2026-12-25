@@ -1,3 +1,4 @@
+import { formatNumber } from '@vet/ui'
 import type { DayShift, PortalCheckin, PortalPunch, PunchAnswer } from '../types/hr'
 
 /** Where the device is, as the card knows it: being read, read (with the distance to the office), or why it is not. */
@@ -77,7 +78,7 @@ export function punchBlock({
   if (place.state !== 'ready') return NO_PLACE[place.state]
   const radius = checkin.fence?.radius_m
   if (radius !== undefined && place.distance_m > radius) {
-    return `Bạn đang ở ngoài phạm vi ${radius} m của nơi chấm công (cách khoảng ${place.distance_m} m). Nếu đang ở văn phòng, hãy nối mạng của văn phòng rồi bấm Đọc lại vị trí. Đang ở văn phòng mà vẫn báo sai thì hãy chấm công bằng điện thoại ở chỗ thoáng.`
+    return `Bạn đang ở ngoài phạm vi ${radius} m của nơi chấm công (cách khoảng ${formatNumber(place.distance_m)} m). Nếu đang ở văn phòng, hãy nối mạng của văn phòng rồi bấm Đọc lại vị trí. Đang ở văn phòng mà vẫn báo sai thì hãy chấm công bằng điện thoại ở chỗ thoáng.`
   }
   return null
 }

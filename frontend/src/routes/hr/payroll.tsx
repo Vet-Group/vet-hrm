@@ -317,7 +317,7 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
         />
       ))}
       {data.slips ? (
-        <Link to={`${PAYRUN_PATH.sheet}?month=${data.month}`} className="text-[13.5px] text-fg underline underline-offset-2">
+        <Link to={`${PAYRUN_PATH.sheet}?month=${data.month}`} className="inline-flex items-center text-[13.5px] text-fg underline underline-offset-2 mobile:min-h-11">
           {`Bảng lương: ${formatNumber(data.slips)} phiếu`}
         </Link>
       ) : null}

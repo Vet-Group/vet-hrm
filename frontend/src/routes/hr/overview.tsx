@@ -246,7 +246,7 @@ function UpcomingItem({ row, note, past }: { row: UpcomingRow; note?: string; pa
   return (
     <li className="flex flex-wrap justify-between gap-x-3 border-t border-divider px-4 py-2">
       <span>
-        <a href={deskForm('employee', row.name)} className="font-medium text-fg underline-offset-2 hover:underline">
+        <a href={deskForm('employee', row.name)} className="inline-flex items-center font-medium text-fg underline-offset-2 hover:underline mobile:min-h-11">
           {row.employee_name}
         </a>
         {row.department ? <span className="text-muted">{` · ${row.department}`}</span> : null}

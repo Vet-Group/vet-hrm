@@ -169,7 +169,16 @@ export const AREA_LABEL: Record<string, string> = {
   policy: 'Giai đoạn chạy lương',
 }
 
+/** The day types of overtime (`payroll/overtime.py`). */
+const DAY_TYPE: Record<string, string> = { NT: 'ngày thường', CN: 'Chủ nhật', NL: 'ngày lễ' }
+
 const CODE_LABEL: Record<string, string> = {
+  BHXH_DN: 'BHXH',
+  BHTNLD_DN: 'Bảo hiểm tai nạn lao động',
+  BHYT_DN: 'BHYT',
+  BHTN_DN: 'BHTN',
+  KPCD_DN: 'Kinh phí công đoàn',
+  TC: 'Tăng ca',
   self_deduction: 'Giảm trừ bản thân',
   dependant_deduction: 'Giảm trừ mỗi người phụ thuộc',
   lunch_exempt: 'Ăn trưa miễn thuế',
@@ -196,7 +205,7 @@ export function ruleLabel(code: string, region: number | null, side?: string): s
     : cap
       ? `Trần đóng ${cap[1]}`
       : coefficient
-        ? `Hệ số làm thêm: ${coefficient[1]}`
+        ? `Hệ số làm thêm: ${DAY_TYPE[coefficient[1] ?? ''] ?? coefficient[1]}`
         : (CODE_LABEL[code] ?? code)
   const who = side === 'employer' ? ' (công ty)' : side === 'employee' ? ' (người lao động)' : ''
   return `${base}${who}${region ? `, vùng ${region}` : ''}`
