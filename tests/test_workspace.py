@@ -745,7 +745,7 @@ def test_pending_requests_come_oldest_first_and_a_page_more_is_read_on_asking(wo
 	assert (kwargs["order_by"], kwargs["limit_page_length"]) == ("creation asc, name asc", 50)
 	workspace.request_list(status="Approved", pages=3)
 	kwargs = workspace.frappe.calls[-1][1]
-	assert (kwargs["order_by"], kwargs["limit_page_length"]) == ("creation desc, name desc", 150)
+	assert (kwargs["order_by"], kwargs["limit_page_length"]) == ("start_at desc, name desc", 150)
 	workspace.request_list(pages=10**9)
 	assert workspace.frappe.calls[-1][1]["limit_page_length"] == 50 * workspace.MAX_PAGES
 

@@ -168,8 +168,8 @@ def request_list(
 	search: str = "",
 ) -> list[dict]:
 	"""VET HR Requests, optionally of one status, type or department or with a text in the employee's name: the pending
-	ones oldest first (the one that waited longest is decided first), the others newest first. `pages` pages of `limit`
-	rows. `session`: the half of the day, by the rule of what a colleague is told (`rules.absence_shown`), for a private
+	ones oldest first (the one that waited longest is decided first), the others by the day they start on, latest
+	first. `pages` pages of `limit` rows. `session`: the half of the day, by the rule of what a colleague is told (`rules.absence_shown`), for a private
 	request too. `can_bulk`: the reader may approve the row now, together with others (`self_service.approve_many`)."""
 	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
@@ -177,7 +177,8 @@ def request_list(
 	rows = _requests(
 		filters=[status_filter, *filters] if status_filter else filters,
 		fields=[*REQUEST_FIELDS, *BULK_FIELDS, "is_health"],
-		order_by="creation asc, name asc" if status == PENDING else "creation desc, name desc",
+		# By the day asked for: the requests of 2026 were loaded in batches, so `creation` does not follow the calendar.
+		order_by="creation asc, name asc" if status == PENDING else "start_at desc, name desc",
 		limit_page_length=_limit(limit) * max(1, min(int(pages), MAX_PAGES)),
 	)
 	return shown_requests(rows)
