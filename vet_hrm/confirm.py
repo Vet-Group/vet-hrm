@@ -19,16 +19,23 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import now_datetime, nowdate
 
 from vet_hrm import confirm_rules as C
-from vet_hrm import self_2026
+from vet_hrm import payslip_why, self_2026
 from vet_hrm.attendance import workday
 from vet_hrm.errors import safe_error
 
 WORKDAY, SLIP, PAYROLL_MONTH = workday.DOCTYPE, self_2026.SALARY_SLIP, "VET Payroll Month"
+ASSIGNMENT = "Salary Structure Assignment"
 GRIEVANCE, GRIEVANCE_TYPE = "Employee Grievance", "Grievance Type"
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 LABELS = {C.WORKDAY: "Chấm công", C.PAYSLIP: "Phiếu lương"}  # the types of grievance, made on first use
 MAX_TEXT = 2000
-SLIP_COLUMNS = [*self_2026.SLIP_FIELDS, "custom_vn_payroll_month", "custom_vn_confirmed_on", "docstatus"]
+SLIP_COLUMNS = [
+	*self_2026.SLIP_FIELDS,
+	"custom_vn_payroll_month",
+	"custom_vn_confirmed_on",
+	"docstatus",
+	*payslip_why.SLIP_FIELDS,
+]
 
 
 def _employee() -> str:
@@ -123,7 +130,8 @@ def _confirm_workday(month: str) -> dict:
 @rate_limit(limit=30, seconds=60, ip_based=False, user_based=True)
 def my_payslips() -> dict:
 	"""The session user's own payslips of 2027 on whose payroll month is published, newest first, with every group of
-	lines, and what the person may do with each. Writes an Access Log row for the read."""
+	lines, how each figure was reached (`why`, None when that is not known), and what the person may do with each. Writes an
+	Access Log row for the read."""
 	employee = self_2026._own()
 	if not employee:
 		return {"employee": False, "slips": []}
@@ -167,14 +175,56 @@ def _payslips(employee: str) -> dict:
 	shown, statuses = shown_slips(employee, SLIP_COLUMNS)
 	if shown:
 		make_access_log(doctype=SLIP, document=employee, file_type="json", method="Own payslips read")
-	rows = self_2026._slip_rows(shown)
+	rows, why = self_2026._slip_rows(shown), _why(employee, shown)
 	for row, slip in zip(rows, shown, strict=True):
 		month, confirmed = slip.custom_vn_payroll_month, bool(slip.custom_vn_confirmed_on)
 		row["month"] = month
 		row["confirmed_on"] = str(slip.custom_vn_confirmed_on) if confirmed else None
 		row["can_confirm"] = C.payslip_problem(month, statuses[month], slip.docstatus == 1, confirmed) is None
 		row["can_complain"] = C.complaint_problem(month, confirmed) is None
+		row["why"] = why[slip.name]
+		if row["why"]:  # the pay follows these workdays, not the payment days hrms counts
+			row["payment_days"] = row["why"][0]["amount"]
 	return {"employee": True, "slips": rows}
+
+
+def _why(employee: str, slips: list) -> dict:
+	"""slip -> its steps (`payslip_why.facts`), None where they cannot be built. The lines, the salary rows and the person's
+	record are read once for all `slips`, which the caller has filtered on this Employee."""
+	if not slips:
+		return {}
+	lines = {}
+	for line in frappe.get_all(
+		self_2026.SALARY_DETAIL,
+		filters={"parent": ["in", [slip.name for slip in slips]], "parenttype": SLIP},
+		fields=["parent", *payslip_why.LINE_FIELDS],
+		order_by="idx asc",
+		limit_page_length=0,
+	):
+		lines.setdefault(line.parent, []).append(line)
+	rows = frappe.get_all(
+		ASSIGNMENT,
+		filters={"employee": employee, "docstatus": 1},
+		fields=list(payslip_why.ROW_FIELDS),
+		order_by="from_date desc",
+		limit_page_length=0,
+	)
+	joined, commitment = frappe.db.get_value(
+		"Employee", employee, ["date_of_joining", "custom_vn_pit_commitment"]
+	)
+	return {
+		slip.name: _steps(slip, lines.get(slip.name, []), rows, joined, bool(commitment)) for slip in slips
+	}
+
+
+def _steps(slip, *known) -> list[dict] | None:
+	"""The payslip is shown whatever happens to its explanation: a failure goes to the Error Log, without its message."""
+	try:
+		return payslip_why.facts(slip, *known)
+	except Exception as error:
+		problem = str(safe_error(error, SLIP, slip.name))
+	frappe.log_error("Payslip not explained", problem, defer_insert=True)  # a read ends with a rollback
+	return None
 
 
 @frappe.whitelist(methods=["POST"])

@@ -726,6 +726,13 @@ record; Employee Grievance is HR's alone. A draft slip the employee confirmed is
 bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides). An employee with a submitted, unreleased
 Salary Withholding that touches the month has no transfer row; the sheet "Đang giữ lương" and the report of `mark_paid` name them.
 
+Each slip comes with how its figures were reached (`payslip_why.py`, "Vì sao ra số này" on the screen): ordered steps of
+codes and numbers from the amounts stored on the slip and the salary row it was made from, with every rate, cap and
+bracket taken from `vn_payroll` and `vn_pit`. The stored amount is the truth: a step whose numbers do not give it to the
+dong (HR changed the line, the salary row was entered again) carries the amount alone (`explained` false), and the screen
+points to HR instead of showing a formula. A slip that cannot be explained (no salary row, no reviewed policy) has `why`
+null. A slip with its steps shows as "Công tính lương" the workdays its pay follows, not the payment days hrms counts.
+
 ## Leave year opening
 
 `bench --site <site> execute vet_hrm.leave_opening.run --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` previews the
