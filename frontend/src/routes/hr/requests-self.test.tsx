@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { EmployeeRow, LeaveToSubmit, MyRequests, RequestDetail, RequestPreview, RequestTypes } from '../../types/hr'
+import type { EmployeeRow, LeaveToSubmit, MyRequests, RequestDetail, RequestPreview, RequestTeam, RequestTypes } from '../../types/hr'
 import { HrLeaveToSubmit } from './leave-to-submit'
 import { HrMyRequests } from './my-requests'
 import { HrRequestDetail } from './request-detail'
@@ -60,6 +60,7 @@ describe('my requests', () => {
         status: 'Pending',
         waiting_on: 'Quản lý trực tiếp',
         approver_name: 'Le Van Quan',
+        progress: { step: 1, steps: 2 },
         creation: '2027-01-04 09:00:00',
       },
       {
@@ -77,14 +78,13 @@ describe('my requests', () => {
     ],
   }
 
-  it('lists the own requests with where each waits, and links to the annual leave left', () => {
+  it('lists the own requests with where each waits and how far it got', () => {
     vi.mocked(api.useMyRequests).mockReturnValue(answer(data))
     page(<HrMyRequests />)
-    expect(screen.getByRole('link', { name: 'Xem phép năm còn lại' }).getAttribute('href')).toBe('/hr/my/leave')
     const list = screen.getByRole('list', { name: 'Đơn từ của tôi' })
     const first = within(list).getAllByRole('link')[0]
     expect(first?.getAttribute('href')).toBe('/hr/my/requests/VHR-00002')
-    expect(first?.textContent).toContain('Chờ Quản lý trực tiếp (Le Van Quan)')
+    expect(first?.textContent).toContain('Bước 1/2 · Chờ Quản lý trực tiếp (Le Van Quan)')
     expect(first?.textContent).toContain('04/01/2027 18:00 – 20:00')
     expect(within(list).getAllByRole('link')[1]?.textContent).toContain('05/01/2027 – 06/01/2027 · Cả ngày')
     expect(screen.getByRole('link', { name: 'Tạo đơn' }).getAttribute('href')).toBe('/hr/my/requests/new')
@@ -476,10 +476,31 @@ describe('one request', () => {
     expect(screen.queryByText(/lượt tính đêm nay/)).toBeNull()
   })
 
-  it('names the step it waits on and its approver in the steps, once', () => {
+  const lines = () => within(screen.getByRole('region', { name: 'Tiến trình' })).getAllByRole('listitem').map((item) => item.textContent)
+
+  it('tells what happened, the step it waits on with its approver, and the steps to come, in one list', () => {
     open(pending)
     expect(screen.getAllByText(/Le Van Quan/)).toHaveLength(1)
-    expect(within(screen.getByRole('region', { name: 'Các bước duyệt' })).getByText(/Le Van Quan/)).toBeTruthy()
+    expect(lines()).toEqual(['Gửi đơnNguyen Van Thu04/01/2027 09:00', 'Đang chờ Quản lý trực tiếpLe Van Quan', 'HRChưa tới'])
+    expect(screen.getByText('Đang chờ Quản lý trực tiếp').closest('li')?.getAttribute('aria-current')).toBe('step')
+  })
+
+  it('keeps filing and sending apart when another person or another minute did it', () => {
+    open({ ...pending, steps: [], history: [pending.history[0]!, { action: 'sent', by: 'Pham Thi Nhan Su', at: '2027-01-04 09:00:30' }] })
+    expect(lines()).toEqual(['Tạo đơnNguyen Van Thu04/01/2027 09:00', 'Gửi duyệtPham Thi Nhan Su04/01/2027 09:00'])
+    cleanup()
+    open({ ...pending, steps: [], history: [pending.history[0]!, { action: 'sent', by: 'Nguyen Van Thu', at: '2027-01-04 09:01:00' }] })
+    expect(lines()).toHaveLength(2)
+  })
+
+  it('names each step once: a decided one with its person and note, one the history lacks alone, one never reached as such', () => {
+    const decided = { ...pending, can_decide: false, waiting_on: null, approver_name: null }
+    const approved = { action: 'approved' as const, step: 'Quản lý trực tiếp', by: 'Le Van Quan', at: '2027-01-05 08:00:00', note: 'Đã trao đổi' }
+    open({ ...decided, status: 'Approved', history: [...pending.history, approved], steps: [{ step: 'Quản lý trực tiếp', state: 'done' }, { step: 'HCNS', state: 'done' }] })
+    expect(lines().slice(1)).toEqual(['Duyệt · Quản lý trực tiếpLe Van Quan05/01/2027 08:00Đã trao đổi', 'Duyệt · HR'])
+    cleanup()
+    open({ ...decided, status: 'Rejected', decision_note: 'Trùng lịch', history: [...pending.history, { ...approved, action: 'rejected', note: 'Trùng lịch' }], steps: [{ step: 'Quản lý trực tiếp', state: 'next' }, { step: 'HCNS', state: 'next' }] })
+    expect(lines().slice(1)).toEqual(['Từ chối · Quản lý trực tiếpLe Van Quan05/01/2027 08:00', 'HRKhông tới bước này'])
   })
 
   it('names who decided in the history, or in the box when the history of a carried request does not', () => {
@@ -519,6 +540,7 @@ describe('one request', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
     expect(await screen.findByText('Đã duyệt. Đơn chuyển sang bước HR.')).toBeTruthy()
     expect(run).toHaveBeenCalledWith({ name: 'VHR-00002', action: 'approve' })
+    expect(screen.getByText('Đã duyệt hết đơn đang chờ bạn.')).toBeTruthy()
     // The request is no longer the decider's to read: no reload, the way back to their work instead.
     expect(reload).not.toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Về Việc của tôi' }).getAttribute('href')).toBe('/my-work')
@@ -540,6 +562,129 @@ describe('one request', () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith({ doctype: 'VET HR Request', name: 'VHR-00002' }))
     expect(await screen.findByText('Đã rút đơn.')).toBeTruthy()
     expect(reload).toHaveBeenCalled()
+  })
+
+  describe('the requests that wait on the reader', () => {
+    const docs: Record<string, RequestDetail> = {
+      'VHR-00001': { ...pending, name: 'VHR-00001', label: 'Đi trễ', queue: { position: 1, total: 3, previous: null, next: 'VHR-00002' } },
+      'VHR-00002': { ...pending, queue: { position: 2, total: 3, previous: 'VHR-00001', next: 'VHR-00003' } },
+      'VHR-00003': { ...pending, name: 'VHR-00003', label: 'Công tác', queue: { position: 3, total: 3, previous: 'VHR-00002', next: null } },
+    }
+    const work = (name: string) => {
+      vi.mocked(api.useRequestDetail).mockImplementation((asked) => answer(docs[asked]!))
+      render(
+        <MemoryRouter initialEntries={[{ pathname: `/hr/requests/${name}`, state: { list: '?status=Pending' } }]}>
+          <Routes>
+            <Route path="/hr/requests/:name" element={<HrRequestDetail />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    }
+    const later = (ms: number) => act(() => new Promise((done) => setTimeout(done, ms)))
+
+    it('says the place in the queue and leads to the one before and the one after', () => {
+      work('VHR-00002')
+      const pager = within(screen.getByRole('navigation', { name: 'Đơn chờ bạn duyệt' }))
+      expect(pager.getByText('2 / 3')).toBeTruthy()
+      expect(pager.getByRole('link', { name: 'Đơn trước' }).getAttribute('href')).toBe('/hr/requests/VHR-00001')
+      fireEvent.click(pager.getByRole('link', { name: 'Đơn sau' }))
+      expect(screen.getByRole('heading', { name: 'Công tác' })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: 'Đơn sau' })).toBeNull()
+      expect((screen.getByRole('button', { name: 'Đơn sau' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('shows no pager when only this one waits', () => {
+      open({ ...pending, queue: { position: 1, total: 1, previous: null, next: null } })
+      expect(screen.queryByRole('navigation', { name: 'Đơn chờ bạn duyệt' })).toBeNull()
+    })
+
+    it('goes on to the next request, says what was decided, and takes the same gesture for no second decision', async () => {
+      run.mockResolvedValueOnce({ status: 'Approved', message: 'Đã duyệt đơn của Nguyen Van Thu. Đơn đã được duyệt xong.', next: 'VHR-00003' })
+      work('VHR-00002')
+      fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
+      expect(await screen.findByRole('heading', { name: 'Công tác' })).toBeTruthy()
+      expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toContain('Đã duyệt đơn của Nguyen Van Thu. Đơn đã được duyệt xong.')
+      // The second click of a double click lands on the next request.
+      fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Từ chối đơn' }))
+      expect(run).toHaveBeenCalledOnce()
+      expect(screen.queryByLabelText('Lý do từ chối')).toBeNull()
+      await later(450)
+      run.mockResolvedValueOnce({ status: 'Approved', message: 'Đã duyệt đơn của Nguyen Van Thu.', next: null })
+      fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
+      expect(await screen.findByText('Đã duyệt hết đơn đang chờ bạn.')).toBeTruthy()
+      expect(run).toHaveBeenLastCalledWith({ name: 'VHR-00003', action: 'approve' })
+      // The list it all began from is still known, and the last answer stands once.
+      expect(screen.getByRole('link', { name: 'Về danh sách đơn' }).getAttribute('href')).toBe('/hr/requests?status=Pending')
+      expect(screen.getAllByText(/Đã duyệt đơn của/)).toHaveLength(1)
+    })
+  })
+
+  describe('who else of the team is away', () => {
+    const leave: RequestDetail = { ...pending, label: 'Nghỉ phép (≤ 3 ngày)', overtime: null, start: '2027-02-17 00:00:00', end: '2027-02-18 23:59:59', session: 'Cả ngày' }
+    const team: RequestTeam = {
+      from: '2027-02-15',
+      to: '2027-02-27',
+      size: 6,
+      away: [
+        { employee_name: 'Tran Thi Lan', from: '2027-02-16', to: '2027-02-19', session: 'Cả ngày', status: 'Approved' },
+        { employee_name: 'Vo Van Minh', from: '2027-02-17', to: '2027-02-17', session: 'Chiều', status: 'Pending' },
+        { employee_name: 'Tran Thi Lan', from: '2027-02-22', to: '2027-02-22', session: 'Sáng', status: 'Pending' },
+      ],
+    }
+
+    it('shows one row a person above the buttons, their days and status in words, and marks the days asked', () => {
+      open({ ...leave, team })
+      const strip = screen.getByRole('region', { name: 'Cùng nhóm nghỉ' })
+      expect(within(strip).getByRole('heading', { name: 'Cùng nhóm nghỉ (2/6 người)' })).toBeTruthy()
+      expect(within(strip).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        'Tran Thi Lan: 16/02/2027 – 19/02/2027 · Cả ngày, đã duyệt; 22/02/2027 · Sáng, chờ duyệt',
+        'Vo Van Minh: 17/02/2027 · Chiều, chờ duyệt',
+      ])
+      expect([...strip.querySelectorAll('[data-asked]')].map((day) => day.textContent)).toEqual(['T417', 'T518'])
+      // Two weeks without their Sunday, so it fits a phone.
+      expect(strip.textContent).not.toContain('CN')
+      expect(strip.compareDocumentPosition(screen.getByRole('button', { name: 'Duyệt đơn' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('puts a bar on the days of the absence, the 22nd right after the 20th', () => {
+      open({ ...leave, team })
+      const bars = [...screen.getByRole('region', { name: 'Cùng nhóm nghỉ' }).querySelectorAll<HTMLElement>('[data-status]')]
+      expect(bars.map((bar) => [bar.dataset.status, bar.style.gridColumn])).toEqual([['Approved', '2 / span 4'], ['Pending', '7 / span 1'], ['Pending', '3 / span 1']])
+    })
+
+    it('says in one line that nobody is, and names the days it knows of a long request', () => {
+      open({ ...leave, team: { ...team, away: [] } })
+      expect(screen.getByText('Không ai trong nhóm nghỉ những ngày này.')).toBeTruthy()
+      expect(screen.queryByRole('region', { name: 'Cùng nhóm nghỉ' })).toBeNull()
+      cleanup()
+      open({ ...leave, end: '2027-04-30 23:59:59', team: { ...team, away: [] } })
+      expect(screen.getByText('Không ai trong nhóm nghỉ trong 14 ngày đầu của đơn.')).toBeTruthy()
+    })
+
+    it('folds a long list, so the buttons stay near', () => {
+      const away = Array.from({ length: 8 }, (_, index) => ({ ...team.away[0]!, employee_name: `Nguoi ${index}` }))
+      open({ ...leave, team: { ...team, away } })
+      const people = () => within(screen.getByRole('region', { name: 'Cùng nhóm nghỉ' })).getAllByRole('listitem')
+      expect(people()).toHaveLength(5)
+      fireEvent.click(screen.getByRole('button', { name: 'Xem thêm 3 người' }))
+      expect(people()).toHaveLength(8)
+    })
+  })
+
+  it('keeps cancelling in a menu while the reader may decide, and still asks first', async () => {
+    run.mockResolvedValue('Cancelled')
+    open({ ...pending, can_cancel: true })
+    expect(screen.queryByRole('button', { name: 'Huỷ đơn' })).toBeNull()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Thêm' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Huỷ đơn' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Huỷ đơn này?' })
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Huỷ đơn' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ doctype: 'VET HR Request', name: 'VHR-00002' }))
+    cleanup()
+    open({ ...pending, status: 'Approved', can_decide: false, can_cancel: true })
+    expect(screen.getByRole('button', { name: 'Huỷ đơn' })).toBeTruthy()
   })
 
   it('sends the decider of an advance to the Desk, where its amount is', () => {
