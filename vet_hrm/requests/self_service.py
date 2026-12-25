@@ -670,7 +670,10 @@ def _over_balance(doc) -> dict | None:
 	if doc.status != R.PENDING or not doc.uses_annual_leave:
 		return None
 	if doc.leave_application:
-		asked = flt(frappe.db.get_value(LEAVE, doc.leave_application, "total_leave_days"))
+		fields = ["employee", "from_date", "to_date", "half_day", "half_day_date", "total_leave_days"]
+		leave = frappe.db.get_value(LEAVE, doc.leave_application, fields, as_dict=True)
+		# The ledger gives the half of each other Saturday back once the leave is posted.
+		asked = flt(leave.total_leave_days) - leave_ledger.leave_credit(leave)
 	elif doc.request_type in R.LATE_EARLY_TYPES:
 		from vet_hrm.late_early_leave import DAY
 

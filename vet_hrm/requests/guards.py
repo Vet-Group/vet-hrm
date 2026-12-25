@@ -23,9 +23,13 @@ def work_saturdays(employee: str, leave_type: str, start, end) -> list:
 
 
 def range_half_day(employee: str, leave_type: str, start, end):
-	"""The Saturday that a full-day leave from `start` to `end` names as its half day, or None (`leave_rules`)."""
+	"""The Saturday that a full-day leave from `start` to `end` names as its half day, or None. Only annual leave may name
+	none for a range that hrms splits (`leave_rules`): `leave_ledger` gives no other type its Saturdays back."""
 	start, end = getdate(start), getdate(end)
-	return L.named_saturday(work_saturdays(employee, leave_type, start, end), start, end)
+	saturdays = work_saturdays(employee, leave_type, start, end)
+	if leave_type != R.ANNUAL_LEAVE:
+		return saturdays[0] if saturdays else None
+	return L.named_saturday(saturdays, start, end)
 
 
 @save_guard

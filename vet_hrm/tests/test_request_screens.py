@@ -180,6 +180,21 @@ class TestAnnualLeaveSwitch(ScreensCase):
 		self.assertEqual(seen, {"balance": None, "asked": 0.25})
 		self.assertIsNone(self.as_user(REQUESTER, screens.request_detail, name)["over_balance"])
 
+	def test_the_decider_is_told_the_days_a_leave_takes_once_its_saturday_is_given_back(self):
+		name = self.as_user(
+			REQUESTER,
+			screens.file_request,
+			rules.SHORT_LEAVE,
+			uses_annual_leave=1,
+			start_at="2026-12-31 00:00:00",
+			end_at="2027-01-02 23:59:59",
+		)["name"]  # one day in the old year: the leave names no half day, and hrms counts the Saturday whole
+		leave = frappe.db.get_value(REQUEST, name, "leave_application")
+		days, half_day = frappe.db.get_value("Leave Application", leave, ["total_leave_days", "half_day"])
+		self.assertEqual(half_day, 0)
+		seen = self.as_user(MANAGER, screens.request_detail, name)["over_balance"]
+		self.assertEqual(seen["asked"], days - 0.5)
+
 
 class TestDecisions(ScreensCase):
 	def test_only_the_decider_of_the_current_step_decides_and_my_work_follows(self):

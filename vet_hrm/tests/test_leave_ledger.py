@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import flt
+from frappe.utils import flt, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_holidays, get_leave_balance_on
 
 from vet_hrm import leave_ledger, leave_opening, leave_payout
@@ -268,6 +268,24 @@ class TestLeaveLedger(IntegrationTestCase):
 				self.assertAlmostEqual(10 - left, old_year, places=3)
 				self.assertAlmostEqual(10 - self.balance(), new_year, places=3)
 				frappe.db.rollback(save_point="one_leave")
+
+	def test_only_annual_leave_goes_without_its_saturday_over_the_year_end(self):
+		"""The ledger gives no other type its Saturdays back, and hrms does not split one that has no allocation."""
+		for kind, half_day in (
+			(rules.OVER_3_DAYS, None),
+			("Nghỉ việc riêng có hưởng lương", date(2027, 1, 2)),
+		):
+			with self.subTest(kind=kind):
+				leave = self_service._leave(
+					frappe.get_cached_doc("VET Request Type", kind),
+					self.employee,
+					"2026-12-31 00:00:00",
+					"2027-01-02 23:59:59",
+					None,
+					None,
+					True,
+				)
+				self.assertEqual(leave.half_day_date and getdate(leave.half_day_date), half_day)
 
 	def test_a_row_carries_the_company_of_the_employee_and_a_duplicate_of_a_key_is_removed(self):
 		self.allocate(10)
