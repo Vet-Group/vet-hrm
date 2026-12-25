@@ -708,9 +708,8 @@ class TestLeaveInvariants(ApprovalCase):
 		self.assertTrue(self.ask(half))
 
 	def test_the_limit_counts_a_saturday_as_the_half_day_the_ledger_takes(self):
-		self.holiday("2027-01-01")
 		first = self.leave(from_date="2026-12-31", to_date="2027-01-02").insert(ignore_permissions=True)
-		self.assertEqual(first.total_leave_days, 2)  # Thursday and the whole Saturday, as hrms counts them
+		self.assertEqual(first.total_leave_days, 2)  # Thursday and the whole Saturday: 1 January is a holiday
 		self.ask(first)
 		second = self.leave(from_date="2027-01-04", to_date="2027-01-04").insert(ignore_permissions=True)
 		self.ask(second)
