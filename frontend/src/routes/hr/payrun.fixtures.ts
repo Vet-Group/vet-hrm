@@ -1,4 +1,4 @@
-import type { PayrollSheet, PayrunMonth, SheetRow, StatutoryRow } from '../../types/payrun'
+import type { BankFileCheck, PayrollSheet, PayrunMonth, SheetRow, StatutoryRow } from '../../types/payrun'
 
 /** Fake data only: round numbers that are no one's pay. */
 export const row = (over: Partial<SheetRow> = {}): SheetRow => ({
@@ -77,6 +77,25 @@ export const month = (over: Partial<PayrunMonth> = {}): PayrunMonth => ({
   ],
   can_run: true,
   actions: ['submit_slips', 'mark_paid', 'back_to_inputs'],
+  can_download_bank_file: false,
+  ...over,
+})
+
+/** A confirmed month whose slips are submitted, for a person who may have its payment file. */
+export const payableMonth = (over: Partial<PayrunMonth> = {}): PayrunMonth => {
+  const open = month()
+  return { ...open, steps: open.steps.map((step) => ({ ...step, blockers: [] })), can_download_bank_file: true, ...over }
+}
+
+/** The check of a payment file with nothing to look at. */
+export const bankFileCheck = (over: Partial<BankFileCheck> = {}): BankFileCheck => ({
+  people: 42,
+  total: 512000000,
+  previous_total: 498000000,
+  change: 14000000,
+  change_percent: 10,
+  blockers: [],
+  warnings: [],
   ...over,
 })
 

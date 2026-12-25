@@ -3,6 +3,7 @@ import random
 from datetime import date
 from fractions import Fraction
 from itertools import pairwise
+from pathlib import Path
 
 import pytest
 
@@ -356,3 +357,10 @@ def test_the_total_is_set_beside_the_file_of_the_month_before():
 		"previous_total": None,
 		"change": None,
 	}
+
+
+def test_the_screen_has_words_for_every_reason_of_the_check():
+	screen = Path(__file__).parents[1] / "frontend/src/lib/payrun.ts"
+	labels = screen.read_text(encoding="utf-8").split("BANK_FILE_LABEL", 1)[1]
+	reasons = (*bank_file.BLOCKERS, *bank_file.WARNINGS)
+	assert [reason for reason in reasons if f"\n  {reason}: '" not in labels] == []

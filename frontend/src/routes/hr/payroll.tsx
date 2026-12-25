@@ -14,6 +14,7 @@ import {
   ReasonDialog,
   formatDate,
   formatNumber,
+  formatVnd,
   useMediaQuery,
   useMutation,
   type Query,
@@ -21,8 +22,21 @@ import {
 } from '@vet/ui'
 import { ATTENDANCE_PATH } from '../../lib/attendance-api'
 import { PAYROLL_STATUS_LABEL, monthInText, monthLabel, statusLabel, useHrOps, useHrPage, usePayrollMonths } from '../../lib/hr-api'
-import { MILESTONE_LABEL, PAYRUN_METHOD, PAYRUN_PATH, PROBLEM_LABEL, RUN_ACTION, RUN_CONSEQUENCE, newMonthOptions, usePayrunMonth } from '../../lib/payrun'
-import type { PayrunMilestone, PayrunMonth, PayrunProblem, PayrunStep } from '../../types/payrun'
+import {
+  MILESTONE_LABEL,
+  PAYRUN_METHOD,
+  PAYRUN_PATH,
+  PROBLEM_LABEL,
+  RUN_ACTION,
+  RUN_CONSEQUENCE,
+  bankFileLabel,
+  bankFileUrl,
+  netChangeText,
+  newMonthOptions,
+  useBankFileCheck,
+  usePayrunMonth,
+} from '../../lib/payrun'
+import type { BankFileCheck, PayrunMilestone, PayrunMonth, PayrunProblem, PayrunRow, PayrunStep } from '../../types/payrun'
 import { ConfirmDialog } from './confirm-dialog'
 import { Empty, Panel, StatusBadge } from './table'
 
@@ -129,6 +143,11 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
   const actions = <Actions data={data} query={query} />
   const stepper = <Stepper steps={data.steps} lark={data.parallel === 1 && data.status === 'Closed by Lark'} />
   const create = data.can_run ? <CreateMonth onDone={onCreated} /> : null
+  // The server refuses the payment file while a slip is a draft.
+  const fileReady = data.can_download_bank_file && !data.steps.some((step) => step.blockers.some((problem) => problem.code === 'slips_not_submitted'))
+  const bankFile = data.can_download_bank_file ? <BankFile month={data.month} ready={fileReady} /> : null
+  // The panel of the payment file names who has no account: the page counts them once.
+  const warnings = fileReady ? data.warnings.filter((problem) => problem.code !== 'no_bank_account') : data.warnings
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {phone ? (
@@ -148,8 +167,9 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
           <span className="mt-1 block">Chưa có phiếu nào được lập. Sửa theo lỗi trên rồi bấm “Lập phiếu lương” lại; nếu vẫn lỗi, báo người quản trị.</span>
         </Notice>
       ) : null}
-      <Problems month={data.month} steps={data.steps} warnings={data.warnings} />
-      {phone ? stepper : actions}
+      <Problems month={data.month} steps={data.steps} warnings={warnings} />
+      {phone ? bankFile : actions}
+      {phone ? stepper : bankFile}
       <Milestones data={data} onSaved={query.reload} />
       {phone ? create : null}
     </div>
@@ -180,8 +200,20 @@ function Stepper({ steps, lark }: { steps: PayrunStep[]; lark: boolean }) {
   )
 }
 
+/** The rows a problem counts: a person by name and id, or the month itself. */
+const Rows = ({ rows }: { rows: PayrunRow[] }) => (
+  <ul className="m-0 mt-2 list-none p-0 text-[13px] text-fg-2">
+    {rows.map((row) => (
+      <li key={row.id}>
+        {row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}
+        {row.days ? `: còn ${formatNumber(row.days)} ngày` : ''}
+      </li>
+    ))}
+  </ul>
+)
+
 /** A problem with its count: a link where another screen lists the same people, else it opens to the rows it counts. */
-function Problem({ month, problem }: { month: string; problem: PayrunProblem }) {
+function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? problem.code }: { month: string; problem: PayrunProblem; label?: string }) {
   const hrPage = useHrPage()
   const place =
     problem.code === 'no_bank_account'
@@ -194,7 +226,7 @@ function Problem({ month, problem }: { month: string; problem: PayrunProblem }) 
     return (
       <p className="m-0 flex flex-wrap items-center gap-x-3 rounded-control border border-line px-3 py-2 text-[13.5px]">
         <span>
-          {`${PROBLEM_LABEL[problem.code]}: `}
+          {`${label}: `}
           <strong>{formatNumber(problem.count)}</strong>
         </span>
         <Link to={place.to} className="inline-flex items-center text-fg underline underline-offset-2 mobile:min-h-11">
@@ -205,17 +237,10 @@ function Problem({ month, problem }: { month: string; problem: PayrunProblem }) 
   return (
     <details className="rounded-control border border-line px-3 py-2">
       <summary className="cursor-pointer text-[13.5px] mobile:py-3">
-        {`${PROBLEM_LABEL[problem.code] ?? problem.code}: `}
+        {`${label}: `}
         <strong>{formatNumber(problem.count)}</strong>
       </summary>
-      <ul className="m-0 mt-2 list-none p-0 text-[13px] text-fg-2">
-        {problem.rows.map((row) => (
-          <li key={row.id}>
-            {row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}
-            {row.days ? `: còn ${formatNumber(row.days)} ngày` : ''}
-          </li>
-        ))}
-      </ul>
+      <Rows rows={problem.rows} />
     </details>
   )
 }
@@ -361,6 +386,104 @@ function ActionButton({ action, month, slips, primary, onDone }: { action: strin
         />
       ) : null}
     </span>
+  )
+}
+
+/** The payment file of a confirmed or paid month, and what to look at before it: money sent cannot be taken back. */
+function BankFile({ month, ready }: { month: string; ready: boolean }) {
+  return (
+    <Panel label="Tệp chuyển khoản lương">
+      <div className="flex flex-col gap-3 p-4">
+        <h2 className="m-0 text-[14px] font-semibold">Tệp chuyển khoản lương</h2>
+        {ready ? <BankFileBody month={month} /> : <p className="m-0 text-[13.5px]">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
+      </div>
+    </Panel>
+  )
+}
+
+function BankFileBody({ month }: { month: string }) {
+  const query = useBankFileCheck(month)
+  const [reading, setReading] = useState(false)
+  const readAgain = async () => {
+    setReading(true)
+    await query.refetch?.().catch(() => null)
+    setReading(false)
+  }
+  const reasons = (title: string, problems: PayrunProblem[], percent: number) =>
+    problems.length ? (
+      <section aria-label={title} className="flex flex-col gap-2">
+        <h3 className="m-0 text-[13.5px] font-medium">{title}</h3>
+        {problems.map((problem) => (
+          <Problem key={problem.code} month={month} problem={problem} label={bankFileLabel(problem.code, percent)} />
+        ))}
+      </section>
+    ) : null
+  return (
+    <QueryState query={query} rows={2} access="đọc tài khoản ngân hàng">
+      {(check) => (
+        <>
+          <p className="m-0 text-[13.5px]">
+            {`${formatNumber(check.people)} người, tổng ${formatVnd(check.total)}. `}
+            {check.previous_total === null
+              ? 'Không có phiếu lương tháng trước để so.'
+              : `Tháng trước ${formatVnd(check.previous_total)}, ${netChangeText({ net_change: check.change })?.toLowerCase()}.`}
+          </p>
+          {reasons('Cần sửa trước khi tải', check.blockers, check.change_percent)}
+          {reasons('Nên xem lại', check.warnings, check.change_percent)}
+          {check.blockers.length || check.warnings.length ? null : <p className="m-0 text-[13.5px]">Không có điểm nào cần xem lại.</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            {check.people === 0 ? (
+              <p className="m-0 text-[13.5px]">Chưa có ai để chuyển khoản nên chưa có tệp.</p>
+            ) : check.blockers.length ? (
+              <LeaveOut month={month} check={check} />
+            ) : (
+              <Button size="touch" asChild>
+                <a href={bankFileUrl(month)} download>
+                  Tải tệp chuyển khoản
+                </a>
+              </Button>
+            )}
+            <Button size="touch" loading={reading} onClick={() => void readAgain()}>
+              Kiểm tra lại
+            </Button>
+          </div>
+        </>
+      )}
+    </QueryState>
+  )
+}
+
+/** Downloads the file without the people who have no row in it, once a question has named them. */
+function LeaveOut({ month, check }: { month: string; check: BankFileCheck }) {
+  const [asking, setAsking] = useState(false)
+  const people = new Set(check.blockers.flatMap((problem) => problem.rows.map((row) => row.id))).size
+  const label = `Tải tệp, bỏ qua ${formatNumber(people)} người`
+  return (
+    <>
+      <Button size="touch" onClick={() => setAsking(true)}>
+        {label}
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        title={`${label}: ${monthInText(month)}?`}
+        confirmLabel={label}
+        busy={false}
+        onConfirm={() => {
+          // As the plain link does: a `download` the server refuses leaves the page where it is.
+          Object.assign(document.createElement('a'), { href: bankFileUrl(month, true), download: '' }).click()
+          setAsking(false)
+        }}
+        onClose={() => setAsking(false)}
+      >
+        <p className="m-0">Những người dưới đây không có trong tệp. Ai có lương phải nhận thì cần trả bằng cách khác.</p>
+        {check.blockers.map((problem) => (
+          <div key={problem.code}>
+            <p className="m-0 font-medium">{bankFileLabel(problem.code, check.change_percent)}</p>
+            <Rows rows={problem.rows} />
+          </div>
+        ))}
+      </ConfirmDialog>
+    </>
   )
 }
 

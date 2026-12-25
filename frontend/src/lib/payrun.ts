@@ -1,5 +1,5 @@
-import { formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
-import type { PayrollSheet, PayrunMonth, SheetRow, StatutoryRow } from '../types/payrun'
+import { formatPercent, formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
+import type { BankFileCheck, PayrollSheet, PayrunMonth, SheetRow, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
 const RUN = 'vet_hrm.payroll.run'
@@ -11,6 +11,7 @@ export const PAYRUN_METHOD = {
   createMonth: `${API}.create_month`,
   sheet: `${API}.sheet_of`,
   rules: `${API}.statutory_rules`,
+  bankFileCheck: `${RUN}.bank_file_check`,
 } as const
 
 export const PAYRUN_PATH = {
@@ -26,6 +27,12 @@ export const usePayrollSheet = (month: string | null): Query<PayrollSheet> =>
   useQuery(PAYRUN_METHOD.sheet, month ? { month } : undefined, month !== null)
 
 export const useStatutoryRules = (): Query<StatutoryRow[]> => useQuery(PAYRUN_METHOD.rules, undefined)
+
+export const useBankFileCheck = (month: string): Query<BankFileCheck> => useQuery(PAYRUN_METHOD.bankFileCheck, { month })
+
+/** The payment file (.xlsx) of a month. The server refuses it while somebody has no row, unless they are left out. */
+export const bankFileUrl = (month: string, leaveOut = false): string =>
+  `/api/method/${RUN}.download_bank_file?month=${encodeURIComponent(month)}${leaveOut ? '&allow_missing=1' : ''}`
 
 /** A step of the run (`vet_hrm.payroll.run`): the method, the label of its button, and whether it asks for a reason. */
 export const RUN_ACTION: Record<string, { method: string; label: string; reason?: true }> = {
@@ -86,6 +93,22 @@ export const PROBLEM_LABEL: Record<string, string> = {
   leaver_with_leave_left: 'Nghỉ việc trong tháng, còn phép năm chưa nghỉ',
   joiner_without_day_rows: 'Người mới vào chưa có công từng ngày',
 }
+
+/** What `bank_file_check` found, in words; `{percent}` is the server's. */
+const BANK_FILE_LABEL: Record<string, string> = {
+  no_bank: 'Chưa có tài khoản ngân hàng',
+  duplicate_bank: 'Có hai tài khoản, cần chọn một',
+  no_net_pay: 'Không có tiền để chuyển',
+  shared_account: 'Dùng chung một số tài khoản',
+  net_changed: 'Thực nhận đổi từ {percent} trở lên so với tháng trước',
+  first_pay: 'Nhận lương lần đầu',
+  no_pay_now: 'Tháng trước có lương, tháng này không',
+  unconfirmed: 'Chưa xác nhận phiếu lương',
+  withheld: 'HR đang giữ lương',
+}
+
+export const bankFileLabel = (code: string, percent: number): string =>
+  (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))
 
 export const MILESTONE_LABEL: Record<string, string> = {
   workday_notice_on: 'Gửi phiếu công',

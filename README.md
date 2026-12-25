@@ -931,6 +931,14 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
+  Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
+  lương" while the month is Confirmed or Paid. It reads `run.bank_file_check` (GET, the same refusals as
+  `run.download_bank_file`): how many people the file pays and the total beside the month before (recomputed with the bank
+  records of today), who has no row until HR fixes it (no complete account, two records, nothing to pay), and what only
+  deserves a look: an account used by two people, a net pay that moved by 10 % or more, a first pay, a pay that stopped, a
+  slip not confirmed, a pay HR withholds. Each reason lists employee ids and names, never an account, a bank or one
+  person's amount; each read writes one Access Log row that names the month before as well. The download is a plain link;
+  while somebody has no row, a question names them before the file is made without them (`allow_missing=1`).
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
   joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved
