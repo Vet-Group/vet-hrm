@@ -97,6 +97,13 @@ describe('the calendar on a phone', () => {
     expect(screen.getByRole('button', { name: 'Thứ Sáu, 01/01/2027: Tết Dương lịch' })).toBeTruthy()
   })
 
+  it('keeps a person at work who has the name of one who is away', () => {
+    show({ ...team, size: 2, people: [team.people[0]!, { ...team.people[0]!, absences: [] }] })
+    page()
+    fireEvent.click(screen.getByRole('button', { name: /^Thứ Ba, 05\/01\/2027/ }))
+    expect(screen.getByText('Không có đơn nghỉ (1): Người Mẫu An')).toBeTruthy()
+  })
+
   it('opens another month on its busiest day, and never lists who else there is among everyone', () => {
     vi.setSystemTime(new Date('2027-03-01T03:00:00Z'))
     show(hr)

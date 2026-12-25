@@ -235,9 +235,8 @@ function PhoneMonth({ calendar, days, peak }: DaysProps) {
   const [chosen, setChosen] = useState(() => (days.some(({ date }) => date === today) ? today : (peak[0] ?? days.find(({ off, away }) => !off && away.length)?.date ?? days[0]!.date)))
   const byDate = new Map(days.map((day) => [day.date, day]))
   const day = byDate.get(chosen)!
-  const names = new Set(day.away.map(({ name }) => name))
   // Of everyone, or when the list is cut, the people without an absence are not all here.
-  const others = calendar.everyone || calendar.more ? [] : calendar.people.filter(({ employee_name }) => !names.has(employee_name))
+  const others = calendar.everyone || calendar.more ? [] : calendar.people.filter(({ absences }) => !absencesOn(absences, chosen).length)
   return (
     <>
       <div className="rounded-card border border-line bg-surface p-2">
