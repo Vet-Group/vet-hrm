@@ -1414,6 +1414,26 @@ class TestPayrollRun(IntegrationTestCase):
 			frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.count("Access Log", reads), 2)
 
+	def test_who_pays_without_being_hr_compares_only_with_a_month_that_had_a_file(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		self._slip_before(self.official, 1000)
+		before = {"doctype": run.DOCTYPE, "name": "2026-12", "month": "2026-12", "company": COMPANY}
+		frappe.get_doc({**before, "status": rules.LARK_CLOSED}).db_insert()
+		for number, (role, status, total) in enumerate(
+			(
+				("HR Manager", rules.LARK_CLOSED, 1000),
+				(PAYER, rules.LARK_CLOSED, None),
+				(PAYER, rules.CLOSED, 1000),
+			)
+		):
+			frappe.db.set_value(run.DOCTYPE, "2026-12", "status", status)
+			self._as(f"payroll-bank-compare-{number}@example.test", role)
+			self.assertEqual(run.bank_file_check(MONTH)["previous_total"], total)
+			frappe.set_user("Administrator")
+
 	def test_the_check_refuses_what_the_bank_file_refuses_and_logs_no_refused_read(self):
 		self._month()
 		self._go(rules.PUBLISHED)

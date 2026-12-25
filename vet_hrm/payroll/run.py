@@ -1100,8 +1100,9 @@ def _bank_check(doc, month_before: str) -> dict:
 	"""The answer of `bank_file_check`, and the only frames that hold its amounts and accounts."""
 	start, end = calendar.month_bounds(doc.month)
 	before = frappe._dict(company=doc.company, month=month_before)
+	had_file = frappe.db.get_value(DOCTYPE, month_before, "status") in (*PAYMENT_STATUSES, rules.CLOSED)
 	slips = _submitted(doc)
-	slips_before = _submitted(before)
+	slips_before = _submitted(before) if had_file or HR_MANAGER in frappe.get_roles() else []
 	rows, found = _transfers(doc, slips)
 	rows_before = _transfers(before, slips_before)[0] if slips_before else None
 	net, net_before = sheet.net_by_person(slips), sheet.net_by_person(slips_before)
@@ -1154,7 +1155,9 @@ def bank_file_check(month: str) -> dict:
 	"""What to look at before `download_bank_file`, for the same people and with the same refusals: how many people the
 	file pays (`people`, of the `with_slip` who have a submitted slip) and how much in all, beside the month before, who has
 	no row until HR fixes it (`blockers`) and what stops nothing (`warnings`), each with the employee ids and names. Never an
-	account, a bank or the pay of one person. One Access Log row a read, which names both months, never cached."""
+	account, a bank or the pay of one person as such: two totals can still give one person's pay by difference, so who may
+	pay without being HR Manager compares only with a month that had a file for them. One Access Log row a read, which
+	names both months, never cached."""
 	doc = _payment_month(month)
 	_refuse_unpayable(doc)
 	before = previous_month(calendar.month_bounds(doc.month)[0])
