@@ -186,8 +186,9 @@ def request_list(
 ) -> list[dict]:
 	"""VET HR Requests, optionally of one status, type or department or with a text in the employee's name: the pending
 	ones oldest first (the one that waited longest is decided first), the others by the day they start on, latest
-	first. `pages` pages of `limit` rows. `session`: the half of the day, by the rule of what a colleague is told (`rules.absence_shown`), for a private
-	request too. `can_bulk`: the reader may approve the row now, together with others (`self_service.approve_many`)."""
+	first. `pages` pages of `limit` rows. `session`: the half of the day, by the rule of what a colleague is told
+	(`rules.absence_shown`), for a private request too. `can_bulk`: the reader may approve the row now, together with
+	others (`self_service.approve_many`)."""
 	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
 	filters = _request_filters(request_type, department, search)
@@ -362,10 +363,9 @@ def absences() -> dict:
 			["start_at", "<", today + timedelta(days=UPCOMING_DAYS + 1)],
 		],
 		fields=[*ABSENCE_FIELDS, "is_health"],
-		order_by="start_at asc",
-		limit_page_length=ABSENCE_LIMIT,
+		limit_page_length=0,  # cut below, by day: a cut by time would follow the hours of a private request
 	)
-	rows = _hide_health_types(sorted(rows, key=by_day))
+	rows = _hide_health_types(sorted(rows, key=by_day)[:ABSENCE_LIMIT])
 	return {
 		"today": [row for row in rows if row["start_at"] < tomorrow],
 		"upcoming": [row for row in rows if row["start_at"] >= tomorrow],

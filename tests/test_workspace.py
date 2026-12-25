@@ -434,7 +434,13 @@ def test_the_absences_are_approved_leave_types_that_touch_today_or_the_next_seve
 	assert ["status", "=", "Approved"] in kwargs["filters"]
 	assert ["end_at", ">=", datetime(2026, 12, 19)] in kwargs["filters"]
 	assert ["start_at", "<", datetime(2026, 12, 27)] in kwargs["filters"]
-	assert kwargs["limit_page_length"] == workspace.ABSENCE_LIMIT
+	assert kwargs["limit_page_length"] == 0
+	workspace.frappe.rows = [
+		{"name": f"VHR-{n:03}", "request_type": "Any", "is_health": 0, "start_at": NOW}
+		for n in range(150, 0, -1)
+	]
+	shown = [row["name"] for row in workspace.absences()["today"]]
+	assert shown == [f"VHR-{n:03}" for n in range(1, workspace.ABSENCE_LIMIT + 1)]
 	assert kwargs["fields"] == [*workspace.ABSENCE_FIELDS, "is_health"]
 	types_in = next(f for f in kwargs["filters"] if f[0] == "request_type")[2]
 	assert types_in == list(workspace.ABSENCE_TYPES)
@@ -805,7 +811,14 @@ def test_the_order_of_a_list_tells_nothing_of_the_hours_of_a_private_request(wor
 		workspace.frappe.rows = answer
 		assert [r["name"] for r in workspace.request_list(limit=200)] == ["C", "B", "A", "D"], hour
 		# A page that ends within the day holds the same requests whatever the hour is.
-		assert [r["name"] for r in workspace.request_list(limit=2)] == ["C", "B"], hour
+		assert [r["name"] for r in workspace.request_list(status="Approved", limit=2)] == ["C", "B"], hour
+		# The day is read again with the same filters: no request of another status comes with it.
+		again = workspace.frappe.calls[-1][1]
+		assert again["limit_page_length"] == 0
+		assert again["filters"] == [
+			["status", "=", "Approved"],
+			["start_at", ">=", datetime(2026, 12, 19)],
+		]
 		workspace.frappe.rows = [dict(r) for r in reversed(stored)]
 		listed = workspace.absences()
 		assert [r["name"] for r in [*listed["today"], *listed["upcoming"]]] == ["D", "A", "B", "C"], hour
