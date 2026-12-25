@@ -1510,7 +1510,7 @@ class TestPayrollRun(IntegrationTestCase):
 		# Deferred: a row written now would go with the rollback of the read.
 		self.assertEqual(logged, [({"title": title, "message": "ValueError", "defer_insert": True}, None)])
 		self.assertIn("VetHrmError", left)
-		self.assertIn("with the net pay of 2026-12", left)  # a local of the read: they are printed
+		self.assertIn(f"month = {MONTH!r}", left)  # a local of the read: they are printed
 		self.assertEqual([secret for secret in self.secrets if secret in left], [])
 
 	def test_a_failure_inside_the_check_leaves_no_account_and_no_pay_in_the_error_log(self):
@@ -1522,6 +1522,34 @@ class TestPayrollRun(IntegrationTestCase):
 		self._assert_a_failure_tells_no_secret(
 			run.bank_file_check, (bank_file, "summary"), f"ValueError in the bank file check of {MONTH}"
 		)
+		# Whether the rows or the workbook fails, the frames hold the accounts and the pay.
+		for inside in ("transfers", "workbook_bytes"):
+			with self.subTest(inside=inside):
+				self._assert_a_failure_tells_no_secret(
+					run.download_bank_file, (bank_file, inside), f"ValueError in the bank file of {MONTH}"
+				)
+
+	def test_a_refusal_of_the_bank_file_leaves_no_account_and_no_pay_in_a_traceback(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self.secrets = [self._bank_records()[self.official.employee]["account"]]
+		frappe.db.set_value("VET Employee Bank", self.part_time.employee, "bank_account_no", "")
+		run.submit_slips(MONTH)
+		self.secrets.append(str(int(self._slip(self.official).net_pay)))
+		with (
+			patch.dict(frappe.local.conf, {"developer_mode": 1}),  # only then does a traceback hold locals
+			patch.object(frappe, "log_error") as log,
+		):
+			try:
+				run.download_bank_file(MONTH)
+			except VetHrmError as error:
+				self.assertIn(self.part_time.employee, str(error))
+				left = frappe.get_traceback(with_context=True)
+			else:
+				self.fail("the file was made without one of the people")
+		log.assert_not_called()
+		self.assertIn(f"month = {MONTH!r}", left)
+		self.assertEqual([secret for secret in self.secrets if secret in left], [])
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()
