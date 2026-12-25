@@ -1214,7 +1214,7 @@ def _bank_workbook(doc, named: set[str]) -> bytes:
 def download_bank_file(month: str, left_out: str = "[]") -> None:
 	"""The bank transfer sheet of a confirmed or paid month as an .xlsx: HR Manager and the payroll payer only. An employee
 	without a complete bank record, with nothing to transfer or whose pay HR withholds has no row. `left_out` is the JSON
-	list of the employee ids the reader was told have none (`blockers`, `withheld` and `no_slip` of `bank_file_check`):
+	list of the employee ids the reader was told have none (`blockers`, `withheld`, `no_slip` and `no_net_pay` of `bank_file_check`):
 	refused, with the ids, when somebody who works in the month has no row and is not on the list, or somebody on it has a row
 	by now, so a file never misses or pays somebody against what its reader saw. A sheet of its own names the withheld pay.
 	One Access Log row a file."""

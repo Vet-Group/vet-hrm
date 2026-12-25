@@ -20,14 +20,15 @@ WITHHELD_SHEET = "Đang giữ lương"
 # The three parts of the bank record a transfer needs, in the sheet's order.
 BANK_PARTS = ("bank", "account", "holder")
 # The reasons of the check before the download, in the order a person reads them: who has no row until HR fixes it, then
-# what needs no fix but deserves a look.
-BLOCKERS = ("no_bank", "duplicate_bank", "no_net_pay")
+# what needs no fix but deserves a look: a slip that pays nothing is right for who had no paid day in the month.
+BLOCKERS = ("no_bank", "duplicate_bank")
 WARNINGS = (
 	"shared_account",
 	"odd_account",
 	"net_changed",
 	"first_pay",
 	"no_slip",
+	"no_net_pay",
 	"unconfirmed",
 	"withheld",
 )

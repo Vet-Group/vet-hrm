@@ -1023,7 +1023,7 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   moved, a first pay (or no slip the month before), a slip not confirmed. Each reason lists employee ids and names, never an
   account, a bank or one person's amount; each read writes one Access Log row that names the month before as well. The
   screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
-  a slip has no row because of its account or its amount, a question names everybody left out first.
+  a slip has no row because of its account, a question names everybody left out first.
   `download_bank_file(month, left_out)` makes the file only when `left_out` (a JSON list of employee ids) names everybody
   without a row and nobody who has one by now. The button "Bank transfer file" of the Desk form opens this
   screen.

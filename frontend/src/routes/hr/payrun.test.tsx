@@ -317,12 +317,10 @@ describe('Tệp chuyển khoản lương', () => {
   it('leaves people out only after a question that names them, and counts them once on the page', async () => {
     open(
       {
-        blockers: [
-          { code: 'no_bank', count: 2, rows: [mau, thi] },
-          { code: 'no_net_pay', count: 1, rows: [le] },
-        ],
+        blockers: [{ code: 'no_bank', count: 2, rows: [mau, thi] }],
         warnings: [
           { code: 'no_slip', count: 2, rows: [mai, hoa] },
+          { code: 'no_net_pay', count: 1, rows: [le] },
           { code: 'withheld', count: 1, rows: [hoa] },
         ],
       },
@@ -352,26 +350,32 @@ describe('Tệp chuyển khoản lương', () => {
     expect(question.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'Nguyen Van Mau (HR-EMP-1)',
       'Tran Thi Mau (HR-EMP-2)',
-      'Le Van Mau (HR-EMP-3)',
       'Mai Van Mau (HR-EMP-5)',
       'Hoa Thi Mau (HR-EMP-4)',
+      'Le Van Mau (HR-EMP-3)',
       'Hoa Thi Mau (HR-EMP-4)',
     ])
     fireEvent.click(question.getByRole('button', { name: 'Tải tệp, bỏ qua 5 người' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-1', 'HR-EMP-2', 'HR-EMP-3', 'HR-EMP-5', 'HR-EMP-4')])
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-1', 'HR-EMP-2', 'HR-EMP-5', 'HR-EMP-4', 'HR-EMP-3')])
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
   })
 
-  it('names who is held back without a question when nobody is to fix, and tells the server who was named', async () => {
-    open({ warnings: [{ code: 'withheld', count: 1, rows: [hoa] }] })
+  it('names who is held back or has nothing to be paid without a question when nobody is to fix, and tells the server who was named', async () => {
+    open({
+      warnings: [
+        { code: 'no_net_pay', count: 1, rows: [le] },
+        { code: 'withheld', count: 1, rows: [hoa] },
+      ],
+    })
     expect(names('Đang giữ lương')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
-    expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(1)
+    expect(names('Không có tiền để chuyển')).toEqual(['Le Van Mau (HR-EMP-3)'])
+    expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(2)
     expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
     fireEvent.click(download())
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-4')])
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-3', 'HR-EMP-4')])
   })
 
   it('offers no file while nobody can be paid', () => {

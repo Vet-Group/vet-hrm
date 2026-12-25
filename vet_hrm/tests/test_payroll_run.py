@@ -1424,6 +1424,8 @@ class TestPayrollRun(IntegrationTestCase):
 		got, found = self._check()
 		self.assertEqual(found["no_slip"], [cancelled.employee])
 		self.assertEqual(found["no_net_pay"], [self.part_time.employee])
+		# Nothing is to fix for either, so neither holds the file back.
+		self.assertEqual(got["blockers"], [])
 		self.assertEqual((got["people"], got["with_slip"]), (1, 2))
 		rows = self._download("Administrator", *found["no_slip"], *found["no_net_pay"])[1:]
 		self.assertEqual([row[0] for row in rows], [self.official.employee])

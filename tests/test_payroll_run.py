@@ -394,5 +394,5 @@ def test_the_screen_has_words_for_every_reason_of_the_check():
 	reasons = (*bank_file.BLOCKERS, *bank_file.WARNINGS)
 	assert [reason for reason in reasons if f"\n  {reason}: '" not in labels] == []
 	# The warnings the screen names as left out of the file; the server refuses a file that misses one of them.
-	left_out = re.search(r"const withoutRow = .*", labels)[0]
-	assert set(re.findall(r"'(\w+)'", left_out)) == {"no_slip", "withheld"} <= set(bank_file.WARNINGS)
+	left_out = set(re.findall(r"'(\w+)'", re.search(r"const withoutRow = .*", labels)[0]))
+	assert left_out == {"no_net_pay", "no_slip", "withheld"} <= set(bank_file.WARNINGS)

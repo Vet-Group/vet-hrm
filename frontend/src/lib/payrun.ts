@@ -119,8 +119,8 @@ const BANK_FILE_LABEL: Record<string, string> = {
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))
 
-// Nothing is to fix before the file for these two, but they have no row in it either.
-const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'withheld'
+// Nothing is to fix before the file for these three, but they have no row in it either.
+const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'no_net_pay' || code === 'withheld'
 
 /** Everybody the payment file leaves out. */
 export const notInFile = (check: BankFileCheck): PayrunProblem[] => [...check.blockers, ...check.warnings.filter(withoutRow)]
