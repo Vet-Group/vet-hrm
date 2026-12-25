@@ -1311,7 +1311,6 @@ class TestPayrollRun(IntegrationTestCase):
 
 	def test_the_check_before_the_bank_file_names_people_and_holds_no_account_and_nobodys_pay(self):
 		gone = self._person(3, OFFICIAL, "progressive")
-		self._plan()
 		self._month()
 		self._go(rules.CONFIRMED)
 		frappe.delete_doc("Salary Slip", self._slip(gone).name, force=True)
@@ -1409,10 +1408,14 @@ class TestPayrollRun(IntegrationTestCase):
 	def test_a_failure_inside_the_check_leaves_no_account_and_no_pay_in_the_error_log(self):
 		self._month()
 		self._go(rules.CONFIRMED)
-		account = self._bank_records()[self.official.employee]["account"]
+		# On `self`: the log prints the locals of this frame too.
+		self.secrets = [self._bank_records()[self.official.employee]["account"]]
 		run.submit_slips(MONTH)
-		net = str(int(self._slip(self.official).net_pay))
-		with patch.object(bank_file, "summary", side_effect=ValueError(f"refused {account} {net}")):
+		self.secrets.append(str(int(self._slip(self.official).net_pay)))
+		with (
+			patch.dict(frappe.local.conf, {"developer_mode": 1}),  # only then does a traceback hold locals
+			patch.object(bank_file, "summary", side_effect=ValueError(" ".join(self.secrets))),
+		):
 			try:
 				run.bank_file_check(MONTH)
 			except VetHrmError as error:
@@ -1424,7 +1427,8 @@ class TestPayrollRun(IntegrationTestCase):
 		rows = frappe.get_all("Error Log", {"method": ["like", "%bank file check%"]}, ["method", "error"])
 		logged = " ".join(f"{row.method} {row.error}" for row in rows)
 		self.assertIn("VetHrmError", logged)
-		self.assertEqual([secret for secret in (account, net) if secret in logged], [])
+		self.assertIn("with the net pay of 2026-12", logged)  # a local of the read: they are printed
+		self.assertEqual([secret for secret in self.secrets if secret in logged], [])
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
 		self._plan()
@@ -1663,13 +1667,15 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(got["totals"]["flags"][sheet.NO_BANK], 2)  # neither person has a bank record here
 
 	def _slip_before(self, person, net: float, docstatus: int = 1, month: str = "2026-12") -> None:
-		"""A slip of the month before with a made-up net pay, written straight to the table: only its net is read."""
+		"""A slip of the month before with a made-up net pay, written straight to the table: only its net and its last
+		day are read."""
 		frappe.get_doc(
 			{
 				"doctype": "Salary Slip",
 				"name": frappe.generate_hash(length=12),
 				"employee": person.employee,
 				"docstatus": docstatus,
+				"end_date": calendar.month_bounds(month)[1],
 				"net_pay": net,
 				**rules.month_slips(COMPANY, month),
 			}
