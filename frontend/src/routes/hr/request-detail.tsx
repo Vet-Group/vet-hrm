@@ -26,7 +26,7 @@ import {
   type Toast,
   type UiError,
 } from '@vet/ui'
-import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, requestPath, spanText, useRequestDetail } from '../../lib/hr-api'
+import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, requestPath, spanText, useHrPage, useRequestDetail } from '../../lib/hr-api'
 import type { RequestDecision, RequestDetail, RequestQueue } from '../../types/hr'
 import { useLeaveGuard } from './leave-guard'
 import { RequestTimeline } from './request-timeline'
@@ -39,8 +39,9 @@ const SAME_GESTURE_MS = 1000
 /** They look it too, and keep the focus, which `disabled` would drop. */
 const WAITING = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 
-/** What the address carries: the query string of "Đơn từ" when opened from that list, and whether the page before was another request. */
+/** What the address carries: the list it was opened from (its path and query string), and whether the page before was another request. */
 interface PageState {
+  path?: string
   list?: string
   moved?: boolean
 }
@@ -83,6 +84,8 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
   const decide = useMutation<DecideArgs, RequestDecision>(REQUEST_METHOD.decide)
   const state = useLocation().state as PageState | null
   const list = state?.list
+  // Without the path: the list the person may open.
+  const lists = useHrPage() ? HR_PATH.requests : HR_PATH.toDecide
   const moved = Boolean(state?.moved)
   const navigate = useNavigate()
   const top = useRef<HTMLDivElement>(null)
@@ -121,7 +124,7 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
         <div className="flex flex-wrap gap-2">
           {list === undefined ? null : (
             <Button variant="primary" size="touch" asChild>
-              <Link to={`${HR_PATH.requests}${list}`}>Về danh sách đơn</Link>
+              <Link to={`${state?.path ?? lists}${list}`}>Về danh sách đơn</Link>
             </Button>
           )}
           <Button size="touch" asChild>
@@ -202,6 +205,10 @@ const Chevron = ({ d }: { d: string }) => (
   </svg>
 )
 
+/** The days asked and left, for who decides. More than is left is said by the warning below instead. */
+const annualText = (leave: RequestDetail['annual_leave']): string =>
+  leave && !leave.over && leave.balance !== null ? `Xin ${formatNumber(leave.asked)} ngày, còn ${formatNumber(leave.balance)} ngày` : 'Dùng phép năm'
+
 /** What the request asks. Its type and its person are the heading of the page. */
 function asked(doc: RequestDetail): ChangeField[] {
   const fields: ChangeField[] = []
@@ -215,7 +222,7 @@ function asked(doc: RequestDetail): ChangeField[] {
     fields.push({ field: 'overtime', label: 'Tăng ca', value: `${formatNumber(day)} phút ngày · ${formatNumber(night)} phút đêm`, state: 'unknown-before' })
   }
   if (doc.items?.length) fields.push({ field: 'items', label: 'Hạng mục', value: itemsText(doc.items), state: 'unknown-before' })
-  if (doc.uses_annual_leave) fields.push({ field: 'annual', label: 'Phép năm', value: 'Dùng phép năm', state: 'unknown-before' })
+  if (doc.uses_annual_leave) fields.push({ field: 'annual', label: 'Phép năm', value: annualText(doc.annual_leave), state: 'unknown-before' })
   return fields
 }
 
@@ -245,13 +252,13 @@ function DecisionBox(props: ActionProps) {
         </div>
         {doc.workday_tonight ? <Notice tone="info" title="Công sẽ cập nhật sau lượt tính đêm nay" /> : null}
         <ChangeBlock title="Đơn" fields={asked(doc)} />
-        {doc.over_balance ? (
-          doc.over_balance.balance === null ? (
-            <Notice tone="warn" title={`Đơn xin ${formatNumber(doc.over_balance.asked)} ngày phép năm, nhưng ERP chưa mở phép năm của người này`}>
+        {doc.annual_leave?.over ? (
+          doc.annual_leave.balance === null ? (
+            <Notice tone="warn" title={`Đơn xin ${formatNumber(doc.annual_leave.asked)} ngày phép năm, nhưng ERP chưa mở phép năm của người này`}>
               Chưa đối chiếu được số phép còn lại. Báo HR mở phép năm; bạn vẫn duyệt được.
             </Notice>
           ) : (
-            <Notice tone="warn" title={`Vượt phép: còn ${formatNumber(doc.over_balance.balance)}, xin ${formatNumber(doc.over_balance.asked)}`}>
+            <Notice tone="warn" title={`Vượt phép: còn ${formatNumber(doc.annual_leave.balance)}, xin ${formatNumber(doc.annual_leave.asked)}`}>
               Đơn dùng nhiều ngày phép năm hơn số còn lại. Bạn vẫn duyệt được.
             </Notice>
           )

@@ -15,7 +15,7 @@ from frappe.utils import cint, flt
 from vet_hrm import workspace
 from vet_hrm.attendance import board_rows, calendar, engine, workday
 from vet_hrm.requests import rules
-from vet_hrm.requests.api import month_requests
+from vet_hrm.requests.api import month_requests_of
 
 DOCTYPE, DAY, REQUEST = workday.DOCTYPE, "VET Workday Day", workspace.REQUEST
 LEAVE_TYPES = frozenset(workspace.ABSENCE_TYPES)
@@ -86,39 +86,17 @@ def _departments(employees: list[str]) -> dict[str, str | None]:
 	return {row["name"]: row["department"] for row in rows}
 
 
-def _with_requests(month: str) -> set[str]:
-	"""The employees with an approved request or leave in the month: `month_requests` runs for them only, not for every
-	record of the board."""
-	first, last = calendar.month_bounds(month)
-	asked = frappe.get_all(
-		REQUEST,
-		filters={
-			"status": rules.APPROVED,
-			"start_at": ["<=", f"{last} 23:59:59"],
-			"end_at": [">=", f"{first} 00:00:00"],
-		},
-		pluck="employee",
-	)
-	leave = frappe.get_all(
-		"Leave Application",
-		filters={"status": "Approved", "docstatus": 1, "from_date": ["<=", last], "to_date": [">=", first]},
-		pluck="employee",
-	)
-	return {*asked, *leave}
-
-
-def _requests_of(record: dict, month: str, with_requests: set[str] | None = None) -> dict:
-	"""The approved request-days of a person's month, by date, each with whether it is `outside` the employment dates;
-	the Base's own months have no day rows and no requests."""
-	if record["lark"] == workday.LARK_COPY or (
-		with_requests is not None and record["employee"] not in with_requests
-	):
-		return {}
-	by_date = defaultdict(list)
-	dates = workday.employment_dates(record["employee"])
-	for row in month_requests(record["employee"], month):
-		by_date[row["date"]].append(row | {"outside": not engine.employed_on(row["date"], *dates)})
-	return by_date
+def _requests_of(records: list[dict], month: str) -> dict[str, dict]:
+	"""The approved request-days of the month of each person of `records`, by date, each with whether it is `outside` the
+	employment dates; the Base's own months have no day rows and no requests."""
+	asked = month_requests_of([r["employee"] for r in records if r["lark"] != workday.LARK_COPY], month)
+	employed = workday.employment_dates_of(list(asked)) if asked else {}
+	by_person = {employee: defaultdict(list) for employee in asked}
+	for employee, rows in asked.items():
+		for row in rows:
+			outside = not engine.employed_on(row["date"], *employed[employee])
+			by_person[employee][row["date"]].append(row | {"outside": outside})
+	return by_person
 
 
 def _type(name: str, hr: bool) -> str | None:
@@ -212,12 +190,12 @@ def board(month: str) -> dict:
 	hr = workspace._is_hr()
 	records = _records(month)
 	days = _days_by_record([r["name"] for r in records]) if records else {}
-	with_requests = _with_requests(month)
+	requests = _requests_of(records, month)
 	departments = _departments([r["employee"] for r in records])
 	people, queue = [], []
 	for record in records:
 		own_days = days.get(record["name"], [])
-		rows = _day_rows(own_days, _requests_of(record, month, with_requests), hr)
+		rows = _day_rows(own_days, requests.get(record["employee"], {}), hr)
 		name = record["employee_name"] or record["employee"]
 		if record["blocked"]:
 			queue.append(
@@ -291,7 +269,7 @@ def person_month(employee: str, month: str) -> dict:
 		"totals": _totals(record, days) | {"day_total": flt(record["day_total"])},
 		"override": bool(record["override"]),
 		"adjustment_reason": _reason(record) if hr else None,
-		"days": _day_rows(days, _requests_of(record, month), hr),
+		"days": _day_rows(days, _requests_of([record], month).get(record["employee"], {}), hr),
 	}
 
 

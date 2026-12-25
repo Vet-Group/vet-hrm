@@ -685,9 +685,23 @@ Request Type**): a late arrival or an early leave on annual leave goes manager, 
 (half day, short, over 3 days) carry the switch "Dùng phép năm" on the form: off, the leave is filed as leave without
 pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
-a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than the balance the portal
-shows (`self_service.annual_left`, one figure for the home, "Phép năm" and this warning) is flagged to who decides it
-("Vượt phép: còn X, xin Y"); it never blocks the decision.
+a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than is left is flagged to who decides it
+("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
+balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
+annual leave approved already that HR has not posted yet. When it fits, who decides it and HR read the days asked and left in one line
+(`annual_leave` of `request_detail`); nobody else does, and never for a private request.
+
+Whoever decides a health request without being HR is not told its type, nor what gives it away (`self_service._without_type`):
+no steps, no earlier approval, whole days in place of hours, and the same sentence after the decision whether it is done or goes on.
+
+`self_service.approve_many(names)` (POST) approves up to `rules.BULK_LIMIT` requests from the list in one call, each through
+`approval.approve` with its own checks, Version rows and notices. Only the everyday kinds of `rules.BULK_KINDS` (half-day and short leave on
+annual leave, late arrival, early leave, explanation of the punches), and never beyond the annual leave left, read again for each
+request. Anything else is refused with a reason that does not tell what the request is; one refusal undoes nothing but itself, one
+unexpected error undoes the whole call. The rows are locked in the order of their names, so a second click or another decider finds
+them decided; who approved a request last is told that they did, and nobody else is. When no answer comes back, the page reads the
+list again and says that the outcome is not known.
+There is no rejecting of several.
 
 ## Staff notices
 
@@ -937,12 +951,27 @@ level 7: the employee, the date and how many dependants, never the dependant).
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
 
+The list of requests (`/hr/requests`) keeps its filters in the address: status, type, department and a text in the name. The
+server filters both the rows and the counts of the status chips (`request_list`, `request_summary`), and `request_filters` gives the
+choices. Who is not HR is offered no health type and is refused one with the words for a type that does not exist: an answer, an empty
+one too, would tell whose private request it is. `can_bulk` marks the rows the reader may approve several at a time, and only
+those carry `uses_annual_leave` and `reason`, which the question before the approval shows as the page of the request does; the
+three cost at most three queries for the page, whatever its length, and do not look at the leave left.
+
 The page of one request (`/hr/requests/<name>`, `requests/self_service.request_detail`) gives two more answers to a reader
 who may decide it now, null for anyone else: `queue`, its place among the requests that wait on them (their open ToDos, oldest
 first), and `team`, who else of the same direct manager (else the same department) is away in the weeks shown, as names, days
 and waiting or approved only, never the type or the reason. A health check counts as away, and a half day is told only for an
 absence of one day that is no Saturday: the session of any other differs between paid and sick leave. After a decision the
 screen opens the `next` request that `decide` answers with: one the person may still decide.
+
+The requests that wait on the reader (`/hr/my/duyet`, `requests/self_service.waiting_on_me`, GET, no parameter) are the one list of a
+direct manager and of anyone else who decides without an HR role: the pending requests they may decide now, read from the
+requests and not from the ToDo, oldest first, at most 200 (`more` says when cut). A row is the row of "Đơn từ" (`workspace.shown_requests`), so a
+private request reads and is ticked the same on both, and several are approved the same way. It has no leave left, which hrms counts
+with several queries for each person, and no salary advance, which is decided in the Desk. The way there is a card of the personal
+home page, shown only while something waits (`to_decide` of `my_home`), also for the board's account without an Employee. The HR roles
+do not get the card: "Đơn từ" lists and ticks the same requests for them.
 
 The leave calendar (`requests/team_calendar.month_absences`, GET, `month` and for HR `department`) shows who is away on each
 day of a month. The HR roles read everyone or a department (`/hr/team-calendar`, menu key `hr.ops`); a direct manager reads
@@ -998,8 +1027,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 ### Employee portal (`/hr/my/*`, feature key `hr.self`)
 
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
-holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
-punches and four summary cards (five for a direct manager), each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
+holders are not bound to an Employee, so they have no portal but the card of the requests that wait on them): "Chấm công" (`/hr/my/home`: the check-in card, today's
+punches and four summary cards, one more for a direct manager and one while requests wait on the person, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
 "Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month and how many approval steps a waiting one has passed, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
 (`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and

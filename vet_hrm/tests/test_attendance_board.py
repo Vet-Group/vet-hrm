@@ -8,9 +8,9 @@ from unittest.mock import patch
 import frappe
 
 from vet_hrm.attendance import board, workday
-from vet_hrm.requests import rules
+from vet_hrm.requests import api, rules
 from vet_hrm.tests import fake_requests as fake
-from vet_hrm.tests.test_requests import BOARD, REQUESTER, RequestsCase
+from vet_hrm.tests.test_requests import BOARD, HR, REQUEST, REQUESTER, RequestsCase
 
 MONTH = "2027-01"
 # HR people who are not an Employee: a user who is one is narrowed by the User Permission of their own Employee.
@@ -35,12 +35,13 @@ class TestAttendanceBoard(RequestsCase):
 	def setUp(self):
 		super().setUp()
 		self.by_date = {}
-		stub = patch.object(board, "month_requests", lambda employee, month: self.by_date.get(employee, []))
+		stub = patch.object(
+			board,
+			"month_requests_of",
+			lambda employees, month: {e: self.by_date[e] for e in employees if e in self.by_date},
+		)
 		stub.start()
 		self.addCleanup(stub.stop)
-		with_requests = patch.object(board, "_with_requests", lambda month: set(self.by_date))
-		with_requests.start()
-		self.addCleanup(with_requests.stop)
 		self.record(
 			self.late,
 			[day(4, late=1, day_final=0.5, punch_total=0.5, morning=0.5), day(5, early=1, day_final=0.5)],
@@ -250,6 +251,41 @@ class TestAttendanceBoard(RequestsCase):
 		frappe.db.set_value(workday.DOCTYPE, name, "lark", workday.LARK_COPY)
 		with self.assertRaises(frappe.ValidationError):
 			self.as_user(MANAGER_USER, board.adjust, self.late, MONTH, 0.5, 0, 0, "Because")
+
+	def on_leave(self, employee: str) -> None:
+		"""An approved half-day leave on the 4th, written as it is."""
+		name = self.request(HR, employee=employee).name
+		frappe.db.set_value(REQUEST, name, {"status": rules.APPROVED, "request_type": rules.SHORT_LEAVE})
+
+	def test_the_queries_of_the_board_do_not_grow_with_the_people_who_asked(self):
+		def queries() -> int:
+			counted, run = [], frappe.db.sql
+
+			def sql(*args, **kwargs):
+				counted.append(1)
+				return run(*args, **kwargs)
+
+			frappe.clear_cache()
+			self.as_user(HR_USER, board.board, MONTH)  # the caches of the DocTypes and the roles are full
+			with patch.object(frappe.db, "sql", sql):
+				self.as_user(HR_USER, board.board, MONTH)
+			return len(counted)
+
+		people = [fake.make_employee(f"Test Board {n}") for n in range(9)]
+		for employee in people:
+			self.record(employee, [day(4)])
+		with patch.object(board, "month_requests_of", api.month_requests_of):
+			self.on_leave(self.late)
+			one = queries()
+			for employee in people:
+				self.on_leave(employee)
+			ten = queries()
+			rows = self.as_user(HR_USER, board.board, MONTH)["people"]
+		print(f"queries of the board with 1 and 10 people who asked: {one} and {ten}")
+		self.assertEqual(ten, one)
+		ours = {self.late, self.missing, self.clean, *people}
+		away = {row["employee"] for row in rows if "leave" in row["days"].get("4", [])} & ours
+		self.assertEqual(away, {self.late, *people})
 
 	def test_a_person_month_needs_an_employee(self):
 		with self.assertRaises(frappe.ValidationError):

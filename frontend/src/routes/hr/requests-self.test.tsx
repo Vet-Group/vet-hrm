@@ -23,6 +23,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useRequestPreview: vi.fn(),
   useHrEmployees: vi.fn(),
   useHrOps: vi.fn(() => true),
+  useHrPage: vi.fn(() => true),
 }))
 
 vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
@@ -460,6 +461,23 @@ describe('one request', () => {
     expect((await screen.findByRole('link', { name: 'Về danh sách đơn' })).getAttribute('href')).toBe('/hr/requests?status=Pending&pages=2')
   })
 
+  it.each([
+    ['the list it was opened from', { path: '/hr/my/duyet', list: '' }, true, '/hr/my/duyet'],
+    ['the list a manager may open, when the path is not known', { list: '' }, false, '/hr/my/duyet'],
+  ])('leads back to %s', async (_, state, hrPage, href) => {
+    vi.mocked(api.useHrPage).mockReturnValue(hrPage)
+    run.mockResolvedValue({ status: 'Approved', message: 'Đã duyệt đơn.', next: null })
+    vi.mocked(api.useRequestDetail).mockReturnValue(answer(pending))
+    render(
+      <MemoryRouter initialEntries={[{ pathname: `/hr/requests/${pending.name}`, state }]}>
+        <HrRequestDetail />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt đơn' }))
+    expect((await screen.findByRole('link', { name: 'Về danh sách đơn' })).getAttribute('href')).toBe(href)
+    vi.mocked(api.useHrPage).mockReturnValue(true)
+  })
+
   it('shows the items and quantities of designer overtime', () => {
     open({ ...pending, label: 'Tăng ca thiết kế', overtime: null, items: [{ item: 'Banner', quantity: 3 }, { item: 'Mockup', quantity: 1000 }] })
     expect(screen.getByRole('region', { name: 'Đơn VHR-00002' }).textContent).toContain('Banner × 3, Mockup × 1.000')
@@ -480,13 +498,20 @@ describe('one request', () => {
   })
 
   it('warns the decider when the request asks more annual leave than is left, and still lets them decide', () => {
-    open({ ...pending, uses_annual_leave: true, over_balance: { balance: 0.5, asked: 2 } })
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 0.5, asked: 2, over: true } })
     expect(screen.getByRole('alert').textContent).toContain('Vượt phép: còn 0,5, xin 2')
     expect(screen.getByRole('button', { name: 'Duyệt đơn' })).toBeTruthy()
   })
 
+  it('puts the days asked and left in one line when they fit, with no warning', () => {
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 5, asked: 2, over: false } })
+    expect(screen.getByText('Xin 2 ngày, còn 5 ngày')).toBeTruthy()
+    expect(screen.queryByText('Dùng phép năm')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('says no annual leave is opened, never that 0 days are left or that the balance is exceeded', () => {
-    open({ ...pending, uses_annual_leave: true, over_balance: { balance: null, asked: 2 } })
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 2, over: true } })
     expect(screen.getByRole('alert').textContent).toContain('Đơn xin 2 ngày phép năm, nhưng ERP chưa mở phép năm của người này')
     expect(screen.queryByText(/Vượt phép/)).toBeNull()
   })

@@ -3,10 +3,10 @@ the workdays of any month, the annual leave, the days a calendar marks and the p
 
 None of these methods takes an Employee: each reads or writes for the Employee whose confirmed identity is the session
 user (`identity.employee_of`), so a person never reaches another's record, whatever the roles of the account. A left
-employee, or an account without an Employee, reads nothing and punches nothing. Every answer is one person's, so none is
-cached. The punch takes a position (none from the office network) and nothing else: the time is the server's, the way
-(in or out) follows the last punch of the day, and where and by whom is certified in the save (vet_erp, child-app
-contract 1.21, and `checkin`).
+employee, or an account without an Employee, reads nothing but how many requests wait on it, and punches nothing. Every
+answer is one person's, so none is cached. The punch takes a position (none from the office network) and nothing else:
+the time is the server's, the way (in or out) follows the last punch of the day, and where and by whom is certified in
+the save (vet_erp, child-app contract 1.21, and `checkin`).
 """
 
 import math
@@ -26,7 +26,13 @@ from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import refuse_annual_leave, work_saturdays
-from vet_hrm.requests.self_service import MAX_ROWS, annual_left, leave_days_if_filed, leave_figures
+from vet_hrm.requests.self_service import (
+	MAX_ROWS,
+	annual_left,
+	leave_days_if_filed,
+	leave_figures,
+	to_decide_count,
+)
 from vet_hrm.requests.team_calendar import team_size
 
 PUNCH = "Employee Checkin"
@@ -168,12 +174,13 @@ def _hour_text(hour: float | None) -> str:
 @frappe.whitelist(methods=["GET"])
 def my_home() -> dict:
 	"""The home of the session user: the server's clock, the check-in card (consent, the office's fence, today's punches)
-	and the summary cards, each count the rows of the screen it opens (`team`: the calendar of a direct manager's team)."""
+	and the summary cards, each count the rows of the screen it opens (`team`: the calendar of a direct manager's
+	team). `to_decide`: the requests that wait on the session user, also for an account without an Employee, as the
+	board's is."""
 	employee = _own()
 	now = now_datetime()
-	if not employee:
-		return {"employee": False, "now": _stamp(now)}
-	return _safe(_home, employee, now)
+	home = _safe(_home, employee, now) if employee else {"employee": False, "now": _stamp(now)}
+	return home | {"to_decide": _safe(to_decide_count)}
 
 
 def _home(employee: str, now) -> dict:

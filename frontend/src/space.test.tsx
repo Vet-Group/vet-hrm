@@ -23,6 +23,7 @@ vi.mock('./routes/hr/settings', () => ({ HrSettings: () => <h1>screen settings</
 vi.mock('./routes/hr/request-form', () => ({ HrRequestForm: ({ onBehalf }: { onBehalf?: boolean }) => <h1>{onBehalf ? 'screen file on behalf' : 'screen new request'}</h1> }))
 vi.mock('./routes/hr/request-detail', () => ({ HrRequestDetail: () => <h1>screen request</h1> }))
 vi.mock('./routes/hr/team-calendar', () => ({ HrTeamCalendar: () => <h1>screen team-calendar</h1> }))
+vi.mock('./routes/hr/requests-to-decide', () => ({ HrRequestsToDecide: () => <h1>screen requests to decide</h1> }))
 vi.mock('./routes/hr/leave-to-submit', () => ({ HrLeaveToSubmit: () => <h1>screen leave to submit</h1> }))
 
 beforeEach(() => {
@@ -94,6 +95,7 @@ describe('the routes of the space', () => {
     ['/hr/requests/new', 'screen file on behalf'],
     ['/hr/requests/to-submit', 'screen leave to submit'],
     ['/hr/my/team', 'screen team-calendar'],
+    ['/hr/my/duyet', 'screen requests to decide'],
   ])('open %s', async (path, heading) => {
     open(path)
     expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
