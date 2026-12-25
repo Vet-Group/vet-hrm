@@ -28,7 +28,7 @@ def safe_error(error: BaseException, doctype: str | None = None, name: str | Non
 
 def without_values(work, what: str, doctype: str, name: str):
 	"""The answer of `work`, which reads pay. A refusal of ours or of a permission goes on, so its reader is told why. Any
-	other failure is logged by its class, as one of `what`, and raised as `safe_error`."""
+	other failure is logged by its class, as one in `what` of `name`, and raised as `safe_error`."""
 	try:
 		return work()
 	except (VetHrmError, frappe.PermissionError) as refusal:
@@ -37,5 +37,5 @@ def without_values(work, what: str, doctype: str, name: str):
 		failed, safe = type(error).__name__, safe_error(error, doctype, name)
 	# After the `except`: the error tracker takes the error being handled, and its message and frames can hold pay.
 	# Deferred: a read ends with a rollback.
-	frappe.log_error(title=f"{failed} in {what}", message=failed, defer_insert=True)
+	frappe.log_error(title=f"{failed} in {what} of {name}", message=failed, defer_insert=True)
 	raise safe from None

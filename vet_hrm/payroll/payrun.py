@@ -309,7 +309,7 @@ def sheet_of(month: str) -> dict:
 	read = f"Payroll sheet read, with the net pay of {previous_month(start)}"
 	make_access_log(doctype=DOCTYPE, document=month, file_type="json", method=read)
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
-	return without_values(lambda: _sheet(month), f"the payroll sheet of {month}", DOCTYPE, month)
+	return without_values(lambda: _sheet(month), "the payroll sheet", DOCTYPE, month)
 
 
 @frappe.whitelist(methods=["GET"])

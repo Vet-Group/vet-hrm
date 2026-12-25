@@ -1165,9 +1165,7 @@ def bank_file_check(month: str) -> dict:
 	read = f"Bank file check, with the net pay of {before}"
 	make_access_log(doctype=DOCTYPE, document=doc.name, file_type="json", method=read)
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
-	return without_values(
-		lambda: _bank_check(doc, before), f"the bank file check of {doc.name}", DOCTYPE, doc.name
-	)
+	return without_values(lambda: _bank_check(doc, before), "the bank file check", DOCTYPE, doc.name)
 
 
 def _bank_workbook(doc, named: set[str]) -> bytes:
@@ -1216,9 +1214,7 @@ def download_bank_file(month: str, left_out: str = "[]") -> None:
 	either and blocks nothing: a sheet of its own names them. One Access Log row a file."""
 	doc = _payment_month(month)
 	named = {str(employee) for employee in json.loads(left_out)}
-	content = without_values(
-		lambda: _bank_workbook(doc, named), f"the bank file of {doc.name}", DOCTYPE, doc.name
-	)
+	content = without_values(lambda: _bank_workbook(doc, named), "the bank file", DOCTYPE, doc.name)
 	frappe.local.response.update(
 		type="download",
 		filename=f"bank-transfer-{doc.name}.xlsx",

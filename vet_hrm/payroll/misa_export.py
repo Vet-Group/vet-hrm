@@ -97,7 +97,8 @@ def slips_of(month: str) -> list[dict]:
 		frappe.throw(
 			_("{0} slips of {1} are not submitted yet. Submit them, then export the file.").format(
 				drafts, month
-			)
+			),
+			VetHrmError,
 		)
 	if not slips:
 		return []
@@ -185,7 +186,7 @@ def download(month: str, allow_missing_code: int = 0) -> None:
 	if rules.is_past(month):
 		raise VetHrmError(f"{DOCTYPE} {month}: a month of 2026 has no MISA export")
 	allow = bool(int(allow_missing_code))
-	content = without_values(lambda: _workbook(month, allow), f"the MISA file of {month}", DOCTYPE, month)
+	content = without_values(lambda: _workbook(month, allow), "the MISA file", DOCTYPE, month)
 	frappe.local.response.update(
 		type="download",
 		filename=f"misa-payroll-{month}.xlsx",
