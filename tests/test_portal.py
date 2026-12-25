@@ -211,6 +211,8 @@ def portal(monkeypatch):
 	)
 	api = types.ModuleType("vet_hrm.requests.api")
 	api._holidays = lambda employee, start, end: set()
+	team = types.ModuleType("vet_hrm.requests.team_calendar")
+	team.team_size = lambda employee: 2
 	limiter = types.ModuleType("frappe.rate_limiter")
 
 	def rate_limit(**kwargs):
@@ -239,6 +241,7 @@ def portal(monkeypatch):
 		"vet_hrm.checkin": checkin,
 		"vet_hrm.attendance.workday": workday,
 		"vet_hrm.requests.self_service": service,
+		"vet_hrm.requests.team_calendar": team,
 		"vet_hrm.requests.api": api,
 		"vet_hrm.requests.guards": guards,
 		"vet_hrm.late_early_leave": late,

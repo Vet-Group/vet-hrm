@@ -1,13 +1,13 @@
 import { Link } from 'react-router-dom'
-import { PageHeader, QueryState, formatNumber } from '@vet/ui'
+import { PageHeader, QueryState, cn, formatNumber } from '@vet/ui'
 import { clockText, parseStamp } from '../../lib/checkin'
 import { HR_PATH, LEAVE_NOT_OPENED, monthLabel, useMyHome } from '../../lib/hr-api'
 import type { PortalHome } from '../../types/hr'
 import { CheckinCard } from './checkin-card'
 import { Empty, Panel } from './table'
 
-/** "Chấm công": the check-in card, today's punches beside it (under it on a phone) and four summary cards, each count the
- *  rows of the screen it opens. */
+/** "Chấm công": the check-in card, today's punches beside it (under it on a phone) and four summary cards, five for a
+ *  direct manager, each count the rows of the screen it opens. */
 export function HrPortalHome() {
   const query = useMyHome()
   return (
@@ -76,11 +76,12 @@ function Cards({ home }: { home: PortalHome }) {
       note: cards.payslip.latest ? `mới nhất: ${monthLabel(cards.payslip.latest)}` : 'chưa có phiếu',
       to: { pathname: HR_PATH.myIncome },
     },
+    ...(cards.team ? [{ label: 'Lịch nghỉ của nhóm', value: formatNumber(cards.team), note: 'người', to: { pathname: HR_PATH.myTeam } }] : []),
   ]
   return (
-    <ul aria-label="Tóm tắt" className="m-0 grid list-none grid-cols-4 gap-3 p-0 mobile:grid-cols-2">
+    <ul aria-label="Tóm tắt" className={cn('m-0 grid list-none gap-3 p-0 mobile:grid-cols-2', cards.team ? 'grid-cols-5' : 'grid-cols-4')}>
       {items.map((item) => (
-        <li key={item.label} className="min-w-0">
+        <li key={item.label} className="min-w-0 mobile:last:odd:col-span-2">
           <Link
             to={item.to}
             className="flex min-h-11 flex-col gap-0.5 rounded-card border border-line bg-surface px-3 py-3 text-fg no-underline hover:bg-selected"
