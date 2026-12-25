@@ -39,6 +39,8 @@ REQUEST_STATUSES = ("Draft", "Pending", "Approved", "Rejected", "Cancelled")
 EMPLOYEE_STATUSES = ("Active", "Inactive", "Suspended", "Left")
 
 REQUEST_FIELDS = ("name", "employee_name", "request_type", "start_at", "end_at", "status", "creation")
+# Read to tell which rows may be approved from the list (`_mark_bulk`); they never leave the method.
+BULK_FIELDS = ("employee", "waiting_on", "current_approver", "leave_application", "uses_annual_leave")
 ABSENCE_FIELDS = ("name", "employee_name", "request_type", "start_at", "end_at")
 PAYROLL_FIELDS = ("name", "month", "status")
 EMPLOYEE_FIELDS = ("name", "employee_name", "department", "designation", "status", "date_of_joining")
@@ -143,17 +145,18 @@ def request_list(
 ) -> list[dict]:
 	"""VET HR Requests, optionally of one status, type or department or with a text in the employee's name: the pending
 	ones oldest first (the one that waited longest is decided first), the others newest first. `pages` pages of `limit`
-	rows."""
+	rows. `can_bulk`: the reader may approve the row now, together with others (`self_service.approve_many`)."""
 	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
 	filters = _request_filters(request_type, department, search)
 	rows = frappe.get_list(
 		REQUEST,
 		filters=[status_filter, *filters] if status_filter else filters,
-		fields=[*REQUEST_FIELDS, "is_health"],
+		fields=[*REQUEST_FIELDS, *BULK_FIELDS, "is_health"],
 		order_by="creation asc, name asc" if status == PENDING else "creation desc, name desc",
 		limit_page_length=_limit(limit) * max(1, min(int(pages), MAX_PAGES)),
 	)
+	_mark_bulk(rows)
 	now = frappe.utils.now_datetime()
 	for row in _hide_health_types(rows):
 		created = row.pop("creation")
@@ -162,6 +165,31 @@ def request_list(
 		row["overdue"] = bool(waited and waited > OVERDUE)
 	_add_design_items(rows)
 	return rows
+
+
+def _mark_bulk(rows: list[dict]) -> None:
+	"""Put `can_bulk` on every row and take `BULK_FIELDS` off. The annual leave left is not looked at here: hrms counts it
+	with several queries for each person, so `approve_many` checks it when it approves."""
+	simple = [
+		row
+		for row in rows
+		if row["status"] == PENDING
+		and rules.may_bulk(
+			row.get("request_type"),
+			row.get("is_health"),
+			row.get("uses_annual_leave"),
+			row.get("leave_application"),
+		)
+	]
+	mine = set()
+	if simple:
+		from vet_hrm.requests import approval
+
+		mine = approval.decided_by(simple)
+	for row in rows:
+		row["can_bulk"] = row.get("name") in mine
+		for field in BULK_FIELDS:
+			row.pop(field, None)
 
 
 def _add_design_items(rows: list[dict]) -> None:

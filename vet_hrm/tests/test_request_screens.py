@@ -15,7 +15,7 @@ from vet_hrm.requests import approval, rules
 from vet_hrm.requests import self_service as screens
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_request_approvals import ApprovalCase
-from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, OTHER, REQUEST, REQUESTER
+from vet_hrm.tests.test_requests import BOARD, HR, HR_MANAGER, MANAGER, OTHER, REQUEST, REQUESTER
 
 HEALTH = "Nghỉ khám sức khoẻ định kỳ"
 # HR as provisioning leaves it: no Employee of their own, so no User Permission narrows the Leave Applications they post
@@ -623,6 +623,228 @@ class TestFilters(ScreensCase):
 		self.assertNotIn(plain, self.names(BOARD, request_type="Nghỉ việc"))
 
 
+class TestApproveMany(ScreensCase):
+	GONE, OPEN = "Đơn không còn chờ bạn duyệt.", "Cần mở đơn để duyệt riêng."
+
+	def setUp(self):
+		super().setUp()
+		# The method ends the read snapshot with a commit; here that would keep the made-up requests.
+		patcher = patch.object(frappe.db, "commit")
+		self.commit = patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def approve(self, user: str, *names: str) -> dict:
+		"""name -> the reason it was not approved, None when it was."""
+		self.answer = self.as_user(user, screens.approve_many, list(names))
+		self.assertEqual([row["name"] for row in self.answer["results"]], sorted(set(names)))
+		for row in self.answer["results"]:
+			self.assertEqual(row["approved"], row["reason"] is None)
+		return {row["name"]: row["reason"] for row in self.answer["results"]}
+
+	def left(self, days: float | None):
+		return patch.object(screens, "annual_left", lambda employee: days)
+
+	def status(self, name: str) -> str:
+		return frappe.db.get_value(REQUEST, name, "status")
+
+	def late(self, user: str = REQUESTER, day: int = 5, **values) -> str:
+		at = f"2027-01-{day:02} 00:00:00"
+		return self.file(user, "Đi trễ", start_at=at, end_at=at, **values)
+
+	def test_the_simple_kinds_are_approved_each_with_its_own_notice(self):
+		names = [
+			self.file(kind=rules.SHORT_LEAVE, **LEAVE_DAY),
+			self.file(
+				kind=rules.HALF_DAY_LEAVE,
+				**LEAVE_DAY
+				| {
+					"start_at": "2027-01-06 00:00:00",
+					"end_at": "2027-01-06 23:59:59",
+					"session": rules.MORNING,
+				},
+			),
+			self.late(day=7),
+			self.file(kind="Về sớm", start_at="2027-01-08 00:00:00", end_at="2027-01-08 00:00:00"),
+		]
+		explanation = self.file()  # goes on to HR
+		listed = {row["name"]: row for row in self.as_user(HR, workspace.request_list, "Pending", limit=200)}
+		self.assertFalse(any(listed[name]["can_bulk"] for name in (*names, explanation)))  # the manager's
+		with self.left(5.0):
+			reasons = self.approve(MANAGER, *names, explanation, names[0])
+		self.assertEqual(reasons, dict.fromkeys([*names, explanation]))
+		self.assertEqual(self.answer["message"], "Đã duyệt 5 đơn. 1 đơn chuyển sang bước duyệt tiếp theo.")
+		for name in names:
+			self.assertEqual(self.status(name), rules.APPROVED)
+			self.assertEqual(len(self.bells(REQUESTER, name)), 1)
+			self.assertEqual(self.todos(name), set())
+		self.assertEqual(frappe.db.get_value(REQUEST, explanation, "waiting_on"), rules.HCNS)
+		self.assertEqual(self.bells(REQUESTER, explanation), [])
+		listed = {row["name"]: row for row in self.as_user(HR, workspace.request_list, "Pending", limit=200)}
+		self.assertTrue(listed[explanation]["can_bulk"])
+		self.assertEqual(self.approve(HR, explanation), {explanation: None})
+		self.assertEqual(self.status(explanation), rules.APPROVED)
+
+	def test_every_other_kind_is_opened_to_be_decided_and_the_reason_never_tells_which(self):
+		evening = {"start_at": "2027-01-04 18:00:00", "end_at": "2027-01-04 20:00:00", "session": None}
+		week = LEAVE_DAY | {"end_at": "2027-01-12 23:59:59"}
+		names = [
+			self.file(kind="Tăng ca", **evening),
+			self.file(kind="Nghỉ việc", **LEAVE_DAY),
+			self.file(OTHER, rules.OVER_3_DAYS, **week),
+			self.file(HR, rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY),
+			self.file(HR, HEALTH, **LEAVE_DAY | {"start_at": "2027-01-06 07:30:00", "session": None}),
+			self.file(kind=TestPrivacy.SICK, **LEAVE_DAY),
+		]
+		for name in names:
+			frappe.db.set_value(REQUEST, name, {"waiting_on": rules.QLTT, "current_approver": MANAGER})
+		with self.left(50.0):
+			self.assertEqual(self.approve(MANAGER, *names), dict.fromkeys(names, self.OPEN))
+		self.assertEqual({self.status(name) for name in names}, {rules.PENDING})
+		self.assertEqual(self.answer["message"], "6 đơn chưa duyệt được.")
+		# Nor are they marked in the list, for HR who decides them now.
+		frappe.db.set_value(
+			REQUEST, {"name": ["in", names]}, {"waiting_on": rules.HCNS, "current_approver": None}
+		)
+		listed = {row["name"]: row for row in self.as_user(HR, workspace.request_list, "Pending", limit=200)}
+		self.assertEqual({listed[name]["can_bulk"] for name in names}, {False})
+
+	def test_a_leave_grown_past_its_limit_is_opened(self):
+		name = self.file(kind=rules.SHORT_LEAVE, **LEAVE_DAY)
+		leave = frappe.db.get_value(REQUEST, name, "leave_application")
+		frappe.db.set_value("Leave Application", leave, "total_leave_days", 4)
+		with self.left(50.0):
+			self.assertEqual(self.approve(MANAGER, name), {name: self.OPEN})
+
+	def test_what_is_not_theirs_own_decided_or_missing_is_refused_alike_and_stops_nothing(self):
+		good, done, theirs, private = (
+			self.late(),
+			self.late(day=6),
+			self.file(OTHER),
+			self.file(OTHER, HEALTH, **MORNING),
+		)
+		for name in (theirs, private):
+			frappe.db.set_value(REQUEST, name, "current_approver", OTHER)
+		self.as_user(MANAGER, screens.decide, done, "approve")  # someone was quicker, or a second click
+		own = self.late(MANAGER)
+		frappe.db.set_value(REQUEST, own, "current_approver", MANAGER)
+		refused = (done, theirs, private, own, "VHR-MADE-UP")
+		self.assertEqual(
+			self.approve(MANAGER, *refused, good), {**dict.fromkeys(refused, self.GONE), good: None}
+		)
+		self.assertEqual(self.status(good), rules.APPROVED)
+		self.assertEqual({self.status(name) for name in (theirs, private, own)}, {rules.PENDING})
+		self.assertEqual(len(self.bells(REQUESTER, done)), 1)
+		self.assertEqual(self.approve(MANAGER, good), {good: self.GONE})
+		self.assertEqual(len(self.bells(REQUESTER, good)), 1)
+
+	def test_a_request_that_moved_on_after_the_first_look_is_refused(self):
+		name = self.late()
+		decided_by = approval.decided_by
+
+		def then_withdrawn(rows):
+			mine = decided_by(rows)
+			frappe.db.set_value(REQUEST, name, "status", rules.CANCELLED)
+			return mine
+
+		with patch.object(approval, "decided_by", then_withdrawn):
+			self.assertEqual(self.approve(MANAGER, name), {name: self.GONE})
+		self.assertEqual(self.status(name), rules.CANCELLED)
+
+	def test_one_that_fails_is_undone_alone(self):
+		first, second, third = (self.late(day=day) for day in (5, 6, 7))
+		sync = approval._sync_todo
+
+		def fail(doc):
+			sync(doc)
+			if doc.name == second:
+				frappe.throw("made-up failure")
+
+		with patch.object(approval, "_sync_todo", fail):
+			reasons = self.approve(MANAGER, first, second, third)
+		self.assertEqual(reasons, {first: None, second: "Chưa duyệt được, mở đơn để xem.", third: None})
+		self.assertEqual(self.status(second), rules.PENDING)
+		self.assertEqual(self.todos(second), {MANAGER})
+		self.assertEqual(self.bells(REQUESTER, second), [])
+		self.assertEqual(frappe.get_message_log(), [])
+		self.assertEqual(self.answer["message"], "Đã duyệt 2 đơn. 1 đơn chưa duyệt được.")
+
+	def test_a_deadlock_ends_the_whole_call(self):
+		name = self.late()
+		with patch.object(approval, "approve", side_effect=frappe.QueryDeadlockError):
+			with self.assertRaises(frappe.QueryDeadlockError):
+				self.as_user(MANAGER, screens.approve_many, [name])
+
+	def test_the_leaves_of_one_person_share_the_days_left(self):
+		first = self.file(kind=rules.SHORT_LEAVE, **LEAVE_DAY)
+		second = self.file(
+			kind=rules.SHORT_LEAVE,
+			**LEAVE_DAY | {"start_at": "2027-01-06 00:00:00", "end_at": "2027-01-06 23:59:59"},
+		)
+		late = self.late(day=7, uses_annual_leave=1)
+		with self.left(1.5):
+			self.assertEqual(
+				self.approve(MANAGER, first, second, late),
+				{first: None, second: "Vượt phép năm còn lại.", late: None},
+			)
+		with self.left(None):
+			self.assertEqual(self.approve(MANAGER, second), {second: "ERP chưa mở phép năm của người này."})
+		self.assertEqual(self.status(second), rules.PENDING)
+
+	def test_it_takes_a_list_of_names_no_longer_than_the_limit(self):
+		for names in ([], "[]", "VHR-1", '{"name": "VHR-1"}', '[["in", "x"]]', [""]):
+			with self.assertRaises(frappe.ValidationError):
+				self.as_user(MANAGER, screens.approve_many, names)
+		many = [f"VHR-MADE-UP-{n}" for n in range(rules.BULK_LIMIT + 1)]
+		with self.assertRaisesRegex(frappe.ValidationError, str(rules.BULK_LIMIT)):
+			self.as_user(MANAGER, screens.approve_many, many)
+		reasons = self.approve(MANAGER, *many[1:], many[1])
+		self.assertEqual(set(reasons.values()), {self.GONE})
+		self.commit.assert_not_called()  # nothing of theirs: nothing is locked
+		name = self.late()
+		answer = self.as_user(MANAGER, screens.approve_many, json.dumps([name]))
+		self.assertTrue(answer["results"][0]["approved"])
+
+	def test_the_list_marks_its_rows_with_the_same_queries_for_five_rows_as_for_fifty(self):
+		name = self.file()
+		copy = frappe.get_doc(REQUEST, name)
+		approvers = [MANAGER, OTHER, HR]
+		for number in range(60):
+			copy.name = f"VHR-MADE-UP-{number:02}"
+			copy.waiting_on = rules.QLTT if number % 2 else rules.HCNS
+			copy.current_approver = approvers[number % 3] if number % 2 else None
+			copy.db_insert()
+
+		def queries(limit: int) -> int:
+			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+				rows = self.as_user(HR, workspace.request_list, "Pending", limit=limit)
+			self.assertEqual(len(rows), limit)
+			return sql.call_count
+
+		queries(50)  # fills the caches of roles and metadata
+		few, fifty = queries(5), queries(50)
+		with patch.object(workspace, "_mark_bulk"):
+			before = queries(50)
+		print(f"QUERIES of a page of 50: {before} without can_bulk, {fifty} with it; {few} for 5 rows")
+		self.assertEqual(few, fifty)
+		self.assertLessEqual(fifty - before, 3)
+
+	def test_the_mark_of_a_row_is_what_the_approval_checks(self):
+		for user in (REQUESTER, OTHER, MANAGER):
+			self.file(user)
+		self.late()
+		frappe.db.set_value("User", MANAGER, "enabled", 0)  # the step of a disabled manager is HR's
+		rows = frappe.get_all(
+			REQUEST,
+			filters={"status": rules.PENDING},
+			fields=["name", "employee", "status", "waiting_on", "current_approver"],
+		)
+		for user in (REQUESTER, OTHER, HR, HR_MANAGER, BOARD):
+			frappe.set_user(user)
+			expected = {row.name for row in rows if approval.waits_on(frappe.get_doc(REQUEST, row.name))}
+			self.assertEqual(approval.decided_by(rows), expected, user)
+		frappe.set_user("Administrator")
+
+
 class TestLeave(ScreensCase):
 	def test_a_leave_is_filed_with_its_approval_and_hr_posts_it(self):
 		name = self.file(
@@ -828,9 +1050,17 @@ class TestVerbs(ScreensCase):
 			screens.request_detail,
 			screens.leave_to_submit,
 			screens.checkin_today,
+			workspace.request_list,
+			workspace.request_filters,
 		):
 			# Frappe adds QUERY, a read verb, to every GET method.
 			self.assertIn("GET", verbs[method], method.__name__)
 			self.assertNotIn("POST", verbs[method], method.__name__)
-		for method in (screens.file_request, screens.file_advance, screens.decide, screens.submit_leave):
+		for method in (
+			screens.file_request,
+			screens.file_advance,
+			screens.decide,
+			screens.approve_many,
+			screens.submit_leave,
+		):
 			self.assertEqual(list(verbs[method]), ["POST"], method.__name__)

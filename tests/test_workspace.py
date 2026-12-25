@@ -149,7 +149,7 @@ def test_a_list_reads_only_its_fields_and_is_capped(workspace):
 	doctype, kwargs = workspace.frappe.calls[-1]
 	assert doctype == "VET HR Request"
 	# `is_health` is read only to hide the type of a health request; it never leaves the method
-	assert kwargs["fields"] == [*workspace.REQUEST_FIELDS, "is_health"]
+	assert kwargs["fields"] == [*workspace.REQUEST_FIELDS, *workspace.BULK_FIELDS, "is_health"]
 	assert kwargs["limit_page_length"] == workspace.MAX_LIMIT
 	workspace.employee_list(limit=0)
 	assert workspace.frappe.calls[-1][1]["limit_page_length"] == 1
@@ -254,6 +254,15 @@ def test_a_request_list_row_says_how_long_a_pending_request_waited(workspace):
 		(None, False),
 	]
 	assert all("creation" not in row for row in rows)
+
+
+def test_what_marks_a_row_for_the_list_never_leaves_it(workspace):
+	workspace.frappe.rows = [
+		{"name": "VHR-1", "status": "Approved", "creation": NOW, **dict.fromkeys(workspace.BULK_FIELDS, "x")}
+	]
+	[row] = workspace.request_list()
+	assert row["can_bulk"] is False
+	assert not set(workspace.BULK_FIELDS) & set(row)
 
 
 def test_a_designer_overtime_row_lists_items_and_quantities_only(workspace):

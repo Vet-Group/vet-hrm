@@ -728,18 +728,24 @@ def _annual_leave(doc) -> dict | None:
 	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (the figure the portal
 	shows), the days asked, and whether they are more than is left (the Base warns the approver and does not block). A
 	balance of None is not opened yet: nothing to take from, so it is over too. None for any other request."""
-	if doc.status != R.PENDING or not doc.uses_annual_leave:
-		return None
-	if doc.leave_application:
-		asked = flt(frappe.db.get_value(LEAVE, doc.leave_application, "total_leave_days"))
-	elif doc.request_type in R.LATE_EARLY_TYPES:
-		from vet_hrm.late_early_leave import DAY
-
-		asked = DAY
-	else:
+	asked = _annual_days(doc) if doc.status == R.PENDING else None
+	if asked is None:
 		return None
 	balance = _balance_for_decider(doc.employee)
 	return {"balance": balance, "asked": asked, "over": R.over_balance(balance or 0.0, asked)}
+
+
+def _annual_days(doc) -> float | None:
+	"""The days of annual leave a request asks; None when it takes none."""
+	if not doc.uses_annual_leave:
+		return None
+	if doc.leave_application:
+		return flt(frappe.db.get_value(LEAVE, doc.leave_application, "total_leave_days"))
+	if doc.request_type in R.LATE_EARLY_TYPES:
+		from vet_hrm.late_early_leave import DAY
+
+		return DAY
+	return None
 
 
 def _balance_for_decider(employee: str) -> float | None:
@@ -807,6 +813,101 @@ def _approved_message(name: str, before) -> str:
 	if waiting_on in chain:
 		return f"{head} {_('Đơn chuyển sang bước {0}.').format(label[waiting_on])}"
 	return f"{head} {_('Đơn đã được duyệt xong.')}"
+
+
+# The savepoint of one request of `approve_many`.
+BULK_SAVEPOINT = "vet_hrm_approve_one"
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_many(names: list[str] | str) -> dict:
+	"""Approves the named requests one after the other, each as `approval.approve` does for one: its own checks, its own
+	Version rows, bell and push. Only the kinds of `rules.BULK_KINDS`, and never beyond the annual leave left. One that
+	cannot be approved is undone alone and stops none of the others.
+
+	Answers, for each name, whether it was approved and a short reason when not, and the sentence of the whole. The
+	reason is the same for a request that is not there, not theirs, their own or already decided, and the same for every
+	kind that has to be opened: it never tells what a request is."""
+	names = _bulk_names(names)
+	fields = ["name", "employee", "status", "waiting_on", "current_approver"]
+	rows = frappe.get_all(REQUEST, filters={"name": ["in", names]}, fields=fields)
+	mine = sorted(approval.decided_by(rows))
+	if mine:
+		# Another person may be deciding the same ones. Nothing is written yet: this ends the snapshot the reads above
+		# took, so the locks below read each request as it is now instead of failing on the first one that changed since.
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- nothing is written yet, only the read snapshot ends
+		# All of them at once and in the order of their names, as every other batch: two batches never wait on each other.
+		request = frappe.qb.DocType(REQUEST)
+		(
+			frappe.qb.from_(request)
+			.select(request.name)
+			.where(request.name.isin(mine))
+			.orderby(request.name)
+			.for_update()
+			.run()
+		)
+	left: dict[str, float | None] = {}
+	results, forwarded = [], 0
+	for name in names:
+		status, reason = _approve_one(name, left) if name in mine else (None, _not_waiting())
+		forwarded += status == R.PENDING
+		results.append({"name": name, "approved": status is not None, "reason": reason})
+	approved = sum(row["approved"] for row in results)
+	said = [_("Đã duyệt {0} đơn.").format(approved)] if approved else []
+	if forwarded:
+		said.append(_("{0} đơn chuyển sang bước duyệt tiếp theo.").format(forwarded))
+	if approved < len(results):
+		said.append(_("{0} đơn chưa duyệt được.").format(len(results) - approved))
+	return {"results": results, "message": " ".join(said)}
+
+
+def _bulk_names(names: list[str] | str) -> list[str]:
+	"""The names `approve_many` was given (a list, or its JSON text), each once and in order."""
+	try:
+		names = json.loads(names) if isinstance(names, str) else names
+	except ValueError:
+		names = None
+	if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
+		frappe.throw(_("Chưa chọn đơn nào."))
+	names = sorted(set(names))
+	if len(names) > R.BULK_LIMIT:
+		frappe.throw(_("Mỗi lần duyệt tối đa {0} đơn.").format(R.BULK_LIMIT))
+	return names
+
+
+def _not_waiting() -> str:
+	return _("Đơn không còn chờ bạn duyệt.")
+
+
+def _approve_one(name: str, left: dict[str, float | None]) -> tuple[str | None, str | None]:
+	"""(the new status, None) of an approved request, or (None, why it was not). `left`: the annual leave left of each
+	employee met so far, less the days approved in this call: two leaves of one person share one balance."""
+	frappe.db.savepoint(BULK_SAVEPOINT)
+	try:
+		doc = frappe.get_doc(REQUEST, name)
+		if not approval.may_decide(doc):
+			return None, _not_waiting()
+		days = _annual_days(doc)
+		if not R.may_bulk(
+			doc.request_type, doc.is_health, doc.uses_annual_leave, doc.leave_application
+		) or R.too_long(doc.request_type, days or 0):
+			return None, _("Cần mở đơn để duyệt riêng.")
+		if days is not None:
+			if doc.employee not in left:
+				left[doc.employee] = _balance_for_decider(doc.employee)
+			if left[doc.employee] is None:
+				return None, _("ERP chưa mở phép năm của người này.")
+			if R.over_balance(left[doc.employee], days):
+				return None, _("Vượt phép năm còn lại.")
+		status = approval.approve(REQUEST, name)
+		if days is not None:
+			left[doc.employee] -= days
+		return status, None
+	except (frappe.ValidationError, frappe.PermissionError):
+		# A deadlock or a lock that timed out is neither: MariaDB may have undone more than this one, so it ends the call.
+		frappe.db.rollback(save_point=BULK_SAVEPOINT)
+		frappe.clear_messages()
+		return None, _("Chưa duyệt được, mở đơn để xem.")
 
 
 # ---------------------------------------------------------------- HR: leave to submit

@@ -75,10 +75,39 @@ def waits_on(doc, user: str | None = None) -> bool:
 	return _decides(doc, user, roles) or ("HR Manager" in roles and user in deciders(doc))
 
 
-def _decides(doc, user: str, roles: set) -> bool:
+def decided_by(rows: list, user: str | None = None) -> set[str]:
+	"""The names of the requests among `rows` (name, employee, status, waiting_on, current_approver) that `user` decides
+	now: `waits_on` for a whole list, with a few queries for all the rows and none for each. It leaves out the step that
+	the requester alone could decide and goes to another HR Manager (`deciders`): `waits_on` still says yes there."""
+	user = user or frappe.session.user
+	pending = [row for row in rows if row.status == R.PENDING]
+	if not pending:
+		return set()
+	roles = set(frappe.get_roles(user))
+	own = set(frappe.get_all("Employee", filters={"user_id": user}, pluck="name"))
+	named = {row.current_approver for row in pending if row.waiting_on == R.QLTT and row.current_approver}
+	enabled = (
+		set(frappe.get_all("User", filters={"name": ["in", sorted(named)], "enabled": 1}, pluck="name"))
+		if named
+		else set()
+	)
+	decides: dict[tuple, bool] = {}
+	for row in pending:
+		step = (row.waiting_on, row.current_approver)
+		if step not in decides:
+			decides[step] = _decides(row, user, roles, enabled)
+	return {
+		row.name
+		for row in pending
+		if row.employee not in own and decides[row.waiting_on, row.current_approver]
+	}
+
+
+def _decides(doc, user: str, roles: set, enabled: set | None = None) -> bool:
+	"""`enabled`: the enabled logins among the named approvers, when the caller has read them for many requests."""
 	if doc.waiting_on == R.QLTT:
 		named = doc.current_approver
-		if named and frappe.db.get_value("User", named, "enabled"):
+		if named and (frappe.db.get_value("User", named, "enabled") if enabled is None else named in enabled):
 			return user == named
 		return bool(roles & set(R.HR_ROLES))
 	if doc.waiting_on == R.HCNS:

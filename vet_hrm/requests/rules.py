@@ -156,6 +156,23 @@ ONE_DAY_TYPES = frozenset({*LATE_EARLY_TYPES, EXPLANATION})
 MAX_SPAN_DAYS = 366
 
 
+# What may be approved from the list, several at a time and without opening each: everyday requests of three days at
+# most that the list already tells whole. Anything else is opened and read first, and is never added here: a private
+# (health) request, overtime by the hour or by the design (paid), more than three days, leave without pay, a resignation,
+# a suspended contract, maternity. A salary advance is another DocType and has no such list.
+BULK_KINDS = frozenset({HALF_DAY_LEAVE, SHORT_LEAVE, *LATE_EARLY_TYPES, EXPLANATION})
+# The most requests approved in one call: each is a full approval, and their rows stay locked until the last.
+BULK_LIMIT = 50
+
+
+def may_bulk(request_type, is_health, uses_annual_leave, leave_application) -> bool:
+	"""Whether a request is of a kind approved from the list (`BULK_KINDS`). A leave only on annual leave, which a half
+	or short leave is not when its switch is off, and only with the Leave Application that counts its days."""
+	if is_health or request_type not in BULK_KINDS:
+		return False
+	return request_type not in ANNUAL_LEAVE_TYPES or bool(uses_annual_leave and leave_application)
+
+
 def span_too_wide(start, end) -> bool:
 	"""Whether a request from `start` to `end` (datetimes) is longer than a filed request may be. Checked before
 	anything walks its days: the day counts of a request and of its Leave Application go one day at a time."""

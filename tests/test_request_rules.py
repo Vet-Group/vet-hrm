@@ -388,6 +388,29 @@ def test_a_request_asking_more_than_the_balance_is_over():
 	assert not R.over_balance(None, 1)  # no annual leave set up: nothing to compare
 
 
+def test_only_short_everyday_kinds_are_approved_from_the_list():
+	simple = {
+		kind["request_type"]
+		for kind in R.REQUEST_TYPES
+		if R.may_bulk(kind["request_type"], kind["is_health"], 1, "HR-LAP-1")
+	}
+	assert simple == {
+		"Nghỉ phép nửa ngày (0.5 ngày)",
+		"Nghỉ phép (≤ 3 ngày)",
+		"Đi trễ",
+		"Về sớm",
+		"Giải trình công",
+	}
+	# Without pay, without the Leave Application that counts its days, or private by its own flag: opened to be decided.
+	assert not R.may_bulk(R.SHORT_LEAVE, 0, 0, "HR-LAP-1")
+	assert not R.may_bulk(R.HALF_DAY_LEAVE, 0, 1, None)
+	assert not R.may_bulk(R.EXPLANATION, 1, 0, None)
+	assert R.may_bulk("Đi trễ", 0, 0, None) and R.may_bulk(R.EXPLANATION, 0, 0, None)
+	# The bulk kinds never reach the board, and a leave among them has a limit of days.
+	assert not any(R.CEO in _kind(label)["approval_chain"] for label in R.BULK_KINDS)
+	assert all(label in R.MAX_LEAVE_DAYS for label in R.BULK_KINDS if _kind(label)["leave_type"])
+
+
 def test_the_direct_manager_comes_from_leave_approver_then_reports_to_then_department():
 	assert R.approver_candidates("a@x", "b@x", ["c@x"]) == ["a@x", "b@x", "c@x"]
 	assert R.approver_candidates(None, "b@x", ["c@x", "d@x"]) == ["b@x", "c@x", "d@x"]
