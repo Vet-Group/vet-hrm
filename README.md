@@ -964,8 +964,8 @@ absence of one day that is no Saturday: the session of any other differs between
 screen opens the `next` request that `decide` answers with: one the person may still decide.
 
 The requests that wait on the reader (`/hr/my/duyet`, `requests/self_service.waiting_on_me`, GET, no parameter) are the one list of a
-direct manager and of anyone else who decides without an HR role: the pending requests with an open ToDo of theirs that they may
-still decide, oldest first, at most 200 (`more` says when cut). A row is the row of "Đơn từ" (`workspace.shown_requests`), so a
+direct manager and of anyone else who decides without an HR role: the pending requests they may decide now, read from the
+requests and not from the ToDo, oldest first, at most 200 (`more` says when cut). A row is the row of "Đơn từ" (`workspace.shown_requests`), so a
 private request reads and is ticked the same on both, and several are approved the same way. It has no leave left, which hrms counts
 with several queries for each person, and no salary advance, which is decided in the Desk. The way there is a card of the personal
 home page, shown only while something waits (`to_decide` of `my_home`), also for the board's account without an Employee. The HR roles

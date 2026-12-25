@@ -102,7 +102,7 @@ export function BulkResult({ outcome }: { outcome: BulkOutcome }) {
   const box = useRef<HTMLDivElement>(null)
   // The button that was pressed is gone with the bar: the focus goes to what came of it.
   useEffect(() => box.current?.focus(), [outcome])
-  const { search } = useLocation()
+  const { pathname, search } = useLocation()
   const refused = new Map<string, HrRequestRow[]>()
   for (const { name, reason } of outcome.answer?.results ?? []) {
     const row = reason ? outcome.rows.find((asked) => asked.name === name) : undefined
@@ -119,7 +119,7 @@ export function BulkResult({ outcome }: { outcome: BulkOutcome }) {
                 {rows.map((row, index) => (
                   <span key={row.name}>
                     {index ? ', ' : ''}
-                    <Link to={requestPath(row.name, false)} state={{ list: search }} className="text-inherit underline mobile:inline-flex mobile:min-h-11 mobile:items-center">
+                    <Link to={requestPath(row.name, false)} state={{ path: pathname, list: search }} className="text-inherit underline mobile:inline-flex mobile:min-h-11 mobile:items-center">
                       {rowText(row)}
                     </Link>
                   </span>

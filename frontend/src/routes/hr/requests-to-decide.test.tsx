@@ -97,6 +97,16 @@ describe('the requests that wait on the reader', () => {
     expect(screen.getByText('Không có đơn nào chờ bạn duyệt.')).toBeTruthy()
   })
 
+  it('opens a refused request from the result with the way back to this list', async () => {
+    run.mockResolvedValue({ results: [{ name: 'VHR-00001', approved: false, reason: 'Không duyệt được.' }], message: 'Chưa duyệt được đơn nào.' })
+    show([row(1)])
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Chọn đơn/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt 1 đơn' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Duyệt 1 đơn' }))
+    fireEvent.click(await screen.findByRole('link', { name: /^Nguyen Van 1 ·/ }))
+    expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({ pathname: '/hr/requests/VHR-00001', state: { path: '/hr/my/duyet', list: '' } })
+  })
+
   it('is a list of cards on a phone', () => {
     phone(true)
     show([row(1), row(2, { can_bulk: false })])

@@ -633,20 +633,24 @@ def _waiting_on(user: str) -> list[tuple]:
 
 
 def _to_decide() -> list[dict]:
-	"""The requests the session user may decide now, oldest first, with the fields `workspace.shown_requests` takes: those
-	of `_waiting_on` but for a ToDo left behind by a changed role or approver."""
-	names = [name for _creation, name in _waiting_on(frappe.session.user)]
-	if not names:
-		return []
+	"""The requests the session user may decide now, oldest first, with the fields `workspace.shown_requests` takes. Read
+	from the requests, not from the ToDo: one closed in the Desk hides nothing, one left behind costs nothing."""
+	user = frappe.session.user
 	rows = frappe.get_all(
 		REQUEST,
-		filters={"name": ["in", names]},
+		filters={"status": R.PENDING},
+		# Without an HR role only these two can be theirs; `decided_by` says which are.
+		or_filters=None if approval.is_hr(user) else {"current_approver": user, "waiting_on": R.CEO},
 		fields=[*workspace.REQUEST_FIELDS, *workspace.BULK_FIELDS, "is_health"],
 		order_by="creation asc, name asc",
 	)
-	# A few queries for all the rows. It leaves out a step its requester alone could decide, so the rest is asked one by one.
-	mine = approval.decided_by(rows)
-	return [row for row in rows if row.name in mine or approval.waits_on(row)]
+	mine = approval.decided_by(rows, user)
+	if "HR Manager" in frappe.get_roles(user):
+		# A step its requester alone could decide goes to the HR Managers, and only `waits_on` knows it: asked one by one,
+		# so only for the requests with a ToDo of theirs.
+		told = {name for _creation, name in _waiting_on(user)} - mine
+		mine |= {row.name for row in rows if row.name in told and approval.waits_on(row, user)}
+	return [row for row in rows if row.name in mine]
 
 
 @frappe.whitelist(methods=["GET"])

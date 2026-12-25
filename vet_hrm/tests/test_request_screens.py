@@ -397,6 +397,13 @@ class TestToDecide(ScreensCase):
 		self.assertEqual(self.names(MANAGER), [left])
 		self.assertEqual(self.card(MANAGER), 1)
 
+	def test_a_todo_closed_in_the_desk_hides_nothing(self):
+		name = self.file()
+		todo = frappe.get_doc("ToDo", {"reference_name": name, "allocated_to": MANAGER})
+		todo.status = "Closed"
+		todo.save(ignore_permissions=True)
+		self.assertEqual((self.names(MANAGER), self.card(MANAGER)), ([name], 1))
+
 	def test_a_row_is_the_row_of_the_list_of_hr_with_its_tick(self):
 		late = self.file(kind="Đi trễ", start_at="2027-01-05 00:00:00", end_at="2027-01-05 00:00:00")
 		home = self.file(kind="Làm việc từ xa / tại nhà", **LEAVE_DAY)
@@ -465,29 +472,45 @@ class TestToDecide(ScreensCase):
 			self.assertEqual(self.card(MANAGER), 2)
 		self.assertEqual(([row["name"] for row in answer["rows"]], answer["more"]), ([old], True))
 
-	def test_the_queries_do_not_grow_with_the_rows_and_the_answer_is_not_cached(self):
-		name = self.file()
-		request = frappe.get_doc(REQUEST, name)
-		todo = frappe.get_doc("ToDo", {"reference_name": name, "allocated_to": MANAGER})
-
-		def queries(method) -> int:
+	def queries(self) -> tuple[int, int]:
+		"""Of the list and of the card, for the manager."""
+		counts = []
+		for method in (screens.waiting_on_me, screens.to_decide_count):
 			self.as_user(MANAGER, method)  # fills the caches of roles and metadata
 			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
 				self.as_user(MANAGER, method)
-			return sql.call_count
+			counts.append(sql.call_count)
+		return tuple(counts)
 
-		one = queries(screens.waiting_on_me), queries(screens.to_decide_count)
-		for number in range(29):
+	def copies(self, name: str, count: int, **values) -> None:
+		"""`count` more requests like `name` with `values`, each with an open ToDo of the manager."""
+		request = frappe.get_doc(REQUEST, name).update(values)
+		todo = frappe.get_doc("ToDo", {"reference_name": name, "allocated_to": MANAGER})
+		for number in range(count):
 			request.name = todo.reference_name = f"VHR-MADE-UP-{number:02}"
 			todo.name = f"todo-made-up-{number:02}"
 			request.db_insert()
 			todo.db_insert()
+
+	def test_the_queries_do_not_grow_with_the_rows_and_the_answer_is_not_cached(self):
+		name = self.file()
+		one = self.queries()
+		self.copies(name, 29)
 		frappe.local.response_headers.clear()
 		self.assertEqual(len(self.rows(MANAGER)), 30)
 		self.assertEqual(frappe.local.response_headers["Cache-Control"], "private, no-store")
-		thirty = queries(screens.waiting_on_me), queries(screens.to_decide_count)
+		thirty = self.queries()
 		print(f"QUERIES of the list and of the card: {one} for 1 request, {thirty} for 30")
 		self.assertEqual(one, thirty)
+
+	def test_todos_left_behind_cost_no_query(self):
+		name = self.file()
+		before = self.queries()
+		self.copies(name, 30, current_approver=OTHER)
+		self.assertEqual(self.names(MANAGER), [name])
+		after = self.queries()
+		print(f"QUERIES of the list and of the card: {before} without an old ToDo, {after} with 30")
+		self.assertEqual(before, after)
 
 
 class TestTeamAway(ScreensCase):
