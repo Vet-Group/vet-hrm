@@ -517,5 +517,7 @@ class TestLeaveNotOpened(ConfirmCase):
 		self.assertIsNone(self.as_user(REQUESTER, portal.my_home)["cards"]["leave_left"])
 
 	def test_an_allocation_that_covers_today_opens_it(self):
-		with mock.patch.object(self_service.frappe.db, "get_value", return_value=("2027-01-01", "2027-12-31")):
+		with mock.patch.object(
+			self_service.frappe.db, "get_value", return_value=("2027-01-01", "2027-12-31")
+		):
 			self.assertTrue(self_service.annual_opened(self.requester))
