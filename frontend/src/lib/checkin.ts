@@ -78,7 +78,7 @@ export function punchBlock({
   if (place.state !== 'ready') return NO_PLACE[place.state]
   const radius = checkin.fence?.radius_m
   if (radius !== undefined && place.distance_m > radius) {
-    return `Bạn đang ở ngoài phạm vi ${radius} m của nơi chấm công (cách khoảng ${formatNumber(place.distance_m)} m). Nếu đang ở văn phòng, hãy nối mạng của văn phòng rồi bấm Đọc lại vị trí. Đang ở văn phòng mà vẫn báo sai thì hãy chấm công bằng điện thoại ở chỗ thoáng.`
+    return `Bạn đang ở ngoài phạm vi ${formatNumber(radius)} m của nơi chấm công (cách khoảng ${formatNumber(place.distance_m)} m). Nếu đang ở văn phòng, hãy nối mạng của văn phòng rồi bấm Đọc lại vị trí. Đang ở văn phòng mà vẫn báo sai thì hãy chấm công bằng điện thoại ở chỗ thoáng.`
   }
   return null
 }

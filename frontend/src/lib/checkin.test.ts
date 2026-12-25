@@ -45,7 +45,7 @@ describe('why the punch button is disabled', () => {
     ['a position the browser refuses', { place: { state: 'denied' } as Place }, 'hoặc nối mạng của văn phòng'],
     ['a device without positions', { place: { state: 'unavailable' } as Place }, 'Không nối được thì hãy chấm công bằng điện thoại khi ở văn phòng'],
     ['a position that failed', { place: { state: 'failed' } as Place }, 'hãy chấm công bằng điện thoại ở chỗ thoáng'],
-    ['a position outside the office', { place: { ...inside, distance_m: 1100 } as Place }, '(cách khoảng 1.100 m)'],
+    ['a position outside the office', { place: { ...inside, distance_m: 1100 } as Place }, 'ngoài phạm vi 200 m của nơi chấm công (cách khoảng 1.100 m)'],
   ])('says so for %s', (_name, over, words) => {
     expect(block(over)).toContain(words)
   })

@@ -554,7 +554,7 @@ describe('Thuế và bảo hiểm luật định', () => {
       ]),
     )
     page(<HrPayrollRules />)
-    for (const text of ['Tăng ca', 'Kinh phí công đoàn (công ty)', 'Hệ số làm thêm: Chủ nhật']) expect(screen.getByText(text)).toBeTruthy()
+    for (const text of ['Tăng ca, làm đêm trong giới hạn luật', 'Kinh phí công đoàn (công ty)', 'Hệ số làm thêm: Chủ nhật']) expect(screen.getByText(text)).toBeTruthy()
   })
 
   it('shows an unknown amount as unverified, not as zero', () => {

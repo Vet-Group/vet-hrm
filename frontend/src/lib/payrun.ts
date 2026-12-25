@@ -174,11 +174,11 @@ const DAY_TYPE: Record<string, string> = { NT: 'ngày thường', CN: 'Chủ nh�
 
 const CODE_LABEL: Record<string, string> = {
   BHXH_DN: 'BHXH',
-  BHTNLD_DN: 'Bảo hiểm tai nạn lao động',
+  BHTNLD_DN: 'Bảo hiểm tai nạn lao động, bệnh nghề nghiệp',
   BHYT_DN: 'BHYT',
   BHTN_DN: 'BHTN',
   KPCD_DN: 'Kinh phí công đoàn',
-  TC: 'Tăng ca',
+  TC: 'Tăng ca, làm đêm trong giới hạn luật',
   self_deduction: 'Giảm trừ bản thân',
   dependant_deduction: 'Giảm trừ mỗi người phụ thuộc',
   lunch_exempt: 'Ăn trưa miễn thuế',
