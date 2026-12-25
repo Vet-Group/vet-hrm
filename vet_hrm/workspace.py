@@ -115,6 +115,23 @@ def _requests(**asked) -> list[dict]:
 		return frappe.get_list(REQUEST, **asked)
 
 
+def by_day(row: dict) -> tuple:
+	"""The sort key of a list of requests: the day it starts on, then its name. Never the hour: the place of a private
+	request among those of its day would tell what `_hide_health_types` keeps back."""
+	return row["start_at"].date(), row["name"]
+
+
+def _latest_requests(filters: list, fields: list[str], limit: int) -> list[dict]:
+	"""The `limit` last requests by day (`by_day`). The database can only sort by the time, so the day the page ends in is
+	read whole: which of its requests are on the page does not follow their hours either."""
+	asked = {"fields": fields, "order_by": "start_at desc, name desc"}
+	rows = _requests(filters=filters, limit_page_length=limit, **asked)
+	if len(rows) == limit:
+		last_day = rows[-1]["start_at"].replace(hour=0, minute=0, second=0, microsecond=0)
+		rows = _requests(filters=[*filters, ["start_at", ">=", last_day]], limit_page_length=0, **asked)
+	return sorted(rows, key=by_day, reverse=True)[:limit]
+
+
 def _hide_health_types(rows: list[dict]) -> list[dict]:
 	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request, and the hours
 	that only a health check has.
@@ -174,13 +191,16 @@ def request_list(
 	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
 	filters = _request_filters(request_type, department, search)
-	rows = _requests(
-		filters=[status_filter, *filters] if status_filter else filters,
-		fields=[*REQUEST_FIELDS, *BULK_FIELDS, "is_health"],
+	filters = [status_filter, *filters] if status_filter else filters
+	fields = [*REQUEST_FIELDS, *BULK_FIELDS, "is_health"]
+	limit = _limit(limit) * max(1, min(int(pages), MAX_PAGES))
+	if status == PENDING:
+		rows = _requests(
+			filters=filters, fields=fields, order_by="creation asc, name asc", limit_page_length=limit
+		)
+	else:
 		# By the day asked for: the requests of 2026 were loaded in batches, so `creation` does not follow the calendar.
-		order_by="creation asc, name asc" if status == PENDING else "start_at desc, name desc",
-		limit_page_length=_limit(limit) * max(1, min(int(pages), MAX_PAGES)),
-	)
+		rows = _latest_requests(filters, fields, limit)
 	return shown_requests(rows)
 
 
@@ -330,7 +350,7 @@ def request_summary(request_type: str = "", department: str = "", search: str = 
 
 @frappe.whitelist(methods=["GET"])
 def absences() -> dict:
-	"""Approved absences that cover today, and those that start in the next 7 days, in the order they start."""
+	"""Approved absences that cover today, and those that start in the next 7 days, by the day they start on."""
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().replace(hour=0, minute=0, second=0, microsecond=0)
 	tomorrow = today + timedelta(days=1)
@@ -345,7 +365,7 @@ def absences() -> dict:
 		order_by="start_at asc",
 		limit_page_length=ABSENCE_LIMIT,
 	)
-	rows = _hide_health_types(rows)
+	rows = _hide_health_types(sorted(rows, key=by_day))
 	return {
 		"today": [row for row in rows if row["start_at"] < tomorrow],
 		"upcoming": [row for row in rows if row["start_at"] >= tomorrow],
