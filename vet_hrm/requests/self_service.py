@@ -573,8 +573,7 @@ def request_detail(name: str) -> dict:
 		"overtime": _overtime(doc),
 		# Item and quantity alone, never a price.
 		"items": design_items.listed(doc.design_items) if doc.request_type == R.DESIGN_OVERTIME else None,
-		# Only for who decides: the days it asks of annual leave when they exceed the balance the portal shows.
-		"over_balance": _over_balance(doc) if may_decide or hr else None,
+		"annual_leave": _annual_leave(doc) if may_decide or hr else None,
 	}
 	return _without_type(answer, doc) if is_health and not (hr or own) else answer
 
@@ -601,7 +600,7 @@ def _without_type(answer: dict, doc) -> dict:
 		"decision_note": None,
 		"history": [event for event in answer["history"] if event["action"] in ("created", "sent")],
 		"overtime": None,
-		"over_balance": None,
+		"annual_leave": None,
 	}
 
 
@@ -725,9 +724,10 @@ def _overtime(doc) -> dict | None:
 	return {"day": minutes[0], "night": minutes[1]} if minutes else {"day": 0, "night": 0}
 
 
-def _over_balance(doc) -> dict | None:
-	"""{"balance", "asked"} when a pending request takes more annual leave than the employee has left (the Base warns the
-	approver and does not block), else None. A balance of None is not opened yet: nothing to take from, so it warns too."""
+def _annual_leave(doc) -> dict | None:
+	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (the figure the portal
+	shows), the days asked, and whether they are more than is left (the Base warns the approver and does not block). A
+	balance of None is not opened yet: nothing to take from, so it is over too. None for any other request."""
 	if doc.status != R.PENDING or not doc.uses_annual_leave:
 		return None
 	if doc.leave_application:
@@ -739,7 +739,7 @@ def _over_balance(doc) -> dict | None:
 	else:
 		return None
 	balance = _balance_for_decider(doc.employee)
-	return {"balance": balance, "asked": asked} if R.over_balance(balance or 0.0, asked) else None
+	return {"balance": balance, "asked": asked, "over": R.over_balance(balance or 0.0, asked)}
 
 
 def _balance_for_decider(employee: str) -> float | None:

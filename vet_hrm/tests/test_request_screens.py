@@ -175,10 +175,27 @@ class TestAnnualLeaveSwitch(ScreensCase):
 			start_at="2027-01-05 00:00:00",
 			end_at="2027-01-05 00:00:00",
 		)["name"]
-		seen = self.as_user(MANAGER, screens.request_detail, name)["over_balance"]
+		seen = self.as_user(MANAGER, screens.request_detail, name)["annual_leave"]
 		# The made-up employee has no annual leave opened: nothing to take from, told as such and not as 0 days.
-		self.assertEqual(seen, {"balance": None, "asked": 0.25})
-		self.assertIsNone(self.as_user(REQUESTER, screens.request_detail, name)["over_balance"])
+		self.assertEqual(seen, {"balance": None, "asked": 0.25, "over": True})
+		self.assertIsNone(self.as_user(REQUESTER, screens.request_detail, name)["annual_leave"])
+
+	def test_the_decider_and_hr_read_the_days_left_beside_the_days_asked(self):
+		name = self.file_leave(end_at="2027-01-06 23:59:59")
+		for left, over in ((5.0, False), (2.0, False), (1.5, True)):
+			with patch.object(screens, "annual_left", lambda employee, left=left: left):
+				for user in (MANAGER, HR):
+					self.assertEqual(
+						self.as_user(user, screens.request_detail, name)["annual_leave"],
+						{"balance": left, "asked": 2.0, "over": over},
+					)
+				self.assertIsNone(self.as_user(REQUESTER, screens.request_detail, name)["annual_leave"])
+		unpaid = self.file_leave(
+			uses_annual_leave=0, start_at="2027-01-12 00:00:00", end_at="2027-01-12 23:59:59"
+		)
+		self.assertIsNone(self.as_user(MANAGER, screens.request_detail, unpaid)["annual_leave"])
+		self.as_user(MANAGER, screens.decide, name, "approve")
+		self.assertIsNone(self.as_user(HR, screens.request_detail, name)["annual_leave"])  # decided
 
 
 class TestDecisions(ScreensCase):
