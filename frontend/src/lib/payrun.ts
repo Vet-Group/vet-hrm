@@ -48,11 +48,19 @@ export const RUN_ACTION: Record<string, { method: string; label: string; reason?
 }
 
 /** The steps that cannot be taken back as they were: what each does, asked before it runs. The others just run. */
-export const RUN_CONSEQUENCE: Record<string, string> = {
+const RUN_CONSEQUENCE: Record<string, string> = {
   publish: 'Nhân viên xem được phiếu lương của mình, xác nhận hoặc khiếu nại. Thông báo được gửi nếu HR đã bật.',
   submit_slips: 'Phiếu lương được chốt, sau đó không quay lại bước đầu vào được nữa. Bước này không ghi sổ kế toán: kế toán ghi một bút toán tổng mỗi tháng.',
   mark_paid: 'Tháng chuyển sang Đã trả, không chuyển lại được. ERP không tự chuyển tiền: chỉ bấm khi đã chuyển khoản lương.',
   close: 'Tháng chuyển sang Đã đóng. Không có bước mở lại.',
+}
+
+/** What to say before a step runs, if anything. A month that is not over may be locked (a rehearsal), but never silently. */
+export function runConsequence(action: string, month: string, today: string = todayInVietnam()): string | undefined {
+  if (action === 'lock_workdays' && month >= today.slice(0, 7)) {
+    return 'Tháng này chưa hết. Công khoá theo số liệu lúc bấm: lượt chấm công và đơn từ sau đó không được tính vào lương.'
+  }
+  return RUN_CONSEQUENCE[action]
 }
 
 /** The months "Tạo tháng" offers: the twelve before this one, this one and the twelve after. */

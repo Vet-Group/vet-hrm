@@ -22,7 +22,7 @@ from vet_hrm.leave_rules import QUARTER_DAY
 from vet_hrm.payroll import design_overtime
 from vet_hrm.requests import approval, design_items
 from vet_hrm.requests import rules as R
-from vet_hrm.requests.guards import leave_kind, refuse_annual_leave, work_saturdays
+from vet_hrm.requests.guards import leave_kind, range_half_day, refuse_annual_leave
 from vet_hrm.requests.team_calendar import absences_between
 
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
@@ -359,8 +359,8 @@ def _leave(
 	# As the carry-over does: a Saturday is a half workday, so a full-day range names its first one as the half day
 	# (hrms would deduct it whole). hrms takes one half day per leave: each further Saturday of a range is deducted
 	# whole, and `leave_ledger` gives half a day back for it once HR posts the leave.
-	if not half and (saturdays := work_saturdays(employee, leave_type, start, end)):
-		half_date, half_session = saturdays[0], R.MORNING
+	if not half and (saturday := range_half_day(employee, leave_type, start, end)):
+		half_date, half_session = saturday, R.MORNING
 	return frappe.get_doc(
 		{
 			"doctype": LEAVE,

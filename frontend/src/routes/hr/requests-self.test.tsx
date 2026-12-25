@@ -234,6 +234,17 @@ describe('the request form', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'elsewhere' })).toBeTruthy())
   })
 
+  it('says that a request for December 2026 changes no pay, and nothing of the kind from January', () => {
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Tăng ca')
+    const note = () => screen.queryByText(/^Công và lương đến hết tháng 12\/2026 tính theo Lark\./)
+    expect(note()).toBeNull()
+    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2026-12-31T18:00' } })
+    expect(note()).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
+    expect(note()).toBeNull()
+  })
+
   it('asks a health leave for no reason, and a half day only on one day', () => {
     page(<HrRequestForm />)
     choose('type:Nghỉ Ốm đau (Bản thân)')

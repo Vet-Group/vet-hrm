@@ -136,6 +136,20 @@ describe('Kỳ lương', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('says that a month is not over before its workdays are locked, and asks nothing once it is', () => {
+    expect(payrun.runConsequence('lock_workdays', '2027-01', '2027-01-26')).toMatch(/^Tháng này chưa hết\./)
+    expect(payrun.runConsequence('lock_workdays', '2027-02', '2027-01-26')).toMatch(/^Tháng này chưa hết\./)
+    expect(payrun.runConsequence('lock_workdays', '2027-01', '2027-02-01')).toBeUndefined()
+    expect(payrun.runConsequence('close', '2027-01', '2027-02-01')).toBeTruthy()
+    const next = payrun.newMonthOptions()[13]!
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ month: next, actions: ['lock_workdays'] })))
+    page(<HrPayroll />)
+    fireEvent.click(screen.getByRole('button', { name: 'Khoá công' }))
+    const question = within(screen.getByRole('dialog', { name: /^Khoá công: / }))
+    expect(question.getByText(/^Tháng này chưa hết\./)).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('chooses a new month from a list in words and sends it as the server writes months', async () => {
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: [] })))
     page(<HrPayroll />)

@@ -164,6 +164,31 @@ def test_a_saturday_of_a_leave_range_counts_half_a_day_in_the_base_from_november
 
 
 @pytest.mark.parametrize(
+	("start", "end", "saturday", "named"),
+	[
+		(date(2027, 1, 8), date(2027, 1, 9), date(2027, 1, 9), True),
+		(
+			date(2026, 12, 30),
+			date(2027, 1, 4),
+			date(2027, 1, 2),
+			True,
+		),  # two days on each side of the year end
+		(date(2026, 12, 31), date(2027, 1, 2), date(2027, 1, 2), False),  # one day in the old year
+		(date(2026, 12, 26), date(2027, 1, 1), date(2026, 12, 26), False),  # one day in the new year
+		(date(2027, 3, 31), date(2027, 4, 3), date(2027, 4, 3), False),  # one day before the carried days end
+		(date(2027, 3, 27), date(2027, 4, 1), date(2027, 3, 27), False),  # one day after they end
+		(date(2027, 3, 27), date(2027, 3, 31), date(2027, 3, 27), True),  # ends with them: one part
+	],
+)
+def test_a_range_with_a_part_of_one_day_names_no_half_day(start, end, saturday, named):
+	assert L.named_saturday([saturday], start, end) == (saturday if named else None)
+
+
+def test_a_range_without_a_saturday_names_no_half_day():
+	assert L.named_saturday([], date(2027, 1, 4), date(2027, 1, 5)) is None
+
+
+@pytest.mark.parametrize(
 	("carry", "taken", "credit", "reaches_new_days"),
 	[
 		(5, 3, 0.5, 0.0),  # carried days cover the leave with and without the extra half day

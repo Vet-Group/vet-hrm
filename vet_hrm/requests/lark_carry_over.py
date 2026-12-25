@@ -58,7 +58,7 @@ from vet_hrm.attendance.lark_attendance_map import employee_key
 from vet_hrm.lark_import import LEAVE_USED_SETTING, USED_REASON, quiet
 from vet_hrm.requests import rules as R
 from vet_hrm.requests.approval import _CARRY_TOKEN, _DECISION_TOKEN, CARRY_FLAG, DECISION_FLAG, REQUEST
-from vet_hrm.requests.guards import NoAnnualLeave, leave_fingerprint, work_saturdays
+from vet_hrm.requests.guards import NoAnnualLeave, leave_fingerprint, range_half_day
 
 FIRST_MONTH = "2027-01"
 CARRIED = (
@@ -277,8 +277,8 @@ def _leave_values(doc, first) -> dict:
 		if lark_start < first:
 			frappe.throw("The half day of the request lies before the first carried day.")
 		session, half_date = doc.session, start
-	elif saturdays := work_saturdays(doc.employee, kind.leave_type, start, end):
-		session, half_date = R.MORNING, saturdays[0]  # a Saturday is a half workday
+	elif saturday := range_half_day(doc.employee, kind.leave_type, start, end):
+		session, half_date = R.MORNING, saturday  # a Saturday is a half workday
 	return {
 		"employee": doc.employee,
 		"leave_type": kind.leave_type,

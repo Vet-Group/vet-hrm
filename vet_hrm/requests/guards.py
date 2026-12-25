@@ -22,6 +22,12 @@ def work_saturdays(employee: str, leave_type: str, start, end) -> list:
 	return R.saturdays(getdate(start), getdate(end), holiday_dates)
 
 
+def range_half_day(employee: str, leave_type: str, start, end):
+	"""The Saturday that a full-day leave from `start` to `end` names as its half day, or None (`leave_rules`)."""
+	start, end = getdate(start), getdate(end)
+	return L.named_saturday(work_saturdays(employee, leave_type, start, end), start, end)
+
+
 @save_guard
 def saturday_half_day(doc, method=None):
 	"""From 2026-11-01 a Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a

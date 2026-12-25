@@ -618,6 +618,8 @@ Department names to ordered user lists; `apply=1` saves it. From 2026-11-01 a Sa
 its afternoon is off: a paid leave may span Saturdays but is never a whole Saturday alone, and a Saturday half day is
 the morning. hrms deducts a whole day for every Saturday of a range except the one named as the half day, so name one
 as the half day (hrms keeps one half day per leave: each further Saturday of a range deducts a whole day).
+A range that has one day only before or after 31 March or 31 December names none: hrms posts such a leave in two
+parts and counts a part of one day as half a day. `leave_ledger` gives the half of each Saturday back.
 
 A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
 and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as hrms
