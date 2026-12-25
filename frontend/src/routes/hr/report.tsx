@@ -194,6 +194,7 @@ function FigureTable({ label, head, rows, total }: { label: string; head: string
     ))
   return (
     <div className="overflow-x-auto">
+      <p className="sticky left-0 m-0 hidden px-4 pb-2 text-[12.5px] text-muted mobile:block">Vuốt ngang để xem thêm cột.</p>
       <table aria-label={label} className={SHEET}>
         <thead>
           <tr className="border-t border-divider">
