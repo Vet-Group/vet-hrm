@@ -22,6 +22,16 @@ def work_saturdays(employee: str, leave_type: str, start, end) -> list:
 	return R.saturdays(getdate(start), getdate(end), holiday_dates)
 
 
+def range_half_day(employee: str, leave_type: str, start, end):
+	"""The Saturday that a full-day leave from `start` to `end` names as its half day, or None. Only annual leave may name
+	none for a range that hrms splits (`leave_rules`): `leave_ledger` gives no other type its Saturdays back."""
+	start, end = getdate(start), getdate(end)
+	saturdays = work_saturdays(employee, leave_type, start, end)
+	if leave_type != R.ANNUAL_LEAVE:
+		return saturdays[0] if saturdays else None
+	return L.named_saturday(saturdays, start, end)
+
+
 @save_guard
 def saturday_half_day(doc, method=None):
 	"""From 2026-11-01 a Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a
@@ -192,7 +202,9 @@ def _run_days(doc) -> float:
 	"""The leave days of `doc` plus those of the live Leave Applications of the same Leave Type that run on from it:
 	they touch it, or only Sundays and holidays lie between. A draft counts once it has a live approval, so a forgotten
 	draft cannot push a new leave over the limit of its type."""
-	start, end, total = getdate(doc.from_date), getdate(doc.to_date), flt(doc.total_leave_days)
+	from vet_hrm.leave_ledger import DAY_FIELDS, days_taken  # it reaches this module on import
+
+	start, end, total = getdate(doc.from_date), getdate(doc.to_date), days_taken(doc)
 	window = (add_days(start, -45), add_days(end, 45))
 	others = frappe.get_all(
 		"Leave Application",
@@ -206,7 +218,7 @@ def _run_days(doc) -> float:
 			"from_date": ["<=", window[1]],
 			"to_date": [">=", window[0]],
 		},
-		fields=["name", "docstatus", "from_date", "to_date", "total_leave_days"],
+		fields=["name", "docstatus", *DAY_FIELDS],
 	)
 	drafts = [other.name for other in others if other.docstatus == 0]
 	asked = set()
@@ -242,7 +254,7 @@ def _run_days(doc) -> float:
 		for other in list(others):
 			if bridged(getdate(other.to_date), start) and bridged(end, getdate(other.from_date)):
 				start, end = min(start, getdate(other.from_date)), max(end, getdate(other.to_date))
-				total += flt(other.total_leave_days)
+				total += days_taken(other)
 				others.remove(other)
 				joined = True
 	return total

@@ -152,6 +152,17 @@ def saturday_credit(saturdays: list[date], half_day: date | None) -> float:
 	return round(SATURDAY_HALF * sum(1 for d in saturdays if d >= HALF_SATURDAY_FROM and d != half_day), P)
 
 
+def named_saturday(saturdays: list[date], start: date, end: date) -> date | None:
+	"""The Saturday a full-day range names as its half day (hrms takes one), or None. hrms posts a leave in two parts where
+	the carried days end and where the year ends, and counts a part of one day as half a day whichever day is named: a
+	range with such a part names none, and the credit above gives the half of every Saturday back."""
+	for year in range(start.year, end.year + 1):
+		for last in (carry_until(year), date(year, 12, 31)):
+			if start <= last < end and (start == last or (end - last).days == 1):
+				return None
+	return saturdays[0] if saturdays else None
+
+
 def window_credit(carry: float, taken: float, credit: float) -> float:
 	"""The days of `credit` (the half days the Base gives back for Saturdays inside the window where carried days are
 	used first) that reach the new days: hrms took `taken` days in the window and the Base `taken - credit`, and

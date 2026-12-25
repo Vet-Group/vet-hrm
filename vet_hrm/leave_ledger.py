@@ -175,6 +175,25 @@ def leave_credit(leave, first=None, last=None) -> float:
 	return L.saturday_credit(work_saturdays(leave.employee, R.ANNUAL_LEAVE, start, end), half)
 
 
+# What `days_taken` reads of a leave.
+DAY_FIELDS = (
+	"employee",
+	"leave_type",
+	"from_date",
+	"to_date",
+	"half_day",
+	"half_day_date",
+	"total_leave_days",
+)
+
+
+def days_taken(leave) -> float:
+	"""The days a leave takes once it is posted. hrms counts every Saturday of the range whole but the one named as the half
+	day; the ledger gives the other halves of an annual leave back, and of no other type."""
+	days = flt(leave.total_leave_days)
+	return days - leave_credit(leave) if leave.leave_type == R.ANNUAL_LEAVE else days
+
+
 def _carry(employee: str, allocation) -> tuple[float, date | None]:
 	"""The days an allocation carries in and the day they expire; (0, None) for one without."""
 	record = hrms_leave.get_leave_allocation_records(employee, allocation.to_date, R.ANNUAL_LEAVE).get(

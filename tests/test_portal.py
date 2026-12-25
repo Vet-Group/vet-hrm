@@ -230,6 +230,8 @@ def portal(monkeypatch):
 	guards.NoAnnualLeave = type("NoAnnualLeave", (Exception,), {})
 	late = types.ModuleType("vet_hrm.late_early_leave")
 	late.DAY = 0.25
+	leave_ledger = types.ModuleType("vet_hrm.leave_ledger")
+	leave_ledger.leave_credit = lambda leave: 0.0  # tested on a bench
 	stubs = {
 		"frappe": fake,
 		"frappe.utils": utils,
@@ -246,6 +248,7 @@ def portal(monkeypatch):
 		"vet_hrm.requests.api": api,
 		"vet_hrm.requests.guards": guards,
 		"vet_hrm.late_early_leave": late,
+		"vet_hrm.leave_ledger": leave_ledger,
 	}
 	import vet_hrm
 

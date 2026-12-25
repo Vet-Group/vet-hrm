@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import flt
-from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
+from frappe.utils import flt, getdate
+from hrms.hr.doctype.leave_application.leave_application import get_holidays, get_leave_balance_on
 
-from vet_hrm import leave_ledger, leave_opening, leave_payout
+from vet_hrm import leave_ledger, leave_opening, leave_payout, portal
 from vet_hrm.requests import approval, rules, self_service
 from vet_hrm.requests import leave_types as masters
 from vet_hrm.requests.guards import NoAnnualLeave, refuse_annual_leave
@@ -228,6 +228,78 @@ class TestLeaveLedger(IntegrationTestCase):
 		frappe.db.set_value("Leave Application", days.name, "docstatus", 2)
 		leave_ledger.sync(self.employee)
 		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
+
+	def test_a_leave_over_the_year_end_takes_each_year_its_own_days(self):
+		"""hrms posts the leave in one part a year and counts a part of one day as half a day once a half day is named."""
+		frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.employee,
+				"leave_type": ANNUAL_LEAVE,
+				"from_date": "2026-01-01",
+				"to_date": "2026-12-31",
+				"new_leaves_allocated": 10,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.allocate(10)
+		kind = frappe.get_cached_doc("VET Request Type", rules.OVER_3_DAYS)
+
+		def works(day: str) -> int:
+			return 1 - int(get_holidays(self.employee, day, day))
+
+		for start, end, old_year, new_year in (
+			# Thursday to Saturday: one day of 2026, then 1 January and the Saturday morning.
+			("2026-12-31", "2027-01-02", 1, works("2027-01-01") + 0.5),
+			# Saturday to Friday: the Saturday morning, Sunday and four days of 2026, then 1 January alone.
+			("2026-12-26", "2027-01-01", 0.5 + works("2026-12-27") + 4, works("2027-01-01")),
+		):
+			with self.subTest(start=start):
+				frappe.db.savepoint("one_leave")
+				leave = self_service._leave(
+					kind, self.employee, f"{start} 00:00:00", f"{end} 23:59:59", None, None, True
+				)
+				leave.insert(ignore_permissions=True)
+				# The approval chain is not what is tested here: the leave is posted, then hrms writes its ledger.
+				leave.db_set({"docstatus": 1, "status": "Approved"})
+				leave.create_leave_ledger_entry()
+				leave_ledger.sync(self.employee)
+				left = flt(get_leave_balance_on(self.employee, ANNUAL_LEAVE, "2026-12-31"))
+				self.assertAlmostEqual(10 - left, old_year, places=3)
+				self.assertAlmostEqual(10 - self.balance(), new_year, places=3)
+				frappe.db.rollback(save_point="one_leave")
+
+	def test_the_leave_page_shows_the_pending_days_the_ledger_will_take(self):
+		self.allocate(10)
+		leave = self_service._leave(
+			frappe.get_cached_doc("VET Request Type", rules.OVER_3_DAYS),
+			self.employee,
+			"2027-02-01 00:00:00",
+			"2027-02-14 23:59:59",
+			None,
+			None,
+			True,
+		).insert(ignore_permissions=True)  # two Saturdays, one of them named as the half day
+		shown = portal._leave(self.employee, 2027)["balance"]["pending"]
+		self.assertEqual(shown, leave.total_leave_days - 0.5)
+
+	def test_only_annual_leave_goes_without_its_saturday_over_the_year_end(self):
+		"""The ledger gives no other type its Saturdays back, and hrms does not split one that has no allocation."""
+		for kind, half_day in (
+			(rules.OVER_3_DAYS, None),
+			("Nghỉ việc riêng có hưởng lương", date(2027, 1, 2)),
+		):
+			with self.subTest(kind=kind):
+				leave = self_service._leave(
+					frappe.get_cached_doc("VET Request Type", kind),
+					self.employee,
+					"2026-12-31 00:00:00",
+					"2027-01-02 23:59:59",
+					None,
+					None,
+					True,
+				)
+				self.assertEqual(leave.half_day_date and getdate(leave.half_day_date), half_day)
 
 	def test_a_row_carries_the_company_of_the_employee_and_a_duplicate_of_a_key_is_removed(self):
 		self.allocate(10)

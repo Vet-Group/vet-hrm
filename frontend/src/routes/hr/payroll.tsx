@@ -29,13 +29,13 @@ import {
   PAYRUN_PATH,
   PROBLEM_LABEL,
   RUN_ACTION,
-  RUN_CONSEQUENCE,
   bankFileLabel,
   bankFileUrl,
   netChangeText,
   newMonthOptions,
   notInFile,
   peopleIn,
+  runConsequence,
   toLookAt,
   useBankFileCheck,
   usePayrunMonth,
@@ -338,7 +338,7 @@ function ActionButton({ action, month, slips, primary, onDone }: { action: strin
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
   if (!step) return null
-  const consequence = RUN_CONSEQUENCE[action]
+  const consequence = runConsequence(action, month)
   const label = monthLabel(month)
   const run = async () => {
     setError(null)

@@ -23,7 +23,7 @@ from vet_hrm.leave_rules import QUARTER_DAY
 from vet_hrm.payroll import design_overtime
 from vet_hrm.requests import approval, design_items, private
 from vet_hrm.requests import rules as R
-from vet_hrm.requests.guards import leave_kind, refuse_annual_leave, work_saturdays
+from vet_hrm.requests.guards import leave_kind, range_half_day, refuse_annual_leave
 from vet_hrm.requests.team_calendar import absences_between
 
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
@@ -364,8 +364,8 @@ def _leave(
 	# As the carry-over does: a Saturday is a half workday, so a full-day range names its first one as the half day
 	# (hrms would deduct it whole). hrms takes one half day per leave: each further Saturday of a range is deducted
 	# whole, and `leave_ledger` gives half a day back for it once HR posts the leave.
-	if not half and (saturdays := work_saturdays(employee, leave_type, start, end)):
-		half_date, half_session = saturdays[0], R.MORNING
+	if not half and (saturday := range_half_day(employee, leave_type, start, end)):
+		half_date, half_session = saturday, R.MORNING
 	return frappe.get_doc(
 		{
 			"doctype": LEAVE,
@@ -744,7 +744,9 @@ def _annual_days(doc) -> float | None:
 	if not doc.uses_annual_leave:
 		return None
 	if doc.leave_application:
-		return flt(frappe.db.get_value(LEAVE, doc.leave_application, "total_leave_days"))
+		return leave_ledger.days_taken(
+			frappe.db.get_value(LEAVE, doc.leave_application, leave_ledger.DAY_FIELDS, as_dict=True)
+		)
 	if doc.request_type in R.LATE_EARLY_TYPES:
 		from vet_hrm.late_early_leave import DAY
 
@@ -771,8 +773,6 @@ def _approved_not_posted(doc, day: str) -> float:
 	"""The days of annual leave, in the allocation of `day`, of the other leaves of the employee whose request is approved
 	and that have no ledger row before HR submits them; as the ledger will count them, half a day for each Saturday. (The
 	quarter day of a late or early request is in the ledger as soon as it is approved.)"""
-	from vet_hrm.leave_ledger import leave_credit  # it reaches this module on import
-
 	period = _annual_period(doc.employee, day)
 	if not period:
 		return 0.0
@@ -784,6 +784,7 @@ def _approved_not_posted(doc, day: str) -> float:
 		.select(
 			leave.name,
 			leave.employee,
+			leave.leave_type,
 			leave.from_date,
 			leave.to_date,
 			leave.half_day,
@@ -801,7 +802,7 @@ def _approved_not_posted(doc, day: str) -> float:
 		)
 		.run(as_dict=True)
 	)
-	return sum(flt(row.total_leave_days) - leave_credit(row) for row in rows)
+	return sum(leave_ledger.days_taken(row) for row in rows)
 
 
 # ---------------------------------------------------------------- decisions
@@ -981,7 +982,7 @@ def leave_to_submit() -> list[dict]:
 		for row in frappe.get_all(
 			LEAVE,
 			filters={"name": ["in", [row["name"] for row in rows]]},
-			fields=["name", "employee_name", "custom_request_type", "total_leave_days"],
+			fields=["name", "employee_name", "custom_request_type", *leave_ledger.DAY_FIELDS],
 		)
 	}
 	return [
@@ -989,7 +990,7 @@ def leave_to_submit() -> list[dict]:
 		| {
 			"employee_name": extra[row["name"]].employee_name,
 			"request_type": extra[row["name"]].custom_request_type,
-			"days": flt(extra[row["name"]].total_leave_days),
+			"days": leave_ledger.days_taken(extra[row["name"]]),
 		}
 		for row in rows
 	]
