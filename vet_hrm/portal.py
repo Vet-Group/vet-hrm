@@ -1,5 +1,5 @@
 """The employee portal of the HR space (`/hr/my/*`): the home with its check-in card and summary cards, the punch itself,
-the workdays of any month, the annual leave and the preview of a request.
+the workdays of any month, the annual leave, the days a calendar marks and the preview of a request.
 
 None of these methods takes an Employee: each reads or writes for the Employee whose confirmed identity is the session
 user (`identity.employee_of`), so a person never reaches another's record, whatever the roles of the account. A left
@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
-from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
+from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate, strip_html
 
 from vet_hrm import checkin, confirm, leave_rules, self_2026, vet_contract
 from vet_hrm.attendance import engine, explain, workday
@@ -38,6 +38,8 @@ PUNCH_GAP_SECONDS = 60
 # One person taps a few times a minute at most (a retry, a second tab); the gap above refuses the rest by itself.
 PUNCHES_PER_MINUTE = 5
 MONTHS_LISTED = 36
+# A calendar shows one month with the weeks around it (42 days); a request form may ask for two.
+CALENDAR_DAYS = 92
 _own, _safe = self_2026._own, self_2026._safe
 
 
@@ -133,6 +135,30 @@ def _not_working(employee: str, today, for_update: bool = False) -> str | None:
 	return "past_last_day" if last_day and getdate(last_day) < today else None
 
 
+def _shift(employee: str, day) -> dict | None:
+	"""The working hours of `day` as "HH:MM", by session, for the card to tell how the day stands: no afternoon on a half
+	Saturday. None on a Sunday, on a public holiday of the person and without a rule in force. Shown only: the punch is
+	judged by the engine."""
+	if day.weekday() == R.SUNDAY or day in requests_api._holidays(employee, day, day):
+		return None
+	try:
+		rows = engine.schedule_on(day, workday.settings())
+		hours = {
+			key: {
+				"start": _hour_text(rows[(session, engine.IN)].work_start),
+				"end": _hour_text(rows[(session, engine.OUT)].work_end),
+			}
+			for key, session in (("morning", R.MORNING), ("afternoon", R.AFTERNOON))
+		}
+	except (ValueError, KeyError):
+		return None
+	return {**hours, "afternoon": None} if R.saturdays(day, day) else hours
+
+
+def _hour_text(hour: float | None) -> str:
+	return explain.clock(round(engine.required_hour(hour) * 60))
+
+
 # ---------------------------------------------------------------- home
 
 
@@ -160,6 +186,7 @@ def _home(employee: str, now) -> dict:
 		"open": opened,
 		"way": way,
 		"no_credit": no_credit,
+		"shift": _shift(employee, today),
 		"refresh_at": _stamp(refresh_at),
 		"consent": consent,
 		"punches": [
@@ -491,19 +518,19 @@ def _changes_a_day(kind) -> bool:
 	)
 
 
-def _day_requests(employee: str, day) -> list[dict]:
-	"""The own requests that cover `day` and are not refused: "waiting" for a decision, "approved", or "posting", an
-	approved leave HR has not submitted yet, which counts nothing until then. A leave of several days is a half day on one
-	of them only, the one its Leave Application names; a leave HR cancelled is on no day."""
+def _requests_between(employee: str, first, last) -> list:
+	"""The own requests that touch `first`..`last` and are not refused, oldest first, each with its `state` and its
+	`leave`, the Leave Application it made: "waiting" for a decision, "approved", or "posting", an approved leave HR has
+	not submitted yet, which counts nothing until then. A leave HR cancelled is on no day."""
 	rows = frappe.get_all(
 		REQUEST,
 		filters={
 			"employee": employee,
 			"status": ["in", [R.PENDING, R.APPROVED]],
-			"start_at": ["<=", f"{day} 23:59:59"],
-			"end_at": [">=", f"{day} 00:00:00"],
+			"start_at": ["<=", f"{last} 23:59:59"],
+			"end_at": [">=", f"{first} 00:00:00"],
 		},
-		fields=["name", "request_type", "session", "status", "leave_application"],
+		fields=["name", "request_type", "session", "status", "leave_application", "start_at", "end_at"],
 		order_by="start_at asc, creation asc",
 	)
 	names = [row.leave_application for row in rows if row.leave_application]
@@ -519,18 +546,79 @@ def _day_requests(employee: str, day) -> list[dict]:
 			else []
 		)
 	}
-	asked = []
 	for row in rows:
-		session, state = row.session, "waiting" if row.status == R.PENDING else "approved"
-		if leave := leaves.get(row.leave_application):
-			if leave.docstatus == 2:
-				continue
-			if state == "approved" and leave.docstatus == 0:
-				state = "posting"
-			if not (leave.half_day and getdate(leave.half_day_date) == day):
-				session = R.FULL_DAY
-		asked.append({"name": row.name, "type": row.request_type, "session": session, "state": state})
+		row.leave = leaves.get(row.leave_application)
+		row.state = "waiting" if row.status == R.PENDING else "approved"
+		if row.state == "approved" and row.leave and row.leave.docstatus == 0:
+			row.state = "posting"
+	return [row for row in rows if not (row.leave and row.leave.docstatus == 2)]
+
+
+def _day_requests(employee: str, day) -> list[dict]:
+	"""The own requests on `day` (`_requests_between`). A leave of several days is a half day on one of them only, the one
+	its Leave Application names."""
+	asked = []
+	for row in _requests_between(employee, day, day):
+		half = row.leave and row.leave.half_day and getdate(row.leave.half_day_date) == day
+		session = R.FULL_DAY if row.leave and not half else row.session
+		asked.append({"name": row.name, "type": row.request_type, "session": session, "state": row.state})
 	return asked
+
+
+# ---------------------------------------------------------------- calendar
+
+
+@frappe.whitelist(methods=["GET"])
+def my_calendar(from_date: str, to_date: str) -> dict:
+	"""What a calendar marks between two days ("YYYY-MM-DD") for the session user: the public holidays of their own list
+	with their names, the Saturdays that are half a day, and their own requests that wait or are approved."""
+	employee = _own()
+	try:
+		if not (DAY.fullmatch(from_date) and DAY.fullmatch(to_date)):
+			raise ValueError
+		first, last = date.fromisoformat(from_date), date.fromisoformat(to_date)
+		if not 0 <= (last - first).days < CALENDAR_DAYS:
+			raise ValueError
+	except ValueError:
+		frappe.throw(_("Khoảng ngày của lịch không hợp lệ."), frappe.ValidationError)
+	if not employee:
+		return {"employee": False, "holidays": [], "half_saturdays": [], "mine": []}
+	return _safe(_calendar, employee, first, last)
+
+
+def _calendar(employee: str, first, last) -> dict:
+	holidays = sorted(requests_api._holidays(employee, first, last))
+	return {
+		"employee": True,
+		"holidays": [{"date": str(day), "label": name} for day, name in _named(holidays)],
+		"half_saturdays": [str(day) for day in R.saturdays(first, last, holidays)],
+		"mine": [
+			{
+				"from": str(getdate(row.start_at)),
+				"to": str(getdate(row.end_at)),
+				"type": row.request_type,
+				"session": row.session,
+				"state": row.state,
+			}
+			for row in _requests_between(employee, first, last)
+		],
+	}
+
+
+def _named(holidays: list) -> list[tuple]:
+	"""Each holiday with its name. The list in force for the person already chose the days; a public holiday has one name
+	whichever list writes it, so any list that has the day names it."""
+	if not holidays:
+		return []
+	names = {
+		getdate(row.holiday_date): strip_html(row.description or "").strip()
+		for row in frappe.get_all(
+			"Holiday",
+			filters={"parenttype": "Holiday List", "weekly_off": 0, "holiday_date": ["in", holidays]},
+			fields=["holiday_date", "description"],
+		)
+	}
+	return [(day, names.get(day) or _("Ngày lễ")) for day in holidays]
 
 
 # ---------------------------------------------------------------- annual leave
