@@ -198,6 +198,7 @@ describe('Tệp chuyển khoản lương', () => {
   const thi = { id: 'HR-EMP-2', name: 'Tran Thi Mau' }
   const le = { id: 'HR-EMP-3', name: 'Le Van Mau' }
   const hoa = { id: 'HR-EMP-4', name: 'Hoa Thi Mau' }
+  const mai = { id: 'HR-EMP-5', name: 'Mai Van Mau' }
   const panel = () => within(screen.getByRole('region', { name: 'Tệp chuyển khoản lương' }))
   const names = (reason: string) =>
     within(panel().getByText(`${reason}:`).closest('details') as HTMLElement)
@@ -306,7 +307,10 @@ describe('Tệp chuyển khoản lương', () => {
           { code: 'no_bank', count: 2, rows: [mau, thi] },
           { code: 'no_net_pay', count: 1, rows: [le] },
         ],
-        warnings: [{ code: 'withheld', count: 1, rows: [hoa] }],
+        warnings: [
+          { code: 'no_slip', count: 1, rows: [mai] },
+          { code: 'withheld', count: 1, rows: [hoa] },
+        ],
       },
       {
         warnings: [
@@ -315,15 +319,16 @@ describe('Tệp chuyển khoản lương', () => {
         ],
       },
     )
-    expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(2)
+    expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(4)
+    expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
     expect(names('Thiếu tài khoản ngân hàng')).toEqual(['Nguyen Van Mau (HR-EMP-1)', 'Tran Thi Mau (HR-EMP-2)'])
-    expect(names('Đang giữ lương, không có trong tệp chuyển khoản')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
+    expect(names('Đang giữ lương')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
     expect(screen.getAllByText(/Thiếu tài khoản ngân hàng|Đang giữ lương/)).toHaveLength(2)
     expect(panel().queryByRole('button', { name: 'Tải tệp chuyển khoản' })).toBeNull()
 
     const ask = () => {
-      fireEvent.click(panel().getByRole('button', { name: 'Tải tệp, bỏ qua 3 người' }))
-      return within(screen.getByRole('dialog', { name: 'Tải tệp, bỏ qua 3 người: tháng 01/2027?' }))
+      fireEvent.click(panel().getByRole('button', { name: 'Tải tệp, bỏ qua 5 người' }))
+      return within(screen.getByRole('dialog', { name: 'Tải tệp, bỏ qua 5 người: tháng 01/2027?' }))
     }
     fireEvent.click(ask().getAllByRole('button', { name: 'Đóng' })[0]!)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -334,12 +339,23 @@ describe('Tệp chuyển khoản lương', () => {
       'Nguyen Van Mau (HR-EMP-1)',
       'Tran Thi Mau (HR-EMP-2)',
       'Le Van Mau (HR-EMP-3)',
+      'Mai Van Mau (HR-EMP-5)',
+      'Hoa Thi Mau (HR-EMP-4)',
     ])
-    fireEvent.click(question.getByRole('button', { name: 'Tải tệp, bỏ qua 3 người' }))
+    fireEvent.click(question.getByRole('button', { name: 'Tải tệp, bỏ qua 5 người' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     await waitFor(() => expect(saved).toHaveLength(1))
+    // The server knows who has no slip and whose pay it withholds: only the people to fix are agreed to.
     expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-1', 'HR-EMP-2', 'HR-EMP-3')])
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
+  })
+
+  it('names who is held back without a question when nobody is to fix', () => {
+    open({ warnings: [{ code: 'withheld', count: 1, rows: [hoa] }] })
+    expect(names('Đang giữ lương')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
+    expect(within(panel().getByRole('region', { name: 'Không có trong tệp' })).getAllByRole('group')).toHaveLength(1)
+    expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
+    expect(download().disabled).toBe(false)
   })
 
   it('offers no file while nobody can be paid', () => {
