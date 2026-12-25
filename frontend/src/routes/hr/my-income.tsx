@@ -4,6 +4,7 @@ import { monthInText, monthLabel, useMyIncome } from '../../lib/hr-api'
 import type { ConfirmState, IncomePayslip, MyIncome } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
 import { Headline, MyPayslips2026, Row, SlipLines } from './my-2026-pay'
+import { PayWhy, netChange } from './pay-why'
 import { PeriodFilter, periodOf, withPeriod } from './period-filter'
 import { Empty, Panel } from './table'
 
@@ -77,7 +78,7 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
               <h2 className="m-0 text-[14px] font-medium">{monthLabel(month)}</h2>
               {monthState(slips).confirmed_on ? null : <Badge tone="warn">Chưa xác nhận</Badge>}
             </div>
-            {slips.map((slip) => (
+            {slips.map((slip, index) => (
               <div key={slip.from} className="flex flex-col gap-2">
                 {slips.length > 1 ? <p className="m-0 text-[12.5px] text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
                 <Headline label="Thực nhận" value={slip.net} />
@@ -87,6 +88,7 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
                   <Row label="Tổng khấu trừ" value={formatVnd(slip.deduction)} />
                 </dl>
                 <SlipLines slip={slip} />
+                <PayWhy slip={slip} change={index ? null : netChange(data.slips, month)} />
               </div>
             ))}
             <ConfirmBar kind="payslip" month={month} state={monthState(slips)} reload={reload} />
