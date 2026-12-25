@@ -681,7 +681,18 @@ pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
 a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than the balance the portal
 shows (`self_service.annual_left`, one figure for the home, "Phép năm" and this warning) is flagged to who decides it
-("Vượt phép: còn X, xin Y"); it never blocks the decision.
+("Vượt phép: còn X, xin Y"); it never blocks the decision. When it fits, who decides it and HR read the days asked and left in one line
+(`annual_leave` of `request_detail`); nobody else does, and never for a private request.
+
+Whoever decides a health request without being HR is not told its type, nor what gives it away (`self_service._without_type`):
+no steps, no earlier approval, whole days in place of hours, and the same sentence after the decision whether it is done or goes on.
+
+`self_service.approve_many(names)` (POST) approves up to `rules.BULK_LIMIT` requests from the list in one call, each through
+`approval.approve` with its own checks, Version rows and notices. Only the everyday kinds of `rules.BULK_KINDS` (half-day and short leave on
+annual leave, late arrival, early leave, explanation of the punches), and never beyond the annual leave left, the leaves of one person
+in the call counted together. Anything else is refused with a reason that does not tell what the request is; one refusal undoes
+nothing but itself. The rows are locked in the order of their names, so a second click or another decider finds them decided.
+There is no rejecting of several.
 
 ## Staff notices
 
@@ -930,6 +941,12 @@ level 7: the employee, the date and how many dependants, never the dependant).
 `tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
 `npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
+
+The list of requests (`/hr/requests`) keeps its filters in the address: status, type, department and a text in the name. The
+server filters both the rows and the counts of the status chips (`request_list`, `request_summary`), and `request_filters` gives the
+choices. Who is not HR is offered no health type and is refused one with the words for a type that does not exist: an answer, an empty
+one too, would tell whose private request it is. `can_bulk` marks the rows the reader may approve several at a time; it costs two
+queries for the page, whatever its length, and does not look at the leave left.
 
 The page of one request (`/hr/requests/<name>`, `requests/self_service.request_detail`) gives two more answers to a reader
 who may decide it now, null for anyone else: `queue`, its place among the requests that wait on them (their open ToDos, oldest

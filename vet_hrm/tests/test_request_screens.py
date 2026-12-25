@@ -692,7 +692,7 @@ class TestApproveMany(ScreensCase):
 			self.file(kind="Nghỉ việc", **LEAVE_DAY),
 			self.file(OTHER, rules.OVER_3_DAYS, **week),
 			self.file(HR, rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY),
-			self.file(HR, HEALTH, **LEAVE_DAY | {"start_at": "2027-01-05 07:30:00", "session": None}),
+			self.file(HR, HEALTH, start_at="2027-01-07 07:30:00", end_at="2027-01-07 11:30:00"),
 			self.file(kind=TestPrivacy.SICK, **LEAVE_DAY),
 		]
 		for name in names:
