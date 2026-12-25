@@ -9,9 +9,9 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import add_days, nowdate
 
-from vet_hrm import checkin, workspace
+from vet_hrm import checkin, portal, workspace
 from vet_hrm.attendance import workday
-from vet_hrm.requests import approval, rules
+from vet_hrm.requests import approval, my_work, rules
 from vet_hrm.requests import self_service as screens
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_request_approvals import ApprovalCase
@@ -358,6 +358,159 @@ class TestQueue(ScreensCase):
 		frappe.db.delete("ToDo", {"reference_name": second})
 		queue = self.as_user(MANAGER, screens.request_detail, second)["queue"]
 		self.assertEqual(queue, {"position": 2, "total": 3, "previous": first, "next": third})
+
+
+class TestToDecide(ScreensCase):
+	SICK = "Nghỉ Ốm đau (Bản thân)"
+
+	def rows(self, user: str) -> list[dict]:
+		return self.as_user(user, screens.waiting_on_me)["rows"]
+
+	def names(self, user: str) -> list[str]:
+		return [row["name"] for row in self.rows(user)]
+
+	def card(self, user: str) -> int:
+		return self.as_user(user, portal.my_home)["to_decide"]
+
+	def aged(self, *names: str) -> None:
+		"""The first of `names` is the oldest."""
+		for minute, name in enumerate(names):
+			at = f"2027-01-04 08:{minute:02}:00"
+			frappe.db.set_value(REQUEST, name, "creation", at, update_modified=False)
+
+	def test_each_decider_reads_what_waits_on_them_and_nobody_else_does(self):
+		young, old = self.file(), self.file()
+		self.aged(old, young)
+		self.assertEqual(self.names(MANAGER), [old, young])
+		for user in (REQUESTER, OTHER, HR, BOARD):
+			self.assertFalse({old, young} & set(self.names(user)), user)
+		self.as_user(MANAGER, screens.decide, old, "approve")
+		self.assertEqual(self.names(MANAGER), [young])
+		self.assertIn(old, self.names(HR))  # the next step
+
+	def test_a_todo_left_behind_lists_nothing(self):
+		moved, settled, left = self.file(), self.file(), self.file()
+		frappe.db.set_value(REQUEST, moved, "current_approver", OTHER)
+		frappe.db.set_value(REQUEST, settled, "status", rules.CANCELLED)
+		for name in (moved, settled):
+			self.assertIn(MANAGER, self.todos(name))
+		self.assertEqual(self.names(MANAGER), [left])
+		self.assertEqual(self.card(MANAGER), 1)
+
+	def test_a_todo_closed_in_the_desk_hides_nothing(self):
+		name = self.file()
+		todo = frappe.get_doc("ToDo", {"reference_name": name, "allocated_to": MANAGER})
+		todo.status = "Closed"
+		todo.save(ignore_permissions=True)
+		self.assertEqual((self.names(MANAGER), self.card(MANAGER)), ([name], 1))
+
+	def test_a_row_is_the_row_of_the_list_of_hr_with_its_tick(self):
+		late = self.file(kind="Đi trễ", start_at="2027-01-05 00:00:00", end_at="2027-01-05 00:00:00")
+		home = self.file(kind="Làm việc từ xa / tại nhà", **LEAVE_DAY)
+		self.assertEqual(
+			{row["name"]: row["can_bulk"] for row in self.rows(MANAGER)}, {late: True, home: False}
+		)
+		frappe.db.set_value("User", MANAGER, "enabled", 0)  # the step of a disabled manager is HR's
+		for name in (late, home):
+			my_work.sync(frappe.get_doc(REQUEST, name))
+		listed = {row["name"]: row for row in self.as_user(HR, workspace.request_list, "Pending")}
+		rows = {row["name"]: row for row in self.rows(HR)}
+		self.assertEqual([rows[name] for name in (late, home)], [listed[name] for name in (late, home)])
+
+	def test_a_private_row_says_that_it_is_private_and_no_more(self):
+		names = [
+			self.file(kind=self.SICK, **LEAVE_DAY),
+			self.file(kind=HEALTH, **LEAVE_DAY | {"start_at": "2027-01-05 07:30:00", "session": None}),
+		]
+		rows = self.rows(MANAGER)
+		self.assertEqual({row.pop("name") for row in rows}, set(names))
+		self.assertEqual(rows[0], rows[1])
+		self.assertEqual((rows[0]["request_type"], rows[0]["can_bulk"]), (None, False))
+		text = frappe.as_json(rows)
+		for secret in (self.SICK, HEALTH, "is_health", "waiting_on", "07:30", self.requester):
+			self.assertNotIn(secret, text)
+
+	def test_the_board_reads_its_step_and_has_the_card_without_an_employee(self):
+		name = self.file(kind=rules.MOTHERS_LEAVE, **LEAVE_DAY)
+		before = self.card(BOARD)
+		self.as_user(REQUESTER, screens.file_advance, "Ứng lương", "2027-01-10", fake.FAKE_AMOUNT)
+		self.as_user(HR, screens.decide, name, "approve")
+		rows = self.rows(BOARD)
+		self.assertIn(name, [row["name"] for row in rows])
+		self.assertEqual(self.card(BOARD), len(rows))
+		self.assertEqual(self.card(BOARD), before + 1)
+		self.assertNotIn(str(fake.FAKE_AMOUNT), frappe.as_json(rows))
+		self.assertFalse(self.as_user(BOARD, portal.my_home)["employee"])
+
+	def test_the_card_counts_the_rows_and_hr_has_none(self):
+		names = [self.file(), self.file()]
+		self.assertEqual((self.card(MANAGER), self.card(REQUESTER)), (2, 0))
+		for name in names:
+			self.as_user(MANAGER, screens.decide, name, "approve")
+		self.assertLessEqual(set(names), set(self.names(HR)))
+		self.assertEqual(self.card(HR), 0)
+
+	def test_a_step_its_requester_alone_could_decide_is_listed_and_has_no_tick(self):
+		"""It goes to the other HR Managers, one at a time: `approve_many` refuses it."""
+		name = self.file(kind="Đi trễ", start_at="2027-01-05 00:00:00", end_at="2027-01-05 00:00:00")
+		board = fake.make_employee("Test Board", BOARD)
+		frappe.db.set_value(REQUEST, name, {"employee": board, "waiting_on": rules.CEO})
+		with patch.object(
+			approval, "_enabled_holders", lambda role: [BOARD if role == rules.VIEWER else HR_MANAGER]
+		):
+			my_work.sync(frappe.get_doc(REQUEST, name))
+			[row] = [row for row in self.rows(HR_MANAGER) if row["name"] == name]
+			self.assertNotIn(name, self.names(BOARD))
+		self.assertFalse(row["can_bulk"])
+
+	def test_a_list_that_is_cut_keeps_the_oldest_and_says_so(self):
+		old, young = self.file(), self.file()
+		self.aged(old, young)
+		self.assertFalse(self.as_user(MANAGER, screens.waiting_on_me)["more"])
+		with patch.object(screens, "MAX_ROWS", 1):
+			answer = self.as_user(MANAGER, screens.waiting_on_me)
+			self.assertEqual(self.card(MANAGER), 2)
+		self.assertEqual(([row["name"] for row in answer["rows"]], answer["more"]), ([old], True))
+
+	def queries(self) -> tuple[int, int]:
+		"""Of the list and of the card, for the manager."""
+		counts = []
+		for method in (screens.waiting_on_me, screens.to_decide_count):
+			self.as_user(MANAGER, method)  # fills the caches of roles and metadata
+			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+				self.as_user(MANAGER, method)
+			counts.append(sql.call_count)
+		return tuple(counts)
+
+	def copies(self, name: str, count: int, **values) -> None:
+		"""`count` more requests like `name` with `values`, each with an open ToDo of the manager."""
+		request = frappe.get_doc(REQUEST, name).update(values)
+		todo = frappe.get_doc("ToDo", {"reference_name": name, "allocated_to": MANAGER})
+		for number in range(count):
+			request.name = todo.reference_name = f"VHR-MADE-UP-{number:02}"
+			todo.name = f"todo-made-up-{number:02}"
+			request.db_insert()
+			todo.db_insert()
+
+	def test_the_queries_do_not_grow_with_the_rows_and_the_answer_is_not_cached(self):
+		name = self.file()
+		one = self.queries()
+		self.copies(name, 29)
+		frappe.local.response_headers.clear()
+		self.assertEqual(len(self.rows(MANAGER)), 30)
+		self.assertEqual(frappe.local.response_headers["Cache-Control"], "private, no-store")
+		thirty = self.queries()
+		print(f"QUERIES of the list and of the card: {one} for 1 request, {thirty} for 30")
+		self.assertEqual(one, thirty)
+
+	def test_todos_left_behind_cost_no_query(self):
+		name = self.file()
+		before = self.queries()
+		self.copies(name, 30, current_approver=OTHER)
+		self.assertEqual(self.names(MANAGER), [name])
+		after = self.queries()
+		print(f"QUERIES of the list and of the card: {before} without an old ToDo, {after} with 30")
+		self.assertEqual(before, after)
 
 
 class TestTeamAway(ScreensCase):
@@ -1162,6 +1315,7 @@ class TestVerbs(ScreensCase):
 			screens.my_requests,
 			screens.request_types,
 			screens.request_detail,
+			screens.waiting_on_me,
 			screens.leave_to_submit,
 			screens.checkin_today,
 			workspace.request_list,

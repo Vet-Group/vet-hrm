@@ -201,27 +201,28 @@ function StatusChips({ params, counts }: { params: URLSearchParams; counts: HrRe
   )
 }
 
-function RequestList({
+/** The rows of a list of requests, as a table or as cards on a phone, with the ticks and the bar that approve several. `more`: asks for a page more. */
+export function RequestList({
   rows,
   total,
   status,
-  filtered,
+  filtered = false,
   more,
-  loading,
+  loading = false,
   onApproved,
 }: {
   rows: HrRequestRow[]
   total: number | null
   status: string
-  filtered: boolean
-  more: () => void
-  loading: boolean
+  filtered?: boolean
+  more?: () => void
+  loading?: boolean
   onApproved: (outcome: BulkOutcome) => void
 }) {
   const phone = useMediaQuery(MOBILE_QUERY)
   // The list this request was opened from, so its page can lead back here after a decision.
-  const { search } = useLocation()
-  const back = { list: search }
+  const { pathname, search } = useLocation()
+  const back = { path: pathname, list: search }
   const navigate = useNavigate()
   // The name is the one link of a row; a pointer may press anywhere on it. A text being selected and a click with a key
   // held (a new tab, from the name) stay what they are.
@@ -257,7 +258,7 @@ function RequestList({
       </Panel>
     )
   // Without the counts, a full page means there may be more.
-  const hasMore = total === null ? rows.length % REQUEST_PAGE === 0 : total > rows.length
+  const hasMore = more && (total === null ? rows.length % REQUEST_PAGE === 0 : total > rows.length)
   return (
     <>
       {phone && ticks ? (

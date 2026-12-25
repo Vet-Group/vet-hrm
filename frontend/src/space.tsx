@@ -24,6 +24,8 @@ const HrRequests = desk('HrRequests')
 const HrSettings = desk('HrSettings')
 /** A file of its own: a direct manager opens it from the portal without the screens of HR. */
 const HrTeamCalendar = lazy(async () => ({ default: (await import('./routes/hr/team-calendar')).HrTeamCalendar }))
+/** A file of its own for the same reason: whoever decides requests opens it from the portal. */
+const HrRequestsToDecide = lazy(async () => ({ default: (await import('./routes/hr/requests-to-decide')).HrRequestsToDecide }))
 
 /**
  * The screens of the HR space (ADR-14): the Workspace shell compiles this module into its build and mounts it at
@@ -45,6 +47,7 @@ export default function HrSpace() {
         <Route path="requests/:name" element={<HrRequestDetail />} />
         <Route path="thu-nhap" element={<HrMyIncome />} />
         <Route path="team" element={<HrTeamCalendar />} />
+        <Route path="duyet" element={<HrRequestsToDecide />} />
         <Route path="2026" element={<Old2026 />} />
       </Route>
       <Route path="overview" element={<HrOverview />} />

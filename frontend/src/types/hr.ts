@@ -94,6 +94,13 @@ export interface RequestsApproval {
   message: string
 }
 
+/** `self_service.waiting_on_me`: the requests the person may decide now, oldest first. */
+export interface RequestsToDecide {
+  rows: HrRequestRow[]
+  /** There are more than the rows. */
+  more: boolean
+}
+
 /** What "Đơn từ" is narrowed to; an empty text is no filter. */
 export interface HrRequestFilter {
   status: string
@@ -510,6 +517,8 @@ export interface PortalHome {
   employee: boolean
   /** The server's clock when the answer was made, `YYYY-MM-DD HH:MM:SS` in the site's time zone. */
   now: string
+  /** The requests that wait on the person; 0 for HR, who decides them in "Đơn từ". */
+  to_decide?: number
   checkin?: PortalCheckin
   cards?: {
     /** `total` null: the month has no record yet. */

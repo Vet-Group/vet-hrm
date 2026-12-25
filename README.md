@@ -963,6 +963,14 @@ and waiting or approved only, never the type or the reason. A health check count
 absence of one day that is no Saturday: the session of any other differs between paid and sick leave. After a decision the
 screen opens the `next` request that `decide` answers with: one the person may still decide.
 
+The requests that wait on the reader (`/hr/my/duyet`, `requests/self_service.waiting_on_me`, GET, no parameter) are the one list of a
+direct manager and of anyone else who decides without an HR role: the pending requests they may decide now, read from the
+requests and not from the ToDo, oldest first, at most 200 (`more` says when cut). A row is the row of "Đơn từ" (`workspace.shown_requests`), so a
+private request reads and is ticked the same on both, and several are approved the same way. It has no leave left, which hrms counts
+with several queries for each person, and no salary advance, which is decided in the Desk. The way there is a card of the personal
+home page, shown only while something waits (`to_decide` of `my_home`), also for the board's account without an Employee. The HR roles
+do not get the card: "Đơn từ" lists and ticks the same requests for them.
+
 The leave calendar (`requests/team_calendar.month_absences`, GET, `month` and for HR `department`) shows who is away on each
 day of a month. The HR roles read everyone or a department (`/hr/team-calendar`, menu key `hr.ops`); a direct manager reads
 the active employees who report to them and nobody else (`/hr/my/team`, from a card of the personal home page that only a
@@ -1017,8 +1025,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
 ### Employee portal (`/hr/my/*`, feature key `hr.self`)
 
 From 2027-01-01 every employee uses one frame of five tabs, all of the session user (no employee picker; HR and BOD
-holders are not bound to an Employee, so they have no portal): "Chấm công" (`/hr/my/home`: the check-in card, today's
-punches and four summary cards (five for a direct manager), each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
+holders are not bound to an Employee, so they have no portal but the card of the requests that wait on them): "Chấm công" (`/hr/my/home`: the check-in card, today's
+punches and four summary cards, one more for a direct manager and one while requests wait on the person, each count the rows of the screen it opens), "Công của tôi" (`/hr/my/cong`, the days of any month or the totals of a year),
 "Đơn từ của tôi" (`/hr/my/requests`, all requests of the person with a filter by year and month and how many approval steps a waiting one has passed, and a preview line "adds X công, takes Y days of leave" on the form), "Phép năm"
 (`/hr/my/leave`, the annual leave of a year and the balance of each other leave type) and "Thu nhập" (`/hr/my/thu-nhap`, the payslips by year and month). The server side is `vet_hrm/portal.py`: no method takes an Employee or a
 time (`tests/test_portal.py` reads the source of every module for a `my_*` method with such a parameter), reads are GET and
