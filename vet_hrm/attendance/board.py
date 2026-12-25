@@ -155,8 +155,7 @@ def _totals(record: dict, days: list[dict]) -> dict:
 def _pending(month: str, hr: bool) -> list[dict]:
 	"""Pending requests that touch the month: they can still change its total."""
 	first, last = calendar.month_bounds(month)
-	rows = frappe.get_list(
-		REQUEST,
+	rows = workspace._requests(
 		filters=[
 			["status", "=", workspace.PENDING],
 			["start_at", "<=", f"{last} 23:59:59"],
