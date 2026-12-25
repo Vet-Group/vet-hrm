@@ -202,7 +202,9 @@ def _run_days(doc) -> float:
 	"""The leave days of `doc` plus those of the live Leave Applications of the same Leave Type that run on from it:
 	they touch it, or only Sundays and holidays lie between. A draft counts once it has a live approval, so a forgotten
 	draft cannot push a new leave over the limit of its type."""
-	start, end, total = getdate(doc.from_date), getdate(doc.to_date), flt(doc.total_leave_days)
+	from vet_hrm.leave_ledger import DAY_FIELDS, days_taken  # it reaches this module on import
+
+	start, end, total = getdate(doc.from_date), getdate(doc.to_date), days_taken(doc)
 	window = (add_days(start, -45), add_days(end, 45))
 	others = frappe.get_all(
 		"Leave Application",
@@ -216,7 +218,7 @@ def _run_days(doc) -> float:
 			"from_date": ["<=", window[1]],
 			"to_date": [">=", window[0]],
 		},
-		fields=["name", "docstatus", "from_date", "to_date", "total_leave_days"],
+		fields=["name", "docstatus", *DAY_FIELDS],
 	)
 	drafts = [other.name for other in others if other.docstatus == 0]
 	asked = set()
@@ -252,7 +254,7 @@ def _run_days(doc) -> float:
 		for other in list(others):
 			if bridged(getdate(other.to_date), start) and bridged(end, getdate(other.from_date)):
 				start, end = min(start, getdate(other.from_date)), max(end, getdate(other.to_date))
-				total += flt(other.total_leave_days)
+				total += days_taken(other)
 				others.remove(other)
 				joined = True
 	return total

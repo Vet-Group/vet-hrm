@@ -28,16 +28,6 @@ from vet_hrm.requests.team_calendar import absences_between
 
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
 LEAVE = R.LEAVE_APPLICATION
-# What `_ledger_days` reads of a leave.
-LEDGER_FIELDS = (
-	"employee",
-	"leave_type",
-	"from_date",
-	"to_date",
-	"half_day",
-	"half_day_date",
-	"total_leave_days",
-)
 ADVANCE_KINDS = ("Ứng lương", "Ứng thưởng")
 LARK_KEY = "lark38:"  # starts the note of an advance copied from Lark, before its record id
 MAX_ROWS = 200
@@ -748,19 +738,14 @@ def _annual_leave(doc) -> dict | None:
 	return {"balance": balance, "asked": asked, "over": R.over_balance(balance or 0.0, asked)}
 
 
-def _ledger_days(leave) -> float:
-	"""The days a leave that HR has not posted yet will take. hrms counts every Saturday of the range whole but the one named as
-	the half day; once an annual leave is posted, `leave_ledger` gives the other halves back, and to no other type."""
-	days = flt(leave.total_leave_days)
-	return days - leave_ledger.leave_credit(leave) if leave.leave_type == R.ANNUAL_LEAVE else days
-
-
 def _annual_days(doc) -> float | None:
 	"""The days of annual leave a request asks; None when it takes none."""
 	if not doc.uses_annual_leave:
 		return None
 	if doc.leave_application:
-		return _ledger_days(frappe.db.get_value(LEAVE, doc.leave_application, LEDGER_FIELDS, as_dict=True))
+		return leave_ledger.days_taken(
+			frappe.db.get_value(LEAVE, doc.leave_application, leave_ledger.DAY_FIELDS, as_dict=True)
+		)
 	if doc.request_type in R.LATE_EARLY_TYPES:
 		from vet_hrm.late_early_leave import DAY
 
@@ -816,7 +801,7 @@ def _approved_not_posted(doc, day: str) -> float:
 		)
 		.run(as_dict=True)
 	)
-	return sum(_ledger_days(row) for row in rows)
+	return sum(leave_ledger.days_taken(row) for row in rows)
 
 
 # ---------------------------------------------------------------- decisions
@@ -996,7 +981,7 @@ def leave_to_submit() -> list[dict]:
 		for row in frappe.get_all(
 			LEAVE,
 			filters={"name": ["in", [row["name"] for row in rows]]},
-			fields=["name", "employee_name", "custom_request_type", *LEDGER_FIELDS],
+			fields=["name", "employee_name", "custom_request_type", *leave_ledger.DAY_FIELDS],
 		)
 	}
 	return [
@@ -1004,7 +989,7 @@ def leave_to_submit() -> list[dict]:
 		| {
 			"employee_name": extra[row["name"]].employee_name,
 			"request_type": extra[row["name"]].custom_request_type,
-			"days": _ledger_days(extra[row["name"]]),
+			"days": leave_ledger.days_taken(extra[row["name"]]),
 		}
 		for row in rows
 	]
