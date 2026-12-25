@@ -183,7 +183,7 @@ class TestAnnualLeaveSwitch(ScreensCase):
 	def test_the_decider_and_hr_read_the_days_left_beside_the_days_asked(self):
 		name = self.file_leave(end_at="2027-01-06 23:59:59")
 		for left, over in ((5.0, False), (2.0, False), (1.5, True)):
-			with patch.object(screens, "annual_left", lambda employee, left=left: left):
+			with patch.object(screens, "annual_left", return_value=left):
 				for user in (MANAGER, HR):
 					self.assertEqual(
 						self.as_user(user, screens.request_detail, name)["annual_leave"],
@@ -625,6 +625,7 @@ class TestFilters(ScreensCase):
 
 class TestApproveMany(ScreensCase):
 	GONE, OPEN = "Đơn không còn chờ bạn duyệt.", "Cần mở đơn để duyệt riêng."
+	MINE, OVER = "Bạn đã duyệt đơn này rồi.", "Vượt phép năm còn lại."
 
 	def setUp(self):
 		super().setUp()
@@ -642,10 +643,36 @@ class TestApproveMany(ScreensCase):
 		return {row["name"]: row["reason"] for row in self.answer["results"]}
 
 	def left(self, days: float | None):
-		return patch.object(screens, "annual_left", lambda employee: days)
+		return patch.object(screens, "annual_left", return_value=days)
 
 	def status(self, name: str) -> str:
 		return frappe.db.get_value(REQUEST, name, "status")
+
+	def allocate(self, year: int, days: float) -> None:
+		frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"from_date": f"{year}-01-01",
+				"to_date": f"{year}-12-31",
+				"new_leaves_allocated": days,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+
+	def leave(self, first: str, last: str) -> str:
+		return self.file(
+			kind=rules.SHORT_LEAVE,
+			start_at=f"{first} 00:00:00",
+			end_at=f"{last} 23:59:59",
+			session=rules.FULL_DAY,
+		)
+
+	def shown(self, name: str) -> tuple:
+		"""What the manager reads of the annual leave on the page of a request."""
+		leave = self.as_user(MANAGER, screens.request_detail, name)["annual_leave"]
+		return leave["balance"], leave["asked"], leave["over"]
 
 	def late(self, user: str = REQUESTER, day: int = 5, **values) -> str:
 		at = f"2027-01-{day:02} 00:00:00"
@@ -724,7 +751,8 @@ class TestApproveMany(ScreensCase):
 		)
 		for name in (theirs, private):
 			frappe.db.set_value(REQUEST, name, "current_approver", OTHER)
-		self.as_user(MANAGER, screens.decide, done, "approve")  # someone was quicker, or a second click
+		self.as_user(MANAGER, screens.decide, done, "approve")
+		frappe.db.set_value(REQUEST, done, "decided_by", OTHER)  # someone was quicker
 		own = self.late(MANAGER)
 		frappe.db.set_value(REQUEST, own, "current_approver", MANAGER)
 		refused = (done, theirs, private, own, "VHR-MADE-UP")
@@ -734,8 +762,24 @@ class TestApproveMany(ScreensCase):
 		self.assertEqual(self.status(good), rules.APPROVED)
 		self.assertEqual({self.status(name) for name in (theirs, private, own)}, {rules.PENDING})
 		self.assertEqual(len(self.bells(REQUESTER, done)), 1)
-		self.assertEqual(self.approve(MANAGER, good), {good: self.GONE})
-		self.assertEqual(len(self.bells(REQUESTER, good)), 1)
+
+	def test_who_approved_a_request_already_is_told_so_and_nobody_else(self):
+		done, forwarded, cancelled = self.late(), self.file(), self.late(day=6)
+		names = (done, forwarded, cancelled)
+		self.assertEqual(self.approve(MANAGER, *names), dict.fromkeys(names))
+		frappe.db.set_value(REQUEST, cancelled, "status", rules.CANCELLED)
+		fresh = self.late(day=7)
+		self.assertEqual(
+			self.approve(MANAGER, *names, fresh),
+			{done: self.MINE, forwarded: self.MINE, cancelled: self.GONE, fresh: None},
+		)
+		self.assertEqual(
+			self.answer["message"], "Đã duyệt 1 đơn. 2 đơn bạn đã duyệt trước đó. 1 đơn chưa duyệt được."
+		)
+		self.assertEqual(len(self.bells(REQUESTER, done)), 1)
+		self.assertEqual(self.approve(OTHER, *names), dict.fromkeys(names, self.GONE))
+		self.assertEqual(self.approve(HR, done, forwarded), {done: self.GONE, forwarded: None})
+		self.assertEqual(self.approve(MANAGER, forwarded), {forwarded: self.GONE})  # HR decided it since
 
 	def test_a_request_that_moved_on_after_the_first_look_is_refused(self):
 		name = self.late()
@@ -781,14 +825,46 @@ class TestApproveMany(ScreensCase):
 			**LEAVE_DAY | {"start_at": "2027-01-06 00:00:00", "end_at": "2027-01-06 23:59:59"},
 		)
 		late = self.late(day=7, uses_annual_leave=1)
-		with self.left(1.5):
-			self.assertEqual(
-				self.approve(MANAGER, first, second, late),
-				{first: None, second: "Vượt phép năm còn lại.", late: None},
-			)
-		with self.left(None):
-			self.assertEqual(self.approve(MANAGER, second), {second: "ERP chưa mở phép năm của người này."})
+		self.assertEqual(self.approve(MANAGER, second), {second: "ERP chưa mở phép năm của người này."})
+		self.allocate(2027, 1.5)
+		self.assertEqual(
+			self.approve(MANAGER, first, second, late), {first: None, second: self.OVER, late: None}
+		)
 		self.assertEqual(self.status(second), rules.PENDING)
+
+	def test_an_approved_leave_is_off_the_days_left_before_hr_books_it_and_once_after(self):
+		self.allocate(2027, 3)
+		first, second = self.leave("2027-01-05", "2027-01-07"), self.leave("2027-01-12", "2027-01-14")
+		for name in (first, second):  # one that only waits takes nothing yet
+			self.assertEqual(self.shown(name), (3.0, 3.0, False))
+		self.assertEqual(self.approve(MANAGER, first), {first: None})
+		self.assertEqual(self.shown(second), (0.0, 3.0, True))
+		self.assertEqual(self.approve(MANAGER, second), {second: self.OVER})
+		fake.make_user(HR_POSTER, "HR User")
+		self.as_user(
+			HR_POSTER, screens.submit_leave, frappe.db.get_value(REQUEST, first, "leave_application")
+		)
+		self.assertEqual(self.shown(second), (0.0, 3.0, True))
+
+	def test_an_approved_leave_that_was_cancelled_since_gives_its_days_back(self):
+		self.allocate(2027, 3)
+		first, second = self.leave("2027-01-05", "2027-01-07"), self.leave("2027-01-12", "2027-01-14")
+		self.assertEqual(self.approve(MANAGER, first), {first: None})
+		self.as_user(HR, approval.cancel, REQUEST, first)
+		self.assertEqual(self.shown(second), (3.0, 3.0, False))
+
+	def test_a_leave_is_counted_in_the_year_it_starts_in(self):
+		self.allocate(2026, 2)
+		self.allocate(2027, 1)
+		december = self.leave("2026-12-29", "2026-12-30")
+		january, later = self.leave("2027-01-05", "2027-01-05"), self.leave("2027-01-12", "2027-01-12")
+		for today in ("2026-12-28", "2027-01-04"):
+			with patch.object(screens, "nowdate", return_value=today):
+				self.assertEqual(self.shown(december), (2.0, 2.0, False))
+				self.assertEqual(self.shown(january), (1.0, 1.0, False))
+		self.assertEqual(
+			self.approve(MANAGER, december, january, later), {december: None, january: None, later: self.OVER}
+		)
 
 	def test_it_takes_a_list_of_names_no_longer_than_the_limit(self):
 		for names in ([], "[]", "VHR-1", '{"name": "VHR-1"}', '[["in", "x"]]', [""]):
@@ -812,6 +888,11 @@ class TestApproveMany(ScreensCase):
 			copy.name = f"VHR-MADE-UP-{number:02}"
 			copy.waiting_on = rules.QLTT if number % 2 else rules.HCNS
 			copy.current_approver = approvers[number % 3] if number % 2 else None
+			if number % 4 == 0:  # a leave keeps its reason on its Leave Application
+				copy.update({"request_type": rules.SHORT_LEAVE, "uses_annual_leave": 1})
+				copy.leave_application = f"HR-LAP-MADE-UP-{number}"
+			else:
+				copy.update({"request_type": "Giải trình công", "leave_application": None})
 			copy.db_insert()
 
 		def queries(limit: int) -> int:
@@ -827,6 +908,39 @@ class TestApproveMany(ScreensCase):
 		print(f"QUERIES of a page of 50: {before} without can_bulk, {fifty} with it; {few} for 5 rows")
 		self.assertEqual(few, fifty)
 		self.assertLessEqual(fifty - before, 3)
+
+	def test_a_row_to_approve_from_the_list_tells_what_its_page_tells(self):
+		half = self.file(
+			kind=rules.HALF_DAY_LEAVE,
+			reason="Việc gia đình",
+			**LEAVE_DAY | {"end_at": "2027-01-05 23:59:59", "session": rules.AFTERNOON},
+		)
+		frappe.db.set_value(REQUEST, half, "current_approver", HR)
+		explained = self.file(OTHER, reason="Quên chấm công")
+		theirs = self.file(MANAGER, reason="Máy hỏng")
+		private = self.file(OTHER, HEALTH, start_at="2027-01-07 07:30:00", end_at="2027-01-07 11:30:00")
+		for name in (explained, private):
+			frappe.db.set_value(REQUEST, name, {"waiting_on": rules.HCNS, "current_approver": None})
+		frappe.db.set_value(REQUEST, theirs, "current_approver", OTHER)
+		listed = {row["name"]: row for row in self.as_user(HR, workspace.request_list, "Pending", limit=200)}
+		told = {
+			name: (listed[name]["session"], listed[name].get("uses_annual_leave"), listed[name].get("reason"))
+			for name in (half, explained, theirs, private)
+		}
+		self.assertEqual(
+			told,
+			{
+				half: (rules.AFTERNOON, True, "Việc gia đình"),
+				explained: (rules.MORNING, False, "Quên chấm công"),
+				theirs: (rules.MORNING, None, None),
+				private: (rules.MORNING, None, None),
+			},
+		)
+		for name in (half, explained):
+			detail = self.as_user(HR, screens.request_detail, name)
+			self.assertEqual(
+				(detail["session"], detail["uses_annual_leave"], detail["reason"]), told[name], name
+			)
 
 	def test_the_mark_of_a_row_is_what_the_approval_checks(self):
 		for user in (REQUESTER, OTHER, MANAGER):

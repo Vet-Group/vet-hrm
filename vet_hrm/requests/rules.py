@@ -157,12 +157,13 @@ MAX_SPAN_DAYS = 366
 
 
 # What may be approved from the list, several at a time and without opening each: everyday requests of three days at
-# most that the list already tells whole. Anything else is opened and read first, and is never added here: a private
+# most, whose half of the day, annual leave and reason are read in the question before the approval
+# (`workspace._mark_bulk`). Anything else is opened and read first, and is never added here: a private
 # (health) request, overtime by the hour or by the design (paid), more than three days, leave without pay, a resignation,
 # a suspended contract, maternity. A salary advance is another DocType and has no such list.
 BULK_KINDS = frozenset({HALF_DAY_LEAVE, SHORT_LEAVE, *LATE_EARLY_TYPES, EXPLANATION})
 # The most requests approved in one call: each is a full approval, and their rows stay locked until the last.
-BULK_LIMIT = 50
+BULK_LIMIT = 20
 
 
 def may_bulk(request_type, is_health, uses_annual_leave, leave_application) -> bool:
