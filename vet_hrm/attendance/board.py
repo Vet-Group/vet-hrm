@@ -73,6 +73,19 @@ def _days_by_record(names: list[str]) -> dict[str, list[dict]]:
 	return by_record
 
 
+def _departments(employees: list[str]) -> dict[str, str | None]:
+	"""The department of each person, for the filter of the board; none for who may not read employees."""
+	if not employees or not frappe.has_permission(workspace.EMPLOYEE, "read"):
+		return {}
+	rows = frappe.get_list(
+		workspace.EMPLOYEE,
+		filters={"name": ["in", employees]},
+		fields=["name", "department"],
+		limit_page_length=0,
+	)
+	return {row["name"]: row["department"] for row in rows}
+
+
 def _with_requests(month: str) -> set[str]:
 	"""The employees with an approved request or leave in the month: `month_requests` runs for them only, not for every
 	record of the board."""
@@ -200,6 +213,7 @@ def board(month: str) -> dict:
 	records = _records(month)
 	days = _days_by_record([r["name"] for r in records]) if records else {}
 	with_requests = _with_requests(month)
+	departments = _departments([r["employee"] for r in records])
 	people, queue = [], []
 	for record in records:
 		own_days = days.get(record["name"], [])
@@ -230,6 +244,7 @@ def board(month: str) -> dict:
 			{
 				"employee": record["employee"],
 				"employee_name": name,
+				"department": departments.get(record["employee"]),
 				"locked": bool(record["locked"]),
 				"blocked": bool(record["blocked"]),
 				"from_base": record["lark"] == workday.LARK_COPY,

@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, Notice, PageHeader, QueryState, ReasonDialog, Select, formatDate, useMutation } from '@vet/ui'
-import { ATTENDANCE_METHOD, QUEUE_KIND_LABEL, REASON_LABEL, askedMonth, monthOptions, useAttendanceBoard } from '../../lib/attendance-api'
+import { Badge, Button, Field, Input, Notice, PageHeader, QueryState, ReasonDialog, Select, formatDate, formatNumber, useMutation } from '@vet/ui'
+import { ATTENDANCE_METHOD, QUEUE_KIND_LABEL, REASON_LABEL, askedMonth, filterBoard, monthOptions, useAttendanceBoard, type BoardFilter } from '../../lib/attendance-api'
 import { monthInText, monthLabel, requestPath, spanText } from '../../lib/hr-api'
 import type { AttendanceBoard, QueueRow } from '../../types/attendance'
 import { BoardCards, BoardGrid, Legend } from './attendance-grid'
@@ -50,37 +50,24 @@ export function HrAttendanceBoard() {
     <div className="flex min-w-0 items-start gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <PageHeader title="Bảng công" />
-        <Field label="Tháng" className="max-w-[240px]">
-          <Select value={month} onChange={(event) => change({ month: event.target.value, open: null, day: null })}>
-            {monthOptions(month).map((value) => (
-              <option key={value} value={value}>
-                {monthLabel(value)}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+          <Field label="Tháng" className="w-[200px] mobile:w-full">
+            <Select value={month} onChange={(event) => change({ month: event.target.value, open: null, day: null })}>
+              {monthOptions(month).map((value) => (
+                <option key={value} value={value}>
+                  {monthLabel(value)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {query.data && !query.error ? <Month board={query.data} onLock={() => setDialog('lock')} onUnlock={() => setDialog('unlock')} /> : null}
+        </div>
         {done ? <Notice tone="success" title={done} /> : null}
         <QueryState query={query}>
           {(board) => (
             <>
-              <Month board={board} onLock={() => setDialog('lock')} onUnlock={() => setDialog('unlock')} />
               <Queue board={board} onOpen={(employee, date) => change({ open: employee, day: date })} />
-              <section aria-label={`Bảng công ${monthInText(month)}`} className="flex min-w-0 flex-col gap-3">
-                <h2 className="m-0 text-[15px] font-semibold">{`Công từng người (${board.people.length})`}</h2>
-                {board.people.length ? (
-                  <>
-                    <Legend />
-                    <Panel label={`Lưới công ${monthInText(month)}`}>
-                      <BoardGrid month={month} people={board.people} open={open} onOpen={(employee) => change({ open: employee, day: null })} />
-                    </Panel>
-                    <BoardCards people={board.people} open={open} onOpen={(employee) => change({ open: employee, day: null })} />
-                  </>
-                ) : (
-                  <Panel label="Công từng người">
-                    <Empty>{`Chưa có bản ghi công của ${monthInText(month)}.`}</Empty>
-                  </Panel>
-                )}
-              </section>
+              <People month={month} board={board} open={open} day={day} onOpen={(employee, date) => change({ open: employee, day: date })} />
               <LockDialogs
                 month={month}
                 board={board}
@@ -114,12 +101,104 @@ export function HrAttendanceBoard() {
   )
 }
 
+/** Everyone's month under the filters of the address: the grid, and cards on a phone. */
+function People({ month, board, open, day, onOpen }: { month: string; board: AttendanceBoard; open: string | null; day: string | null; onOpen: (employee: string, day: string | null) => void }) {
+  const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
+  const name = params.get('q') ?? ''
+  const department = params.get('department') ?? ''
+  const asked = params.get('show')
+  const show: BoardFilter['show'] = asked === 'attention' || asked === 'blocked' ? asked : null
+  const found = useMemo(() => filterBoard(board, { name, department, show }), [board, name, department, show])
+  const departments = useMemo(() => [...new Set(board.people.flatMap((person) => person.department ?? []))].sort((a, b) => a.localeCompare(b, 'vi')), [board])
+  // The open panel stays as it is, and so does its history entry (`state`).
+  const set = (next: Record<string, string | null>) =>
+    setParams(
+      (previous) => {
+        const merged = new URLSearchParams(previous)
+        for (const [key, value] of Object.entries(next)) {
+          if (value) merged.set(key, value)
+          else merged.delete(key)
+        }
+        return merged
+      },
+      { replace: true, state },
+    )
+  const all = board.people.length
+  if (!all)
+    return (
+      <Panel label="Công từng người">
+        <Empty>{`Chưa có bản ghi công của ${monthInText(month)}.`}</Empty>
+      </Panel>
+    )
+  const shown = found.people.length
+  return (
+    <section aria-label={`Bảng công ${monthInText(month)}`} className="flex min-w-0 flex-col gap-3">
+      <h2 className="m-0 text-[15px] font-semibold" aria-live="polite">{`Công từng người (${shown === all ? all : `${shown} trong ${all}`})`}</h2>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Tìm theo tên" className="w-[220px] mobile:w-full">
+          <Input type="search" value={name} maxLength={80} onChange={(event) => set({ q: event.target.value })} />
+        </Field>
+        {departments.length ? (
+          <Field label="Phòng ban" className="w-[220px] mobile:w-full">
+            <Select value={department} onChange={(event) => set({ department: event.target.value })}>
+              <option value="">Tất cả</option>
+              {/* One the address names and this month does not have: shown, so it can be taken off. */}
+              {(department && !departments.includes(department) ? [department, ...departments] : departments).map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+        <Toggle label="Chỉ người cần xem" n={found.attention} active={show === 'attention'} onClick={() => set({ show: show === 'attention' ? null : 'attention' })} />
+        {found.blocked || show === 'blocked' ? (
+          <Toggle label="Chưa xác thực" n={found.blocked} active={show === 'blocked'} onClick={() => set({ show: show === 'blocked' ? null : 'blocked' })} />
+        ) : null}
+      </div>
+      {shown ? (
+        <>
+          <Legend />
+          <Panel label={`Lưới công ${monthInText(month)}`}>
+            <BoardGrid month={month} people={found.people} everyone={board.people} open={open} day={day} onOpen={onOpen} />
+          </Panel>
+          <BoardCards people={found.people} open={open} onOpen={(employee) => onOpen(employee, null)} />
+        </>
+      ) : (
+        <Panel label="Công từng người">
+          <Empty>Không có ai khớp bộ lọc.</Empty>
+          <div className="px-4 pb-4">
+            <Button size="touch" onClick={() => set({ q: null, department: null, show: null })}>
+              Xoá lọc
+            </Button>
+          </div>
+        </Panel>
+      )}
+    </section>
+  )
+}
+
+/** A filter that is on or off, with how many people it leaves. */
+function Toggle({ label, n, active, onClick }: { label: string; n: number; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className="inline-flex min-h-9 items-center rounded-pill border border-line bg-surface px-3 text-[13px] text-fg hover:bg-selected aria-pressed:border-fg aria-pressed:bg-selected aria-pressed:font-medium mobile:min-h-11"
+    >
+      {`${label} (${formatNumber(n)})`}
+    </button>
+  )
+}
+
 /** The state of the month and the one button that changes it, with the reason next to it when it cannot be pressed. */
 function Month({ board, onLock, onUnlock }: { board: AttendanceBoard; onLock: () => void; onUnlock: () => void }) {
   const blocked = board.queue.filter((row) => row.kind === 'blocked').length
   const partly = board.locked_count > 0 && !board.locked
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
       <Badge tone={board.locked ? 'neutral' : 'info'}>{board.locked ? 'Đã khoá' : partly ? `Khoá ${board.locked_count}/${board.people.length}` : 'Chưa khoá'}</Badge>
       {board.can_write && board.people.length ? (
         board.locked || partly ? (
