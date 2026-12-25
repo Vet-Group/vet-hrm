@@ -39,6 +39,9 @@ class _Frappe(types.ModuleType):
 		self.contracts = []
 		self.dependants = []
 		self.logged = []
+		# request type -> its health flag; `db.get_value` answers None for one that is not there
+		self.health = {"Nghỉ phép năm": 0, "Tăng ca": 0, "Nghỉ Ốm đau (Bản thân)": 1}
+		self.db = types.SimpleNamespace(get_value=lambda doctype, name, field: self.health.get(name))
 		self.list_ends = {}  # company -> the last day of its Holiday List; one not named here has a list for ever
 
 	def whitelist(self, **kwargs):
@@ -132,6 +135,7 @@ def test_every_method_is_get_only(workspace):
 		"today",
 		"request_list",
 		"request_summary",
+		"request_filters",
 		"absences",
 		"upcoming",
 		"payroll_list",
@@ -145,7 +149,7 @@ def test_a_list_reads_only_its_fields_and_is_capped(workspace):
 	doctype, kwargs = workspace.frappe.calls[-1]
 	assert doctype == "VET HR Request"
 	# `is_health` is read only to hide the type of a health request; it never leaves the method
-	assert kwargs["fields"] == [*workspace.REQUEST_FIELDS, "is_health"]
+	assert kwargs["fields"] == [*workspace.REQUEST_FIELDS, *workspace.BULK_FIELDS, "is_health"]
 	assert kwargs["limit_page_length"] == workspace.MAX_LIMIT
 	workspace.employee_list(limit=0)
 	assert workspace.frappe.calls[-1][1]["limit_page_length"] == 1
@@ -179,13 +183,15 @@ def test_every_method_refuses_a_user_without_an_hr_role(workspace):
 	for method in (
 		workspace.today,
 		workspace.request_list,
+		workspace.request_summary,
+		workspace.request_filters,
 		workspace.payroll_list,
 		workspace.employee_list,
 		workspace.upcoming,
 	):
 		with pytest.raises(PermissionError):
 			method()
-	assert len(workspace.frappe.gated) == 5
+	assert len(workspace.frappe.gated) == 7
 	assert not workspace.frappe.calls
 
 
@@ -219,6 +225,20 @@ def test_a_health_request_shows_its_type_to_hr_only(workspace):
 	assert all("is_health" not in row for row in hr)
 
 
+def test_the_hours_of_a_health_request_are_for_hr_only(workspace):
+	start, end = datetime(2027, 1, 4, 7, 30), datetime(2027, 1, 4, 11, 30)
+	for roles, shown in (
+		(["VET HR Viewer"], (datetime(2027, 1, 4), datetime(2027, 1, 4, 23, 59, 59))),
+		(["HR User"], (start, end)),
+	):
+		workspace.frappe.roles = roles
+		workspace.frappe.rows = [
+			{"status": "Draft", "creation": NOW, "is_health": 1, "start_at": start, "end_at": end}
+		]
+		[row] = workspace.request_list()
+		assert (row["start_at"], row["end_at"]) == shown
+
+
 def test_a_request_list_row_says_how_long_a_pending_request_waited(workspace):
 	workspace.frappe.rows = [
 		{"status": "Pending", "creation": NOW - timedelta(days=3), "is_health": 0},
@@ -234,6 +254,15 @@ def test_a_request_list_row_says_how_long_a_pending_request_waited(workspace):
 		(None, False),
 	]
 	assert all("creation" not in row for row in rows)
+
+
+def test_what_marks_a_row_for_the_list_never_leaves_it(workspace):
+	workspace.frappe.rows = [
+		{"name": "VHR-1", "status": "Approved", "creation": NOW, **dict.fromkeys(workspace.BULK_FIELDS, "x")}
+	]
+	[row] = workspace.request_list()
+	assert row["can_bulk"] is False
+	assert not set(workspace.BULK_FIELDS) & set(row)
 
 
 def test_a_designer_overtime_row_lists_items_and_quantities_only(workspace):
@@ -280,7 +309,61 @@ def test_the_summary_counts_every_status_with_one_grouped_query(workspace):
 	doctype, kwargs = workspace.frappe.calls[0]
 	assert doctype == "VET HR Request"
 	assert kwargs["group_by"] == "status"
-	assert "filters" not in kwargs
+	assert kwargs["filters"] == []
+
+
+def test_the_list_and_its_counts_take_the_same_filters(workspace):
+	asked = {"request_type": "Tăng ca", "department": "Kho - V", "search": " 50%_A "}
+	expected = [
+		["request_type", "=", "Tăng ca"],
+		["department", "=", "Kho - V"],
+		["employee_name", "like", "%50\\%\\_A%"],
+	]
+	workspace.request_list(status="Pending", **asked)
+	assert workspace.frappe.calls[-1][1]["filters"] == [["status", "=", "Pending"], *expected]
+	workspace.frappe.calls.clear()
+	workspace.request_summary(**asked)
+	by_status, *pending = [kwargs["filters"] for _, kwargs in workspace.frappe.calls]
+	assert by_status == expected
+	assert len(pending) == 3
+	assert all(filters[:4] == [["status", "=", "Pending"], *expected] for filters in pending)
+
+
+def test_a_long_search_is_cut(workspace):
+	workspace.request_list(search="a" * 500)
+	assert workspace.frappe.calls[-1][1]["filters"] == [["employee_name", "like", f"%{'a' * 80}%"]]
+
+
+def test_only_hr_may_filter_by_a_health_type(workspace):
+	sick = "Nghỉ Ốm đau (Bản thân)"
+	workspace.frappe.roles = ["VET HR Viewer"]
+	for method in (workspace.request_list, workspace.request_summary):
+		told = set()
+		# A health type and one that does not exist are refused alike, before anything is read.
+		for asked in (sick, "Nghỉ gì đó"):
+			with pytest.raises(workspace.frappe.ValidationError) as refused:
+				method(request_type=asked)
+			told.add(str(refused.value))
+		assert len(told) == 1
+	assert not workspace.frappe.calls
+	# A request that is private by its own flag stays out of a plain type's answer too.
+	workspace.request_list(request_type="Tăng ca")
+	assert ["is_health", "=", 0] in workspace.frappe.calls[-1][1]["filters"]
+	workspace.frappe.roles = ["HR User"]
+	workspace.request_list(request_type=sick)
+	assert workspace.frappe.calls[-1][1]["filters"] == [["request_type", "=", sick]]
+
+
+def test_only_hr_is_offered_the_health_types(workspace):
+	asked = []
+	workspace.frappe.get_all = lambda doctype, **kwargs: (
+		asked.append((doctype, kwargs["filters"])) or ["Tăng ca"]
+	)
+	workspace.frappe.rows = [{"department": "Kho - V"}]
+	for roles in (["VET HR Viewer"], ["HR User"]):
+		workspace.frappe.roles = roles
+		assert workspace.request_filters() == {"types": ["Tăng ca"], "departments": ["Kho - V"]}
+	assert asked == [("VET Request Type", {"is_health": 0}), ("VET Request Type", {})]
 
 
 def test_the_summary_folds_health_types_into_one_private_bucket_for_non_hr(workspace):

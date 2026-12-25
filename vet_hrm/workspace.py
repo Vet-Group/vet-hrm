@@ -18,8 +18,9 @@ from frappe import _
 from vet_hrm import access_fields
 from vet_hrm.requests import rules
 
-REQUEST, ADVANCE, PAYROLL_MONTH, EMPLOYEE, CONTRACT = (
+REQUEST, REQUEST_TYPE, ADVANCE, PAYROLL_MONTH, EMPLOYEE, CONTRACT = (
 	"VET HR Request",
+	"VET Request Type",
 	"VET Salary Advance",
 	"VET Payroll Month",
 	"Employee",
@@ -31,11 +32,32 @@ MAX_LIMIT = 200
 # A page of "Đơn từ". "Tải thêm" asks for a page more; the ceiling on pages is far above what HR lists.
 PAGE = 50
 MAX_PAGES = 200
+# The longest text of a name a list is searched for.
+MAX_SEARCH = 80
 PENDING = "Pending"
 REQUEST_STATUSES = ("Draft", "Pending", "Approved", "Rejected", "Cancelled")
 EMPLOYEE_STATUSES = ("Active", "Inactive", "Suspended", "Left")
 
-REQUEST_FIELDS = ("name", "employee_name", "request_type", "start_at", "end_at", "status", "creation")
+REQUEST_FIELDS = (
+	"name",
+	"employee_name",
+	"request_type",
+	"start_at",
+	"end_at",
+	"session",
+	"status",
+	"creation",
+)
+# Read to tell which rows may be approved from the list (`_mark_bulk`); of these only the annual leave and the reason
+# leave the method, on those rows alone.
+BULK_FIELDS = (
+	"employee",
+	"waiting_on",
+	"current_approver",
+	"leave_application",
+	"uses_annual_leave",
+	"reason",
+)
 ABSENCE_FIELDS = ("name", "employee_name", "request_type", "start_at", "end_at")
 PAYROLL_FIELDS = ("name", "month", "status")
 EMPLOYEE_FIELDS = ("name", "employee_name", "department", "designation", "status", "date_of_joining")
@@ -87,13 +109,16 @@ def _is_hr() -> bool:
 
 
 def _hide_health_types(rows: list[dict]) -> list[dict]:
-	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request.
+	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request, and the hours
+	that only a health check has.
 
 	Drops `is_health` from every row, so it never leaves the method."""
 	hr = _is_hr()
 	for row in rows:
 		if row.pop("is_health", 0) and not hr:
 			row["request_type"] = None
+			if row.get("start_at") and row.get("end_at"):
+				row["start_at"], row["end_at"] = rules.whole_days(row["start_at"], row["end_at"])
 	return rows
 
 
@@ -105,27 +130,106 @@ def _count(doctype: str, filters: list) -> int | None:
 	return rows[0]["n"] if rows else 0
 
 
+def _request_filters(request_type: str, department: str, search: str) -> list[list]:
+	"""The filters of "Đơn từ" beside the status. Who is not told a health type cannot ask for one either: an answer, an
+	empty one included, would tell whose private request it is. It is refused as a type that does not exist is."""
+	filters = []
+	if request_type:
+		health = frappe.db.get_value(REQUEST_TYPE, request_type, "is_health")
+		if health is None or (health and not _is_hr()):
+			frappe.throw(_("Loại đơn không hợp lệ."), frappe.ValidationError)
+		filters.append(["request_type", "=", request_type])
+		if not _is_hr():
+			# The request's own flag decides what is private (`_hide_health_types`), whatever its type says today.
+			filters.append(["is_health", "=", 0])
+	if department:
+		filters.append(["department", "=", department])
+	if text := search.strip()[:MAX_SEARCH]:
+		for sign in ("\\", "%", "_"):  # typed signs are text, not the wildcards of LIKE
+			text = text.replace(sign, f"\\{sign}")
+		filters.append(["employee_name", "like", f"%{text}%"])
+	return filters
+
+
 @frappe.whitelist(methods=["GET"])
-def request_list(status: str = "", limit: int = PAGE, pages: int = 1) -> list[dict]:
-	"""VET HR Requests, optionally of one status: the pending ones oldest first (the one that waited longest is decided
-	first), the others newest first. `pages` pages of `limit` rows."""
+def request_list(
+	status: str = "",
+	limit: int = PAGE,
+	pages: int = 1,
+	request_type: str = "",
+	department: str = "",
+	search: str = "",
+) -> list[dict]:
+	"""VET HR Requests, optionally of one status, type or department or with a text in the employee's name: the pending
+	ones oldest first (the one that waited longest is decided first), the others newest first. `pages` pages of `limit`
+	rows. `session`: the half of the day, by the rule of what a colleague is told (`rules.absence_shown`), for a private
+	request too. `can_bulk`: the reader may approve the row now, together with others (`self_service.approve_many`)."""
 	frappe.only_for(SPACE_ROLES)
 	status_filter = _status(status, REQUEST_STATUSES)
+	filters = _request_filters(request_type, department, search)
 	rows = frappe.get_list(
 		REQUEST,
-		filters=[status_filter] if status_filter else [],
-		fields=[*REQUEST_FIELDS, "is_health"],
+		filters=[status_filter, *filters] if status_filter else filters,
+		fields=[*REQUEST_FIELDS, *BULK_FIELDS, "is_health"],
 		order_by="creation asc, name asc" if status == PENDING else "creation desc, name desc",
 		limit_page_length=_limit(limit) * max(1, min(int(pages), MAX_PAGES)),
 	)
+	_mark_bulk(rows)
 	now = frappe.utils.now_datetime()
 	for row in _hide_health_types(rows):
 		created = row.pop("creation")
 		waited = now - created if row["status"] == PENDING else None
 		row["waiting_days"] = waited.days if waited else None
 		row["overdue"] = bool(waited and waited > OVERDUE)
+		if row.get("start_at") and row.get("end_at"):
+			first, last = row["start_at"].date(), row["end_at"].date()
+			row["session"] = rules.absence_shown(first, last, row.get("session"), first, last)["session"]
 	_add_design_items(rows)
 	return rows
+
+
+def _mark_bulk(rows: list[dict]) -> None:
+	"""Put `can_bulk` on every row and take `BULK_FIELDS` off. A row that may be approved from the list tells, beside its
+	type and days, what its page tells the same reader: whether it takes annual leave, and its reason. The annual leave left
+	is not looked at here: hrms counts it with several queries for each person, so `approve_many` checks it when it
+	approves."""
+	simple = [
+		row
+		for row in rows
+		if row["status"] == PENDING
+		and rules.may_bulk(
+			row.get("request_type"),
+			row.get("is_health"),
+			row.get("uses_annual_leave"),
+			row.get("leave_application"),
+		)
+	]
+	mine = set()
+	if simple:
+		from vet_hrm.requests import approval
+
+		mine = approval.decided_by(simple)
+	# A leave keeps its reason on its Leave Application (`self_service._reason`).
+	leaves = [row["leave_application"] for row in simple if row["name"] in mine and row["leave_application"]]
+	reasons = (
+		{
+			leave["name"]: leave["description"]
+			for leave in frappe.get_all(
+				"Leave Application",
+				filters={"name": ["in", leaves]},
+				fields=["name", "description"],
+				limit_page_length=0,
+			)
+		}
+		if leaves
+		else {}
+	)
+	for row in rows:
+		held = {field: row.pop(field, None) for field in BULK_FIELDS}
+		row["can_bulk"] = row.get("name") in mine
+		if row["can_bulk"]:
+			row["uses_annual_leave"] = bool(held["uses_annual_leave"])
+			row["reason"] = held["reason"] or reasons.get(held["leave_application"])
 
 
 def _add_design_items(rows: list[dict]) -> None:
@@ -145,18 +249,43 @@ def _add_design_items(rows: list[dict]) -> None:
 
 
 @frappe.whitelist(methods=["GET"])
-def request_summary() -> dict:
-	"""How many requests are in each status, and what waits: pending ones by type, how many are overdue, the oldest."""
+def request_filters() -> dict:
+	"""What "Đơn từ" can be narrowed to: the request types (without the health ones for who is not told them) and the
+	departments of the requests the reader may read."""
 	frappe.only_for(SPACE_ROLES)
+	departments = frappe.get_list(
+		REQUEST,
+		filters=[["department", "is", "set"]],
+		fields=["department"],
+		group_by="department",
+		order_by="department asc",
+		limit_page_length=MAX_LIMIT,
+	)
+	return {
+		"types": frappe.get_all(
+			REQUEST_TYPE, filters={} if _is_hr() else {"is_health": 0}, order_by="name asc", pluck="name"
+		),
+		"departments": [row["department"] for row in departments],
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def request_summary(request_type: str = "", department: str = "", search: str = "") -> dict:
+	"""How many requests are in each status, and what waits: pending ones by type, how many are overdue, the oldest.
+	Of the requests `request_list` gives for the same type, department and text."""
+	frappe.only_for(SPACE_ROLES)
+	filters = _request_filters(request_type, department, search)
+	pending = [["status", "=", PENDING], *filters]
 	by_status = frappe.get_list(
 		REQUEST,
+		filters=filters,
 		fields=["status", {"COUNT": "*", "as": "n"}],
 		group_by="status",
 		limit_page_length=MAX_LIMIT,
 	)
 	by_type = frappe.get_list(
 		REQUEST,
-		filters=[["status", "=", PENDING]],
+		filters=pending,
 		fields=["request_type", "is_health", {"COUNT": "*", "as": "n"}],
 		group_by="request_type, is_health",
 		limit_page_length=MAX_LIMIT,
@@ -164,13 +293,13 @@ def request_summary() -> dict:
 	now = frappe.utils.now_datetime()
 	overdue = frappe.get_list(
 		REQUEST,
-		filters=[["status", "=", PENDING], ["creation", "<", now - OVERDUE]],
+		filters=[*pending, ["creation", "<", now - OVERDUE]],
 		fields=[{"COUNT": "*", "as": "n"}],
 		limit_page_length=1,
 	)
 	oldest = frappe.get_list(
 		REQUEST,
-		filters=[["status", "=", PENDING]],
+		filters=pending,
 		fields=["creation"],
 		order_by="creation asc",
 		limit_page_length=1,

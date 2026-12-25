@@ -3,6 +3,8 @@ import type {
   Absences,
   DayOffer,
   EmployeeList,
+  HrRequestFilter,
+  HrRequestFilters,
   HrRequestRow,
   HrRequestSummary,
   HrToday,
@@ -41,6 +43,7 @@ export const HR_METHOD = {
   today: `${API}.today`,
   requests: `${API}.request_list`,
   requestSummary: `${API}.request_summary`,
+  requestFilters: `${API}.request_filters`,
   absences: `${API}.absences`,
   upcoming: `${API}.upcoming`,
   payroll: `${API}.payroll_list`,
@@ -58,6 +61,7 @@ export const REQUEST_METHOD = {
   file: `${SELF}.file_request`,
   fileAdvance: `${SELF}.file_advance`,
   decide: `${SELF}.decide`,
+  approveMany: `${SELF}.approve_many`,
   leaveToSubmit: `${SELF}.leave_to_submit`,
   submitLeave: `${SELF}.submit_leave`,
   cancel: `${APPROVAL}.cancel`,
@@ -171,10 +175,21 @@ export const useHrToday = (): Query<HrToday> => useQuery(HR_METHOD.today, undefi
 /** The rows a page of "Đơn từ" adds. */
 export const REQUEST_PAGE = 50
 
-export const useHrRequests = (status: string, pages: number): Query<HrRequestRow[]> =>
-  useQuery(HR_METHOD.requests, { ...(status ? { status } : {}), limit: REQUEST_PAGE, pages }, true, { keepPrevious: true })
+/** The filters beside the status, as `request_list` and `request_summary` take them. */
+const narrowed = ({ type, department, name }: HrRequestFilter) => ({
+  ...(type ? { request_type: type } : {}),
+  ...(department ? { department } : {}),
+  ...(name ? { search: name } : {}),
+})
 
-export const useHrRequestSummary = (): Query<HrRequestSummary> => useQuery(HR_METHOD.requestSummary, undefined)
+export const useHrRequests = (filter: HrRequestFilter, pages: number): Query<HrRequestRow[]> =>
+  useQuery(HR_METHOD.requests, { ...(filter.status ? { status: filter.status } : {}), ...narrowed(filter), limit: REQUEST_PAGE, pages }, true, { keepPrevious: true })
+
+/** The counts of the requests under the filters beside the status. */
+export const useHrRequestSummary = (filter: HrRequestFilter): Query<HrRequestSummary> =>
+  useQuery(HR_METHOD.requestSummary, narrowed(filter), true, { keepPrevious: true })
+
+export const useHrRequestFilters = (): Query<HrRequestFilters> => useQuery(HR_METHOD.requestFilters, undefined)
 
 export const useHrAbsences = (): Query<Absences> => useQuery(HR_METHOD.absences, undefined)
 

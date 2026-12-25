@@ -469,13 +469,20 @@ describe('one request', () => {
   })
 
   it('warns the decider when the request asks more annual leave than is left, and still lets them decide', () => {
-    open({ ...pending, uses_annual_leave: true, over_balance: { balance: 0.5, asked: 2 } })
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 0.5, asked: 2, over: true } })
     expect(screen.getByRole('alert').textContent).toContain('Vượt phép: còn 0,5, xin 2')
     expect(screen.getByRole('button', { name: 'Duyệt đơn' })).toBeTruthy()
   })
 
+  it('puts the days asked and left in one line when they fit, with no warning', () => {
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 5, asked: 2, over: false } })
+    expect(screen.getByText('Xin 2 ngày, còn 5 ngày')).toBeTruthy()
+    expect(screen.queryByText('Dùng phép năm')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('says no annual leave is opened, never that 0 days are left or that the balance is exceeded', () => {
-    open({ ...pending, uses_annual_leave: true, over_balance: { balance: null, asked: 2 } })
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 2, over: true } })
     expect(screen.getByRole('alert').textContent).toContain('Đơn xin 2 ngày phép năm, nhưng ERP chưa mở phép năm của người này')
     expect(screen.queryByText(/Vượt phép/)).toBeNull()
   })

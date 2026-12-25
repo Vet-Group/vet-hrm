@@ -6,6 +6,7 @@ checks the record's read right first, every write goes through those actions. Th
 no amount (an advance's amount is level 8 and never read here), no pay field, and for a health type no reason to
 anyone but HR. These screens also leave a health type, and the notes of its decisions, out of what a decider reads;
 the record itself still names its type to its deciders, as the permission rules of `approval` always did.
+What tells a health type apart is left out with it (`_without_type`): its steps, who approved before, its hours.
 """
 
 import json
@@ -100,22 +101,26 @@ def _target_employee(employee: str | None) -> str:
 	return own
 
 
-def annual_opened(employee: str) -> bool:
-	"""Whether ERP holds an annual leave allocation of the employee that covers today. Without one the balance is not 0 days:
-	it is not opened yet, and every screen says so the same way."""
-	today = nowdate()
-	return bool(
-		frappe.db.exists(
-			"Leave Allocation",
-			{
-				"employee": employee,
-				"leave_type": R.ANNUAL_LEAVE,
-				"docstatus": 1,
-				"from_date": ["<=", today],
-				"to_date": [">=", today],
-			},
-		)
+def _annual_period(employee: str, day=None) -> tuple | None:
+	"""(first day, last day) of the annual leave allocation of the employee that covers `day`, today by default."""
+	day = day or nowdate()
+	return frappe.db.get_value(
+		"Leave Allocation",
+		{
+			"employee": employee,
+			"leave_type": R.ANNUAL_LEAVE,
+			"docstatus": 1,
+			"from_date": ["<=", day],
+			"to_date": [">=", day],
+		},
+		["from_date", "to_date"],
 	)
+
+
+def annual_opened(employee: str, day=None) -> bool:
+	"""Whether ERP holds an annual leave allocation of the employee that covers `day`, today by default. Without one the
+	balance is not 0 days: it is not opened yet, and every screen says so the same way."""
+	return bool(_annual_period(employee, day))
 
 
 def leave_figures(employee: str, day: str | None = None) -> dict:
@@ -126,13 +131,14 @@ def leave_figures(employee: str, day: str | None = None) -> dict:
 	return (get_leave_details(employee, day or nowdate()) or {}).get("leave_allocation") or {}
 
 
-def annual_left(employee: str, figures: dict | None = None) -> float | None:
-	"""Days of annual leave left, the one figure of the home card, the leave screen and the warning of who decides: what
-	hrms leaves after the days expired and all posted leave of the year, the days to come included. Leave that waits for
-	a decision is not taken off. None while ERP has no allocation of the year (`annual_opened`)."""
-	if not annual_opened(employee):
+def annual_left(employee: str, figures: dict | None = None, day: str | None = None) -> float | None:
+	"""Days of annual leave left in the allocation of `day` (today by default), the one figure of the home card and the leave
+	screen, and what `_balance_for_decider` starts from: what hrms leaves after the days expired and all posted leave of
+	the year, the days to come included. Leave that is not posted is not taken off. None while ERP has no allocation of
+	the year (`annual_opened`)."""
+	if not annual_opened(employee, day):
 		return None
-	figures = leave_figures(employee) if figures is None else figures
+	figures = leave_figures(employee, day) if figures is None else figures
 	return flt(figures.get(R.ANNUAL_LEAVE, {}).get("remaining_leaves"), 2)
 
 
@@ -548,20 +554,15 @@ def request_detail(name: str) -> dict:
 			"decision_note": _advance_note(doc),
 		}
 	is_health = cint(doc.is_health)
-	knows_type = hr or own or not is_health
-	if not knows_type:
-		# A decision's note may name the health type the reader is not told.
-		answer["decision_note"] = None
-		answer["history"] = [{**event, "note": None} for event in answer["history"]]
 	if may_decide:
 		answer["queue"] = _queue(doc, user)
 		# A health check is no leave, but a reader who is not told the type would know it by a missing strip.
 		if doc.request_type in workspace.ABSENCE_TYPES or is_health:
 			answer["team"] = _team(doc)
-	return answer | {
-		"label": doc.request_type if knows_type else PRIVATE,
-		"is_health": bool(is_health) if knows_type else False,
-		"group": doc.request_group if knows_type else None,
+	answer |= {
+		"label": doc.request_type,
+		"is_health": bool(is_health),
+		"group": doc.request_group,
 		"session": doc.session,
 		"start": doc.start_at,
 		"end": doc.end_at,
@@ -575,11 +576,38 @@ def request_detail(name: str) -> dict:
 		"steps": _steps(doc),
 		"workday_tonight": _workday_tonight(doc),
 		"leave_application": doc.leave_application if hr else None,
-		"overtime": _overtime(doc) if knows_type else None,
+		"overtime": _overtime(doc),
 		# Item and quantity alone, never a price.
 		"items": design_items.listed(doc.design_items) if doc.request_type == R.DESIGN_OVERTIME else None,
-		# Only for who decides: the days it asks of annual leave when they exceed the balance the portal shows.
-		"over_balance": _over_balance(doc) if may_decide or hr else None,
+		"annual_leave": _annual_leave(doc) if may_decide or hr else None,
+	}
+	return _without_type(answer, doc) if is_health and not (hr or own) else answer
+
+
+def _without_type(answer: dict, doc) -> dict:
+	"""`answer` for who decides a health request and is not told its type: who asks, for which days, that it waits on
+	them. The rest would tell the type. Only a maternity leave goes HR then CEO, so no step, no earlier approval and
+	nobody who made one; only a health check has hours, so whole days, and the half of a day as a colleague is told it."""
+	start, end = R.whole_days(doc.start_at, doc.end_at)
+	first, last = start.date(), end.date()
+	return answer | {
+		"label": PRIVATE,
+		"is_health": False,
+		"group": None,
+		"session": R.absence_shown(first, last, doc.session, first, last)["session"],
+		"start": start,
+		"end": end,
+		"uses_annual_leave": False,
+		"reason": None,
+		"steps": [],
+		"waiting_on": None,
+		"approver_name": None,
+		"decided_by": None,
+		"decided_on": None,
+		"decision_note": None,
+		"history": [event for event in answer["history"] if event["action"] in ("created", "sent")],
+		"overtime": None,
+		"annual_leave": None,
 	}
 
 
@@ -664,34 +692,80 @@ def _overtime(doc) -> dict | None:
 	return {"day": minutes[0], "night": minutes[1]} if minutes else {"day": 0, "night": 0}
 
 
-def _over_balance(doc) -> dict | None:
-	"""{"balance", "asked"} when a pending request takes more annual leave than the employee has left (the Base warns the
-	approver and does not block), else None. A balance of None is not opened yet: nothing to take from, so it warns too."""
-	if doc.status != R.PENDING or not doc.uses_annual_leave:
+def _annual_leave(doc) -> dict | None:
+	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (`_balance_for_decider`),
+	the days asked, and whether they are more than is left (the Base warns the approver and does not block). A balance of
+	None is not opened yet: nothing to take from, so it is over too. None for any other request."""
+	asked = _annual_days(doc) if doc.status == R.PENDING else None
+	if asked is None:
+		return None
+	balance = _balance_for_decider(doc)
+	return {"balance": balance, "asked": asked, "over": R.over_balance(balance or 0.0, asked)}
+
+
+def _annual_days(doc) -> float | None:
+	"""The days of annual leave a request asks; None when it takes none."""
+	if not doc.uses_annual_leave:
 		return None
 	if doc.leave_application:
-		asked = flt(frappe.db.get_value(LEAVE, doc.leave_application, "total_leave_days"))
-	elif doc.request_type in R.LATE_EARLY_TYPES:
+		return flt(frappe.db.get_value(LEAVE, doc.leave_application, "total_leave_days"))
+	if doc.request_type in R.LATE_EARLY_TYPES:
 		from vet_hrm.late_early_leave import DAY
 
-		asked = DAY
-	else:
-		return None
-	balance = _balance_for_decider(doc.employee)
-	return {"balance": balance, "asked": asked} if R.over_balance(balance or 0.0, asked) else None
+		return DAY
+	return None
 
 
-def _balance_for_decider(employee: str) -> float | None:
-	"""The balance the portal shows, read for who decides the request. hrms refuses the number to anyone but the employee,
-	their hrms leave approver and readers of the Employee, and the VET direct manager (a `reports_to` or department
-	approver) is none of them, so it is read as the system; the caller has passed the read check of the request, and the
-	Base shows the approver this number too."""
-	user = frappe.session.user
+def _balance_for_decider(doc) -> float | None:
+	"""The annual leave left for a request, read for who decides it: the balance of the portal, of the year the request
+	starts in, less the leave approved already that HR has not posted yet. hrms refuses the number to anyone but the
+	employee, their hrms leave approver and readers of the Employee, and the VET direct manager (a `reports_to` or
+	department approver) is none of them, so it is read as the system; the caller has passed the read check of the request,
+	and the Base shows the approver this number too."""
+	user, day = frappe.session.user, str(getdate(doc.start_at))
 	frappe.set_user("Administrator")
 	try:
-		return annual_left(employee)
+		left = annual_left(doc.employee, day=day)
 	finally:
 		frappe.set_user(user)
+	return None if left is None else flt(left - _approved_not_posted(doc, day), 2)
+
+
+def _approved_not_posted(doc, day: str) -> float:
+	"""The days of annual leave, in the allocation of `day`, of the other leaves of the employee whose request is approved
+	and that have no ledger row before HR submits them; as the ledger will count them, half a day for each Saturday. (The
+	quarter day of a late or early request is in the ledger as soon as it is approved.)"""
+	from vet_hrm.leave_ledger import leave_credit  # it reaches this module on import
+
+	period = _annual_period(doc.employee, day)
+	if not period:
+		return 0.0
+	leave, request = frappe.qb.DocType(LEAVE), frappe.qb.DocType(REQUEST)
+	rows = (
+		frappe.qb.from_(leave)
+		.join(request)
+		.on(request.leave_application == leave.name)
+		.select(
+			leave.name,
+			leave.employee,
+			leave.from_date,
+			leave.to_date,
+			leave.half_day,
+			leave.half_day_date,
+			leave.total_leave_days,
+		)
+		.distinct()
+		.where(
+			(leave.employee == doc.employee)
+			& (leave.leave_type == R.ANNUAL_LEAVE)
+			& (leave.docstatus == 0)
+			& leave.from_date[period[0] : period[1]]
+			& (leave.name != (doc.leave_application or ""))
+			& (request.status == R.APPROVED)
+		)
+		.run(as_dict=True)
+	)
+	return sum(flt(row.total_leave_days) - leave_credit(row) for row in rows)
 
 
 # ---------------------------------------------------------------- decisions
@@ -700,11 +774,14 @@ def _balance_for_decider(employee: str) -> float | None:
 @frappe.whitelist(methods=["POST"])
 def decide(name: str, action: str, note: str | None = None) -> dict:
 	"""The decider of the step a request waits on approves or rejects it; a rejection needs a reason. Answers the new
-	status, the sentence the screen shows as it is, and the next request they may decide (None: none was found)."""
+	status (None for an approved health request whose type they are not told), the sentence the screen shows as it is, and the next request they may decide (None: none was found)."""
 	if action not in ("approve", "reject"):
 		frappe.throw(_("Unknown action."))
 	before = frappe.db.get_value(
-		REQUEST, name, ["name", "creation", "employee_name", "waiting_on", "approval_chain"], as_dict=True
+		REQUEST,
+		name,
+		["name", "creation", "employee_name", "waiting_on", "approval_chain", "is_health"],
+		as_dict=True,
 	)
 	if not before:
 		frappe.throw(_("Không tìm thấy đơn {0}.").format(name), frappe.DoesNotExistError)
@@ -713,7 +790,11 @@ def decide(name: str, action: str, note: str | None = None) -> dict:
 		message = _("Đã từ chối đơn của {0}.").format(before.employee_name or name)
 	else:
 		status = approval.approve(REQUEST, name)
-		message = _approved_message(name, before)
+		if before.is_health and not approval.is_hr():
+			# Where it goes on to, or that it is done, would tell the type (`_without_type`).
+			status, message = None, _("Đã duyệt đơn của {0}.").format(before.employee_name or name)
+		else:
+			message = _approved_message(name, before)
 	following = _next_waiting(frappe.session.user, (before.creation, before.name))
 	return {"status": status, "message": message, "next": following}
 
@@ -739,6 +820,115 @@ def _approved_message(name: str, before) -> str:
 	if waiting_on in chain:
 		return f"{head} {_('Đơn chuyển sang bước {0}.').format(label[waiting_on])}"
 	return f"{head} {_('Đơn đã được duyệt xong.')}"
+
+
+# The savepoint of one request of `approve_many`.
+BULK_SAVEPOINT = "vet_hrm_approve_one"
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_many(names: list[str] | str) -> dict:
+	"""Approves the named requests one after the other, each as `approval.approve` does for one: its own checks, its own
+	Version rows, bell and push. Only the kinds of `rules.BULK_KINDS`, and never beyond the annual leave left. One that
+	cannot be approved is undone alone and stops none of the others.
+
+	Answers, for each name, whether it was approved and a short reason when not, and the sentence of the whole. The
+	reason is the same for a request that is not there, not theirs, their own or decided by another, and the same for every
+	kind that has to be opened: it never tells what a request is. Only who approved a request last is told so, for a second
+	call after an answer that never came."""
+	names = _bulk_names(names)
+	fields = ["name", "employee", "status", "waiting_on", "current_approver", "decided_by"]
+	rows = frappe.get_all(REQUEST, filters={"name": ["in", names]}, fields=fields)
+	seen = {row.name: row for row in rows}
+	mine = sorted(approval.decided_by(rows))
+	if mine:
+		# Another person may be deciding the same ones. Nothing is written yet: this ends the snapshot the reads above
+		# took, so the locks below read each request as it is now instead of failing on the first one that changed since.
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- nothing is written yet, only the read snapshot ends
+		# All of them at once and in the order of their names, as every other batch, so two batches do not deadlock on the
+		# requests. They still may on the Employee, which a late or early request on annual leave locks when it is approved
+		# (`leave_ledger.sync`): MariaDB then ends one of the two calls, and that whole call is undone.
+		request = frappe.qb.DocType(REQUEST)
+		(
+			frappe.qb.from_(request)
+			.select(request.name)
+			.where(request.name.isin(mine))
+			.orderby(request.name)
+			.for_update()
+			.run()
+		)
+	results, forwarded = [], 0
+	for name in names:
+		status, reason = _approve_one(name) if name in mine else (None, _not_waiting(seen.get(name)))
+		forwarded += status == R.PENDING
+		results.append({"name": name, "approved": status is not None, "reason": reason})
+	approved = sum(row["approved"] for row in results)
+	said = [_("Đã duyệt {0} đơn.").format(approved)] if approved else []
+	if forwarded:
+		said.append(_("{0} đơn chuyển sang bước duyệt tiếp theo.").format(forwarded))
+	again = sum(row["reason"] == _approved_before() for row in results)
+	if again:
+		said.append(_("{0} đơn bạn đã duyệt trước đó.").format(again))
+	if approved + again < len(results):
+		said.append(_("{0} đơn chưa duyệt được.").format(len(results) - approved - again))
+	return {"results": results, "message": " ".join(said)}
+
+
+def _bulk_names(names: list[str] | str) -> list[str]:
+	"""The names `approve_many` was given (a list, or its JSON text), each once and in order."""
+	try:
+		names = json.loads(names) if isinstance(names, str) else names
+	except ValueError:
+		names = None
+	if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
+		frappe.throw(_("Chưa chọn đơn nào."))
+	names = sorted(set(names))
+	if len(names) > R.BULK_LIMIT:
+		frappe.throw(_("Mỗi lần duyệt tối đa {0} đơn.").format(R.BULK_LIMIT))
+	return names
+
+
+def _approved_before() -> str:
+	return _("Bạn đã duyệt đơn này rồi.")
+
+
+def _not_waiting(request=None) -> str:
+	"""Why a request that does not wait on the user is not approved. It names an approval only to who gave it."""
+	if (
+		request
+		and request.decided_by == frappe.session.user
+		and request.status in (R.PENDING, R.APPROVED)
+		and not approval.is_requester(request, frappe.session.user)
+	):
+		return _approved_before()
+	return _("Đơn không còn chờ bạn duyệt.")
+
+
+def _approve_one(name: str) -> tuple[str | None, str | None]:
+	"""(the new status, None) of an approved request, or (None, why it was not). The annual leave left is read again for
+	each: what this call approved before is off it."""
+	frappe.db.savepoint(BULK_SAVEPOINT)
+	try:
+		doc = frappe.get_doc(REQUEST, name)
+		if not approval.may_decide(doc):
+			return None, _not_waiting(doc)
+		days = _annual_days(doc)
+		if not R.may_bulk(
+			doc.request_type, doc.is_health, doc.uses_annual_leave, doc.leave_application
+		) or R.too_long(doc.request_type, days or 0):
+			return None, _("Cần mở đơn để duyệt riêng.")
+		if days is not None:
+			left = _balance_for_decider(doc)
+			if left is None:
+				return None, _("ERP chưa mở phép năm của người này.")
+			if R.over_balance(left, days):
+				return None, _("Vượt phép năm còn lại.")
+		return approval.approve(REQUEST, name), None
+	except (frappe.ValidationError, frappe.PermissionError):
+		# A deadlock or a lock that timed out is neither: MariaDB may have undone more than this one, so it ends the call.
+		frappe.db.rollback(save_point=BULK_SAVEPOINT)
+		frappe.clear_messages()
+		return None, _("Chưa duyệt được, mở đơn để xem.")
 
 
 # ---------------------------------------------------------------- HR: leave to submit

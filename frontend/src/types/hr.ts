@@ -6,11 +6,18 @@ export interface HrRequestRow {
   request_type: string | null
   start_at: string | null
   end_at: string | null
+  /** The half of the day; null for whole days. */
+  session: string | null
   status: string
   /** Whole days a Pending request has waited since it was made; null for any other status. */
   waiting_days: number | null
   /** A Pending request that waited longer than the summary's `overdue_days`. */
   overdue: boolean
+  /** The person may approve it now, together with others, without opening it. */
+  can_bulk: boolean
+  /** Of a row with `can_bulk` only, for the question before the approval. */
+  uses_annual_leave?: boolean
+  reason?: string | null
   /** Designer overtime only. */
   items?: DesignItem[]
 }
@@ -78,6 +85,28 @@ export interface HrToday {
   work: TodayWork[]
   /** The parts the server could not read: what they hold is missing from `work`. */
   failed: string[]
+}
+
+/** What came of approving several requests at once: each name asked for, and one sentence for them all. */
+export interface RequestsApproval {
+  /** `reason`: why it was not approved, null when it was. */
+  results: { name: string; approved: boolean; reason: string | null }[]
+  message: string
+}
+
+/** What "Đơn từ" is narrowed to; an empty text is no filter. */
+export interface HrRequestFilter {
+  status: string
+  type: string
+  department: string
+  /** A text in the employee's name. */
+  name: string
+}
+
+/** The choices of the filters: health types for HR only, departments of the requests the reader may read. */
+export interface HrRequestFilters {
+  types: string[]
+  departments: string[]
 }
 
 export interface HrRequestSummary {
@@ -288,8 +317,8 @@ export interface RequestDetail {
   overtime?: { day: number; night: number } | null
   /** Designer overtime only. */
   items?: DesignItem[] | null
-  /** For who decides: the request asks more annual leave than is left (the balance the portal shows; null: not opened yet). */
-  over_balance?: { balance: number | null; asked: number } | null
+  /** For who decides it, and HR: the annual leave left (the balance the portal shows; null: not opened yet), the days a pending request asks, and whether they are more. */
+  annual_leave?: { balance: number | null; asked: number; over: boolean } | null
   /** Both for who may decide the request now, else null. */
   queue?: RequestQueue | null
   team?: RequestTeam | null
