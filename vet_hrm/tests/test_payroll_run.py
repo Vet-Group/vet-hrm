@@ -1421,13 +1421,15 @@ class TestPayrollRun(IntegrationTestCase):
 			except VetHrmError as error:
 				self.assertEqual(str(error), f"ValueError on {run.DOCTYPE} {MONTH}")
 				self.assertIsNone(error.__cause__)
-				frappe.log_error(title="bank file check leak test")  # as Frappe logs what leaves a request
+				# What Frappe logs for an error that leaves a request, before vet_erp cleans the row.
+				left = frappe.get_traceback(with_context=True)
 			else:
 				self.fail("the failure was swallowed")
-		rows = frappe.get_all("Error Log", {"method": ["like", "%bank file check%"]}, ["method", "error"])
-		logged = " ".join(f"{row.method} {row.error}" for row in rows)
-		self.assertIn("VetHrmError", logged)
-		self.assertIn("with the net pay of 2026-12", logged)  # a local of the read: they are printed
+		self.assertIn("VetHrmError", left)
+		self.assertIn("with the net pay of 2026-12", left)  # a local of the read: they are printed
+		row = frappe.get_last_doc("Error Log", {"method": ["like", "%bank file check%"]})
+		self.assertEqual(row.error, "ValueError")
+		logged = f"{left} {row.method}"
 		self.assertEqual([secret for secret in self.secrets if secret in logged], [])
 
 	def test_the_report_and_the_errors_hold_no_amount(self):
