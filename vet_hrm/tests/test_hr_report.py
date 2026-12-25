@@ -22,6 +22,7 @@ MANAGER_USER = "report-manager@example.test"
 HR_USER = "report-hr@example.test"
 PAYROLL_USER = "report-payroll@example.test"
 SICK, OVERTIME = "Nghỉ Ốm đau (Bản thân)", "Tăng ca"
+SUSPENDED = "Tạm hoãn Hợp đồng lao động"
 
 
 class TestMonthReport(RequestsCase):
@@ -175,12 +176,25 @@ class TestMonthReport(RequestsCase):
 			[empty[figure] for figure in report.FIGURES if figure not in report.STAFF], [None] * 6
 		)
 
-	def test_a_reader_outside_hr_gets_the_health_requests_as_one_private_row(self):
+	def test_a_record_without_a_day_row_has_no_late_day(self):
+		self.record(self.first, days={1: {"late": 1}}, day_total=20)
+		self.record(self.second)
+		row = self.row()
+		self.assertEqual((row["paid_days"], row["late"], row["early"]), (20, 1, 0))
+
+	def test_one_record_that_waits_for_hr_leaves_its_department_unknown(self):
+		self.record(self.first, days={1: {"late": 1}}, day_total=20)
+		self.record(self.second, blocked=1, unverified_checkins=2)
+		row = self.row()
+		self.assertEqual((row["paid_days"], row["late"]), (None, None))
+
+	def test_a_reader_outside_hr_is_not_told_how_many_private_requests_there_are(self):
 		self.asked(self.first, SICK, "2027-03-01")
 		self.asked(self.second, SICK, "2027-03-02", status=rules.PENDING)
 		self.asked(self.first, rules.MOTHERS_LEAVE, "2027-03-03", status=rules.REJECTED)
 		self.asked(self.second, rules.SHORT_LEAVE, "2027-03-04")
 		self.asked(self.second, SICK, "2027-03-05", status=rules.CANCELLED)
+		self.asked(self.first, SUSPENDED, "2027-03-08", status=rules.PENDING)
 
 		def by_type(answer: dict) -> dict:
 			return {
@@ -190,11 +204,17 @@ class TestMonthReport(RequestsCase):
 
 		hr, viewer = self.report(), self.report(user=BOARD)
 		self.assertEqual(
-			by_type(hr), {SICK: (1, 1, 0), rules.MOTHERS_LEAVE: (0, 0, 1), rules.SHORT_LEAVE: (1, 0, 0)}
+			by_type(hr),
+			{
+				SICK: (1, 1, 0),
+				rules.MOTHERS_LEAVE: (0, 0, 1),
+				rules.SHORT_LEAVE: (1, 0, 0),
+				SUSPENDED: (0, 1, 0),
+			},
 		)
-		self.assertEqual(by_type(viewer), {None: (1, 1, 1), rules.SHORT_LEAVE: (1, 0, 0)})
+		self.assertEqual(by_type(viewer), {rules.SHORT_LEAVE: (1, 0, 0)})
 		told = json.dumps(viewer, ensure_ascii=False)
-		for kind in (SICK, rules.MOTHERS_LEAVE, "is_health"):
+		for kind in (SICK, rules.MOTHERS_LEAVE, SUSPENDED, "is_health"):
 			self.assertNotIn(kind, told)
 		self.assertEqual((viewer["months"], viewer["departments"]), (hr["months"], hr["departments"]))
 

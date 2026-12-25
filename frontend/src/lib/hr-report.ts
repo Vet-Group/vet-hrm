@@ -46,7 +46,11 @@ const VALUE_LABEL: Record<string, string> = {
   Divorced: 'Đã ly hôn',
   Widowed: 'Goá',
 }
-export const valueLabel = (value: string | null): string => (value === null ? 'Chưa ghi' : (VALUE_LABEL[value] ?? value))
+export function valueLabel(trait: ReportTrait, value: string | null): string {
+  // A contract that ran out is on record, so its line does not say that nobody wrote one.
+  if (value === null) return trait === 'contract' ? 'Không có hợp đồng còn hạn' : 'Chưa ghi'
+  return VALUE_LABEL[value] ?? value
+}
 
 /** A figure as every part of the screen writes it. Overtime adds up minutes, so its hours are cut to one decimal. */
 export const figureText = (figure: ReportFigure, value: number | null): string =>

@@ -87,10 +87,10 @@ export const report: HrMonthReport = {
   },
 }
 
-/** The same month for the board and the viewers: the private requests in one line, no personal field. */
+/** The same month for the board and the viewers: no private request, no personal field. */
 export const outsideHr: HrMonthReport = {
   ...report,
-  requests: report.requests.map((row) => (row.request_type === 'Nghỉ Ốm đau (Bản thân)' ? { ...row, request_type: null } : row)),
+  requests: report.requests.filter((row) => row.request_type !== 'Nghỉ Ốm đau (Bản thân)'),
   structure: { ...report.structure, age: null, contract: null, marital: null, qualification: null },
 }
 

@@ -19,6 +19,13 @@ FLAGS = ("late", "early", "forgot_out")
 APPROVED = ("leave_days", "overtime_hours")
 FIGURES = (*STAFF, "paid_days", *FLAGS, *APPROVED)
 STATUSES = {"approved": rules.APPROVED, "pending": rules.PENDING, "rejected": rules.REJECTED}
+# Not even counted for a reader outside HR, who is not told of such a request before it is approved
+# (`team_calendar.absences_between`): the attendance board shows the approved ones, so any total would tell of the rest.
+WITHHELD = tuple(
+	kind["request_type"]
+	for kind in rules.REQUEST_TYPES
+	if kind["is_health"] or rules.QLTT not in rules.steps(kind["approval_chain"])
+)
 # (the full years it ends before, its name), the youngest first.
 AGE_BANDS = ((25, "under_25"), (35, "25_34"), (45, "35_44"), (None, "from_45"))
 SENIORITY_BANDS = ((1, "under_1"), (3, "1_3"), (5, "3_5"), (None, "from_5"))
@@ -121,7 +128,7 @@ def requests_by_type(rows: list[dict]) -> list[dict]:
 		counts[row["request_type"]][row["status"]] += row["n"]
 	return [
 		{"request_type": name, **{key: count[status] for key, status in STATUSES.items()}}
-		for name, count in sorted(counts.items(), key=lambda item: (-item[1].total(), item[0] or ""))
+		for name, count in sorted(counts.items(), key=lambda item: (-item[1].total(), item[0]))
 	]
 
 

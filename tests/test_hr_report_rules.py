@@ -185,16 +185,21 @@ def test_the_contract_in_force_is_the_newest_one_begun_and_not_over():
 def test_the_requests_are_one_row_for_each_type_the_most_asked_for_first():
 	rows = [
 		{"request_type": rules.EXPLANATION, "status": rules.PENDING, "n": 1},
-		{"request_type": None, "status": rules.APPROVED, "n": 1},
+		{"request_type": rules.DESIGN_OVERTIME, "status": rules.APPROVED, "n": 3},
 		{"request_type": rules.SHORT_LEAVE, "status": rules.APPROVED, "n": 4},
-		{"request_type": None, "status": rules.APPROVED, "n": 2},
 		{"request_type": rules.SHORT_LEAVE, "status": rules.REJECTED, "n": 1},
 	]
 	assert report.requests_by_type(rows) == [
 		{"request_type": rules.SHORT_LEAVE, "approved": 4, "pending": 0, "rejected": 1},
-		{"request_type": None, "approved": 3, "pending": 0, "rejected": 0},
+		{"request_type": rules.DESIGN_OVERTIME, "approved": 3, "pending": 0, "rejected": 0},
 		{"request_type": rules.EXPLANATION, "approved": 0, "pending": 1, "rejected": 0},
 	]
+
+
+def test_the_types_a_reader_outside_hr_is_not_told_of_are_health_and_the_suspended_contract():
+	health = {kind["request_type"] for kind in rules.REQUEST_TYPES if kind["is_health"]}
+	assert {rules.MOTHERS_LEAVE, "Nghỉ Ốm đau (Bản thân)"} < health
+	assert set(report.WITHHELD) == health | {"Tạm hoãn Hợp đồng lao động"}
 
 
 def test_the_endpoint_is_one_typed_read_that_checks_the_role_first():

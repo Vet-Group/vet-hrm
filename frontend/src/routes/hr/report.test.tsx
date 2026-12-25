@@ -109,12 +109,12 @@ describe('the figures of the month', () => {
     expect(screen.getByText('Bảng công tháng 08/2026 lấy từ Lark, chỉ có tổng ngày công nên không đếm được đi trễ, về sớm và quên chấm ra.')).toBeTruthy()
   })
 
-  it('writes a dash, and why, for a month without workdays', () => {
+  it('writes a dash, and why, for a month without all its workdays', () => {
     const [december, january] = report.months
     show(upTo(january!, december!))
     page('/hr/report?month=2025-12')
     expect(headline().slice(1)).toEqual(['Tổng ngày công | —', 'Đi trễ | —', 'Quên chấm ra | —', 'Ngày nghỉ | —'])
-    expect(screen.getByText('Chưa có bảng công của tháng 12/2025.')).toBeTruthy()
+    expect(screen.getByText('Chưa có đủ bảng công của tháng 12/2025.')).toBeTruthy()
   })
 
   it('keeps a fraction of a workday and cuts the hours of overtime to one decimal', () => {
@@ -204,15 +204,20 @@ describe('the requests and the staff', () => {
     expect(trait('Độ tuổi')).toEqual(['Dưới 25 | 9 | 23%', '25–34 | 19 | 48%', '35–44 | 8 | 20%', 'Từ 45 | 3 | 8%', 'Chưa ghi | 1 | 3%'])
     expect(trait('Thâm niên')[0]).toBe('Dưới 1 năm | 12 | 30%')
     expect(trait('Loại hợp đồng')[0]).toBe('Có thời hạn | 21 | 53%')
+    expect(trait('Loại hợp đồng').at(-1)).toBe('Không có hợp đồng còn hạn | 3 | 8%')
     expect(trait('Tình trạng hôn nhân')[0]).toBe('Độc thân | 21 | 53%')
     expect(trait('Trình độ').at(-1)).toBe('Chưa ghi | 5 | 13%')
   })
 
   it('names what a reader outside HR may not see', () => {
+    page()
+    expect(block('Đơn từ theo loại').queryByText(/Bạn không có quyền xem/)).toBeNull()
+    cleanup()
+    vi.mocked(hr.useHrOps).mockReturnValue(false)
     show(outsideHr)
     page()
-    expect(rows('Đơn từ theo loại')).toContain('Đơn riêng tư | 3 | 0 | 0')
-    expect(screen.queryByText(/Ốm/)).toBeNull()
+    expect(block('Đơn từ theo loại').getByText('Bạn không có quyền xem: Đơn riêng tư, Tạm hoãn Hợp đồng lao động.')).toBeTruthy()
+    expect(rows('Đơn từ theo loại').join()).not.toMatch(/Ốm|riêng tư/)
     expect(trait('Giới tính')).toHaveLength(2)
     expect(screen.queryByRole('list', { name: 'Độ tuổi' })).toBeNull()
     expect(screen.getByText('Bạn không có quyền xem: Độ tuổi, Loại hợp đồng, Tình trạng hôn nhân, Trình độ.')).toBeTruthy()
@@ -224,7 +229,7 @@ describe('the states', () => {
     const empty = { ...report.months[0]!, people: 0, joined: 0, left: 0 }
     show({ ...upTo(empty, empty), departments: [], requests: [] })
     page('/hr/report?month=2025-12')
-    for (const text of ['Không có số liệu của tháng 12/2025.', 'Không có đơn nào bắt đầu trong tháng 12/2025.', 'Cuối tháng không có ai đang làm.'])
+    for (const text of ['Không có số liệu của tháng 12/2025.', 'ERP không có đơn nào bắt đầu trong tháng 12/2025.', 'Cuối tháng không có ai đang làm.'])
       expect(screen.getByText(text)).toBeTruthy()
   })
 

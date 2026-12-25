@@ -17,8 +17,7 @@ export interface ReportDepartment extends ReportFigures {
 }
 
 export interface ReportRequests {
-  /** Null: the private types together, for a reader outside HR. */
-  request_type: string | null
+  request_type: string
   approved: number
   pending: number
   rejected: number
@@ -36,7 +35,7 @@ export interface HrMonthReport {
   /** The month asked for comes last, after the 11 before it. */
   months: ReportMonth[]
   departments: ReportDepartment[]
-  /** The requests that start in the month asked for. */
+  /** The requests that start in the month asked for; without the private types for a reader outside HR. */
   requests: ReportRequests[]
   /** The people employed at the end of that month; a trait is null for a reader who may not see it. */
   structure: Record<ReportTrait, ReportCount[] | null>

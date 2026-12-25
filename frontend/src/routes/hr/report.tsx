@@ -5,7 +5,7 @@ import { ATTENDANCE_PATH, askedMonth, monthOptions } from '../../lib/attendance-
 import { moveMonth } from '../../lib/calendar'
 import { PRIVATE_LABEL, REQUEST_STATUS_LABEL, monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
 import { FIGURES, FIGURE_LABEL, TRAITS, TRAIT_LABEL, changeText, figureText, useHrReport, valueLabel } from '../../lib/hr-report'
-import type { HrMonthReport, ReportCount, ReportDepartment, ReportFigure, ReportFigures, ReportMonth, ReportRequests } from '../../types/hr-report'
+import type { HrMonthReport, ReportCount, ReportDepartment, ReportFigure, ReportFigures, ReportMonth, ReportRequests, ReportTrait } from '../../types/hr-report'
 import { Empty, Panel, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
@@ -61,7 +61,7 @@ const HEADLINE: [ReportFigure, string][] = [
 
 /** Why the month has a dash, when it has one. */
 function unknownText({ month, paid_days, late }: ReportMonth): string | null {
-  if (paid_days === null) return `Chưa có bảng công của ${monthInText(month)}.`
+  if (paid_days === null) return `Chưa có đủ bảng công của ${monthInText(month)}.`
   if (late === null) return `Bảng công ${monthInText(month)} lấy từ Lark, chỉ có tổng ngày công nên không đếm được đi trễ, về sớm và quên chấm ra.`
   return null
 }
@@ -249,7 +249,9 @@ function Departments({ departments, company }: { departments: ReportDepartment[]
   }
   return (
     <Panel label="Theo phòng ban">
-      <h2 className={cn(TITLE, 'px-4 py-3')}>Theo phòng ban</h2>
+      <h2 className={cn(TITLE, 'px-4 py-3')}>
+        Theo phòng ban <span className="text-[13px] font-normal text-muted">phòng hiện nay</span>
+      </h2>
       {departments.length ? (
         <FigureTable label="Theo phòng ban" head="Phòng ban" rows={departments.map((row) => ({ key: row.department ?? '', name: name(row.department), figures: row }))} total={company} />
       ) : (
@@ -266,6 +268,7 @@ const STATUSES = [
 ] as const
 
 function Requests({ requests, month }: { requests: ReportRequests[]; month: string }) {
+  const hr = useHrOps()
   return (
     <Panel label="Đơn từ theo loại">
       <h2 className={cn(TITLE, 'px-4 py-3')}>
@@ -287,9 +290,9 @@ function Requests({ requests, month }: { requests: ReportRequests[]; month: stri
           </thead>
           <tbody>
             {requests.map((row) => (
-              <tr key={row.request_type ?? ''} className="border-t border-divider">
+              <tr key={row.request_type} className="border-t border-divider">
                 <th scope="row" className={cn(TD, 'text-left font-normal')}>
-                  {row.request_type ?? PRIVATE_LABEL}
+                  {row.request_type}
                 </th>
                 {STATUSES.map(([key]) => (
                   <td key={key} className={cn(TD, NUM)}>
@@ -301,8 +304,9 @@ function Requests({ requests, month }: { requests: ReportRequests[]; month: stri
           </tbody>
         </table>
       ) : (
-        <Empty>{`Không có đơn nào bắt đầu trong ${monthInText(month)}.`}</Empty>
+        <Empty>{`ERP không có đơn nào bắt đầu trong ${monthInText(month)}.`}</Empty>
       )}
+      {hr ? null : <Empty>{`Bạn không có quyền xem: ${PRIVATE_LABEL}, Tạm hoãn Hợp đồng lao động.`}</Empty>}
     </Panel>
   )
 }
@@ -318,7 +322,7 @@ function Structure({ structure, people }: { structure: HrMonthReport['structure'
         <div className="grid grid-cols-2 gap-x-6 gap-y-4 px-4 pb-4 mobile:grid-cols-1">
           {TRAITS.map((trait) => {
             const lines = structure[trait]
-            return lines ? <Trait key={trait} title={TRAIT_LABEL[trait]} lines={lines} people={people} /> : null
+            return lines ? <Trait key={trait} trait={trait} lines={lines} people={people} /> : null
           })}
         </div>
       ) : (
@@ -329,14 +333,14 @@ function Structure({ structure, people }: { structure: HrMonthReport['structure'
   )
 }
 
-function Trait({ title, lines, people }: { title: string; lines: ReportCount[]; people: number }) {
+function Trait({ trait, lines, people }: { trait: ReportTrait; lines: ReportCount[]; people: number }) {
   return (
     <div className="min-w-0">
-      <h3 className="m-0 pb-1 text-[12.5px] font-medium text-muted">{title}</h3>
-      <ul aria-label={title} className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13.5px]">
+      <h3 className="m-0 pb-1 text-[12.5px] font-medium text-muted">{TRAIT_LABEL[trait]}</h3>
+      <ul aria-label={TRAIT_LABEL[trait]} className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13.5px]">
         {lines.map(({ value, count }) => (
           <li key={value ?? ''} className="grid grid-cols-[7.5rem_minmax(0,1fr)_2rem_2.5rem] items-center gap-x-2">
-            <span className={cn('min-w-0 [overflow-wrap:anywhere]', value === null && 'text-muted')}>{valueLabel(value)}</span>
+            <span className={cn('min-w-0 [overflow-wrap:anywhere]', value === null && 'text-muted')}>{valueLabel(trait, value)}</span>
             <span aria-hidden className="h-2">
               <span className={cn('block h-full rounded-r-[4px]', SERIES_FILL[1])} style={{ width: share(count, people, 1) }} />
             </span>

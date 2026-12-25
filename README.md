@@ -991,9 +991,11 @@ same figures by department, the requests that start in the month by type, and wh
 contract, marital status and qualification. That last part is of the whole company only: in a small department it would tell who is
 who. The answer holds counts and sums, no name, no employee id and no pay, so it is read as the system once the role is checked, in
 a fixed number of queries. Each figure follows the rule another screen shows it by, and `hr_report_rules.py` only adds them up. What
-nobody knows is null and shows as a dash, never as 0: the workdays of a month without records, or the late arrivals of a month
-copied from Lark without its days. Who is not HR gets the private request types as one line, as in `request_summary`, and no age,
-contract, marital status or qualification.
+nobody knows is null and shows as a dash, never as 0: the workdays of a month without records or with one that waits for HR, or the
+late arrivals of a month copied from Lark without its days. A department is the people who are in it today, in the months before
+too, and someone who came back on the same record counts from the newest joining date. Who is not HR gets no age, contract, marital
+status or qualification, and no count of the private request types, approved ones neither: the attendance board shows them those,
+so a total would tell how many more are waiting or refused.
 
 ### Pay-run screens (`/hr/payroll`, `/hr/pay-sheet`, `/hr/pay-rules`)
 

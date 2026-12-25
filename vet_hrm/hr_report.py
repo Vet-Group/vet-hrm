@@ -58,7 +58,7 @@ def month_report(month: str = "") -> dict:
 			for row in report.by_month(entries, months)
 		],
 		"departments": report.by_department(entries, month, people),
-		"requests": _requests(month),
+		"requests": _requests(month, hr),
 		"structure": _structure(people, calendar.month_bounds(month)[1], hr),
 	}
 
@@ -75,8 +75,9 @@ def _entries(people: dict[str, dict], months: list[str]) -> list[tuple]:
 
 
 def _workdays(months: list[str]) -> list[tuple]:
-	"""The paid days and the flagged days of the attendance board. A record that waits for HR (`blocked`) has no figure yet,
-	and a total copied from Lark has no day rows: the sum of none is None, not known."""
+	"""The paid days and the flagged days of the attendance board. None, not known: every figure of a record that waits for
+	HR (`blocked`), and the flags of a total copied from Lark, which has no day rows. A computed record without a day row is
+	of somebody without a punch, a request or a holiday in the month: 0."""
 	record, day = frappe.qb.DocType(workday.DOCTYPE), frappe.qb.DocType("VET Workday Day")
 	rows = (
 		frappe.qb.from_(record)
@@ -85,33 +86,45 @@ def _workdays(months: list[str]) -> list[tuple]:
 		.select(
 			record.month,
 			record.employee,
+			record.lark,
+			record.blocked,
 			record.month_total.as_("paid_days"),
 			*(Sum(day[flag]).as_(flag) for flag in report.FLAGS),
 		)
-		.where(record.month.isin(months) & (record.blocked == 0))
-		.groupby(record.name, record.month, record.employee, record.month_total)
+		.where(record.month.isin(months))
+		.groupby(record.name, record.month, record.employee, record.lark, record.blocked, record.month_total)
 		.run(as_dict=True)
 	)
+
+	def amount(row: dict, figure: str) -> float | None:
+		if row["blocked"] or (row["lark"] == workday.LARK_COPY and figure in report.FLAGS):
+			return None
+		return row[figure] or 0
+
 	return [
-		(row["month"], row["employee"], figure, row[figure])
+		(row["month"], row["employee"], figure, amount(row, figure))
 		for row in rows
 		for figure in ("paid_days", *report.FLAGS)
 	]
 
 
-def _requests(month: str) -> list[dict]:
-	"""The requests that start in the month by type; who is not told the health types gets them as one, None."""
+def _requests(month: str, hr: bool) -> list[dict]:
+	"""The requests that start in the month by type; for a reader outside HR without the types they are not told of."""
 	first, last = calendar.month_bounds(month)
+	filters = [
+		["status", "in", list(report.STATUSES.values())],
+		["start_at", "between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
+	]
+	if not hr:
+		# The request's own flag as well: it decides what is private, whatever its type says today.
+		filters += [["is_health", "=", 0], ["request_type", "not in", list(report.WITHHELD)]]
 	rows = frappe.get_all(
 		workspace.REQUEST,
-		filters=[
-			["status", "in", list(report.STATUSES.values())],
-			["start_at", "between", [f"{first} 00:00:00", f"{last} 23:59:59"]],
-		],
-		fields=["request_type", "is_health", "status", {"COUNT": "*", "as": "n"}],
-		group_by="request_type, is_health, status",
+		filters=filters,
+		fields=["request_type", "status", {"COUNT": "*", "as": "n"}],
+		group_by="request_type, status",
 	)
-	return report.requests_by_type(workspace._hide_health_types(rows))
+	return report.requests_by_type(rows)
 
 
 def _structure(people: dict[str, dict], on: date, hr: bool) -> dict:
