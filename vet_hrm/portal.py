@@ -67,7 +67,7 @@ def _last_punch_locked(employee: str, day):
 	before this one, which the snapshot of a plain read (taken earlier in the request) would not."""
 	day = getdate(day)
 	[last] = frappe.db.sql(
-		"select `time`, `log_type` from `tabEmployee Checkin` where `employee` = %s and `time` >= %s and `time` < %s "
+		"select `name`, `time`, `log_type`, `custom_vet_office_network` from `tabEmployee Checkin` where `employee` = %s and `time` >= %s and `time` < %s "
 		"order by `time` desc limit 1 for update",
 		(employee, f"{day} 00:00:00", f"{day + timedelta(days=1)} 00:00:00"),
 		as_dict=True,
@@ -271,8 +271,10 @@ def _payslip_months(employee: str) -> set[str]:
 def my_punch(latitude: float | None = None, longitude: float | None = None) -> dict:
 	"""Punch for the session user's own Employee, now. Refused without an active Employee, after the last working day,
 	without the agreement to the location notice, while punching is closed, outside the office (vet_erp, in the save) and
-	twice within a minute. From the office's own network no position is needed, and one that was sent is not looked at.
-	Answers the session of the punch, whether it was on time, and the verdict on its place."""
+	the other way within a minute. The same way again within the minute is the same punch, pressed twice or pressed again
+	because its answer was lost: nothing is written and the stored punch is answered. From the office's own network no
+	position is needed, and one that was sent is not looked at. Answers the session of the punch, whether it was on time,
+	and the verdict on its place."""
 	employee = _own()
 	# The lock holds a second request of the same person until this one is saved, so the gap and the way below are read
 	# after the first punch and never beside it.
@@ -302,14 +304,17 @@ def my_punch(latitude: float | None = None, longitude: float | None = None) -> d
 		frappe.throw(_("Không đọc được vị trí hợp lệ của thiết bị."))
 	now = now_datetime()
 	last = _last_punch_locked(employee, now)
+	way = _way_of_punch(now, last)
 	if last and (now - get_datetime(last.time)).total_seconds() < PUNCH_GAP_SECONDS:
+		if last.log_type == way:
+			return {**_feedback(last.name), "office_network": bool(last.get(checkin.BY_NETWORK))}
 		frappe.throw(_("Bạn vừa chấm công lúc {0}. Đợi một phút để chấm lại.").format(_stamp(last.time)[11:]))
 	try:
 		doc = frappe.get_doc(
 			{
 				"doctype": PUNCH,
 				"employee": employee,
-				"log_type": _way_of_punch(now, last),
+				"log_type": way,
 				"time": now,
 				"latitude": lat,
 				"longitude": lng,

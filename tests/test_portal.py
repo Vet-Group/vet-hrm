@@ -538,7 +538,18 @@ def test_the_office_network_opens_nothing_else(portal):
 	assert fake.inserted == [] and fake.marked == []
 
 
-def test_a_double_tap_is_refused_and_the_way_follows_the_last_punch(portal):
+def test_a_press_after_a_lost_answer_gets_the_stored_punch_and_writes_nothing(portal, monkeypatch):
+	module, fake = portal
+	fake.rows = {
+		"Employee Checkin": [{"name": "CHK-7", "time": datetime(2027, 1, 4, 9, 29, 30), "log_type": "IN"}]
+	}
+	monkeypatch.setattr(module, "_way_of_punch", lambda now, last: "IN")
+	monkeypatch.setattr(module, "_feedback", lambda name: {"stored": name})
+	assert module.my_punch(10.0, 100.0) == {"stored": "CHK-7", "office_network": False}
+	assert fake.inserted == [] and fake.marked == []
+
+
+def test_the_other_way_within_a_minute_is_refused_and_the_way_follows_the_last_punch(portal):
 	module, fake = portal
 	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 9, 29, 30), "log_type": "IN"}]}
 	with pytest.raises(fake.ValidationError):
