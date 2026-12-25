@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button, cn, formatDate, todayInVietnam } from '@vet/ui'
-import { SUNDAY, daysOf, moveMonth, weekdayName, weekdayOf } from '../../lib/calendar'
+import { SUNDAY, daysOf, monthOf, moveMonth, weekdayName, weekdayOf } from '../../lib/calendar'
 import { monthLabel, useMyCalendar } from '../../lib/hr-api'
 import type { MyCalendar } from '../../types/hr'
 import { MonthGrid, dayCell } from './month-grid'
@@ -28,12 +28,12 @@ function marksOf(calendar: MyCalendar | null): Map<string, Mark> {
  * third starts over. The date fields stay the way to type a date, and the server checks every day again.
  */
 export function DayPicker({ from, to, range, onPick }: { from: string; to: string; range: boolean; onPick: (from: string, to: string) => void }) {
-  const [month, setMonth] = useState(() => (from || todayInVietnam()).slice(0, 7))
+  const [month, setMonth] = useState(() => monthOf(from) ?? todayInVietnam().slice(0, 7))
   // A date typed in the field brings its month into view.
   const [seen, setSeen] = useState(from)
   if (from !== seen) {
     setSeen(from)
-    if (from) setMonth(from.slice(0, 7))
+    setMonth(monthOf(from) ?? month)
   }
   const days = daysOf(month)
   const [first, last] = [days[0] ?? '', days.at(-1) ?? '']
@@ -76,7 +76,7 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
               aria-pressed={within}
               aria-label={`${formatDate(date)}, ${weekdayName(date)}${says.map((text) => `, ${text}`).join('')}`}
               onClick={() => pick(date)}
-              className={dayCell(cn('cursor-pointer transition-colors hover:bg-selected', off && 'text-muted', within && 'bg-selected text-fg', edge && 'bg-ink font-semibold text-on-ink hover:bg-ink-hover'))}
+              className={dayCell(cn('cursor-pointer transition-colors hover:bg-selected', off && 'text-muted', within && 'border-line-strong bg-selected text-fg', edge && 'bg-ink font-semibold text-on-ink hover:bg-ink-hover'))}
             >
               {Number(date.slice(8))}
               <span className={cn('text-[12px] font-normal', edge ? 'text-on-ink' : 'text-muted')}>{asked.length ? 'Đơn' : (mark?.word ?? '')}</span>

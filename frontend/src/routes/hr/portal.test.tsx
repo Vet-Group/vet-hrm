@@ -435,6 +435,18 @@ describe('the home', () => {
     expect(within(cards[0]!).getByText('—')).toBeTruthy()
   })
 
+  it('says where the day stands from the hours of the rule, and nothing on a day without hours', () => {
+    const shift = { morning: { start: '07:30', end: '11:30' }, afternoon: { start: '13:00', end: '16:30' } }
+    card(home({ checkin: checkin({ shift }) }))
+    expect(screen.getByText('Còn 7 giờ đến 16:30')).toBeTruthy()
+    cleanup()
+    card(home({ checkin: checkin({ shift: { ...shift, afternoon: null } }) }))
+    expect(screen.getByText('Còn 2 giờ đến 11:30')).toBeTruthy()
+    cleanup()
+    card(home({ checkin: checkin({ shift: null }) }))
+    expect(screen.queryByText(/^Còn .* đến/)).toBeNull()
+  })
+
   it('has four cards, each count the rows of the screen it opens', () => {
     at(1.0003, 100)
     const punches = [

@@ -112,6 +112,22 @@ describe('the days of a month', () => {
     expect(dates()).toHaveLength(4)
   })
 
+  it('says on a day that a request for it waits', () => {
+    const mine = [{ from: '2027-01-05', to: '2027-01-05', type: 'Đi trễ', session: 'Sáng', state: 'waiting' as const }]
+    vi.mocked(api.useMyCalendar).mockReturnValueOnce(answer({ employee: true, holidays: [], half_saturdays: [], mine }))
+    open()
+    expect(dates()[1]!.getAttribute('aria-label')).toContain('Đơn Đi trễ chờ duyệt')
+    expect(dates()[0]!.getAttribute('aria-label')).not.toContain('Đơn')
+  })
+
+  it('shows the same days as a table, and keeps that in the address', () => {
+    open()
+    expect(screen.queryByRole('columnheader', { name: 'Ngày' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Xem dạng bảng' }))
+    expect(screen.getByRole('columnheader', { name: 'Ngày' })).toBeTruthy()
+    expect(address().get('view')).toBe('list')
+  })
+
   it('has no filter in a month that is not marked, as a copy of Lark', () => {
     vi.mocked(api.useMyDays).mockReturnValue(answer(MyDaysSpec))
     open('?month=2026-11')

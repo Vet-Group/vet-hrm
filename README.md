@@ -973,7 +973,7 @@ The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an
 the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR
 Settings), for a position that is not one, and the other way within a minute of the last punch. The same way again within
 that minute is the same punch pressed again, for example after a lost answer: nothing is written and the stored punch is
-answered. Frappe's rate limiter holds it to five calls a
+answered, when it is the person's own check-in (not one HR typed) and the rules read both moments the same. Frappe's rate limiter holds it to five calls a
 minute per user. It builds the Employee Checkin with the server's time and the way the engine reads that time as
 (`engine.way_of`: out for a leave, in otherwise, so the label never disagrees with `check_of`; the day's last punch decides
 only where no rule is in force) and nothing the client sends but the position; vet_erp then measures the

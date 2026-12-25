@@ -134,7 +134,7 @@ function Balance({ balance }: { balance: MyLeaveBalance }) {
     { label: 'Đã dùng', value: balance.used, fill: SERIES_FILL[1] },
     { label: 'Đang chờ duyệt', value: balance.pending, fill: 'bg-warn-dot' },
   ]
-  const left = Math.max(balance.left ?? 0, 0)
+  const left = balance.left ?? 0 // the days that wait for a decision are still in it
   const rows: [string, string, string?][] = [
     ['Tổng được cấp', days(balance.opening), `Từ ${formatDate(balance.from)} đến ${formatDate(balance.to)}`],
     [
@@ -155,7 +155,7 @@ function Balance({ balance }: { balance: MyLeaveBalance }) {
         </p>
         <div aria-hidden className="flex h-2.5 gap-0.5 overflow-hidden rounded-pill">
           {parts.map(({ label, value, fill }) => (value > 0 ? <span key={label} className={cn('min-w-1', fill)} style={{ flex: `${value} 0 0` }} /> : null))}
-          <span className="min-w-1 bg-line" style={{ flex: `${left} 0 0` }} />
+          <span className="min-w-1 bg-line" style={{ flex: `${Math.max(left - balance.pending, 0)} 0 0` }} />
         </div>
         <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
           {parts.map(({ label, value, fill }) => (

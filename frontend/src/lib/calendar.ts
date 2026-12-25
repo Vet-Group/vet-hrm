@@ -19,6 +19,9 @@ export const weekdayOf = (date: string): number => (utc(date).getUTCDay() + 6) %
 
 export const weekdayName = (date: string): string => WEEKDAYS[weekdayOf(date)]?.name ?? ''
 
+/** The month of a date being typed in a date field, or null while its year is not one of ours (`0002`, `20277`). */
+export const monthOf = (date: string): string | null => (/^20\d\d-\d\d-\d\d$/.test(date) ? date.slice(0, 7) : null)
+
 /** The month `by` months away from `month` (`YYYY-MM`). */
 export function moveMonth(month: string, by: number): string {
   const count = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by

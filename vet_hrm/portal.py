@@ -67,7 +67,9 @@ def _last_punch_locked(employee: str, day):
 	before this one, which the snapshot of a plain read (taken earlier in the request) would not."""
 	day = getdate(day)
 	[last] = frappe.db.sql(
-		"select `name`, `time`, `log_type`, `custom_vet_office_network` from `tabEmployee Checkin` where `employee` = %s and `time` >= %s and `time` < %s "
+		"select `time`, `log_type`, `custom_vet_source`, `custom_vet_location_ok`, `custom_vet_distance_m`, "
+		"`custom_vet_office_network` "
+		"from `tabEmployee Checkin` where `employee` = %s and `time` >= %s and `time` < %s "
 		"order by `time` desc limit 1 for update",
 		(employee, f"{day} 00:00:00", f"{day + timedelta(days=1)} 00:00:00"),
 		as_dict=True,
@@ -306,8 +308,9 @@ def my_punch(latitude: float | None = None, longitude: float | None = None) -> d
 	last = _last_punch_locked(employee, now)
 	way = _way_of_punch(now, last)
 	if last and (now - get_datetime(last.time)).total_seconds() < PUNCH_GAP_SECONDS:
-		if last.log_type == way:
-			return {**_feedback(last.name), "office_network": bool(last.get(checkin.BY_NETWORK))}
+		if _same_punch(last, way, now):
+			# From the locked row: a plain read would miss a punch committed after this request began.
+			return {**_feedback(last), "office_network": bool(last.get(checkin.BY_NETWORK))}
 		frappe.throw(_("Bạn vừa chấm công lúc {0}. Đợi một phút để chấm lại.").format(_stamp(last.time)[11:]))
 	try:
 		doc = frappe.get_doc(
@@ -327,7 +330,23 @@ def my_punch(latitude: float | None = None, longitude: float | None = None) -> d
 	if by_network:
 		# After the insert: the field is above the person's permission level, so the insert would drop it.
 		frappe.db.set_value(PUNCH, doc.name, checkin.BY_NETWORK, 1, update_modified=False)
-	return {**_feedback(doc.name), "office_network": by_network}
+	fields = ["time", "log_type", "custom_vet_location_ok", "custom_vet_distance_m"]
+	stored = frappe.db.get_value(PUNCH, doc.name, fields, as_dict=True)
+	return {**_feedback(stored), "office_network": by_network}
+
+
+def _same_punch(last, way: str, now) -> bool:
+	"""Whether a press now, within a minute of `last`, would only store it again: the person's own check-in (one typed by
+	HR earns nothing), the same way, and the same reading by the rules (a leave of 16:29 is early, one of 16:30 is not)."""
+	if last.custom_vet_source != "self" or last.log_type != way:
+		return False
+	try:
+		settings, place = workday.settings(), bool(last.custom_vet_location_ok)
+		return engine.check_of(get_datetime(last.time), place, settings) == engine.check_of(
+			now, place, settings
+		)
+	except (ValueError, KeyError):
+		return False
 
 
 def _way_of_punch(now, last) -> str:
@@ -338,10 +357,7 @@ def _way_of_punch(now, last) -> str:
 		return "OUT" if last and last.log_type == "IN" else "IN"
 
 
-def _feedback(name: str) -> dict:
-	row = frappe.db.get_value(
-		PUNCH, name, ["time", "log_type", "custom_vet_location_ok", "custom_vet_distance_m"], as_dict=True
-	)
+def _feedback(row) -> dict:
 	session = verdict = None
 	try:
 		settings = workday.settings()

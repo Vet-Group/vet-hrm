@@ -65,5 +65,10 @@ describe('the calendar of a request', () => {
     expect(vi.mocked(api.useMyCalendar).mock.lastCall).toEqual(['2027-02-01', '2027-02-28'])
     fireEvent.change(screen.getByLabelText('from'), { target: { value: '2027-05-03' } })
     expect(vi.mocked(api.useMyCalendar).mock.lastCall).toEqual(['2027-05-01', '2027-05-31'])
+    // A year still being typed, or one digit too long, moves nothing and breaks nothing.
+    for (const value of ['0002-01-04', '20277-01-04']) {
+      fireEvent.change(screen.getByLabelText('from'), { target: { value } })
+      expect(vi.mocked(api.useMyCalendar).mock.lastCall).toEqual(['2027-05-01', '2027-05-31'])
+    }
   })
 })

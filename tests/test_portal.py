@@ -540,13 +540,32 @@ def test_the_office_network_opens_nothing_else(portal):
 
 def test_a_press_after_a_lost_answer_gets_the_stored_punch_and_writes_nothing(portal, monkeypatch):
 	module, fake = portal
-	fake.rows = {
-		"Employee Checkin": [{"name": "CHK-7", "time": datetime(2027, 1, 4, 9, 29, 30), "log_type": "IN"}]
+	stored = {
+		"time": datetime(2027, 1, 4, 9, 29, 30),
+		"log_type": "IN",
+		"custom_vet_source": "self",
+		"custom_vet_location_ok": 1,
+		"custom_vet_distance_m": 12,
+		"custom_vet_office_network": 1,
 	}
+	fake.rows = {"Employee Checkin": [stored]}
 	monkeypatch.setattr(module, "_way_of_punch", lambda now, last: "IN")
-	monkeypatch.setattr(module, "_feedback", lambda name: {"stored": name})
-	assert module.my_punch(10.0, 100.0) == {"stored": "CHK-7", "office_network": False}
+	monkeypatch.setattr(module.workday, "settings", lambda: module.engine.Settings((), ()))
+	monkeypatch.setattr(module.engine, "check_of", lambda moment, ok, settings: ("Sáng", "on_time"))
+	answer = module.my_punch(10.0, 100.0)
+	assert (answer["time"], answer["log_type"]) == ("2027-01-04 09:29:30", "IN")
+	assert (answer["location_ok"], answer["distance_m"], answer["office_network"]) == (True, 12, True)
 	assert fake.inserted == [] and fake.marked == []
+	# A check-in HR typed earns nothing: it never stands for the person's own.
+	fake.rows = {"Employee Checkin": [{**stored, "custom_vet_source": "hr"}]}
+	with pytest.raises(fake.ValidationError):
+		module.my_punch(10.0, 100.0)
+	# Nor does a leave that was early stand for one that is not.
+	fake.rows = {"Employee Checkin": [stored]}
+	read = lambda moment, ok, settings: ("Chiều", "early" if moment == stored["time"] else "on_time")  # noqa: E731
+	monkeypatch.setattr(module.engine, "check_of", read)
+	with pytest.raises(fake.ValidationError):
+		module.my_punch(10.0, 100.0)
 
 
 def test_the_other_way_within_a_minute_is_refused_and_the_way_follows_the_last_punch(portal):

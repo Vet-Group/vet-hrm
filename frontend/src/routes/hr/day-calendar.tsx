@@ -34,8 +34,9 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
             const day = rows.get(date)
             const holiday = holidays.get(date) ?? (day?.holiday ? 'Ngày lễ' : undefined)
             const number = Number(date.slice(8))
+            const asked = data?.mine.find((request) => request.from <= date && date <= request.to)
+            const waiting = asked?.state === 'waiting'
             if (!day) {
-              const asked = data?.mine.find((request) => request.from <= date && date <= request.to)
               return (
                 <span className={dayCell('text-muted')} title={holiday ?? (asked ? `Đơn ${asked.type}` : undefined)}>
                   {number}
@@ -44,7 +45,7 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
               )
             }
             const flags = dayFlags(day)
-            const says = [`${formatNumber(day.day_final)} công`, ...(day.short ? ['Chưa đủ công'] : []), ...flags]
+            const says = [...(day.uncounted ? [] : [`${formatNumber(day.day_final)} công`]), ...(day.short ? ['Chưa đủ công'] : []), ...flags, ...(asked ? [`Đơn ${asked.type}${waiting ? ' chờ duyệt' : ''}`] : [])]
             const opened = date === open
             return (
               <button
@@ -57,14 +58,15 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
               >
                 {number}
                 <span className={cn('text-[12px]', !day.short && 'text-muted')}>{day.uncounted ? '…' : holiday && !day.day_final ? 'Lễ' : formatNumber(day.day_final)}</span>
-                {day.short ? <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-pill bg-warn-dot" /> : null}
+                {/* A full dot: a short day nobody asked about. A ring: a request for the day waits. */}
+                {waiting || day.short ? <span aria-hidden className={cn('absolute right-1 top-1 rounded-pill', waiting ? 'size-2 border-2 border-warn-dot' : 'size-1.5 bg-warn-dot')} /> : null}
               </button>
             )
           }}
         />
       </div>
       {row?.date ? (
-        <section ref={detail} key={row.date} aria-label={`Ngày ${formatDate(row.date)}`} className="col-start-2 flex min-w-0 animate-fade-in flex-col gap-3 rounded-card mobile:col-start-1 border border-line bg-surface px-4 py-3">
+        <section ref={detail} key={row.date} aria-label={`Ngày ${formatDate(row.date)}`} className="col-start-2 flex min-w-0 mobile:scroll-mb-20 animate-fade-in flex-col gap-3 rounded-card mobile:col-start-1 border border-line bg-surface px-4 py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
             <h2 className="m-0 text-[14px] font-medium">{`${weekdayName(row.date)}, ${formatDate(row.date)}`}</h2>
             <span className="text-[14px] font-medium tabular-nums">{row.uncounted ? 'Chưa tính công' : `${formatNumber(row.day_final)} công`}</span>

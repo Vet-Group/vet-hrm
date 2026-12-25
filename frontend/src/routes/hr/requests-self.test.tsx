@@ -244,6 +244,18 @@ describe('the request form', () => {
     expect(screen.queryByLabelText('Buổi')).toBeNull()
   })
 
+  it('offers the types filed last, and sends the days picked on the calendar', async () => {
+    run.mockResolvedValue({ name: 'VHR-00011' })
+    vi.mocked(api.useRequestTypes).mockReturnValue(answer({ ...types, recent: ['Nghỉ Ốm đau (Bản thân)'] }))
+    page(<HrRequestForm />, '/', '/')
+    fireEvent.click(screen.getByRole('button', { name: 'Nghỉ Ốm đau (Bản thân)' }))
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-05' } })
+    fireEvent.click(screen.getByRole('button', { name: /^07\/01\/2027/ }))
+    expect((screen.getByLabelText('Đến ngày') as HTMLInputElement).value).toBe('2027-01-07')
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ start_at: '2027-01-05 00:00:00', end_at: '2027-01-07 23:59:59' })))
+  })
+
   it('files a half-day type for one day and one session, the morning first', async () => {
     run.mockResolvedValue({ name: 'VHR-00010' })
     page(<HrRequestForm />, '/', '/')
