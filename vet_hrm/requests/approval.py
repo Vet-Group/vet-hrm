@@ -452,6 +452,9 @@ def approve(doctype: str, name: str) -> str:
 	if not may_decide(doc):
 		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
 	if doctype == REQUEST:
+		from vet_hrm.requests.self_service import refuse_closed_year  # it reaches this module on import
+
+		refuse_closed_year(doc)
 		doc.flags[HOLD_TODO_FLAG] = True
 		try:
 			_advance(doc)

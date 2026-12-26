@@ -4,15 +4,18 @@ decider of the current step decides, a health type and its reason stay with HR a
 ever answered. Each test is rolled back to a savepoint."""
 
 import json
+import re
 from unittest.mock import patch
 
 import frappe
 import frappe.client
 from frappe.desk.form.load import getdoc
 from frappe.utils import add_days, getdate, nowdate
+from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 from hrms.hr.doctype.leave_ledger_entry import leave_ledger_entry
 
-from vet_hrm import checkin, leave_ledger, leave_opening, portal, workspace
+from vet_hrm import checkin, leave_ledger, leave_opening, leave_payout, portal, workspace
+from vet_hrm import lark_fields as F
 from vet_hrm.attendance import workday
 from vet_hrm.requests import approval, my_work, private, rules
 from vet_hrm.requests import self_service as screens
@@ -867,7 +870,10 @@ class TestApproveMany(ScreensCase):
 	GONE, OPEN = "Đơn không còn chờ bạn duyệt.", "Cần mở đơn để duyệt riêng."
 	MINE, OVER = "Bạn đã duyệt đơn này rồi.", "Vượt phép năm còn lại."
 	OPENS = "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
-	CLOSED = "The annual leave of {0} is closed: open the request to approve it."
+	CLOSED = (
+		"The annual leave of {0} is closed and its balance was carried into the next year, so this request takes no day of "
+		"it. Reject or cancel the request; HR asks the administrator to take the days off the carried days of the next year."
+	)
 
 	def setUp(self):
 		super().setUp()
@@ -1057,6 +1063,211 @@ class TestApproveMany(ScreensCase):
 		name = self.file(REQUESTER, "Đi trễ", start_at=at, end_at=at, uses_annual_leave=1)
 		self.open_year(2028, carry=1)
 		self.assert_closed(name, 2027, 0.25)
+
+	def decide(self, user: str, action, name: str, **values) -> str:
+		"""One request alone, as its page decides it."""
+		return self.as_user(user, action, REQUEST, name, **values)
+
+	def leave_of(self, name: str) -> str:
+		return frappe.db.get_value(REQUEST, name, "leave_application")
+
+	def post(self, name: str) -> None:
+		fake.make_user(HR_POSTER, "HR User")
+		self.as_user(HR_POSTER, screens.submit_leave, self.leave_of(name))
+
+	def taken(self, name: str) -> dict:
+		"""The ledger rows of a request: the leave's own, or its quarter day. First day -> days."""
+		sources = [f"{leave_ledger.MARK}:{leave_ledger.LATE}:{name}", self.leave_of(name) or name]
+		filters = {"transaction_name": ["in", sources], "docstatus": 1}
+		rows = frappe.get_all("Leave Ledger Entry", filters, ["from_date", "leaves"])
+		return {str(row.from_date): row.leaves for row in rows}
+
+	def assert_refused(self, year: int, method, *args) -> None:
+		reason = re.escape(frappe._(self.CLOSED).format(year))
+		with self.assertRaisesRegex(frappe.ValidationError, reason):
+			method(*args)
+		frappe.clear_messages()
+
+	def test_a_leave_over_the_year_end_is_not_approved_once_the_old_year_is_closed(self):
+		self.allocate(2026, 3)
+		before = self.leave("2026-12-31", "2027-01-02")
+		self.open_year(2027, carry=3)
+		self.assert_refused(2026, self.decide, MANAGER, approval.approve, before)
+		self.assertEqual(self.status(before), rules.PENDING)
+		self.decide(MANAGER, approval.reject, before, note="made up")
+		self.assertEqual(self.status(before), rules.REJECTED)
+		after = self.leave("2026-12-31", "2027-01-02")
+		self.assert_refused(2026, self.decide, MANAGER, approval.approve, after)
+		self.decide(REQUESTER, approval.cancel, after)
+		self.assertEqual(self.status(after), rules.CANCELLED)
+
+	def test_a_leave_approved_before_its_old_year_was_closed_is_not_posted(self):
+		self.allocate(2026, 3)
+		name = self.leave("2026-12-31", "2027-01-02")
+		self.decide(MANAGER, approval.approve, name)
+		self.open_year(2027, carry=3)
+		self.assert_refused(2026, self.post, name)
+		# The Desk submits without the method of the screen.
+		leave = frappe.get_doc("Leave Application", self.leave_of(name))
+		leave.status = "Approved"
+		self.assert_refused(2026, leave.submit)
+		self.assertEqual(frappe.db.get_value("Leave Application", leave.name, "docstatus"), 0)
+		self.assertEqual(self.taken(name), {})
+		self.decide(HR_POSTER, approval.cancel, name)
+		self.assertEqual(self.status(name), rules.CANCELLED)
+
+	def test_a_leave_inside_a_closed_year_is_not_approved(self):
+		self.allocate(2026, 3)
+		first, second = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
+		self.open_year(2027, carry=3)
+		for name in (first, second):
+			self.assert_refused(2026, self.decide, MANAGER, approval.approve, name)
+			self.assertEqual(self.status(name), rules.PENDING)
+		self.decide(MANAGER, approval.reject, first, note="made up")
+		self.decide(REQUESTER, approval.cancel, second)
+		self.assertEqual([self.status(first), self.status(second)], [rules.REJECTED, rules.CANCELLED])
+
+	def test_a_late_arrival_of_a_closed_year_takes_no_quarter_day(self):
+		self.allocate(2027, 3)
+
+		def late(day: int) -> str:
+			at = f"2027-12-{day} 00:00:00"
+			return self.file(REQUESTER, "Đi trễ", start_at=at, end_at=at, uses_annual_leave=1)
+
+		done, half_way, waiting = late(29), late(30), late(31)
+		for name, users in ((done, (MANAGER, HR)), (half_way, (MANAGER,))):
+			for user in users:
+				self.decide(user, approval.approve, name)
+		self.open_year(2028, carry=2.75)
+		self.assert_refused(2027, self.decide, HR, approval.approve, half_way)
+		self.assert_refused(2027, self.decide, MANAGER, approval.approve, waiting)
+		leave_ledger.sync(self.requester)
+		# The day taken before the year was closed was not carried: it stays, and goes when HR cancels the request.
+		self.assertEqual(self.taken(done), {"2027-12-29": -0.25})
+		self.assertEqual([self.taken(half_way), self.taken(waiting)], [{}, {}])
+		self.decide(HR, approval.reject, half_way, note="made up")
+		self.decide(REQUESTER, approval.cancel, waiting)
+		self.decide(HR, approval.cancel, done)
+		self.assertEqual(self.taken(done), {})
+
+	def test_what_takes_no_annual_leave_of_a_closed_year_is_approved_and_posted(self):
+		self.allocate(2026, 3)
+		at = "2026-12-29 00:00:00"
+		late = self.file(REQUESTER, "Đi trễ", start_at=at, end_at=at, uses_annual_leave=0)
+		self.open_year(2027, carry=3, new=2)
+		unpaid = self.file(
+			kind=rules.SHORT_LEAVE,
+			start_at="2026-12-31 00:00:00",
+			end_at="2027-01-02 23:59:59",
+			session=rules.FULL_DAY,
+			uses_annual_leave=0,
+		)
+		of_the_new_year = self.leave("2027-01-05", "2027-01-05")
+		for name in (late, unpaid, of_the_new_year):
+			self.decide(MANAGER, approval.approve, name)
+			self.assertEqual(self.status(name), rules.APPROVED)
+		self.post(unpaid)
+		self.post(of_the_new_year)
+		self.assertEqual(self.taken(of_the_new_year), {"2027-01-05": -1.0})
+
+	def test_a_leave_whose_days_of_the_closed_year_are_all_off_is_approved_and_posted(self):
+		self.allocate(2027, 1)
+		fake.give_holiday_lists(2028)
+		holidays = frappe.get_doc("Holiday List", fake.HOLIDAY_LIST)
+		holidays.append("holidays", {"holiday_date": "2027-12-31", "description": "made up"})
+		holidays.save(ignore_permissions=True)
+		self.open_year(2028, carry=1, new=5)
+		name = self.leave("2027-12-31", "2028-01-03")
+		self.decide(MANAGER, approval.approve, name)
+		self.post(name)
+		self.assertEqual(list(self.taken(name)), ["2028-01-01"])
+
+	def test_a_person_marked_without_annual_leave_takes_no_day_of_a_closed_year(self):
+		self.allocate(2027, 3)
+		fake.give_holiday_lists(2028)
+		self.open_year(2028, carry=3)
+		frappe.db.set_value("Employee", self.requester, "custom_no_annual_leave", 1)
+		# The save guard still finds the days of 2027 in the old balance, so the request is filed.
+		leave = self.leave("2027-12-31", "2028-01-01")
+		at = "2027-12-30 00:00:00"
+		late = self.file(REQUESTER, "Đi trễ", start_at=at, end_at=at, uses_annual_leave=1)
+		for name in (leave, late):
+			self.assert_refused(2027, self.decide, MANAGER, approval.approve, name)
+
+	def carried_and_new(self) -> tuple[float, float]:
+		"""The carried days the March payroll pays out, and the days left of 2027 once the carried ones have expired."""
+		paid = {row["employee"]: row["days"] for row in leave_payout.rows(2027)}
+		end = "2027-12-31"
+		left = get_leave_balance_on(self.requester, rules.ANNUAL_LEAVE, end, to_date=end)
+		return paid.get(self.requester, 0), left
+
+	def test_a_refused_day_comes_off_the_carried_days_by_a_manual_ledger_row(self):
+		"""The way of the README: the day is not paid out in March, and the new days stay."""
+		if changes := leave_opening._leave_type_changes(2027):
+			frappe.get_doc("Leave Type", rules.ANNUAL_LEAVE).update(changes).save(ignore_permissions=True)
+		self.allocate(2026, 3)
+		first, second = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
+		self.open_year(2027, carry=3, new=2)
+		self.assertEqual(self.carried_and_new(), (3, 2))
+		for name, carried in ((first, 2), (second, 1)):
+			self.assert_refused(2026, self.decide, MANAGER, approval.approve, name)
+			self.decide(MANAGER, approval.reject, name, note="made up")
+			for _run in range(2):  # the same request again takes nothing more
+				leave_ledger.set_manual(self.requester, f"closed-year:{name}", 1, "2027-01-01")
+			leave_ledger.sync(self.requester)
+			self.assertEqual(self.carried_and_new(), (carried, 2))
+		leave_ledger.set_manual(self.requester, f"closed-year:{second}", 0, "2027-01-01")  # taken back
+		with patch.object(leave_ledger_entry, "today", return_value="2027-04-05"):
+			leave_ledger_entry.process_expired_allocation()
+		self.assertEqual(self.carried_and_new(), (2, 2))
+
+	def test_a_year_that_closed_below_zero_is_closed(self):
+		self.allocate(2026, 1)
+		posted, waiting = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
+		self.decide(MANAGER, approval.approve, posted)
+		# As the opening does it: the days below zero are a row of the new year, also for who gets no allocation of it.
+		leave_ledger.set_negative(self.requester, 2027, 2)
+		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
+		self.open_year(2027, carry=0, new=2)
+		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
+		self.assert_refused(2026, self.post, posted)
+		of_the_new_year = self.leave("2027-01-05", "2027-01-05")
+		self.decide(MANAGER, approval.approve, of_the_new_year)
+		self.post(of_the_new_year)
+
+	def test_a_year_is_not_closed_by_an_allocation_that_the_monthly_accrual_makes(self):
+		"""The accrual may run before the opening and gives its allocation the same description, so an allocation without
+		carried days does not tell that the year before is closed."""
+		self.allocate(2026, 3)
+		first, second = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
+		self.decide(MANAGER, approval.approve, first)  # no allocation of 2027 at all
+		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		leave_opening._create(row | {"seniority": 1, "carry": 0}, None, leave_opening.note(2027))
+		self.decide(MANAGER, approval.approve, second)
+		self.post(second)
+		self.assertEqual(self.taken(second), {"2026-12-31": -1.0})
+
+	def test_the_lark_carry_over_still_posts_what_lark_approved_in_a_closed_year(self):
+		number = "VHRQ-T-CLOSED"
+		frappe.db.set_value("Employee", self.requester, "employee_number", number)
+		self.allocate(2026, 3)
+		self.open_year(2027, carry=1, new=5)
+		records = [
+			fake.lark_request(
+				"recClosed01", number, rules.SHORT_LEAVE, "2026-12-31T07:30", "2027-01-02T16:30", annual=True
+			),
+			fake.lark_request(
+				"recClosed02", number, "Đi trễ", "2026-12-30T07:30", "2026-12-30T09:30", annual=True
+			),
+		]
+		first = self.carry(records, since="2026-01", all_states=1)
+		self.assertEqual((first["created"], first["skipped"]), (2, {}))
+		key = f"{F.REQUESTS}:recClosed01"
+		carried = frappe.db.get_value(REQUEST, {"lark_legacy_key": key})
+		self.assertEqual(frappe.db.get_value("Leave Application", self.leave_of(carried), "docstatus"), 1)
+		self.assertEqual(self.taken(carried)["2026-12-31"], -1.0)
+		second = self.carry(records, since="2026-01", all_states=1)
+		self.assertEqual((second["unchanged"], second["skipped"]), (2, {}))
 
 	def test_an_open_year_with_carried_days_is_compared_as_before(self):
 		if changes := leave_opening._leave_type_changes(2027):
