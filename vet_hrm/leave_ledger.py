@@ -15,6 +15,10 @@ recomputed from the source (`sync`), never accumulated:
   are Leave Applications.
 - `NEG`: a negative closing balance of the year before, carried as the Base does (`leave_opening`).
 
+One more row holds no days: `OPEN` marks that the opening of a year settled the employee (`set_opened`), which is what
+closes the year before for them. It is here so that whatever restores the leave tables takes the mark back too. Its type is
+Leave Period, which no balance of hrms reads.
+
 The Base takes every deduction from the carried days until they expire (31 March) and then from the new ones, as hrms
 does for a leave: hrms counts as leave taken only the ledger rows of a Leave Application or a Leave Encashment inside a
 period, so `LATE` is a Leave Encashment row and falls in the carry window or after it by its day. `SAT` and `NEG` add
@@ -45,12 +49,13 @@ LEDGER, ALLOCATION, REQUEST, LEAVE = (
 )
 ROW_TYPE = "Leave Adjustment"
 ENCASHMENT = "Leave Encashment"  # hrms counts only these (and leave applications) as leaves taken
+PERIOD = "Leave Period"  # the type of the marks: hrms counts none of these
 MARK = "VETHRM"
 LATE, SATURDAY, SATURDAY_WINDOW, SATURDAY_CARRIED, NEGATIVE = "LATE", "SAT", "SATW", "SATC", "NEG"
-MANUAL = "MAN"
+MANUAL, OPENED = "MAN", "OPEN"
 SATURDAYS = f"{MARK}:{SATURDAY}"  # the prefix of all three Saturday kinds
 SIMULATION = "leave_ledger_late"
-TYPE_OF = {LATE: ENCASHMENT, MANUAL: ENCASHMENT}  # the others are Leave Adjustment
+TYPE_OF = {LATE: ENCASHMENT, MANUAL: ENCASHMENT, OPENED: PERIOD}  # the others are Leave Adjustment
 FROM = lark_map.CUTOVER  # the quarter days of requests starting from here are this module's
 JOB = "vet_hrm:leave_ledger"
 
@@ -355,6 +360,19 @@ def set_negative(employee: str, year: int, days: float) -> None:
 	key = _key(NEGATIVE, employee, str(year))
 	row = {key: (-round(days, L.P), date(year, 1, 1), date(year, 12, 31))} if days > 0 else {}
 	_apply(employee, key, row)
+
+
+def opened(employee: str, year: int) -> bool:
+	"""Whether the opening of `year` settled the employee."""
+	mark = {"employee": employee, "transaction_name": _key(OPENED, str(year)), "docstatus": 1}
+	return bool(frappe.db.exists(LEDGER, mark))
+
+
+def set_opened(employee: str, year: int) -> None:
+	"""Mark that the opening of `year` settled the employee, once. Only `leave_opening` calls it, never the accrual."""
+	if not opened(employee, year):
+		start = date(year, 1, 1)
+		_insert(employee, _key(OPENED, str(year)), 0, start, start)
 
 
 def set_manual(employee: str, source: str, days: float, start, leave_type: str = R.ANNUAL_LEAVE) -> bool:

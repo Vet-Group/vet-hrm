@@ -567,7 +567,7 @@ describe('one request', () => {
     expect(screen.getByRole('alert').textContent).toContain('không duyệt được đơn này nữa')
     // Only the days of the closed year, not the 1.5 days of the whole request.
     expect(screen.getByRole('alert').textContent).toContain('Đơn xin 1 ngày của phép năm 2026')
-    expect(screen.getByRole('alert').textContent).toContain('trừ 1 ngày này vào phép cũ')
+    expect(screen.getByRole('alert').textContent).toContain('trừ 1 ngày này vào phép năm 2027')
     expect(screen.getByRole('alert').textContent).not.toMatch(/1,5|Leave Adjustment/)
     expect(screen.queryByText(/còn 1 ngày/)).toBeNull()
   })

@@ -28,7 +28,7 @@ the Base before the opening.
   employees listed in `added_back` against the Base.
 - A dry-run (the default) only reads: no write, no DDL, no job. An apply needs `confirm` equal to the site name and a
   dump at most 48 hours old that holds the balance fields, on or after 1 January of the year. It sets the carry-forward expiry of the Leave Type, creates
-  the Leave Period of the year per company when missing, then the allocations, each in its own savepoint (a refusal is
+  the Leave Period of the year per company when missing, then the allocations, one savepoint for all of a person (a refusal is
   listed under `errors` by Employee id and error type). `bench execute` commits.
 - A second apply creates nothing. An opening allocation whose Base balance changed since (the final run after the
   December Base payroll) gets its carried days set again while they have not expired. An allocation of the year that
@@ -36,6 +36,10 @@ the Base before the opening.
   allocation with the old and new number.
 - Order on 1 January: the last Lark import of the year before first. A carry-forward allocation closes ERP's
   allocation of the year before, and hrms then refuses any later change to it (back-dated allocation).
+- The year before is closed for each person the opening settled: a mark of the leave ledger (`leave_ledger.set_opened`),
+  written with their allocation and negative row, also when there was nothing to open; no request takes a day of that
+  year after it. No mark for who is listed for HR: a balance that cannot be read, no row of the year before, HR's own
+  allocation, or days that came after 31 March (a mark of an earlier apply stays). A second apply writes the missing ones.
 - Someone relieved before 1 January gets nothing, even with the status still Active, and is listed under
   `relieved_before_year`; an allocation they already hold is not touched. Relieved on 1 January or later is as anyone.
 - The result holds counts, Employee ids and Lark record ids, never a name.
@@ -155,21 +159,26 @@ def run(
 			frappe.get_doc("Leave Type", ANNUAL_LEAVE).update(leave_type).save(ignore_permissions=True)
 		for company in companies:
 			periods[company] = periods[company] or _make_period(company, start, end)
-		for row in list(create):
-			period = periods[company_of[row["employee"]]]
-			if not _write(errors, row["employee"], lambda r=row, p=period: _create(r, p, note(year))):
-				create.remove(row)
-		for name, row in list(update):
-			if not _write(errors, row["employee"], lambda n=name, r=row: _set_carry(n, r["carry"], until)):
-				update.remove((name, row))
-		# A negative row for each employee the plan opens, and none for one who is no longer below zero or whose
-		# allocation is HR's.
-		held = set(leave_ledger.negative_employees(year))
-		hr = set(skipped.get("allocation_of_hr", ()))
-		for employee in sorted((set(negative) | held) & (known_open | hr)):
-			_write(
-				errors, employee, lambda e=employee: leave_ledger.set_negative(e, year, negative.get(e, 0.0))
-			)
+		to_create = {row["employee"]: row for row in create}
+		to_update = {row["employee"]: (name, row["carry"]) for name, row in update}
+		unsettled = {*plan["no_previous_row"], *skipped.get("carry_expired", ())}
+
+		def open_year(employee: str) -> None:
+			if row := to_create.get(employee):
+				_create(row, periods[company_of[employee]], note(year))
+			elif employee in to_update:
+				_set_carry(*to_update[employee], until)
+			leave_ledger.set_negative(employee, year, negative.get(employee, 0.0))
+			if employee in known_open - unsettled:
+				leave_ledger.set_opened(employee, year)
+
+		# Who holds a negative row although the allocation is HR's loses it.
+		held = set(leave_ledger.negative_employees(year)) & set(skipped.get("allocation_of_hr", ()))
+		for employee in sorted(known_open | held):
+			_write(errors, employee, lambda e=employee: open_year(e))
+		failed = {error["employee"] for error in errors}
+		create = [row for row in create if row["employee"] not in failed]
+		update = [(name, row) for name, row in update if row["employee"] not in failed]
 
 	opened = [row for row in plan["open"] if row["employee"] not in skipped.get("allocation_of_hr", ())]
 	return {

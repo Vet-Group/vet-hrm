@@ -872,8 +872,8 @@ class TestApproveMany(ScreensCase):
 	MINE, OVER = "Bạn đã duyệt đơn này rồi.", "Vượt phép năm còn lại."
 	OPENS = "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
 	CLOSED = (
-		"The annual leave of {0} is closed and its balance was carried into the next year, so this request takes no day of "
-		"it. Reject or cancel the request; HR asks the administrator to take the days off the carried days of the next year."
+		"The annual leave of {0} is closed, so this request takes no day of it. Reject or cancel the request; HR asks the "
+		"administrator to take the days off the annual leave of the next year."
 	)
 
 	def setUp(self):
@@ -1226,8 +1226,10 @@ class TestApproveMany(ScreensCase):
 		self.allocate(2026, 1)
 		posted, waiting = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
 		self.decide(MANAGER, approval.approve, posted)
-		# As the opening does it: the days below zero are a row of the new year, also for who gets no allocation of it.
+		# As the opening does it: the days below zero are a row of the new year, also for who gets no allocation of it, and the
+		# mark comes with it.
 		leave_ledger.set_negative(self.requester, 2027, 2)
+		leave_ledger.set_opened(self.requester, 2027)
 		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
 		self.open_year(2027, carry=0, new=2)
 		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)

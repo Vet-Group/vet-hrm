@@ -733,6 +733,7 @@ def _leave(employee: str, year: int) -> dict:
 			"employee": employee,
 			"leave_type": R.ANNUAL_LEAVE,
 			"docstatus": 1,
+			"transaction_type": ["!=", leave_ledger.PERIOD],  # the mark of an opened year holds no days
 			"from_date": ["between", [allocation.from_date, allocation.to_date]],
 		},
 		fields=["transaction_type", "from_date", "to_date", "leaves", "is_carry_forward", "is_expired"],
