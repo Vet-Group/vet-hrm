@@ -519,3 +519,12 @@ msgstr "Xem lại danh sách rồi tải lại tệp."
 
 msgid "The bank file of {0} has nothing to transfer yet. Complete the bank accounts or release the withheld pay, then try again."
 msgstr "Tệp chuyển khoản tháng {0} chưa có khoản nào để chuyển. Bổ sung tài khoản ngân hàng hoặc ngừng giữ lương rồi thử lại."
+
+msgid "The annual leave of {0} is closed: open the request to approve it."
+msgstr "Phép năm {0} đã đóng: mở đơn để duyệt riêng."
+
+msgid "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
+msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}."
+
+msgid "The annual leave of {0} of this person is not opened in ERP yet."
+msgstr "ERP chưa mở phép năm {0} của người này."

@@ -9,9 +9,10 @@ from unittest.mock import patch
 import frappe
 import frappe.client
 from frappe.desk.form.load import getdoc
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, getdate, nowdate
+from hrms.hr.doctype.leave_ledger_entry import leave_ledger_entry
 
-from vet_hrm import checkin, portal, workspace
+from vet_hrm import checkin, leave_ledger, leave_opening, portal, workspace
 from vet_hrm.attendance import workday
 from vet_hrm.requests import approval, my_work, private, rules
 from vet_hrm.requests import self_service as screens
@@ -865,6 +866,8 @@ class TestFilters(ScreensCase):
 class TestApproveMany(ScreensCase):
 	GONE, OPEN = "Đơn không còn chờ bạn duyệt.", "Cần mở đơn để duyệt riêng."
 	MINE, OVER = "Bạn đã duyệt đơn này rồi.", "Vượt phép năm còn lại."
+	OPENS = "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
+	CLOSED = "The annual leave of {0} is closed: open the request to approve it."
 
 	def setUp(self):
 		super().setUp()
@@ -916,6 +919,225 @@ class TestApproveMany(ScreensCase):
 	def late(self, user: str = REQUESTER, day: int = 5, **values) -> str:
 		at = f"2027-01-{day:02} 00:00:00"
 		return self.file(user, "Đi trễ", start_at=at, end_at=at, **values)
+
+	def annual(self, name: str) -> dict:
+		return self.as_user(MANAGER, screens.request_detail, name)["annual_leave"]
+
+	def test_a_leave_over_the_year_end_is_compared_with_the_balance_of_each_year(self):
+		self.allocate(2026, 1)
+		self.allocate(2027, 10)
+		# Thursday, the New Year holiday and a half Saturday: 1 day of the old year, half a day of the new one.
+		name = self.leave("2026-12-31", "2027-01-02")
+		self.assertEqual(
+			self.annual(name),
+			{
+				"balance": 1.0,
+				"asked": 1.5,
+				"over": False,
+				"years": [
+					{"year": 2026, "balance": 1.0, "asked": 1.0},
+					{"year": 2027, "balance": 10.0, "asked": 0.5},
+				],
+			},
+		)
+		self.assertEqual(self.approve(MANAGER, name), {name: None})
+
+	def test_an_approved_leave_over_the_year_end_is_off_each_year_before_hr_books_it_and_after(self):
+		self.allocate(2026, 3)
+		self.allocate(2027, 10)
+		# The Saturday is the half day the leave names: 2 days of the old year, half a day of the new one.
+		crossing = self.leave("2026-12-30", "2027-01-02")
+		december, january = self.leave("2026-12-28", "2026-12-28"), self.leave("2027-01-05", "2027-01-05")
+		self.assertEqual(self.approve(MANAGER, crossing), {crossing: None})
+		figures = [(1.0, 1.0, False), (9.5, 1.0, False)]
+		self.assertEqual([self.shown(december), self.shown(january)], figures)
+		fake.make_user(HR_POSTER, "HR User")
+		self.as_user(
+			HR_POSTER, screens.submit_leave, frappe.db.get_value(REQUEST, crossing, "leave_application")
+		)
+		self.assertEqual([self.shown(december), self.shown(january)], figures)
+
+	def test_a_leave_over_the_year_end_is_over_when_the_new_year_is_short(self):
+		self.allocate(2026, 5)
+		self.allocate(2027, 0.25)
+		name = self.leave("2026-12-31", "2027-01-02")
+		seen = self.annual(name)
+		self.assertEqual((seen["balance"], seen["asked"], seen["over"]), (5.0, 1.5, True))
+		self.assertEqual(self.approve(MANAGER, name), {name: self.OVER})
+
+	def test_a_leave_into_a_year_that_is_not_opened_waits_for_it(self):
+		self.allocate(2026, 5)
+		name = self.leave("2026-12-31", "2027-01-02")
+		seen = self.annual(name)
+		self.assertEqual((seen["balance"], seen["asked"], seen["over"]), (None, 1.5, True))
+		self.assertEqual(
+			seen["years"],
+			[{"year": 2026, "balance": 5.0, "asked": 1.0}, {"year": 2027, "balance": None, "asked": 0.5}],
+		)
+		with patch.object(screens, "nowdate", return_value="2026-12-28"):
+			self.assertEqual(self.approve(MANAGER, name), {name: frappe._(self.OPENS).format(2027)})
+		# Once that year has started HR can open it.
+		with patch.object(screens, "nowdate", return_value="2027-01-04"):
+			self.assertEqual(
+				self.approve(MANAGER, name),
+				{
+					name: frappe._("The annual leave of {0} of this person is not opened in ERP yet.").format(
+						2027
+					)
+				},
+			)
+
+	def test_a_new_year_holiday_takes_nothing_of_a_year_that_is_not_opened(self):
+		self.allocate(2026, 1)
+		name = self.leave("2026-12-31", "2027-01-01")
+		self.assertEqual(self.annual(name), {"balance": 1.0, "asked": 1.0, "over": False})
+		self.assertEqual(self.approve(MANAGER, name), {name: None})
+
+	def assert_not_compared(self, name: str, new_year: float) -> None:
+		seen = {
+			"balance": 1.0,
+			"asked": 1.5,
+			"over": False,
+			"years": [
+				{"year": 2026, "balance": 1.0, "asked": 1.0, "closed": True},
+				{"year": 2027, "balance": new_year, "asked": 0.5},
+			],
+		}
+		self.assertEqual(
+			(self.annual(name), self.approve(MANAGER, name)),
+			(seen, {name: frappe._(self.CLOSED).format(2026)}),
+		)
+
+	def test_a_waiting_leave_over_the_year_end_is_not_compared_once_the_old_year_is_closed(self):
+		self.allocate(2026, 1)
+		name = self.leave("2026-12-31", "2027-01-02")
+		# As the opening does it: the 1 day left of 2026 is carried, and hrms closes that year with a row of 31 December,
+		# which the balance of that day does not count.
+		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		leave_opening._create(row | {"seniority": 0, "carry": 1}, None, "made up")
+		self.assert_not_compared(name, 1.0)
+
+	def test_a_leave_over_the_year_end_is_not_compared_once_days_are_carried_into_an_open_year(self):
+		self.allocate(2026, 1)
+		self.allocate(2027, 0.5)
+		name = self.leave("2026-12-31", "2027-01-02")
+		# As the opening does it for a year that was open already: the old one is not closed.
+		filters = {"employee": self.requester, "leave_type": rules.ANNUAL_LEAVE, "from_date": "2027-01-01"}
+		leave_opening._set_carry(frappe.db.get_value("Leave Allocation", filters), 1.0, "2027-03-31")
+		self.assert_not_compared(name, 1.5)
+
+	def open_year(self, year: int, carry: float, new: float = 0) -> str:
+		"""The annual leave of `year` as the opening makes it, with `carry` days brought in until 31 March."""
+		row = {"employee": self.requester, "from_date": f"{year}-01-01", "to_date": f"{year}-12-31"}
+		leave_opening._create(row | {"seniority": new, "carry": carry}, None, "made up")
+		filters = {"employee": self.requester, "docstatus": 1, "from_date": f"{year}-01-01"}
+		return frappe.db.get_value("Leave Allocation", filters)
+
+	def assert_closed(self, name: str, year: int, asked: float) -> None:
+		seen = {
+			"balance": 1.0,
+			"asked": asked,
+			"over": False,
+			"years": [{"year": year, "balance": 1.0, "asked": asked, "closed": True}],
+		}
+		self.assertEqual(
+			(self.annual(name), self.approve(MANAGER, name)),
+			(seen, {name: frappe._(self.CLOSED).format(year)}),
+		)
+
+	def test_a_waiting_leave_of_the_last_day_is_not_compared_once_its_year_is_closed(self):
+		self.allocate(2026, 1)
+		name = self.leave("2026-12-31", "2026-12-31")
+		self.open_year(2027, carry=1)
+		self.assert_closed(name, 2026, 1.0)
+
+	def test_a_waiting_late_arrival_is_not_compared_once_its_year_is_closed(self):
+		self.allocate(2027, 1)
+		at = "2027-12-31 00:00:00"
+		name = self.file(REQUESTER, "Đi trễ", start_at=at, end_at=at, uses_annual_leave=1)
+		self.open_year(2028, carry=1)
+		self.assert_closed(name, 2027, 0.25)
+
+	def test_an_open_year_with_carried_days_is_compared_as_before(self):
+		if changes := leave_opening._leave_type_changes(2027):
+			frappe.get_doc("Leave Type", rules.ANNUAL_LEAVE).update(changes).save(ignore_permissions=True)
+		allocation = self.open_year(2027, carry=2, new=3)
+		february = self.leave("2027-02-02", "2027-02-02")
+		self.assertEqual(self.annual(february), {"balance": 5.0, "asked": 1.0, "over": False})
+		self.assertEqual(self.approve(MANAGER, february), {february: None})
+		# Once 31 March has passed, hrms writes off the carried days: the year itself stays open.
+		with patch.object(leave_ledger_entry, "today", return_value="2027-04-05"):
+			leave_ledger_entry.process_expired_allocation()
+		expired = {"transaction_name": allocation, "is_carry_forward": 1, "is_expired": 1}
+		self.assertTrue(frappe.db.exists("Leave Ledger Entry", expired))
+		self.assertFalse(frappe.db.get_value("Leave Allocation", allocation, "expired"))
+		april, late = self.leave("2027-04-06", "2027-04-06"), self.late(day=7, uses_annual_leave=1)
+		# The leave of February is approved and not posted: it is off the figure of either.
+		self.assertEqual(
+			[self.annual(april), self.annual(late)],
+			[{"balance": 2.0, "asked": 1.0, "over": False}, {"balance": 4.0, "asked": 0.25, "over": False}],
+		)
+		self.assertEqual(self.approve(MANAGER, april, late), {april: None, late: None})
+
+	def next_year_carrying(self, docstatus: int):
+		"""A 2027 allocation that carries forward, made by hand: hrms marks the one of 2026 as it validates it."""
+		if changes := leave_opening._leave_type_changes(2027):
+			frappe.get_doc("Leave Type", rules.ANNUAL_LEAVE).update(changes).save(ignore_permissions=True)
+		return frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"from_date": "2027-01-01",
+				"to_date": "2027-12-31",
+				"new_leaves_allocated": 2,
+				"carry_forward": 1,
+				"docstatus": docstatus,
+			}
+		).insert(ignore_permissions=True)
+
+	def assert_still_open(self, name: str) -> None:
+		self.assertEqual(
+			(self.annual(name), self.approve(MANAGER, name)),
+			({"balance": 1.0, "asked": 1.0, "over": False}, {name: None}),
+		)
+
+	def test_a_year_stays_open_after_a_draft_that_carries_forward_is_deleted(self):
+		self.allocate(2026, 1)
+		name = self.leave("2026-12-31", "2026-12-31")
+		self.next_year_carrying(docstatus=0).delete(ignore_permissions=True)
+		self.assert_still_open(name)
+
+	def test_a_year_stays_open_after_the_allocation_that_carried_is_cancelled(self):
+		self.allocate(2026, 1)
+		name = self.leave("2026-12-31", "2026-12-31")
+		allocation = self.next_year_carrying(docstatus=1)
+		allocation.flags.ignore_permissions = True
+		allocation.cancel()
+		self.assert_still_open(name)
+
+	def test_a_leave_whose_old_year_days_are_all_off_names_the_new_year(self):
+		self.allocate(2027, 1)
+		fake.give_holiday_lists(2028)
+		holidays = frappe.get_doc("Holiday List", fake.HOLIDAY_LIST)
+		holidays.append("holidays", {"holiday_date": "2027-12-31", "description": "made up"})
+		holidays.save(ignore_permissions=True)
+		name = self.leave("2027-12-31", "2028-01-03")
+		year = {"year": 2028, "balance": None, "asked": 2.0}
+		self.assertEqual(self.annual(name), {"balance": None, "asked": 2.0, "over": True, "years": [year]})
+
+	def test_a_part_of_a_leave_never_takes_less_than_nothing(self):
+		# hrms counts a part of one day with a half day named elsewhere as half a day, less the New Year holiday.
+		leave = frappe._dict(
+			employee=self.requester,
+			leave_type=rules.ANNUAL_LEAVE,
+			from_date="2026-12-30",
+			to_date="2027-01-01",
+			half_day=1,
+			half_day_date="2026-12-30",
+			total_leave_days=1.5,
+		)
+		self.assertEqual(leave_ledger.days_taken(leave, getdate("2027-01-01"), getdate("2027-12-31")), 0.0)
 
 	def test_the_simple_kinds_are_approved_each_with_its_own_notice(self):
 		names = [
@@ -1064,7 +1286,8 @@ class TestApproveMany(ScreensCase):
 			**LEAVE_DAY | {"start_at": "2027-01-06 00:00:00", "end_at": "2027-01-06 23:59:59"},
 		)
 		late = self.late(day=7, uses_annual_leave=1)
-		self.assertEqual(self.approve(MANAGER, second), {second: "ERP chưa mở phép năm của người này."})
+		with patch.object(screens, "nowdate", return_value="2026-12-28"):
+			self.assertEqual(self.approve(MANAGER, second), {second: frappe._(self.OPENS).format(2027)})
 		self.allocate(2027, 1.5)
 		self.assertEqual(
 			self.approve(MANAGER, first, second, late), {first: None, second: self.OVER, late: None}
