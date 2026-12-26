@@ -8,6 +8,15 @@ export interface PayrunRow {
   days?: number
 }
 
+/** Who is still to be paid. */
+export interface UnpaidRow extends PayrunRow {
+  reason: string
+  /** The submitted leaver statement that holds their slip, for HR Manager only. */
+  statement?: string | null
+  /** A leaver statement recorded as paying them was cancelled since: they may have the money. */
+  statement_cancelled?: boolean
+}
+
 /** A problem and the rows it opens: `count` is the number of `rows`. */
 export interface PayrunProblem {
   code: string
@@ -49,7 +58,7 @@ export interface PayrunMonth {
   /** Whether the month is confirmed, paid or closed and the person may have a payment file (HR Manager, the payroll payer). */
   can_download_bank_file: boolean
   /** Who of a confirmed, paid or closed month is still to be paid; null for a paid month that did not record who was. */
-  unpaid: (PayrunRow & { reason: string })[] | null
+  unpaid: UnpaidRow[] | null
   /** The bank file downloaded and not yet decided. `changed`: whose slip was cancelled or amended since. */
   file: { id: string; on: string; by: string; employees: string[]; changed: string[] } | null
 }

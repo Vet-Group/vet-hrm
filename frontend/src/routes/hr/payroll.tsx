@@ -578,6 +578,7 @@ function DownloadFile({
   label,
   file,
   absent = [],
+  doubtful = [],
   percent = 0,
   saving,
   disabled,
@@ -587,6 +588,8 @@ function DownloadFile({
   label: string
   file: PayrunMonth['file']
   absent?: PayrunProblem[]
+  /** Who may have been paid already (`MaybePaid`). */
+  doubtful?: PayrunRow[]
   percent?: number
   saving: boolean
   disabled?: boolean
@@ -598,7 +601,7 @@ function DownloadFile({
   const current = file?.id ?? ''
   return (
     <>
-      <Button size="touch" loading={saving} disabled={disabled} onClick={() => (file || absent.length ? setAskedAbout(current) : onConfirm(''))}>
+      <Button size="touch" loading={saving} disabled={disabled} onClick={() => (file || absent.length || doubtful.length ? setAskedAbout(current) : onConfirm(''))}>
         {label}
       </Button>
       <ConfirmDialog
@@ -613,6 +616,7 @@ function DownloadFile({
         onClose={() => setAskedAbout(null)}
       >
         {file ? <p className="m-0 font-medium">{`Tệp tải lúc ${formatServerDayTime(file.on)} (${file.by}) đã gửi ngân hàng chưa? Chỉ tải tệp mới khi chắc chắn chưa gửi.`}</p> : null}
+        <MaybePaid rows={doubtful} />
         {absent.length ? <p className="m-0">Những người dưới đây không có trong tệp.</p> : null}
         {absent.map((problem) => (
           <div key={problem.code}>
@@ -636,6 +640,16 @@ function ChangedSlips({ file, unpaid }: { file: PayrunMonth['file']; unpaid: Pay
     <div>
       <p className="m-0 font-medium">Phiếu lương đã đổi sau khi tải tệp, kiểm tra số tiền đã chuyển.</p>
       <Rows rows={file.changed.map((id) => unpaid.find((row) => row.id === id) ?? { id, name: id })} />
+    </div>
+  ) : null
+}
+
+/** Asks HR about who a leaver statement was recorded as paying, when that statement was cancelled since. */
+function MaybePaid({ rows }: { rows: PayrunRow[] }) {
+  return rows.length ? (
+    <div>
+      <p className="m-0 font-medium">Bảng quyết toán đã ghi trả cho những người dưới đây đã bị huỷ, có thể họ đã nhận tiền. Chỉ tiếp tục khi chắc chắn tiền của bảng đó chưa chuyển.</p>
+      <Rows rows={rows} />
     </div>
   ) : null
 }
@@ -683,8 +697,8 @@ function PaidQuestion({ pay, sent, onSent }: { pay: Pick<PayrunMonth, 'file' | '
 
 /** Who of a paid or closed month is still to be paid: a file for the chosen people and, after the transfer, the record of HR. */
 function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => void }) {
-  const transfer = useMutation<{ month: string; employees: string; paid_on: string }, { recorded: number }>(PAYRUN_METHOD.recordTransfer)
-  const byStatement = useMutation<{ month: string; employees: string; paid_on: string }, { recorded: number }>(PAYRUN_METHOD.recordStatementPayment)
+  const transfer = useMutation<{ month: string; employees: string; paid_on: string; not_paid: string }, { recorded: number }>(PAYRUN_METHOD.recordTransfer)
+  const byStatement = useMutation<{ month: string; employees: string; paid_on: string; statements: string }, { recorded: number }>(PAYRUN_METHOD.recordStatementPayment)
   const [picked, setPicked] = useState<string[]>([])
   const [paidOn, setPaidOn] = useState(() => todayInVietnam())
   const [asking, setAsking] = useState(false)
@@ -693,17 +707,21 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   const [error, setError] = useState<UiError | null>(null)
-  const record = settled ? byStatement : transfer
+  const busy = transfer.busy || byStatement.busy
   const markLabel = settled ? 'Đã trả qua quyết toán' : 'Đánh dấu đã chuyển'
   const unpaid = data.unpaid ?? []
   const chosen = unpaid.filter((row) => picked.includes(row.id))
   const ids = chosen.map((row) => row.id)
+  const doubtful = chosen.filter((row) => row.statement_cancelled)
+  // Sent only from a question that names them.
+  const notPaid = JSON.stringify(doubtful.map((row) => row.id))
+  const statements = [...new Set(chosen.flatMap((row) => row.statement ?? []))]
   if (data.unpaid && !unpaid.length && !done && !data.file) return null
   const download = async (replaces: string) => {
     setSaving(true)
     setError(null)
     setDone(null)
-    const body = new URLSearchParams({ month: data.month, employees: JSON.stringify(ids), replaces })
+    const body = new URLSearchParams({ month: data.month, employees: JSON.stringify(ids), replaces, not_paid: notPaid })
     await saveFile(BANK_FILE_URL, body).catch((failure) => setError(failure as UiError))
     onChanged()
     setSaving(false)
@@ -717,7 +735,8 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
   const mark = async () => {
     setError(null)
     try {
-      await record.run({ month: data.month, employees: JSON.stringify(ids), paid_on: paidOn })
+      const payment = { month: data.month, employees: JSON.stringify(ids), paid_on: paidOn }
+      await (settled ? byStatement.run({ ...payment, statements: JSON.stringify(statements) }) : transfer.run({ ...payment, not_paid: notPaid }))
       setAsking(false)
       setPicked([])
       setDone(settled ? `Đã ghi trả lương qua bảng quyết toán cho ${formatNumber(ids.length)} người` : `Đã ghi đã chuyển lương cho ${formatNumber(ids.length)} người`)
@@ -762,20 +781,21 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
                       onCheckedChange={(on) => setPicked(on === true ? [...picked, row.id] : picked.filter((id) => id !== row.id))}
                     />
                     {`${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}`}
+                    {row.statement_cancelled ? ' · Bảng quyết toán đã ghi trả bị huỷ, kiểm tra tiền đã chuyển chưa' : ''}
                   </label>
                 </li>
               ))}
             </ul>
             {ids.length ? null : <p className="m-0 text-[13px] text-muted">Chưa chọn ai. Tích vào tên để dùng nút bên dưới.</p>}
             <div className="flex flex-wrap items-center gap-3">
-              <DownloadFile month={data.month} label="Tải tệp cho người đã chọn" file={data.file} saving={saving} disabled={!ids.length} onConfirm={(replaces) => void download(replaces)} />
+              <DownloadFile month={data.month} label="Tải tệp cho người đã chọn" file={data.file} doubtful={doubtful} saving={saving} disabled={!ids.length} onConfirm={(replaces) => void download(replaces)} />
               {data.can_run ? (
-                <Button size="touch" disabled={!ids.length || record.busy} onClick={() => ask(false)}>
+                <Button size="touch" disabled={!ids.length || busy} onClick={() => ask(false)}>
                   Đánh dấu đã chuyển
                 </Button>
               ) : null}
               {data.can_run && unpaid.some((row) => row.reason === 'in_statement') ? (
-                <Button size="touch" disabled={!ids.length || record.busy || chosen.some((row) => row.reason !== 'in_statement')} onClick={() => ask(true)}>
+                <Button size="touch" disabled={!ids.length || busy || chosen.some((row) => row.reason !== 'in_statement')} onClick={() => ask(true)}>
                   Đã trả qua quyết toán
                 </Button>
               ) : null}
@@ -789,7 +809,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
         open={asking}
         title={`${markLabel}: ${monthInText(data.month)}?`}
         confirmLabel={markLabel}
-        busy={record.busy}
+        busy={busy}
         error={error}
         onConfirm={() => void mark()}
         onClose={() => setAsking(false)}
@@ -799,7 +819,8 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
             ? 'Những người dưới đây được ghi là đã nhận lương tháng này qua bảng quyết toán nghỉ việc: chỉ bấm khi tiền của bảng đó đã chuyển và có cả khoản lương này. Nếu bảng bị huỷ, họ trở lại danh sách còn phải trả.'
             : 'Những người dưới đây được ghi là đã trả, không hoàn tác được: chỉ bấm khi đã chuyển khoản.'}
         </p>
-        <Rows rows={chosen} />
+        <Rows rows={settled ? chosen.map((row) => ({ ...row, name: row.statement ? `${row.statement}: ${row.name}` : row.name })) : chosen} />
+        {settled ? null : <MaybePaid rows={doubtful} />}
         <Field label="Ngày chuyển khoản">
           <Input type="date" max={todayInVietnam()} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
         </Field>

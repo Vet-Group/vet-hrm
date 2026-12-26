@@ -1404,6 +1404,10 @@ class TestPayrollRun(IntegrationTestCase):
 		"""Who the screen lists as still to be paid, with the reason."""
 		return {row["id"]: row["reason"] for row in payrun.month_steps(MONTH)["unpaid"]}
 
+	def _maybe_paid(self) -> list[str]:
+		"""Who the screen marks as recorded by a statement that was cancelled since."""
+		return [row["id"] for row in payrun.month_steps(MONTH)["unpaid"] if row["statement_cancelled"]]
+
 	def _mark_paid(self, sent: int | None = 1) -> dict:
 		opened = self._file()
 		# The bench's own day may be before the month: the transfer is recorded as of this day.
@@ -1423,26 +1427,36 @@ class TestPayrollRun(IntegrationTestCase):
 	def _cancel(self, withholding: str) -> None:
 		frappe.get_doc("Salary Withholding", withholding).cancel()
 
-	def _file_for(self, *people, replaces: str | None = None) -> list[str]:
+	def _file_for(self, *people, replaces: str | None = None, not_paid: tuple = ()) -> list[str]:
 		"""The file of a paid or closed month for the chosen people; returns who it pays. An open file is replaced, as
 		not sent to the bank, unless `replaces` is given."""
 		if replaces is None:
 			replaces = (self._file() or {}).get("id", "")
 		frappe.local.response.clear()
 		run.download_bank_file(
-			MONTH, employees=json.dumps([person.employee for person in people]), replaces=replaces
+			MONTH,
+			employees=json.dumps([person.employee for person in people]),
+			replaces=replaces,
+			not_paid=json.dumps(not_paid),
 		)
 		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
 		return [row[0] for row in list(sheet.iter_rows(values_only=True))[1:]]
 
-	def _record(self, *people, paid_on: str = PAID_ON) -> dict:
+	def _record(self, *people, paid_on: str = PAID_ON, not_paid: tuple = ()) -> dict:
 		with patch.object(run, "nowdate", lambda: PAID_ON):
-			return run.record_transfer(MONTH, json.dumps([person.employee for person in people]), paid_on)
+			return run.record_transfer(
+				MONTH, json.dumps([person.employee for person in people]), paid_on, json.dumps(not_paid)
+			)
 
-	def _by_statement(self, *people, paid_on: str = PAID_ON) -> dict:
+	def _by_statement(self, *people, paid_on: str = PAID_ON, statements: list | None = None) -> dict:
+		"""As the page does it: with the submitted statements of these people, unless others are given."""
+		if statements is None:
+			held = run._on_statements(frappe.get_doc(run.DOCTYPE, MONTH))
+			rows = [row for person in people for row in held.get(person.employee, [])]
+			statements = sorted({row["name"] for row in rows if row["docstatus"]})
 		with patch.object(run, "nowdate", lambda: PAID_ON):
 			return run.record_statement_payment(
-				MONTH, json.dumps([person.employee for person in people]), paid_on
+				MONTH, json.dumps([person.employee for person in people]), paid_on, json.dumps(statements)
 			)
 
 	def _refused(self, call, *args, **kwargs) -> str:
@@ -1749,11 +1763,15 @@ class TestPayrollRun(IntegrationTestCase):
 			(
 				lambda: run.download_bank_file(MONTH, employees=ids),
 				(bank_file, "workbook_bytes"),
-				{"employees": ids, "left_out": ids},
+				{"employees": ids, "left_out": ids, "not_paid": ids},
 			),
-			(lambda: run.record_transfer(MONTH, ids, PAID_ON), (run, "_record"), {"employees": ids}),
 			(
-				lambda: run.record_statement_payment(MONTH, ids, PAID_ON),
+				lambda: run.record_transfer(MONTH, ids, PAID_ON),
+				(run, "_record"),
+				{"employees": ids, "not_paid": ids},
+			),
+			(
+				lambda: run.record_statement_payment(MONTH, ids, PAID_ON, "[]"),
 				(run, "_check_payable"),
 				{"employees": ids},
 			),
@@ -1976,7 +1994,7 @@ class TestPayrollRun(IntegrationTestCase):
 				lambda text: run.download_bank_file(MONTH, employees=text),
 				lambda text: run.download_bank_file(MONTH, left_out=text),
 				lambda text: run.record_transfer(MONTH, text, PAID_ON),
-				lambda text: run.record_statement_payment(MONTH, text, PAID_ON),
+				lambda text: run.record_statement_payment(MONTH, text, PAID_ON, "[]"),
 			):
 				with self.subTest(employees=bad):
 					self.assertIn("list of their ids", self._refused(call, bad))
@@ -2158,6 +2176,24 @@ class TestPayrollRun(IntegrationTestCase):
 		self._as("payroll-statement-manager@example.test", "HR Manager")
 		self.assertEqual(self._by_statement(self.part_time), {"recorded": 1})
 
+	def test_a_statement_that_does_not_pay_the_net_pay_of_the_slip_is_not_recorded(self):
+		self._submitted_month()
+		self._mark_paid()
+		statement = self._submit_statement(self._statement(self.part_time))
+		row = next(r for r in statement.payables if r.reference_document)
+		for odd in ({"parentfield": "receivables"}, {"amount": 0}, {"amount": row.amount + 1}):
+			frappe.db.set_value(row.doctype, row.name, odd, update_modified=False)
+			with self.subTest(odd=odd):
+				told = self._refused(self._by_statement, self.part_time)
+				self.assertIn(f"{self.part_time.employee} does not pay their salary slip", told)
+				for figure in (row.amount, row.amount + 1):
+					self.assertNotIn(str(int(figure)), told)
+			right = {"parentfield": "payables", "amount": row.amount}
+			frappe.db.set_value(row.doctype, row.name, right, update_modified=False)
+		self.assertIn("changed since", self._refused(self._by_statement, self.part_time, statements=["X"]))
+		self.assertEqual(self._paid_to(), [])
+		self.assertEqual(self._by_statement(self.part_time), {"recorded": 1})
+
 	def test_an_undecided_file_with_the_person_is_decided_before_the_statement_is_recorded(self):
 		self._submitted_month()
 		self._mark_paid()
@@ -2176,16 +2212,41 @@ class TestPayrollRun(IntegrationTestCase):
 		statement = self._submit_statement(self._statement(self.part_time))
 		self._by_statement(self.part_time)
 		statement.cancel()
-		self.assertEqual(self._unpaid(), {self.part_time.employee: "statement_cancelled"})
+		leaver = self.part_time.employee
+		self.assertEqual((self._unpaid(), self._maybe_paid()), ({leaver: ""}, [leaver]))
 		amended = frappe.copy_doc(statement)
 		amended.update({"docstatus": 0, "amended_from": statement.name})
 		amended.insert(ignore_permissions=True)
-		self.assertEqual(self._unpaid(), {self.part_time.employee: "in_statement"})
+		# Both facts: the money may have gone out, and the new statement holds the slip.
+		self.assertEqual((self._unpaid(), self._maybe_paid()), ({leaver: "in_statement"}, [leaver]))
 		self._submit_statement(amended)
+		self.assertEqual(payrun.month_steps(MONTH)["unpaid"][0]["statement"], amended.name)
+		self.assertEqual(self._maybe_paid(), [leaver])
 		self._by_statement(self.part_time)
 		self.assertEqual(self._unpaid(), {})
-		amended.cancel()
-		self._assert_listed_and_payable_once(self.part_time, "statement_cancelled")
+
+	def test_who_a_cancelled_statement_may_have_paid_is_paid_by_hr_manager_who_confirms_it(self):
+		leaver = self.part_time.employee
+		self._paid(self.part_time)
+		statement = self._submit_statement(self._statement(self.part_time))
+		payer = make_user("payroll-undone-payer@example.test", "VET Payroll Reader", PAYER)
+		frappe.set_user(payer)
+		row = payrun.month_steps(MONTH)["unpaid"][0]
+		self.assertEqual((row["reason"], row["statement"]), ("in_statement", None))  # its name is HR's
+		frappe.set_user("Administrator")
+		self._by_statement(self.part_time)
+		statement.cancel()
+		frappe.set_user(payer)
+		for not_paid in ((), (leaver,)):
+			told = self._refused(self._file_for, self.part_time, not_paid=not_paid)
+			self.assertIn("Only HR Manager can pay them", told)
+		self._as("payroll-undone-manager@example.test", "HR Manager")
+		for refused in (self._file_for, self._record):
+			self.assertIn("confirm that they were not paid", self._refused(refused, self.part_time))
+		self.assertIsNone(self._file())
+		self.assertEqual(self._file_for(self.part_time, not_paid=(leaver,)), [leaver])
+		self.assertEqual(self._record(self.part_time, not_paid=(leaver,)), {"recorded": 1})
+		self.assertEqual((self._unpaid(), self._maybe_paid()), ({}, []))
 
 	def _rename(self, old: str, new: str, merge: bool = False) -> None:
 		"""A real rename of an Employee; what it queued then runs as a worker would after the commit."""

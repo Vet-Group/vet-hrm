@@ -75,6 +75,8 @@ def test_every_refusal_of_the_bank_file_is_said_in_vietnamese():
 		"_bank_workbook",
 		"_throw_undecided",
 		"_paying_statements",
+		"_check_payable",
+		"record_statement_payment",
 	)
 	assert len(said) > 10
 	assert said - {source for source, text in entries() if text} == set()

@@ -135,8 +135,9 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   listed as on a leaver's statement, also when hrms calls the statement "Paid", as any journal entry that names it does
   that and the entry hrms drafts leaves salary slips out. `record_statement_payment` of HR Manager records that the one
   submitted statement that holds the slip paid it (day, user, statement), and releases the hold as `record_transfer`
-  does. The record counts only while that statement is submitted: once it is cancelled the person is listed again, with
-  a reason that says to check whether the money went out. `file_not_sent` of HR Manager drops the undecided file of a paid
+  does. The slip must be one row of the payables, at its net pay. The record counts only while that statement is
+  submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. Then only HR
+  Manager can pay them, and names them in `not_paid` to confirm that they were not paid. `file_not_sent` of HR Manager drops the undecided file of a paid
   or closed month. When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
   run, a month that names the old id refuses every file, `mark_paid`, `record_transfer` and `record_statement_payment`. If the refusal stays, the job
   failed: run it again with

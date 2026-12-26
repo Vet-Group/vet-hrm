@@ -71,10 +71,10 @@ def _people(ids) -> list[dict]:
 
 
 def _unpaid(doc) -> list[dict] | None:
-	reasons = without_values(lambda: run.still_to_pay(doc), "the people still to be paid", DOCTYPE, doc.name)
-	if reasons is None:
+	facts = without_values(lambda: run.still_to_pay(doc), "the people still to be paid", DOCTYPE, doc.name)
+	if facts is None:
 		return None
-	return [{**person, "reason": reasons[person["id"]]} for person in _people(reasons)]
+	return [{**person, **facts[person["id"]]} for person in _people(facts)]
 
 
 def _problems(by_reason: dict[str, list[str]]) -> list[dict]:

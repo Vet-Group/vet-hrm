@@ -558,6 +558,18 @@ msgstr "Tệp chuyển khoản tải lúc {0} ({1}) chưa được ghi nhận. N
 msgid "The salary slip of {1} of employees {0} is not on exactly one Full and Final Statement that is submitted. Submit the statement that paid it, take the slip out of any other or cancel that one, then try again."
 msgstr "Phiếu lương tháng {1} của nhân viên {0} phải nằm trong đúng một bảng quyết toán nghỉ việc đã xác nhận. Xác nhận bảng đã trả phiếu này, bỏ phiếu khỏi bảng khác hoặc huỷ bảng khác đó, rồi thử lại."
 
+msgid "The Full and Final Statement of employees {0} does not pay their salary slip of {1}: the slip is not among the payables, or the amount differs from its net pay. Cancel the statement and correct it, then try again."
+msgstr "Bảng quyết toán nghỉ việc của nhân viên {0} không trả đúng phiếu lương tháng {1}: phiếu không nằm ở phần phải trả, hoặc số tiền khác thực lĩnh của phiếu. Huỷ bảng và sửa lại rồi thử lại."
+
+msgid "The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Only HR Manager can pay them."
+msgstr "Bảng quyết toán nghỉ việc đã ghi trả lương cho nhân viên {0} đã bị huỷ, nên có thể họ đã nhận tiền. Chỉ HR Manager mới trả được cho họ."
+
+msgid "The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Reload the page, check it, and confirm that they were not paid."
+msgstr "Bảng quyết toán nghỉ việc đã ghi trả lương cho nhân viên {0} đã bị huỷ, nên có thể họ đã nhận tiền. Tải lại trang, kiểm tra rồi xác nhận họ chưa được trả."
+
+msgid "The Full and Final Statements of the chosen employees changed since this page was read. Reload the page and look again."
+msgstr "Bảng quyết toán nghỉ việc của người được chọn đã đổi từ lúc mở trang này. Tải lại trang và kiểm tra lại."
+
 msgid "Pay still to be paid"
 msgstr "Lương còn phải trả"
 
