@@ -381,6 +381,58 @@ describe('Tệp chuyển khoản lương', () => {
     expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-3', 'HR-EMP-4')])
   })
 
+  it('names people whose withheld pay had a file of its own as left out of the file of the month', async () => {
+    open({ warnings: [{ code: 'released', count: 1, rows: [hoa] }] })
+    expect(names('Lương đang giữ đã chuyển bằng tệp riêng')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
+    fireEvent.click(download())
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-4')])
+  })
+
+  const held = () => within(screen.getByRole('region', { name: 'Lương đang giữ' }))
+  const heldMonth: Partial<PayrunMonth> = {
+    status: 'Paid',
+    actions: ['close'],
+    withheld: [le, hoa],
+    can_download_withheld_file: true,
+    warnings: [{ code: 'withheld', count: 2, rows: [le, hoa] }],
+  }
+
+  it('downloads the file of the chosen withheld people, then marks them after a question with the day', async () => {
+    open({}, heldMonth)
+    expect(held().getByText('Còn 2 người chưa nhận lương của tháng 01/2027.')).toBeTruthy()
+    // Counted once on a page whose file panel is not ready.
+    cleanup()
+    open({}, { ...heldMonth, can_download_bank_file: false })
+    expect(screen.queryByText(/Đang giữ lương, không có trong tệp/)).toBeNull()
+    const file = held().getByRole('button', { name: 'Tải tệp lương đang giữ' }) as HTMLButtonElement
+    const mark = held().getByRole('button', { name: 'Đánh dấu đã chuyển' }) as HTMLButtonElement
+    expect([file.disabled, mark.disabled]).toEqual([true, true])
+    fireEvent.click(held().getByRole('checkbox', { name: /Hoa Thi Mau/ }))
+    fireEvent.click(file)
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+      `/api/method/vet_hrm.payroll.run.download_withheld_bank_file?month=2027-01&employees=${encodeURIComponent('["HR-EMP-4"]')}`,
+    ])
+    fireEvent.click(mark)
+    const question = within(screen.getByRole('dialog', { name: 'Đánh dấu đã chuyển: tháng 01/2027?' }))
+    expect(question.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.change(question.getByLabelText('Ngày chuyển khoản'), { target: { value: '2027-02-05' } })
+    fireEvent.click(question.getByRole('button', { name: 'Đánh dấu đã chuyển' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01', employees: '["HR-EMP-4"]', paid_on: '2027-02-05' }))
+    expect(held().getByText('Đã đánh dấu đã chuyển lương đang giữ cho 1 người')).toBeTruthy()
+  })
+
+  it('offers the file but not the mark to who only pays, and nothing while nobody is withheld', () => {
+    open({}, { ...heldMonth, can_run: false, actions: [] })
+    expect(held().getByRole('button', { name: 'Tải tệp lương đang giữ' })).toBeTruthy()
+    expect(held().queryByRole('button', { name: 'Đánh dấu đã chuyển' })).toBeNull()
+    cleanup()
+    open({}, { ...heldMonth, withheld: [], warnings: [] })
+    expect(screen.queryByRole('region', { name: 'Lương đang giữ' })).toBeNull()
+  })
+
   it('offers no file while nobody can be paid', () => {
     open({ people: 0, total: 0, change: -498000000, blockers: [{ code: 'no_bank', count: 1, rows: [mau] }] })
     expect(panel().getByText('Chưa có ai để chuyển khoản nên chưa có tệp.')).toBeTruthy()

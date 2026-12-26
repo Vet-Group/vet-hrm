@@ -48,6 +48,10 @@ export interface PayrunMonth {
   actions: string[]
   /** Whether the month is confirmed or paid and the person may have its payment file (HR Manager, the payroll payer). */
   can_download_bank_file: boolean
+  /** Who of a paid or closed month still waits for a withheld pay; empty in any other month. */
+  withheld: PayrunRow[]
+  /** Whether the month is paid or closed and the person may have the file of withheld pay (the same roles). */
+  can_download_withheld_file: boolean
 }
 
 /** The answer of `vet_hrm.payroll.run.bank_file_check`: people by name, never an account or the pay of one of them. */

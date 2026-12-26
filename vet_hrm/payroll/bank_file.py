@@ -31,6 +31,7 @@ WARNINGS = (
 	"on_leave",
 	"unconfirmed",
 	"withheld",
+	"released",
 )
 
 

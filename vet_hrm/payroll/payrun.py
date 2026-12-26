@@ -167,8 +167,9 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 @frappe.whitelist(methods=["GET"])
 def month_steps(month: str) -> dict:
 	"""The stepper of one month: the eight steps, the blockers of the open one, the warnings of the last step, the four
-	milestone dates, the number of slips, the run steps HR Manager may start now and whether the reader may have the payment
-	file (`run.bank_file_check`, `run.download_bank_file`)."""
+	milestone dates, the number of slips, the run steps HR Manager may start now, whether the reader may have the payment
+	file (`run.bank_file_check`, `run.download_bank_file`), and in a paid or closed month the people whose withheld pay is
+	still to be transferred (`run.download_withheld_bank_file`, `run.release_withheld`)."""
 	frappe.only_for(PAY_ROLES)
 	doc = _month(month)
 	try:
@@ -181,6 +182,7 @@ def month_steps(month: str) -> dict:
 	slips = frappe.db.count(SLIP, slip_filters(doc))
 	roles = frappe.get_roles()
 	can_run = run.HR_MANAGER in roles
+	can_pay = any(role in roles for role in run.PAYMENT_ROLES)
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
 		"month": doc.month,
@@ -197,8 +199,9 @@ def month_steps(month: str) -> dict:
 		],
 		"can_run": can_run,
 		"actions": list(stepper.ACTIONS.get(doc.status, ())) if can_run else [],
-		"can_download_bank_file": doc.status in run.PAYMENT_STATUSES
-		and any(role in roles for role in run.PAYMENT_ROLES),
+		"can_download_bank_file": doc.status in run.PAYMENT_STATUSES and can_pay,
+		"withheld": _people(run.held_back(doc)) if doc.status in run.RELEASE_STATUSES else [],
+		"can_download_withheld_file": doc.status in run.RELEASE_STATUSES and can_pay,
 	}
 
 

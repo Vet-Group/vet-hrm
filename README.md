@@ -120,6 +120,11 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
+- Pay that HR withholds (`Salary Withholding`) has no row in the bank file of the month. Once the month is paid or
+  closed, the payroll screen offers a file for the chosen withheld people only, then a step of HR Manager that marks their
+  cycles of the month as released (day of the transfer and user, in a comment on the Salary Withholding). Do not cancel the
+  withholding to pay it: use these two steps. Its cycles must lie within one month, else both steps refuse. No ledger entry
+  is made: the amount stays in payroll payable (334) until accounting books the bank transfer.
 - A slip in the month that the run did not make (duplicated in Desk, or made by a Payroll Entry) has no payroll month. It
   stops drafting, submitting, the bank file, the MISA file and `mark_paid`, with its name. Correct a cancelled slip with
   Amend, which keeps the month, not with Duplicate. The `base_*` amounts of a slip are the VND figures: do not read them

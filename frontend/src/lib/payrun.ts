@@ -12,6 +12,7 @@ export const PAYRUN_METHOD = {
   sheet: `${API}.sheet_of`,
   rules: `${API}.statutory_rules`,
   bankFileCheck: `${RUN}.bank_file_check`,
+  releaseWithheld: `${RUN}.release_withheld`,
 } as const
 
 export const PAYRUN_PATH = {
@@ -33,6 +34,10 @@ export const useBankFileCheck = (month: string): Query<BankFileCheck> => useQuer
 /** The payment file (.xlsx) of a month. The server makes it only when `leftOut` names everybody without a row and nobody with one. */
 export const bankFileUrl = (month: string, leftOut: string[]): string =>
   `/api/method/${RUN}.download_bank_file?${new URLSearchParams({ month, left_out: JSON.stringify(leftOut) }).toString()}`
+
+/** The payment file of the withheld pay of a paid or closed month, for the chosen employees only. */
+export const withheldFileUrl = (month: string, employees: string[]): string =>
+  `/api/method/${RUN}.download_withheld_bank_file?${new URLSearchParams({ month, employees: JSON.stringify(employees) }).toString()}`
 
 /** A step of the run (`vet_hrm.payroll.run`): the method, the label of its button, and whether it asks for a reason. */
 export const RUN_ACTION: Record<string, { method: string; label: string; reason?: true }> = {
@@ -116,13 +121,14 @@ const BANK_FILE_LABEL: Record<string, string> = {
   no_slip: 'Làm việc trong tháng nhưng chưa có phiếu đã chốt',
   unconfirmed: 'Chưa xác nhận phiếu lương',
   withheld: 'Đang giữ lương',
+  released: 'Lương đang giữ đã chuyển bằng tệp riêng',
 }
 
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))
 
-// Nothing is to fix before the file for these three, but they have no row in it either.
-const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'on_leave' || code === 'withheld'
+// Nothing is to fix before the file for these, but they have no row in it either.
+const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'on_leave' || code === 'withheld' || code === 'released'
 
 /** Everybody the payment file leaves out. */
 export const notInFile = (check: BankFileCheck): PayrunProblem[] => [...check.blockers, ...check.warnings.filter(withoutRow)]

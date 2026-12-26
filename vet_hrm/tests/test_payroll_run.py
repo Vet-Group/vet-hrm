@@ -15,7 +15,7 @@ from unittest.mock import patch
 import frappe
 from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, add_months
+from frappe.utils import add_days, add_months, nowdate
 from hrms.payroll.doctype.payroll_entry.payroll_entry import submit_salary_slips_for_employees
 from openpyxl import load_workbook
 
@@ -1344,6 +1344,145 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertIn(f"{self.part_time.employee} are on the list", str(released.exception))
 		self.assertEqual(len(self._download("Administrator")), 3)
 
+	def _hold(self, person, first: date | None = None) -> str:
+		"""HR withholds the pay of the person for one monthly cycle from `first` (the month itself by default)."""
+		first = first or calendar.month_bounds(MONTH)[0]
+		end = add_days(add_months(first, 1), -1)
+		held = frappe.get_doc(
+			{
+				"doctype": "Salary Withholding",
+				"employee": person.employee,
+				"company": COMPANY,
+				"posting_date": end,
+				"from_date": first,
+				"to_date": end,
+				"number_of_withholding_cycles": 1,
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		return held.name
+
+	def _paid(self, *held, first: date | None = None) -> dict[str, dict]:
+		"""A paid month in which HR withholds the pay of the `held` people; returns the bank records."""
+		self._month()
+		self._go(rules.CONFIRMED)
+		records = self._bank_records()
+		run.submit_slips(MONTH)
+		for person in held:
+			self._hold(person, first)
+		run.mark_paid(MONTH)
+		return records
+
+	def _download_withheld(self, *people) -> list[tuple]:
+		frappe.local.response.clear()
+		run.download_withheld_bank_file(MONTH, json.dumps([person.employee for person in people]))
+		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
+		return list(sheet.iter_rows(values_only=True))
+
+	def _release(self, *people) -> dict:
+		return run.release_withheld(MONTH, json.dumps([person.employee for person in people]), nowdate())
+
+	def _listed_as_withheld(self) -> list[str]:
+		return [row["id"] for row in payrun.month_steps(MONTH)["withheld"]]
+
+	def test_withheld_pay_of_a_paid_month_has_a_file_of_its_own_and_is_released_once(self):
+		self._month()
+		self._go(rules.INPUTS)
+		held = self._hold(self.part_time)  # before the draft: hrms marks the slip itself as withheld
+		for step in (run.draft_slips, run.publish, run.confirm):
+			step(MONTH)
+		records = self._bank_records()
+		run.submit_slips(MONTH)
+		self.assertEqual(self._slip(self.part_time).status, "Withheld")
+		run.mark_paid(MONTH)
+		self.assertEqual(self._listed_as_withheld(), [self.part_time.employee])
+
+		rows = self._download_withheld(self.part_time)
+		self.assertEqual(rows[0], bank_file.COLUMNS)
+		self.assertEqual([row[0] for row in rows[1:]], [self.part_time.employee])
+		self.assertEqual(rows[1][2], records[self.part_time.employee]["account"])
+		self.assertEqual(rows[1][4], self._slip(self.part_time).net_pay)
+		self.assertEqual(frappe.local.response["filename"], f"bank-transfer-{MONTH}-withheld.xlsx")
+		logged = {"reference_document": MONTH, "method": ["like", "Export bank file, withheld pay%"]}
+		self.assertEqual(frappe.db.count("Access Log", logged), 1)
+
+		self.assertEqual(self._release(self.part_time), {"released": 1})
+		withholding = frappe.get_doc("Salary Withholding", held)
+		self.assertEqual(withholding.status, "Released")
+		self.assertEqual([cycle.is_salary_released for cycle in withholding.cycles], [1])
+		self.assertEqual(self._slip(self.part_time).status, "Submitted")
+		comment = {"reference_doctype": "Salary Withholding", "reference_name": held, "comment_type": "Info"}
+		self.assertIn("Administrator", " ".join(frappe.get_all("Comment", comment, pluck="content")))
+		self.assertEqual(self._listed_as_withheld(), [])
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertNotIn("problems", report)
+		self.assertEqual(report["released"], [self.part_time.employee])
+		# Neither step again, and the file of the month does not pay them a second time.
+		for again in (self._release, self._download_withheld):
+			with self.assertRaisesRegex(VetHrmError, f"{self.part_time.employee} have no withheld pay"):
+				again(self.part_time)
+		found = self._check()[1]
+		self.assertEqual(found["released"], [self.part_time.employee])
+		self.assertNotIn("withheld", found)
+		transfer = self._download("Administrator", self.part_time.employee)
+		self.assertEqual([row[0] for row in transfer[1:]], [self.official.employee])
+
+	def test_only_a_withheld_pay_of_a_paid_or_closed_month_is_released(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		self._hold(self.part_time)
+		for early in (self._download_withheld, self._release):
+			with self.assertRaises(frappe.ValidationError):
+				early(self.part_time)
+		run.mark_paid(MONTH)
+		# One person who was paid with the month refuses the whole request.
+		for refused in (self._download_withheld, self._release):
+			with self.assertRaisesRegex(VetHrmError, f"{self.official.employee} have no withheld pay"):
+				refused(self.part_time, self.official)
+			with self.assertRaisesRegex(VetHrmError, "at least one"):
+				refused()
+		with self.assertRaisesRegex(VetHrmError, "today or earlier"):
+			run.release_withheld(MONTH, json.dumps([self.part_time.employee]), add_days(nowdate(), 1))
+		self.assertEqual(self._listed_as_withheld(), [self.part_time.employee])
+		run.close(MONTH)
+		self.assertEqual(len(self._download_withheld(self.part_time)), 2)
+		self.assertEqual(self._release(self.part_time), {"released": 1})
+		self.assertEqual(frappe.db.get_value(run.DOCTYPE, MONTH, "status"), rules.CLOSED)
+		self.assertEqual(self._listed_as_withheld(), [])
+
+	def test_a_pay_withheld_after_the_month_was_paid_is_not_paid_again(self):
+		self._paid()
+		self._hold(self.part_time)
+		self.assertEqual(self._listed_as_withheld(), [])
+		for refused in (self._download_withheld, self._release):
+			with self.assertRaisesRegex(VetHrmError, "have no withheld pay"):
+				refused(self.part_time)
+
+	def test_a_cycle_that_reaches_into_another_month_is_not_released(self):
+		start = calendar.month_bounds(MONTH)[0]
+		self._paid(self.part_time, first=add_days(start, 9))
+		self.assertEqual(self._listed_as_withheld(), [self.part_time.employee])
+		for refused in (self._download_withheld, self._release):
+			with self.assertRaisesRegex(VetHrmError, "also covers days outside"):
+				refused(self.part_time)
+		self.assertEqual(
+			frappe.get_all("Salary Withholding Cycle", {"docstatus": 1}, pluck="is_salary_released"), [0]
+		)
+
+	def test_withheld_pay_is_downloaded_and_released_by_the_roles_of_the_file_and_of_the_step(self):
+		self._paid(self.part_time)
+		for number, role in enumerate(("Employee", "HR User", "VET HR Viewer", "System Manager")):
+			self._as(f"payroll-withheld-denied-{number}@example.test", role)
+			for denied in (self._download_withheld, self._release):
+				with self.assertRaises(frappe.PermissionError):
+					denied(self.part_time)
+		self._as("payroll-withheld-payer@example.test", "VET Payroll Payer")
+		with self.assertRaises(frappe.PermissionError):
+			self._release(self.part_time)
+		self.assertEqual(len(self._download_withheld(self.part_time)), 2)
+
 	def _check(self) -> tuple[dict, dict[str, list[str]]]:
 		"""The check before the bank file, and the employee ids of each reason in it."""
 		got = run.bank_file_check(MONTH)
@@ -1610,6 +1749,20 @@ class TestPayrollRun(IntegrationTestCase):
 		self._assert_a_failure_tells_no_secret(
 			run.bank_file_check, (bank_file, "summary"), f"ValueError in the bank file check of {MONTH}"
 		)
+		# The file of withheld pay as well.
+		self._hold(self.part_time)
+		run.mark_paid(MONTH)
+		chosen = json.dumps([self.part_time.employee])
+		self.secrets += [
+			frappe.db.get_value("VET Employee Bank", self.part_time.employee, "bank_account_no"),
+			str(int(self._slip(self.part_time).net_pay)),
+		]
+		self._assert_a_failure_tells_no_secret(
+			lambda month: run.download_withheld_bank_file(month, chosen),
+			(bank_file, "workbook_bytes"),
+			f"ValueError in the bank file of withheld pay of {MONTH}",
+		)
+		frappe.db.delete("Salary Withholding Cycle", {"docstatus": 1})
 		# Whether the rows or the workbook fails, the frames hold the accounts and the pay.
 		for inside in ("transfers", "workbook_bytes"):
 			with self.subTest(inside=inside):
