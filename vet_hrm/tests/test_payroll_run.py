@@ -2136,10 +2136,13 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(self._paid_to()[0][0], sorted(("VHRT-NEW-1", self.part_time.employee)))
 
 	def test_a_file_is_not_made_from_a_slip_read_before_a_rename(self):
-		"""A request that began before the rename still reads the slip under the old id, which is no longer an employee."""
+		"""A request that began before the rename still reads the slip and the bank record under the old id, which is no
+		longer an employee."""
 		self._submitted_month()
 		frappe.db.set_value("Salary Slip", self._slip(self.official).name, "employee", "VHRT-OLD-1")
-		self.assertIn("VHRT-OLD-1", self._refused(self._download, "Administrator"))
+		frappe.db.set_value("VET Employee Bank", self.official.employee, "employee", "VHRT-OLD-1")
+		told = self._refused(self._download, "Administrator", self.official.employee)
+		self.assertIn("The id of employee VHRT-OLD-1 was changed", told)
 		self.assertIsNone(self._file())
 
 	def test_the_first_file_of_a_month_made_during_a_rename_is_followed_too(self):
