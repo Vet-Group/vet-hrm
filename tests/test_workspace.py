@@ -118,9 +118,19 @@ def _listed(module):
 
 
 def _secret_names():
+	# `status` is secret on a slip only (it can be "Withheld"), and the next test keeps slips out of the module.
 	return {
-		name for levels in access_fields.FIELDS.values() for names in levels.values() for name in names
+		name
+		for doctype, levels in access_fields.FIELDS.items()
+		for names in levels.values()
+		for name in names
+		if (doctype, name) != ("Salary Slip", "status")
 	} | EXTRA_SECRET
+
+
+def test_the_module_reads_no_salary_slip(workspace):
+	with open(workspace.__file__, encoding="utf-8") as source:
+		assert "Salary Slip" not in source.read()
 
 
 def test_the_listed_fields_share_no_name_with_the_secret_fields(workspace):
