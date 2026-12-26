@@ -929,6 +929,43 @@ def test_the_work_of_today_puts_late_requests_then_the_urgent_then_the_rest_in_t
 	assert [row["key"] for row in answer["work"]][-2:] == ["requests", "advances"]
 
 
+@pytest.mark.parametrize(
+	("kinds", "queued"),
+	[
+		([], None),
+		(["blocked", "blocked"], None),  # the board holds those people alone: they are said once
+		(["day", "day", "pending"], 0),
+		(["blocked", "blocked", "day"], 2),
+	],
+)
+def test_the_queue_of_an_open_month_is_counted_as_the_board_counts_it(workspace, monkeypatch, kinds, queued):
+	asked = []
+
+	def queues_of(months):
+		asked.extend(months)
+		return {month: [{"kind": kind} for kind in kinds] for month in months}
+
+	monkeypatch.setattr(
+		importlib.import_module("vet_hrm.attendance"),
+		"board",
+		types.SimpleNamespace(queues_of=queues_of),
+		raising=False,
+	)
+	blocked = kinds.count("blocked")
+	month = NOW.date().isoformat()[:7]
+	workspace.frappe.rows = [{"month": "2000-01", "n": blocked}, {"month": month, "n": blocked}]
+	work = workspace._attendance_work(NOW.date())
+	assert asked == ["2000-01", month]
+	found = {(row["key"], row["month"]): row for row in work}
+	for name, urgent in (("2000-01", True), (month, False)):
+		assert found.get(("attendance", name), {}).get("count", 0) == blocked
+		entry = found.get(("board_queue", name))
+		if queued is None:
+			assert entry is None
+		else:
+			assert (entry["count"], entry["unverified"], entry["urgent"]) == (len(kinds), queued, urgent)
+
+
 def test_a_refused_part_is_left_out_and_a_broken_one_is_named_and_logged_without_its_message(
 	workspace, monkeypatch
 ):

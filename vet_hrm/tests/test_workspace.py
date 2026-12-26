@@ -3,6 +3,7 @@ counts, who left while the profile is still active, whose family deduction ends 
 (`vet_hrm.workspace.today`), whose counts are the rows of the screens they open. Made-up people only; each test is rolled
 back to a savepoint. The windows are in `tests/test_workspace.py`."""
 
+from datetime import date
 from unittest.mock import patch
 
 import frappe
@@ -215,6 +216,39 @@ class TestToday(RequestsCase):
 			people = self.as_hr(board.board, month)["people"]
 			self.assertEqual(work["attendance", month]["count"], sum(p["blocked"] for p in people))
 		self.assertGreaterEqual(work["attendance", "2027-01"]["count"], 2)
+
+	def test_the_queue_of_each_open_month_is_the_one_its_board_shows(self):
+		def day(month: int, number: int, **flags) -> dict:
+			return {"date": date(2027, month, number), "day_cap": 1.0, **flags}
+
+		covered = {
+			"date": date(2027, 2, 1),
+			"session": rules.FULL_DAY,
+			"type": "Giải trình công",
+			"uses_annual_leave": 0,
+			"cong": 1,
+		}
+		self.workday(
+			self.requester,
+			"2027-02",
+			days=[day(2, 1, forgot_out=1), day(2, 2, forgot_out=1), day(2, 3, wrong_location=1)],
+		)
+		self.workday(self.other, "2027-02", blocked=1, days=[day(2, 1, late=1)])
+		self.workday(self.requester, "2027-03", blocked=1)  # nothing beyond the unverified punches
+		self.workday(self.requester, "2027-04", days=[day(4, 1, wrong_location=1)])
+		frappe.db.set_value(workday.DOCTYPE, {"month": "2027-04"}, "locked", 1)
+
+		def asked(employees, month):
+			mine = month == "2027-02" and self.requester in employees
+			return {self.requester: [dict(covered)]} if mine else {}
+
+		with patch.object(board, "month_requests_of", asked):
+			work, shown = self.work(), self.as_hr(board.board, "2027-02")["queue"]
+		entry = work["board_queue", "2027-02"]
+		self.assertEqual((entry["count"], entry["unverified"]), (len(shown), 1))
+		self.assertEqual(entry["count"], 3)
+		self.assertNotIn(("board_queue", "2027-03"), work)
+		self.assertNotIn(("board_queue", "2027-04"), work)
 
 	def test_the_dates_are_the_rows_of_the_panel_beside_them(self):
 		frappe.db.set_value("Employee", self.other, "relieving_date", add_days(nowdate(), -3))

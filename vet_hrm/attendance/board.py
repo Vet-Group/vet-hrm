@@ -181,6 +181,45 @@ def _pending(month: str) -> list[dict]:
 	]
 
 
+def _queued(record: dict, rows: list[dict]) -> list[dict]:
+	"""What one person's month puts in the queue: the unverified punches, then each of `rows` (`_day_rows`) HR must look
+	at."""
+	person = {"employee": record["employee"], "employee_name": record["employee_name"] or record["employee"]}
+	queued = []
+	if record["blocked"]:
+		queued.append(
+			{"kind": "blocked", **person, "date": None, "count": cint(record["unverified_checkins"])}
+		)
+	return queued + [
+		{"kind": "day", **person, "date": row["date"], "reasons": row["reasons"]}
+		for row in rows
+		if row["reasons"]
+	]
+
+
+def queues_of(months: list[str]) -> dict[str, list[dict]]:
+	"""The `queue` of `board`, unsorted, for each of `months`, which are open, for who only counts them. The requests
+	are read only of who missed a punch: they take nothing else off the queue."""
+	if not months:
+		return {}
+	records = frappe.get_list(
+		DOCTYPE, filters={"month": ["in", months]}, fields=[*RECORD_FIELDS, "month"], limit_page_length=0
+	)
+	days = _days_by_record([r["name"] for r in records]) if records else {}
+	hr = workspace._is_hr()
+	queues = {}
+	for month in months:
+		own = [r for r in records if r["month"] == month]
+		missed = [r for r in own if any(d["forgot_out"] for d in days.get(r["name"], []))]
+		requests = _requests_of(missed, month)
+		queues[month] = [
+			item
+			for r in own
+			for item in _queued(r, _day_rows(days.get(r["name"], []), requests.get(r["employee"], {}), hr))
+		] + _pending(month)
+	return queues
+
+
 @frappe.whitelist(methods=["GET"])
 def board(month: str) -> dict:
 	"""The month for HR: a row per person with the chips of each day and the month's totals, the queue of people-days
@@ -196,32 +235,11 @@ def board(month: str) -> dict:
 	for record in records:
 		own_days = days.get(record["name"], [])
 		rows = _day_rows(own_days, requests.get(record["employee"], {}), hr)
-		name = record["employee_name"] or record["employee"]
-		if record["blocked"]:
-			queue.append(
-				{
-					"kind": "blocked",
-					"employee": record["employee"],
-					"employee_name": name,
-					"date": None,
-					"count": cint(record["unverified_checkins"]),
-				}
-			)
-		queue += [
-			{
-				"kind": "day",
-				"employee": record["employee"],
-				"employee_name": name,
-				"date": row["date"],
-				"reasons": row["reasons"],
-			}
-			for row in rows
-			if row["reasons"]
-		]
+		queue += _queued(record, rows)
 		people.append(
 			{
 				"employee": record["employee"],
-				"employee_name": name,
+				"employee_name": record["employee_name"] or record["employee"],
 				"department": departments.get(record["employee"]),
 				"locked": bool(record["locked"]),
 				"blocked": bool(record["blocked"]),

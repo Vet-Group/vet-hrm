@@ -56,6 +56,12 @@ function describe(work: TodayWork): { label: string; fact?: string; to?: string;
     }
     case 'attendance':
       return { label: 'Người có chấm công chưa xác thực', fact: `${monthLabel(work.month)} chưa khoá công được`, to: `${ATTENDANCE_PATH}?${new URLSearchParams({ month: work.month, show: 'blocked' })}` }
+    case 'board_queue':
+      return {
+        label: 'Việc bảng công cần xử lý',
+        fact: [monthLabel(work.month), work.unverified ? `gồm ${formatNumber(work.unverified)} người chưa xác thực` : null].filter(Boolean).join(' · '),
+        to: `${ATTENDANCE_PATH}?${new URLSearchParams({ month: work.month })}`,
+      }
     case 'left_active':
       return { label: UPCOMING_TITLE.left_active, fact: `lâu nhất quá ${work.days} ngày`, href: `#${groupId(work.key)}` }
     case 'contract':

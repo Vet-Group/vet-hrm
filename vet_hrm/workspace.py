@@ -618,21 +618,29 @@ def _requests_work(_today) -> list[dict]:
 
 
 def _attendance_work(today) -> list[dict]:
-	"""An entry for each open month with people whose unverified punches keep it from being locked."""
+	"""For each open month: the people whose unverified punches keep it from being locked, and the board's queue when it
+	holds more than those, counted as the board counts it (so `unverified` of its rows are those people again)."""
+	from vet_hrm.attendance import board
+
 	rows = frappe.get_list(
 		WORKDAY,
-		filters=[["blocked", "=", 1], ["locked", "=", 0]],
-		fields=["month", {"COUNT": "*", "as": "n"}],
+		filters=[["locked", "=", 0]],
+		fields=["month", {"SUM": "blocked", "as": "n"}],
 		group_by="month",
 		order_by="month asc",
 		limit_page_length=MAX_LIMIT,
 	)
+	queues = board.queues_of([row["month"] for row in rows])
 	this_month = today.isoformat()[:7]
-	return [
-		entry
-		for row in rows
-		for entry in _work("attendance", row["n"], row["month"] < this_month, month=row["month"])
-	]
+	work = []
+	for row in rows:
+		month = row["month"]
+		urgent = month < this_month
+		work += _work("attendance", int(row["n"]), urgent, month=month)
+		unverified = sum(item["kind"] == "blocked" for item in queues[month])
+		if len(queues[month]) > unverified:
+			work += _work("board_queue", len(queues[month]), urgent, month=month, unverified=unverified)
+	return work
 
 
 def _left_active_work(today) -> list[dict]:

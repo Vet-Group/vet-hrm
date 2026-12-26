@@ -283,7 +283,8 @@ export const itemsText = (items: { item: string; quantity: number }[]): string =
 
 /**
  * When a request runs, in Vietnam time: days alone for whole days ("05/01/2027", "05/01/2027 – 07/01/2027"), else
- * the times ("04/01/2027 07:30 – 11:30"), and the session after a dot.
+ * the times ("04/01/2027 07:30 – 11:30", or one time when both are the same, as in a half day copied from Lark),
+ * and the session after a dot.
  */
 export function spanText(start: string | null | undefined, end: string | null | undefined, session?: string | null): string {
   if (!start) return '—'
@@ -292,8 +293,8 @@ export function spanText(start: string | null | undefined, end: string | null | 
   const endDay = end ? (END_OF_DAY.exec(end)?.[1] ?? WHOLE_DAY.exec(end)?.[1]) : startDay
   if (startDay && endDay) return `${formatDate(startDay)}${endDay === startDay ? '' : ` – ${formatDate(endDay)}`}${tail}`
   const from = formatServerDayTime(start)
-  if (!end) return `${from}${tail}`
-  const to = formatServerDayTime(end)
+  const to = end ? formatServerDayTime(end) : from
+  if (to === from) return `${from}${tail}`
   const sameDay = from.slice(0, 10) === to.slice(0, 10)
   return `${from} – ${sameDay ? to.slice(11) : to}${tail}`
 }
