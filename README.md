@@ -29,7 +29,9 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   until the owner decides who reads pay and who pays.
 - The full permission rules of the pay DocTypes (Salary Slip, Salary Structure Assignment, Additional Salary, Payroll
   Entry, Employee Advance, Leave Encashment, Employee Incentive, Retention Bonus, Arrear, Payroll Correction, Salary
-  Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. The same HR-only
+  Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. Salary Withholding
+  is for HR Manager only, and so are the fields of a slip (`status` too) and of a Payroll Entry row that tell whose pay
+  is held back (level 9). The same HR-only
   rules cover the other DocTypes that hold pay or bank values: Employee Promotion, Employee Benefit Application, Claim
   and Ledger, Employee Other Income, Job Offer, Full and Final Statement, Gratuity, the tax exemption declaration and proof
   submission, and Bank Details Change Request. Appraisal Cycle has the same HR-only rules (its appraisees table lists
