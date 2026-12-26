@@ -212,8 +212,8 @@ const yearsText = (years: NonNullable<NonNullable<RequestDetail['annual_leave']>
     .map(({ year, asked, balance }) => `Năm ${year}: xin ${formatNumber(asked)} ngày, ${balance === null ? 'chưa mở phép' : `còn ${formatNumber(balance)} ngày`}.`)
     .join(' ')
 
-/** The closed year a request takes days of: its balance may hold days that the next year has too. */
-const closedYear = (leave: RequestDetail['annual_leave']): number | undefined => leave?.years?.find((year) => year.closed)?.year
+/** The closed year a request takes days of, with those days: its balance may hold days that the next year has too. */
+const closedYear = (leave: RequestDetail['annual_leave']) => leave?.years?.find((year) => year.closed)
 
 /** The days asked and left, for who decides. More than is left, or what cannot be compared, is said by the warning below. */
 const annualText = (leave: RequestDetail['annual_leave']): string => {
@@ -243,8 +243,8 @@ function AnnualNotice({ doc }: { doc: RequestDetail }) {
   const closed = closedYear(leave)
   if (closed) {
     return (
-      <Notice tone="warn" title={`Đơn xin ${formatNumber(asked)} ngày phép năm, trong đó phép năm ${closed} đã đóng`}>
-        {`Ngày còn lại của năm ${closed} có thể đã chuyển sang năm ${closed + 1}, nên không đối chiếu được số còn lại. Nhờ HR đối chiếu; bạn vẫn duyệt được.`}
+      <Notice tone="warn" title={`Đơn xin ${formatNumber(closed.asked)} ngày của phép năm ${closed.year} đã đóng`}>
+        {`Số dư của năm ${closed.year} đã chuyển sang năm ${closed.year + 1}, nên không duyệt được đơn này nữa. Từ chối đơn; HR nhờ người quản trị trừ ${formatNumber(closed.asked)} ngày này vào phép cũ đã chuyển sang năm ${closed.year + 1}.`}
       </Notice>
     )
   }

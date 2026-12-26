@@ -567,8 +567,8 @@ msgstr "Tệp chuyển khoản của {0} chưa có gì để chuyển. Bổ sung
 msgid "{0} was marked as paid before ERP recorded who was paid, so nobody can be paid from here. Ask the administrator."
 msgstr "{0} được đánh dấu đã trả trước khi ERP ghi ai đã được chuyển, nên không trả được cho ai từ đây. Báo người quản trị."
 
-msgid "The annual leave of {0} is closed: open the request to approve it."
-msgstr "Phép năm {0} đã đóng: mở đơn để duyệt riêng."
+msgid "The annual leave of {0} is closed and its balance was carried into the next year, so this request takes no day of it. Reject or cancel the request; HR asks the administrator to take the days off the carried days of the next year."
+msgstr "Phép năm {0} đã đóng, số dư đã chuyển sang năm sau nên đơn này không lấy phép của năm đó được nữa. Từ chối hoặc huỷ đơn; HR nhờ người quản trị trừ số ngày này vào phép cũ đã chuyển sang năm sau."
 
 msgid "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
 msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}."
