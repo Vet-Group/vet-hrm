@@ -136,24 +136,22 @@ def rename_in_payments(old: str, new: str, merge: bool = False) -> None:
 	`old`. Every month is locked before it is read, also one without a record: a first file may be on its way into it. In
 	the order of their names, and no other step locks two months. Safe to run again after a failure.
 
-	The record is by person: after a merge a payment of one of the two hides an unpaid slip of the other. That month gets a
-	note, as nothing can tell the two slips apart any more."""
+	The record is by person: after a merge a payment of one of the two hides an unpaid slip of the other. Every
+	month with two slips gets the same note: whoever reads the month reads it, so it does not tell who was paid."""
 	for month in frappe.get_all(DOCTYPE, pluck="name", order_by="name"):
 		doc = frappe.get_doc(DOCTYPE, month, for_update=True)
 		payments = _payments(doc)
 		file = payments.get("file") or {"employees": []}
-		paid = {employee for transfer in payments.get("transfers", []) for employee in transfer["employees"]}
-		one_only = any(len({old, new} & people) == 1 for people in (paid, set(file["employees"])))
 		if named := [e for e in [*payments.get("transfers", []), file] if old in e["employees"]]:
 			for entry in named:
 				entry["employees"] = sorted({*entry["employees"], new} - {old})
 			_keep(doc, payments)
 		slips = {**rules.month_slips(doc.company, doc.month), "employee": new, "docstatus": ["<", 2]}
-		if merge and one_only and frappe.db.count(SLIP, slips) > 1:
+		if merge and frappe.db.count(SLIP, slips) > 1:
 			doc.add_comment(
 				"Info",
 				_(
-					"Employees {0} and {1} were merged and both have a salary slip of this month, but only one of them was in a payment or in the bank file. Check by hand that the other slip is paid."
+					"Employees {0} and {1} were merged and both have a salary slip of this month. The payment record is by person: check by hand that each slip is paid once."
 				).format(old, new),
 			)
 

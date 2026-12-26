@@ -2203,12 +2203,15 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(self._unpaid(), {})
 		self.assertEqual(len(self._merge_notes()), 1)
 
-	def test_a_merge_leaves_no_note_when_both_slips_were_paid_or_after_a_plain_rename(self):
+	def test_the_note_is_the_same_when_both_slips_were_paid_and_a_plain_rename_leaves_none(self):
+		# Everybody who reads the month reads the note, so it must not tell who was paid.
 		twin = self._paid_with_a_twin()
 		self._rename(self.part_time.employee, "VHRT-NEW-2")
+		self.assertEqual(self._merge_notes(), [])
 		self._rename(twin.employee, self.official.employee, merge=True)
 		self.assertEqual(self._paid_to()[0][0], sorted((self.official.employee, "VHRT-NEW-2")))
-		self.assertEqual(self._merge_notes(), [])
+		(note,) = self._merge_notes()
+		self.assertNotIn("only one", note)
 
 	def test_two_employees_merged_are_once_in_each_payment(self):
 		kept, twin = self.official.employee, self._person(3, OFFICIAL, "progressive").employee
