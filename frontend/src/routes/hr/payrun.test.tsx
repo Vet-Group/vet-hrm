@@ -484,6 +484,33 @@ describe('Tệp chuyển khoản lương', () => {
     expect(bodies()).toEqual([{ month: '2027-01', employees: '["HR-EMP-4"]', replaces: 'mau-1' }])
   })
 
+  it('says after a question that the file of a paid month was not sent, also when nobody is left to pay', async () => {
+    open({}, { ...paidMonth, unpaid: [], file: openFile })
+    expect(still().getByText(/cho 1 người, chưa ghi nhận\.$/)).toBeTruthy()
+    fireEvent.click(still().getByRole('button', { name: 'Tệp chưa gửi' }))
+    const question = within(screen.getByRole('dialog', { name: 'Tệp chưa gửi: tháng 01/2027?' }))
+    expect(question.getByText(/đã gửi ngân hàng chưa\?/)).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(question.getByRole('button', { name: 'Ghi là chưa gửi' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01', file: 'mau-1' }))
+    expect(ui.useMutation).toHaveBeenCalledWith('vet_hrm.payroll.run.file_not_sent')
+    expect(await still().findByText('Đã ghi tệp chưa gửi ngân hàng')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    cleanup()
+    open({}, { ...paidMonth, can_run: false, actions: [], file: openFile })
+    expect(still().queryByRole('button', { name: 'Tệp chưa gửi' })).toBeNull()
+  })
+
+  it('names who is on a leaver statement, in the file check and among the people still to be paid', async () => {
+    open({ warnings: [{ code: 'in_statement', count: 1, rows: [hoa] }] })
+    expect(names('Phiếu lương nằm trong bảng quyết toán nghỉ việc')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
+    fireEvent.click(download())
+    await waitFor(() => expect(bodies()).toEqual([asked('HR-EMP-4')]))
+    cleanup()
+    open({}, { ...paidMonth, unpaid: [{ ...hoa, reason: 'in_statement' }] })
+    expect(still().getByRole('checkbox', { name: 'Hoa Thi Mau (HR-EMP-4) · Có trong bảng quyết toán nghỉ việc' })).toBeTruthy()
+  })
+
   it('drops the answer about a file when another file takes its place, and names a hold left open', async () => {
     const file = (id: string) => ({ id, on: '2027-02-01 09:00:00.000000', by: 'mau@example.test', employees: [mau.id], changed: [] })
     const read = (id: string) => vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: ['mark_paid'], file: file(id), unpaid: [{ ...mau, reason: '' }] })))

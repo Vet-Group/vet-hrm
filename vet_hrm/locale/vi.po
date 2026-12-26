@@ -528,8 +528,8 @@ msgstr "Bảng quyết toán nghỉ việc {0} đã xác nhận và có phiếu 
 msgid "Employees {0} have their pay withheld. Only HR Manager can make a bank file that pays them."
 msgstr "Nhân viên {0} đang bị giữ lương. Chỉ HR Manager mới tạo được tệp chuyển khoản trả cho họ."
 
-msgid "Full and Final Statement {0} holds a salary slip of {1} of a chosen employee. Take the slip out of it or cancel it, then try again."
-msgstr "Bảng quyết toán nghỉ việc {0} đã có phiếu lương tháng {1} của người được chọn. Bỏ phiếu lương khỏi bảng đó hoặc huỷ bảng rồi thử lại."
+msgid "Full and Final Statement {0} holds a salary slip of {1} of an employee of this payment. Take the slip out of it or cancel it, then try again."
+msgstr "Bảng quyết toán nghỉ việc {0} đang có phiếu lương tháng {1} của người trong lần trả này. Bỏ phiếu lương khỏi bảng đó hoặc huỷ bảng rồi thử lại."
 
 msgid "The salary withholding of employees {0} also covers days outside {1}. Cancel it, then try again. If pay of another month is still to be held, make a new withholding for that month."
 msgstr "Lệnh giữ lương của nhân viên {0} có cả ngày ngoài tháng {1}. Huỷ lệnh đó rồi thử lại. Nếu còn phải giữ lương tháng khác, lập lệnh mới cho tháng đó."
@@ -543,8 +543,8 @@ msgstr "Nhân viên {0} không có phiếu lương tháng {1} đã chốt. Chố
 msgid "Employees {0} have no pay of {1} left to pay. Reload the page and choose again."
 msgstr "Nhân viên {0} không còn khoản lương nào của {1} phải trả. Tải lại trang rồi chọn lại."
 
-msgid "Salary slip {0} is kept: its employee was paid for this month, or is in a bank file not yet decided. Amend the slip instead of deleting it. If that file was not sent, first replace it or mark the month as paid without it."
-msgstr "Phiếu lương {0} được giữ lại: nhân viên này đã được trả lương tháng này, hoặc đang nằm trong tệp chuyển khoản chưa ghi nhận. Hãy sửa đổi phiếu (Amend), đừng xoá. Nếu tệp đó chưa gửi ngân hàng, hãy tải tệp mới thay nó hoặc đánh dấu đã trả lương mà không tính tệp đó trước."
+msgid "Salary slip {0} is kept: its employee was paid for this month, or is in a bank file not yet decided. Amend the slip instead of deleting it. If that file was not sent, first replace it, or say that it was not sent: in a confirmed month when you mark it as paid, in a paid month beside the file."
+msgstr "Phiếu lương {0} được giữ lại: nhân viên này đã được trả lương tháng này, hoặc đang nằm trong tệp chuyển khoản chưa ghi nhận. Hãy sửa đổi phiếu (Amend), đừng xoá. Nếu tệp đó chưa gửi ngân hàng, trước hết hãy tải tệp mới thay nó, hoặc ghi là chưa gửi: kỳ lương đã chốt thì trả lời khi đánh dấu đã trả lương, kỳ đã trả thì bấm nút cạnh tệp."
 
 msgid "Salary slip {0} is the only one of its employee in a confirmed or paid payroll month, so it is kept: who is still to be paid is read from it."
 msgstr "Phiếu lương {0} là phiếu duy nhất của nhân viên này trong kỳ lương đã chốt hoặc đã trả nên phải giữ lại: danh sách còn phải trả được đọc từ phiếu này."
@@ -554,6 +554,15 @@ msgstr "Cho biết tệp chuyển khoản đã gửi ngân hàng hay chưa."
 
 msgid "The bank file made on {0} by {1} is not decided yet. If it was sent to the bank, record that first. If it was not, reload the page and replace it."
 msgstr "Tệp chuyển khoản tải lúc {0} ({1}) chưa được ghi nhận. Nếu đã gửi ngân hàng, hãy ghi nhận trước. Nếu chưa gửi, tải lại trang rồi tải tệp mới thay tệp đó."
+
+msgid "The bank file made on {0} by {1} was not sent to the bank, says {2}."
+msgstr "Tệp chuyển khoản tải lúc {0} ({1}) chưa gửi ngân hàng, theo {2}."
+
+msgid "The id of employee {0} was changed, and the payments of {1} do not follow yet, so nobody can be paid. Try again in a minute. If this message stays, call support."
+msgstr "Mã nhân viên {0} vừa được đổi mà phần ghi trả lương tháng {1} chưa đổi theo, nên chưa trả lương cho ai được. Thử lại sau một phút. Nếu vẫn thấy thông báo này, báo người hỗ trợ."
+
+msgid "Employees {0} and {1} were merged and both have a salary slip of this month. The payment record is by person: check by hand that each slip is paid once."
+msgstr "Nhân viên {0} và {1} đã được gộp và cả hai đều có phiếu lương tháng này. Sổ trả lương ghi theo người: kiểm tra bằng tay để mỗi phiếu được trả đúng một lần."
 
 msgid "The bank file needs the month in {0}."
 msgstr "Tệp chuyển khoản cần kỳ lương ở trạng thái {0}."

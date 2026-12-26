@@ -1665,7 +1665,9 @@ class TestPayrollRun(IntegrationTestCase):
 		self._download("Administrator")
 		slip = self._slip(self.part_time)
 		slip.cancel()
-		self.assertIn("Amend the slip", self._refused(self._delete_slip, slip.name))
+		told = self._refused(self._delete_slip, slip.name)
+		self.assertIn("Amend the slip", told)
+		self.assertIn("in a confirmed month when you mark it as paid", told)
 		self._mark_paid(sent=0)
 		self._delete_slip(slip.name)
 		self.assertEqual(list(self._unpaid()), [self.official.employee])
@@ -1693,6 +1695,37 @@ class TestPayrollRun(IntegrationTestCase):
 		self._file_for(self.official)
 		self._delete_slip(slip.name)
 		self.assertEqual(list(self._unpaid()), [self.official.employee])
+
+	def test_a_file_of_a_paid_month_that_was_not_sent_is_dropped_without_another(self):
+		self._paid(self.part_time)
+		self._file_for(self.part_time)
+		opened, paid = self._file()["id"], self._paid_to()
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		self.assertIn("Amend the slip", self._refused(self._delete_slip, slip.name))
+		for stale in ("", "0000000000"):
+			self.assertIn("changed since this page", self._refused(run.file_not_sent, MONTH, stale))
+		for number, role in enumerate((PAYER, "HR User")):
+			self._as(f"payroll-not-sent-{number}@example.test", role)
+			with self.assertRaises(frappe.PermissionError):
+				run.file_not_sent(MONTH, opened)
+		frappe.set_user("Administrator")
+		self.assertEqual(self._file()["id"], opened)
+		run.close(MONTH)
+		run.file_not_sent(MONTH, opened)
+		self.assertEqual((self._file(), self._paid_to()), (None, paid))
+		self.assertEqual(self._unpaid(), {self.part_time.employee: "withheld"})
+		said = {"reference_doctype": run.DOCTYPE, "reference_name": MONTH, "content": ["like", "%not sent%"]}
+		self.assertEqual(frappe.db.count("Comment", said), 1)
+		self._delete_slip(slip.name)
+		self.assertEqual(self._unpaid(), {})
+
+	def test_only_a_paid_or_closed_month_drops_a_file_on_its_own(self):
+		self._submitted_month()
+		self._download("Administrator")
+		with self.assertRaises(frappe.ValidationError):
+			run.file_not_sent(MONTH, self._file()["id"])
+		self.assertTrue(self._file())
 
 	def test_only_hr_manager_makes_a_file_that_pays_withheld_pay(self):
 		self._paid(self.part_time)
@@ -1852,7 +1885,7 @@ class TestPayrollRun(IntegrationTestCase):
 		for text in (*versions, *kept, *map(str, logged)):
 			self.assertNotIn(held, text)
 			self.assertNotIn(self.official.employee, text)
-		for method in (run.download_bank_file, run.record_transfer, run.mark_paid):
+		for method in (run.download_bank_file, run.record_transfer, run.mark_paid, run.file_not_sent):
 			self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[method]), ["POST"])
 
 	def test_the_payment_of_the_people_still_to_be_paid_is_kept_for_its_roles(self):
@@ -1959,11 +1992,239 @@ class TestPayrollRun(IntegrationTestCase):
 			)
 		submitted = ("Full and Final Statement", statement.name, "docstatus")
 		frappe.db.set_value(*submitted, 1, update_modified=False)
-		for refused in (self._file_for, self._record):
-			self.assertIn("so the statement pays it", self._refused(refused, self.part_time))
+		self.assertIn("so the statement pays it", self._refused(self._file_for, self.part_time))
+		self.assertIn("Take the slip out of it", self._refused(self._record, self.part_time))
 		frappe.db.set_value(*submitted, 0, update_modified=False)
 		statement.discard()
 		self._assert_listed_and_payable_once(self.part_time, "withheld")
+
+	def _statement(self, person) -> frappe.model.document.Document:
+		"""A draft Full and Final Statement with the salary slip of the person, whose pay nobody withholds."""
+		end = calendar.month_bounds(MONTH)[1]
+		frappe.db.set_value("Employee", person.employee, "relieving_date", end)
+		slip = self._slip(person)
+		row = {
+			"component": "Salary Slip",
+			"reference_document_type": "Salary Slip",
+			"reference_document": slip.name,
+			"amount": slip.net_pay,
+			"paid_via_salary_slip": 1,
+			"status": "Settled",
+		}
+		return frappe.get_doc(
+			{
+				"doctype": "Full and Final Statement",
+				"employee": person.employee,
+				"company": COMPANY,
+				"transaction_date": end,
+				"payables": [row],
+			}
+		).insert(ignore_permissions=True)
+
+	def test_a_slip_on_a_leavers_statement_is_in_no_file_and_is_not_marked_as_paid(self):
+		official, leaver = self.official.employee, self.part_time.employee
+		self._submitted_month()
+		self._download("Administrator")  # made before the statement, with the leaver in it
+		statement = self._statement(self.part_time)
+		for docstatus in (0, 1):
+			frappe.db.set_value(
+				statement.doctype, statement.name, "docstatus", docstatus, update_modified=False
+			)
+			with self.subTest(docstatus=docstatus):
+				self.assertEqual(self._unpaid(), {official: "", leaver: "in_statement"})
+				got, found = self._check()
+				self.assertEqual((found["in_statement"], got["people"]), ([leaver], 1))
+				# The bank has paid them: the statement must not, so it is corrected first.
+				told = self._refused(self._mark_paid)
+				self.assertIn(f"Full and Final Statement {statement.name} holds a salary slip", told)
+				self.assertEqual(self._status(), rules.CONFIRMED)
+		self.assertIn(f"{leaver} have no row", self._refused(self._download, "Administrator"))
+		rows = self._download("Administrator", leaver)[1:]
+		self.assertEqual([row[0] for row in rows], [official])
+		self._mark_paid()
+		self.assertEqual(self._paid_to(), [([official], PAID_ON, "Administrator")])
+		self.assertEqual(self._unpaid(), {leaver: "in_statement"})
+		self.assertIn("so the statement pays it", self._refused(self._file_for, self.part_time))
+		# To be recorded, the money has gone out: the statement is what is wrong.
+		self.assertIn("Take the slip out of it", self._refused(self._record, self.part_time))
+		frappe.db.set_value(statement.doctype, statement.name, "docstatus", 2, update_modified=False)
+		self._assert_listed_and_payable_once(self.part_time)
+
+	def test_a_file_that_was_not_sent_is_marked_whatever_a_statement_holds(self):
+		self._submitted_month()
+		self._download("Administrator")
+		self._statement(self.part_time)
+		self._mark_paid(sent=0)
+		self.assertEqual(
+			self._unpaid(), {self.official.employee: "", self.part_time.employee: "in_statement"}
+		)
+
+	def test_a_statement_hrms_calls_paid_does_not_say_that_the_slip_was_paid(self):
+		"""Any journal entry that names the statement makes it "Paid", and the entry hrms itself drafts has no debit for a
+		salary slip of it: so the person stays listed."""
+		self._submitted_month()
+		statement = self._statement(self.part_time)
+		self._download("Administrator", self.part_time.employee)
+		self._mark_paid()
+		entry = statement.create_journal_entry()
+		self.assertGreater(statement.total_payable_amount, 0)
+		self.assertEqual(
+			[row.debit_in_account_currency for row in entry.accounts if row.debit_in_account_currency], []
+		)
+		paid = {"docstatus": 1, "status": "Paid"}
+		frappe.db.set_value(statement.doctype, statement.name, paid, update_modified=False)
+		self.assertEqual(self._unpaid(), {self.part_time.employee: "in_statement"})
+
+	def _rename(self, old: str, new: str, merge: bool = False) -> None:
+		"""A real rename of an Employee; what it queued then runs as a worker would after the commit."""
+		self._run_jobs(self._rename_only(old, new, merge))
+
+	def _rename_only(self, old: str, new: str, merge: bool = False) -> list[tuple]:
+		"""The rename as it is until a worker takes the jobs it queued, which are returned."""
+		queued = []
+		with patch.object(frappe, "enqueue", lambda method, **kwargs: queued.append((str(method), kwargs))):
+			frappe.rename_doc("Employee", old, new, merge=merge, rebuild_search=False, show_alert=False)
+		return queued
+
+	def _run_jobs(self, queued: list[tuple]) -> None:
+		for method, kwargs in queued:
+			if method.startswith("vet_hrm.payroll."):
+				self.assertTrue(kwargs.pop("enqueue_after_commit"))
+				kwargs.pop("queue")
+				frappe.get_attr(method)(**kwargs)
+
+	def test_the_payment_record_follows_a_renamed_employee(self):
+		self._paid(self.part_time)
+		self._file_for(self.part_time)
+		self._rename(self.official.employee, "VHRT-NEW-1")
+		self._rename(self.part_time.employee, "VHRT-NEW-2")
+		self.assertEqual(self._paid_to(), [(["VHRT-NEW-1"], PAID_ON, "Administrator")])
+		self.assertEqual(self._unpaid(), {"VHRT-NEW-2": "withheld"})
+		file = payrun.month_steps(MONTH)["file"]
+		self.assertEqual((file["employees"], file["changed"]), (["VHRT-NEW-2"], []))
+		self.part_time.employee = "VHRT-NEW-2"
+		self.assertEqual(self._record(self.part_time), {"recorded": 1})
+		self.assertEqual((self._unpaid(), self._file()), ({}, None))
+
+	def test_nobody_is_paid_while_the_payment_record_waits_for_a_renamed_employee(self):
+		self._paid(self.part_time)
+		jobs = self._rename_only(self.official.employee, "VHRT-NEW-1")
+		renamed = frappe._dict(self.official, employee="VHRT-NEW-1")
+		recorded = self._record_text()
+		# The screen lists them again until the job has run: nothing can be paid on that.
+		for person in (renamed, self.part_time):
+			for refused in (self._file_for, self._record):
+				with self.subTest(person=person.employee, step=refused.__name__):
+					told = self._refused(refused, person)
+					self.assertIn(self.official.employee, told)
+					self.assertIn("do not follow yet", told)
+		self.assertEqual(self._record_text(), recorded)
+		self._run_jobs(jobs)
+		self.assertIn("VHRT-NEW-1 have no pay", self._refused(self._record, renamed))
+		self.assertEqual(self._record(self.part_time), {"recorded": 1})
+
+	def test_a_month_is_not_marked_as_paid_while_its_file_waits_for_a_renamed_employee(self):
+		self._submitted_month()
+		self._download("Administrator")
+		jobs = self._rename_only(self.official.employee, "VHRT-NEW-1")
+		for sent in (0, 1):
+			self.assertIn("do not follow yet", self._refused(self._mark_paid, sent))
+		self.assertIn("do not follow yet", self._refused(self._download, "Administrator"))
+		self.assertEqual(self._status(), rules.CONFIRMED)
+		self._run_jobs(jobs)
+		self._mark_paid()
+		self.assertEqual(self._paid_to()[0][0], sorted(("VHRT-NEW-1", self.part_time.employee)))
+
+	def test_a_file_is_not_made_from_a_slip_read_before_a_rename(self):
+		"""A request that began before the rename still reads the slip and the bank record under the old id, which is no
+		longer an employee."""
+		self._submitted_month()
+		frappe.db.set_value("Salary Slip", self._slip(self.official).name, "employee", "VHRT-OLD-1")
+		frappe.db.set_value("VET Employee Bank", self.official.employee, "employee", "VHRT-OLD-1")
+		told = self._refused(self._download, "Administrator", self.official.employee)
+		self.assertIn("The id of employee VHRT-OLD-1 was changed", told)
+		self.assertIsNone(self._file())
+
+	def test_the_first_file_of_a_month_made_during_a_rename_is_followed_too(self):
+		self._month()
+		jobs = self._rename_only(self.official.employee, "VHRT-NEW-1")
+		first = json.dumps({"file": {"id": "made-up", "employees": [self.official.employee]}})
+		get_doc = frappe.get_doc
+
+		def after_the_download(*args, **kwargs):
+			"""The job gets the row of the month when the download that held it has committed."""
+			if kwargs.get("for_update"):
+				frappe.db.set_value(run.DOCTYPE, MONTH, "payment_record", first)
+			return get_doc(*args, **kwargs)
+
+		with patch.object(frappe, "get_doc", after_the_download):
+			self._run_jobs(jobs)
+		self.assertEqual(self._payments(), {"file": {"id": "made-up", "employees": ["VHRT-NEW-1"]}})
+
+	def _merge_notes(self) -> list[str]:
+		"""The notes on the month that ask to look at the second slip of a merged employee."""
+		note = {
+			"reference_doctype": run.DOCTYPE,
+			"reference_name": MONTH,
+			"content": ["like", "%were merged%"],
+		}
+		return frappe.get_all("Comment", note, pluck="content")
+
+	def _paid_with_a_twin(self, *left_out):
+		"""A paid month with a slip for a twin of the official employee; the sent file leaves out `left_out`."""
+		twin = self._person(3, OFFICIAL, "progressive")
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._bank_records(twin)
+		run.submit_slips(MONTH)
+		for person in left_out or ():
+			frappe.db.set_value(
+				"VET Employee Bank", {"employee": person(twin).employee}, "bank_account_no", ""
+			)
+		self._download("Administrator", *(person(twin).employee for person in left_out))
+		self._mark_paid()
+		# One bank record an employee: the merge would put two on one id.
+		frappe.delete_doc("VET Employee Bank", twin.employee, ignore_permissions=True)
+		return twin
+
+	def test_a_merge_that_hides_an_unpaid_slip_is_noted_on_the_month(self):
+		twin = self._paid_with_a_twin(lambda twin: twin)
+		self.assertEqual(list(self._unpaid()), [twin.employee])
+		self._rename(twin.employee, self.official.employee, merge=True)
+		self.assertEqual(self._unpaid(), {})  # the record is by person: nobody would look for that slip
+		(note,) = self._merge_notes()
+		self.assertIn(twin.employee, note)
+		self.assertIn(self.official.employee, note)
+		self.assertIn("by hand", note)
+
+	def test_the_same_note_is_left_when_the_paid_one_is_merged_away(self):
+		twin = self._paid_with_a_twin(lambda twin: self.official)
+		self._rename(twin.employee, self.official.employee, merge=True)
+		self.assertEqual(self._unpaid(), {})
+		self.assertEqual(len(self._merge_notes()), 1)
+
+	def test_the_note_is_the_same_when_both_slips_were_paid_and_a_plain_rename_leaves_none(self):
+		# Everybody who reads the month reads the note, so it must not tell who was paid.
+		twin = self._paid_with_a_twin()
+		self._rename(self.part_time.employee, "VHRT-NEW-2")
+		self.assertEqual(self._merge_notes(), [])
+		self._rename(twin.employee, self.official.employee, merge=True)
+		self.assertEqual(self._paid_to()[0][0], sorted((self.official.employee, "VHRT-NEW-2")))
+		(note,) = self._merge_notes()
+		self.assertNotIn("only one", note)
+
+	def test_two_employees_merged_are_once_in_each_payment(self):
+		kept, twin = self.official.employee, self._person(3, OFFICIAL, "progressive").employee
+		self._month()
+		people = {"employees": sorted((kept, twin)), "by": "Administrator", "on": "2027-02-05 09:00:00"}
+		record = {"transfers": [people | {"paid_on": PAID_ON}], "file": people | {"id": "made-up"}}
+		frappe.db.set_value(run.DOCTYPE, MONTH, "payment_record", json.dumps(record))
+		self._rename(twin, kept, merge=True)
+		expected = people | {"employees": [kept]}
+		self.assertEqual(
+			self._payments(),
+			{"transfers": [expected | {"paid_on": PAID_ON}], "file": expected | {"id": "made-up"}},
+		)
 
 	def _amendment(self, slip):
 		"""The amended draft of a cancelled slip, not inserted yet."""

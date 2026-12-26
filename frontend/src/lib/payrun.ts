@@ -13,6 +13,7 @@ export const PAYRUN_METHOD = {
   rules: `${API}.statutory_rules`,
   bankFileCheck: `${RUN}.bank_file_check`,
   recordTransfer: `${RUN}.record_transfer`,
+  fileNotSent: `${RUN}.file_not_sent`,
 } as const
 
 export const PAYRUN_PATH = {
@@ -105,6 +106,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
 
 /** Why somebody is still to be paid, as known now; `unpaid` of the month carries the code. */
 export const UNPAID_LABEL: Record<string, string> = {
+  in_statement: 'Có trong bảng quyết toán nghỉ việc',
   withheld: 'Đang giữ lương',
   slip_not_submitted: 'Phiếu lương chưa chốt',
   no_bank: 'Chưa có tài khoản ngân hàng',
@@ -124,13 +126,14 @@ const BANK_FILE_LABEL: Record<string, string> = {
   no_slip: 'Làm việc trong tháng nhưng chưa có phiếu đã chốt',
   unconfirmed: 'Chưa xác nhận phiếu lương',
   withheld: 'Đang giữ lương',
+  in_statement: 'Phiếu lương nằm trong bảng quyết toán nghỉ việc',
 }
 
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))
 
 // Nothing is to fix before the file for these, but they have no row in it either.
-const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'on_leave' || code === 'withheld'
+const withoutRow = ({ code }: PayrunProblem) => ['no_slip', 'on_leave', 'withheld', 'in_statement'].includes(code)
 
 /** Everybody the payment file leaves out. */
 export const notInFile = (check: BankFileCheck): PayrunProblem[] => [...check.blockers, ...check.warnings.filter(withoutRow)]
