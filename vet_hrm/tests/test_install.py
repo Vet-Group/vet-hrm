@@ -52,6 +52,8 @@ class TestInstall(IntegrationTestCase):
 		self.assertEqual(contract, {"HR Manager", "HR User"})
 
 	def test_no_rule_at_level_1_and_an_hr_change_is_kept(self):
+		# hrms 16.62.0 has rules at level 1 of its own, for its ctc field: take them out to see what this install adds.
+		frappe.db.delete("Custom DocPerm", {"parent": "Employee", "permlevel": 1})
 		install()
 		self.assertFalse(frappe.db.exists("Custom DocPerm", {"parent": "Employee", "permlevel": 1}))
 		rule = frappe.db.get_value(
@@ -60,6 +62,11 @@ class TestInstall(IntegrationTestCase):
 		frappe.db.set_value("Custom DocPerm", rule, "write", 0)
 		install()  # a later migrate
 		self.assertEqual(frappe.db.get_value("Custom DocPerm", rule, "write"), 0)
+
+	def test_no_field_sits_at_level_1_of_the_employee_which_hrms_opens_to_the_role_employee(self):
+		employee = frappe.get_meta("Employee")
+		for meta in (employee, *(frappe.get_meta(table.options) for table in employee.get_table_fields())):
+			self.assertEqual([df.fieldname for df in meta.fields if df.permlevel == 1], [], meta.name)
 
 	def test_hr_reminders_are_turned_off_once(self):
 		from vet_hrm.patches import turn_off_hr_reminders
