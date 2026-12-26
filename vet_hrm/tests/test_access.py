@@ -930,6 +930,24 @@ class TestAccess(IntegrationTestCase):
 				with self.assertRaisesRegex(VetHrmError, field, msg=f"{doctype} {field}"):
 					guards.refuse_restricted_property(doc)
 
+	def test_a_promotion_changes_the_job_and_never_the_pay(self):
+		"""hrms writes the revised CTC to Employee.ctc on submit, which stays empty here: a raise is a new salary row."""
+
+		def promotion(**values):
+			row = {"property": "Designation", "fieldname": "designation", "current": "", "new": designation}
+			doc = {"doctype": "Employee Promotion", "employee": self.mine, "promotion_date": nowdate()}
+			return frappe.get_doc(doc | {"promotion_details": [row]} | values).insert()
+
+		frappe.db.savepoint("promotion")
+		self.addCleanup(frappe.db.rollback, save_point="promotion")
+		designation = f"Access {frappe.generate_hash(length=6)}"
+		frappe.get_doc({"doctype": "Designation", "designation_name": designation}).insert()
+		with self.assertRaisesRegex(VetHrmError, "ctc must stay empty"):
+			promotion(revised_ctc=self.amount).submit()
+		promotion().submit()
+		self.assertEqual(frappe.db.get_value("Employee", self.mine, "designation"), designation)
+		self.assertFalse(frappe.db.get_value("Employee", self.mine, "ctc"))
+
 	def test_the_inventory_counts_the_property_rows_saved_before_the_guard(self):
 		self.assertEqual(access.restricted_property_rows(), 0)
 		row = raw_insert(
