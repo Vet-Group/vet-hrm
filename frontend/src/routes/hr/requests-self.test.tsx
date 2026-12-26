@@ -560,6 +560,12 @@ describe('one request', () => {
     expect(screen.queryByText(/còn 1 ngày/)).toBeNull()
   })
 
+  it('warns the same for a request that lies wholly in a closed year', () => {
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 1, asked: 0.25, over: false, years: [{ year: 2026, balance: 1, asked: 0.25, closed: true }] } })
+    expect(screen.getByRole('alert').textContent).toContain('Đơn xin 0,25 ngày phép năm, trong đó phép năm 2026 đã đóng')
+    expect(screen.queryByText(/còn 1 ngày/)).toBeNull()
+  })
+
   it('says the workdays follow tonight only when the server says so', () => {
     const approved = { ...pending, status: 'Approved', can_decide: false, waiting_on: null, approver_name: null }
     open({ ...approved, workday_tonight: true })

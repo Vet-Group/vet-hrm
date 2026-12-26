@@ -733,17 +733,17 @@ def _overtime(doc) -> dict | None:
 def _annual_leave(doc) -> dict | None:
 	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (`_years_for_decider`),
 	the days asked, and whether they are more than is left (the Base warns the approver and does not block). A balance of
-	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years also has "years"
-	(year, balance and days asked of each): it is over when either year is short, and its balance is the one of the first
-	year, None when either is not opened. The first of them is "closed" once its days may be in the second year too
-	(`_years_for_decider`): the two balances are not to be compared then. None for any other request."""
+	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years, and a request
+	of a closed year, also have "years" (year, balance and days asked of each, "closed" for one whose balance is not to be
+	compared: `_closed`): it is over when either year is short, and its balance is the one of the first year, None when
+	either is not opened. None for any other request."""
 	asked = _annual_days(doc) if doc.status == R.PENDING else None
 	if asked is None:
 		return None
 	years = _years_for_decider(doc, asked)
 	opened = all(year["balance"] is not None for year in years)
 	answer = {"balance": years[0]["balance"] if opened else None, "asked": asked, "over": _short(years)}
-	return answer | ({"years": years} if len(years) > 1 else {})
+	return answer | ({"years": years} if len(years) > 1 or "closed" in years[0] else {})
 
 
 def _short(years: list[dict]) -> bool:
@@ -767,16 +767,10 @@ def _annual_days(doc) -> float | None:
 
 def _years_for_decider(doc, asked: float) -> list[dict]:
 	"""{"year", "balance", "asked"} of each leave year a request takes days of, for who decides it. A leave past the end of
-	the allocation it starts in is split there, as the ledger will post it, and each part has the balance of its own year.
-	The first year is "closed" once hrms has closed its allocation or days of it are carried on: the balance hrms still
-	gives for its last days then holds days that the second year has too."""
+	the allocation it starts in is split there, as the ledger will post it, and each part has the balance of its own year."""
 	first = getdate(doc.start_at)
 	parts = [(first, asked)]
-	period = (
-		_annual_period(doc.employee, str(first), "expired", "carry_forwarded_leaves_count")
-		if doc.leave_application
-		else None
-	)
+	period = _annual_period(doc.employee, str(first)) if doc.leave_application else None
 	if period and getdate(doc.end_at) > getdate(period[1]):
 		after = getdate(add_days(period[1], 1))
 		with _as_system():  # hrms counts the days of a part only for who may read the leave
@@ -787,12 +781,19 @@ def _years_for_decider(doc, asked: float) -> list[dict]:
 			)
 		# a holiday alone takes nothing of its year
 		parts = [(day, days) for day, days in split if days] or parts
-	years = [
-		{"year": day.year, "balance": _balance_for_decider(doc, day), "asked": days} for day, days in parts
+	return [
+		{"year": day.year, "balance": _balance_for_decider(doc, day), "asked": days}
+		| ({"closed": True} if _closed(doc.employee, day) else {})
+		for day, days in parts
 	]
-	if len(years) > 1 and (period[2] or flt(period[3])):
-		years[0]["closed"] = True
-	return years
+
+
+def _closed(employee: str, day) -> bool:
+	"""Whether hrms has closed the annual leave allocation of `day` or days of it are carried on: the balance hrms still
+	gives for its last days then holds days that the next year may have too. (Carried days that expire inside a year close
+	nothing: hrms writes them off with a ledger row and leaves the allocation open.)"""
+	held = _annual_period(employee, str(day), "expired", "carry_forwarded_leaves_count")
+	return bool(held and (held[2] or flt(held[3])))
 
 
 def _balance_for_decider(doc, day=None) -> float | None:
@@ -1009,9 +1010,10 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 			missing = next((year["year"] for year in years if year["balance"] is None), None)
 			if missing:
 				return None, _not_opened(missing)
-			if years[0].get("closed"):
+			closed = next((year["year"] for year in years if "closed" in year), None)
+			if closed:
 				return None, _("The annual leave of {0} is closed: open the request to approve it.").format(
-					years[0]["year"]
+					closed
 				)
 			if _short(years):
 				return None, _("Vượt phép năm còn lại.")
