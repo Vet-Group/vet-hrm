@@ -552,3 +552,12 @@ msgstr "Lệnh giữ lương của nhân viên {0} có cả ngày ngoài tháng 
 
 msgid "Enter the day of the transfer: from the first day of {0} to today."
 msgstr "Nhập ngày chuyển khoản: từ ngày đầu tháng {0} đến hôm nay."
+
+msgid "The salary withholding of employees {0} was cancelled and their transfer is not confirmed as checked."
+msgstr "Lệnh giữ lương của nhân viên {0} đã huỷ mà chưa được xác nhận là đã kiểm tra chuyển khoản."
+
+msgid "Employees {0} are confirmed as checked for a cancelled salary withholding, but are not on that list now."
+msgstr "Nhân viên {0} được xác nhận đã kiểm tra lệnh giữ lương đã huỷ nhưng nay không còn trong danh sách đó."
+
+msgid "Employees {0} have no submitted salary slip of {1}. Submit the slip, then try again."
+msgstr "Nhân viên {0} không có phiếu lương tháng {1} đã chốt. Chốt phiếu rồi thử lại."

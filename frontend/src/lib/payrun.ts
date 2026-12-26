@@ -35,9 +35,8 @@ export const useBankFileCheck = (month: string): Query<BankFileCheck> => useQuer
 export const bankFileUrl = (month: string, leftOut: string[]): string =>
   `/api/method/${RUN}.download_bank_file?${new URLSearchParams({ month, left_out: JSON.stringify(leftOut) }).toString()}`
 
-/** The payment file of the withheld pay of a paid or closed month, for the chosen employees only. */
-export const withheldFileUrl = (month: string, employees: string[]): string =>
-  `/api/method/${RUN}.download_withheld_bank_file?${new URLSearchParams({ month, employees: JSON.stringify(employees) }).toString()}`
+/** The payment file of the withheld pay of a paid or closed month, for the chosen employees only: a POST. */
+export const WITHHELD_FILE_URL = `/api/method/${RUN}.download_withheld_bank_file`
 
 /** A step of the run (`vet_hrm.payroll.run`): the method, the label of its button, and whether it asks for a reason. */
 export const RUN_ACTION: Record<string, { method: string; label: string; reason?: true }> = {

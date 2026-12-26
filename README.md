@@ -121,9 +121,12 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
 - Pay that HR withholds (`Salary Withholding`) has no row in the bank file of the month. `mark_paid` is told who was not
-  transferred, refuses a list that differs from the holds of that moment, and records them: that record, not the hold,
-  says who is still to be paid, so cancelling the withholding afterwards neither loses them nor puts them back in the file
-  of the month. A hold cancelled before `mark_paid` is only named in the question: check that person's transfer. Once the month is paid or closed, the payroll
+  transferred and whose cancelled hold was checked, refuses either list when it differs from that moment, and records
+  them: that record, not the hold, says who is still to be paid, so cancelling the withholding afterwards neither loses
+  them nor puts them back in the file of the month. A hold cancelled before `mark_paid` records nobody as unpaid: check
+  that person's transfer before confirming. When a slip was corrected after the hold was made, the amended slip links it
+  and the hold cannot be cancelled: for somebody already transferred, mark the month with them listed, then record the
+  transfer with its real day ("Đánh dấu đã chuyển") without downloading a file for them. Once the month is paid or closed, the payroll
   screen offers a file for the chosen ones only, then a step of HR Manager that records the transfer (day, user) in the
   month's report and releases their cycles of the month. Both steps refuse a live cycle that also covers another month and
   a slip that a Full and Final Statement holds. No ledger entry is made: the amount stays in payroll payable (334) until

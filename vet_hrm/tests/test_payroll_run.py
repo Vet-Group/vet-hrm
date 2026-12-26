@@ -1371,8 +1371,9 @@ class TestPayrollRun(IntegrationTestCase):
 		run.submit_slips(MONTH)
 		return records
 
-	def _mark_paid(self, *held) -> dict:
-		return run.mark_paid(MONTH, json.dumps([person.employee for person in held]))
+	def _mark_paid(self, *held, cancelled: tuple = ()) -> dict:
+		ids = (json.dumps([person.employee for person in people]) for people in (held, cancelled))
+		return run.mark_paid(MONTH, *ids)
 
 	def _paid(self, *held) -> dict[str, str]:
 		"""A paid month in which HR withholds the pay of the `held` people; returns employee -> their Salary Withholding."""
@@ -1530,10 +1531,30 @@ class TestPayrollRun(IntegrationTestCase):
 			self._mark_paid(self.part_time)
 		self.assertEqual(self._status(), rules.CONFIRMED)
 		for bad in ("x", "{}", "[1]"):
-			with self.assertRaisesRegex(VetHrmError, "list of their ids"):
-				run.mark_paid(MONTH, bad)
-		self._mark_paid()
+			for lists in ((bad, "[]"), ("[]", bad)):
+				with self.subTest(lists=lists), self.assertRaisesRegex(VetHrmError, "list of their ids"):
+					run.mark_paid(MONTH, *lists)
+		self._mark_paid(cancelled=(self.part_time,))
 		self.assertEqual(self._status(), rules.PAID)
+
+	def test_a_page_read_before_a_hold_was_made_and_cancelled_cannot_mark_the_month(self):
+		held = self.part_time.employee
+		self._submitted_month()
+		self.assertEqual(self._marking(), ([], []))  # what the page shows from here on
+		withholding = self._hold(self.part_time)
+		self._download("Administrator", held)  # the file without them is the one transferred
+		self._cancel(withholding)
+		with self.assertRaisesRegex(VetHrmError, f"{held} was cancelled and their transfer is not confirmed"):
+			run.mark_paid(MONTH, "[]", "[]")
+		with self.assertRaisesRegex(VetHrmError, f"{self.official.employee} are confirmed as checked"):
+			self._mark_paid(cancelled=(self.part_time, self.official))
+		self.assertEqual(self._status(), rules.CONFIRMED)
+		# Read again, the page names them; what HR confirmed stays in the report.
+		self.assertEqual(self._marking(), ([], [held]))
+		self._mark_paid(cancelled=(self.part_time,))
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["cancelled_checked"], [held])
+		self.assertNotIn("problems", report)
 
 	def test_a_hold_cancelled_after_the_month_was_paid_leaves_the_person_to_be_paid(self):
 		held = self.part_time.employee
@@ -1564,23 +1585,77 @@ class TestPayrollRun(IntegrationTestCase):
 		)
 
 	def test_a_slip_a_full_and_final_statement_holds_is_not_paid_a_second_time(self):
-		self._paid(self.part_time)
-		# The one row hrms writes into the statement of a leaver for a withheld slip; only that row is read.
-		row = frappe.get_doc(
+		self._month()
+		self._go(rules.INPUTS)
+		self._hold(self.part_time)  # before the draft: hrms takes such a slip into a leaver's statement
+		for step in (run.draft_slips, run.publish, run.confirm):
+			step(MONTH)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		self._mark_paid(self.part_time)
+		end = calendar.month_bounds(MONTH)[1]
+		frappe.db.set_value("Employee", self.part_time.employee, "relieving_date", end)
+		statement = frappe.get_doc(
 			{
-				"doctype": "Full and Final Outstanding Statement",
-				"parent": "HR-FNF-TEST",
-				"parenttype": "Full and Final Statement",
-				"parentfield": "payables",
-				"reference_document_type": "Salary Slip",
-				"reference_document": self._slip(self.part_time).name,
+				"doctype": "Full and Final Statement",
+				"employee": self.part_time.employee,
+				"company": COMPANY,
+				"transaction_date": end,
 			}
-		)
-		row.db_insert()
+		).insert(ignore_permissions=True)
+		slip = self._slip(self.part_time).name
+		self.assertIn(slip, [row.reference_document for row in statement.payables])
 		for refused in (self._download_withheld, self._release):
-			with self.assertRaisesRegex(VetHrmError, "Full and Final Statement HR-FNF-TEST"):
+			with self.assertRaisesRegex(VetHrmError, f"Full and Final Statement {statement.name}"):
 				refused(self.part_time)
-		row.db_set("docstatus", 2)
+		statement.discard()
+		self.assertEqual(len(self._download_withheld(self.part_time)), 2)
+		self.assertEqual(self._release(self.part_time), {"released": 1})
+
+	def _amendment(self, slip):
+		"""The amended draft of a cancelled slip, not inserted yet."""
+		amended = frappe.copy_doc(slip)
+		amended.docstatus = 0
+		amended.amended_from = slip.name
+		amended.custom_vn_payroll_month = MONTH  # Desk's Amend keeps the fields a copy drops
+		return amended
+
+	def test_somebody_transferred_whose_hold_cannot_be_cancelled_is_marked_as_paid_after_the_month(self):
+		"""A slip corrected after the hold was made links it, so Frappe refuses to cancel the hold: the question of
+		`mark_paid` says to mark the month and then the transfer."""
+		self._submitted_month()
+		self._download("Administrator")
+		withholding = self._hold(self.part_time)
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		amended = self._amendment(slip).insert(ignore_permissions=True)
+		amended.submit()
+		self.assertEqual(amended.salary_withholding, withholding)
+		frappe.db.savepoint("linked_hold")
+		with self.assertRaises(frappe.LinkExistsError):
+			self._cancel(withholding)
+		frappe.db.rollback(save_point="linked_hold")  # as the request of the cancel would
+		self._mark_paid(self.part_time)
+		self.assertEqual(self._release(self.part_time), {"released": 1})
+		self.assertEqual(self._listed_as_withheld(), [])
+		self.assertEqual(amended.reload().status, "Submitted")
+		self.assertEqual(frappe.db.get_value("Salary Withholding", withholding, "status"), "Released")
+
+	def test_a_slip_cancelled_to_be_corrected_is_submitted_again_before_the_release(self):
+		self._paid(self.part_time)
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		amended = self._amendment(slip)
+		for draft in (False, True):
+			if draft:
+				amended.insert(ignore_permissions=True)
+			with self.subTest(draft=draft):
+				with self.assertRaisesRegex(VetHrmError, "have no submitted salary slip"):
+					self._release(self.part_time)
+				with self.assertRaises(VetHrmError):
+					self._download_withheld(self.part_time)
+		amended.submit()
+		self.assertEqual(len(self._download_withheld(self.part_time)), 2)
 		self.assertEqual(self._release(self.part_time), {"released": 1})
 
 	def test_a_hold_of_several_months_releases_the_paid_month_only(self):
@@ -1608,6 +1683,9 @@ class TestPayrollRun(IntegrationTestCase):
 
 	def test_withheld_pay_is_downloaded_and_released_by_the_roles_of_the_file_and_of_the_step(self):
 		self._paid(self.part_time)
+		# Whose pay was held goes in the body of a request, never in a URL.
+		for method in (run.download_withheld_bank_file, run.release_withheld):
+			self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[method]), ["POST"])
 		for number, role in enumerate(("Employee", "HR User", "VET HR Viewer", "System Manager")):
 			self._as(f"payroll-withheld-denied-{number}@example.test", role)
 			for denied in (self._download_withheld, self._release):

@@ -3,8 +3,8 @@
 lock_workdays -> prepare_inputs -> draft_slips -> publish -> confirm -> submit_slips -> mark_paid -> close
 
 and two reads (GET) for the payment: `bank_file_check`, then `download_bank_file`. `back_to_inputs` discards the draft
-slips. Pay HR withholds has a file and a step of its own once the month is paid: `download_withheld_bank_file` (GET), then
-`release_withheld`. A step refuses a month no reviewed policy covers, runs only in its status and can be run again. No step writes a
+slips. Pay HR withholds has a file and a step of its own once the month is paid: `download_withheld_bank_file` (POST, so
+whose pay was held is in no URL a server logs), then `release_withheld`. A step refuses a month no reviewed policy covers, runs only in its status and can be run again. No step writes a
 hook on Salary Slip: the slips are inserted here, with every slip field set before `insert()`, in VND, and `submit_slips`
 submits each one itself. There is no Payroll Entry and nothing is posted to the ledger: accounting posts one total journal
 entry a month. A month's slips are found by company, month and the flag of 2026 (`month.month_slips`).
@@ -973,12 +973,14 @@ def submit_slips(month: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def mark_paid(month: str, not_transferred: str = "[]") -> dict:
-	"""HR has paid the bank file: every slip must be submitted. `not_transferred` is the JSON list of the employee ids HR
-	confirms had no transfer because the pay is withheld: refused, with the ids, unless it names exactly who is withheld
-	now. The report keeps them: from here on that record says who is still to be paid, not the Salary Withholding."""
+def mark_paid(month: str, not_transferred: str = "[]", cancelled_checked: str = "[]") -> dict:
+	"""HR has paid the bank file: every slip must be submitted. The two JSON lists of employee ids are what HR was shown to
+	check: `not_transferred`, who had no transfer because the pay is withheld, and `cancelled_checked`, whose Salary
+	Withholding of the month was cancelled and whose transfer HR checked (`cancelled_holds`). Each is compared with what is
+	so now, under the lock of the month, and refused with the ids on any difference. The report keeps both: from here on
+	it says who is still to be paid, not the Salary Withholding."""
 	doc = _open(month, rules.CONFIRMED)
-	named = _ids(not_transferred)
+	named, checked = _ids(not_transferred), _ids(cancelled_checked)
 	stray_slips.refuse(doc.company, doc.month)
 	counts = _slip_counts(doc)
 	if counts["draft"] or not counts["submitted"]:
@@ -987,19 +989,40 @@ def mark_paid(month: str, not_transferred: str = "[]") -> dict:
 				"{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
 			).format(counts["draft"], _month_text(doc.name))
 		)
-	withheld = _withheld(doc)
-	new, gone = set(withheld) - named, named - set(withheld)
-	if new or gone:
-		unnamed = _("Employees {0} have their pay withheld now and are not confirmed as not transferred.")
-		listed = _("Employees {0} are confirmed as not transferred, but their pay is not withheld now.")
-		told = [text.format(", ".join(sorted(ids))) for text, ids in ((unnamed, new), (listed, gone)) if ids]
+	withheld, cancelled = _withheld(doc), cancelled_holds(doc)
+	differences = (
+		(
+			_("Employees {0} have their pay withheld now and are not confirmed as not transferred."),
+			set(withheld) - named,
+		),
+		(
+			_("Employees {0} are confirmed as not transferred, but their pay is not withheld now."),
+			named - set(withheld),
+		),
+		(
+			_(
+				"The salary withholding of employees {0} was cancelled and their transfer is not confirmed as checked."
+			),
+			set(cancelled) - checked,
+		),
+		(
+			_(
+				"Employees {0} are confirmed as checked for a cancelled salary withholding, but are not on that list now."
+			),
+			checked - set(cancelled),
+		),
+	)
+	if told := [text.format(", ".join(sorted(ids))) for text, ids in differences if ids]:
 		frappe.throw(
 			" ".join([*told, _("Check the transfer and the list, then mark the month again.")]), VetHrmError
 		)
 	problems = _input_problems(doc)
 	if withheld:
 		problems["withheld"] = withheld
-	_move(doc, rules.PAID, {"slips": counts, **({"problems": problems} if problems else {})})
+	report = {"slips": counts, **({"problems": problems} if problems else {})}
+	if cancelled:
+		report["cancelled_checked"] = cancelled
+	_move(doc, rules.PAID, report)
 	return counts
 
 
@@ -1333,31 +1356,33 @@ def _chosen(employees: str) -> set[str]:
 	return chosen
 
 
-def _refuse_in_statement(doc, chosen: set[str]) -> None:
+def _refuse_in_statement(doc, slips: list[str]) -> None:
 	"""hrms puts a withheld slip into the Full and Final Statement of a leaver at its net pay: it is paid there."""
-	where = {**rules.month_slips(doc.company, doc.month), "employee": ["in", [*chosen]]}
-	statements = frappe.get_all(
+	rows = frappe.get_all(
 		"Full and Final Outstanding Statement",
 		{
 			"parenttype": "Full and Final Statement",
 			"reference_document_type": SLIP,
-			"reference_document": ["in", frappe.get_all(SLIP, where, pluck="name") or [""]],
-			"docstatus": ["<", 2],
+			"reference_document": ["in", slips],
 		},
 		pluck="parent",
+	)
+	# By the statement's own docstatus: discarding a draft leaves its rows as they were.
+	statements = rows and frappe.get_all(
+		"Full and Final Statement", {"name": ["in", rows], "docstatus": ["<", 2]}, pluck="name"
 	)
 	if statements:
 		raise VetHrmError(
 			_(
 				"Full and Final Statement {0} holds a salary slip of {1} of a chosen employee. Take the slip out of it or cancel it, then try again."
-			).format(", ".join(sorted(set(statements))), _month_text(doc.name))
+			).format(", ".join(sorted(statements)), _month_text(doc.name))
 		)
 
 
 def _holds(doc, chosen: set[str], for_update: bool = False) -> list[tuple]:
 	"""(Salary Withholding, cycle) of every hold still on the pay of the `chosen` employees in a paid month; none for one
-	whose Salary Withholding was cancelled since `mark_paid`. Refused: an employee not recorded as still to be paid, a slip
-	a Full and Final Statement pays, and a cycle that reaches into another month, as hrms releases a cycle whole and so
+	whose Salary Withholding was cancelled since `mark_paid`. Refused: an employee not recorded as still to be paid or
+	without a submitted slip of the month, a slip a Full and Final Statement pays, and a cycle that reaches into another month, as hrms releases a cycle whole and so
 	would release that month's pay too, paid or not."""
 	if not_held := chosen - held_back(doc):
 		raise VetHrmError(
@@ -1365,7 +1390,16 @@ def _holds(doc, chosen: set[str], for_update: bool = False) -> list[tuple]:
 				"Employees {0} have no withheld pay of {1} left to pay. Reload the page and choose again."
 			).format(", ".join(sorted(not_held)), _month_text(doc.name))
 		)
-	_refuse_in_statement(doc, chosen)
+	where = {**rules.month_slips(doc.company, doc.month), "employee": ["in", [*chosen]], "docstatus": 1}
+	slips = frappe.get_all(SLIP, where, ["name", "employee"])
+	# A slip cancelled to be corrected: released now, its amended slip could never be paid.
+	if unslipped := chosen - {slip.employee for slip in slips}:
+		raise VetHrmError(
+			_("Employees {0} have no submitted salary slip of {1}. Submit the slip, then try again.").format(
+				", ".join(sorted(unslipped)), _month_text(doc.name)
+			)
+		)
+	_refuse_in_statement(doc, [slip.name for slip in slips])
 	start, end = calendar.month_bounds(doc.month)
 	names = frappe.get_all(
 		WITHHOLDING,
@@ -1416,7 +1450,7 @@ def _withheld_workbook(doc, chosen: set[str]) -> bytes:
 	return content
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist(methods=["POST"])
 def download_withheld_bank_file(month: str, employees: str) -> None:
 	"""The bank transfer sheet of the withheld pay of a paid or closed month, for the employees of the JSON list
 	`employees` only: the same readers and checks as `download_bank_file`. Refused as a whole when one of them has no

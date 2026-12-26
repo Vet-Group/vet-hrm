@@ -41,7 +41,7 @@ import {
   toLookAt,
   useBankFileCheck,
   usePayrunMonth,
-  withheldFileUrl,
+  WITHHELD_FILE_URL,
 } from '../../lib/payrun'
 import { saveFile } from '../../lib/save-file'
 import type { BankFileCheck, PayrunMilestone, PayrunMonth, PayrunProblem, PayrunRow, PayrunStep } from '../../types/payrun'
@@ -363,7 +363,7 @@ function ActionButton({
   onRefused: () => void
 }) {
   const step = RUN_ACTION[action]
-  const call = useMutation<{ month: string; reason?: string; not_transferred?: string }, { queued?: number } | null>(step?.method ?? '')
+  const call = useMutation<{ month: string; reason?: string; not_transferred?: string; cancelled_checked?: string }, { queued?: number } | null>(step?.method ?? '')
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
   if (!step) return null
@@ -372,7 +372,8 @@ function ActionButton({
   const run = async () => {
     setError(null)
     try {
-      const result = await call.run(pay ? { month, not_transferred: JSON.stringify(pay.not_transferred.map((row) => row.id)) } : { month })
+      const ids = (rows: PayrunRow[]) => JSON.stringify(rows.map((row) => row.id))
+      const result = await call.run(pay ? { month, not_transferred: ids(pay.not_transferred), cancelled_checked: ids(pay.holds_cancelled) } : { month })
       setAsking(false)
       onDone(`Đã chạy: ${step.label}`, Boolean(result?.queued))
     } catch (failure) {
@@ -406,7 +407,7 @@ function ActionButton({
           <p className="m-0">{consequence}</p>
           {pay?.not_transferred.length ? (
             <>
-              <p className="m-0 font-medium">Đang giữ lương. Bấm nút là xác nhận những người này chưa được chuyển khoản; ai đã được chuyển thì huỷ lệnh giữ lương của họ trước.</p>
+              <p className="m-0 font-medium">Đang giữ lương. Bấm nút là ghi những người này vào danh sách còn phải trả. Ai đã được chuyển khoản thì huỷ lệnh giữ lương của họ trước; nếu không huỷ được vì phiếu lương đang gắn lệnh, cứ đánh dấu tháng, rồi bấm “Đánh dấu đã chuyển” cho họ ở khối “Lương đang giữ” với đúng ngày đã chuyển và không tải tệp cho họ.</p>
               <Rows rows={pay.not_transferred} />
             </>
           ) : null}
@@ -532,7 +533,8 @@ function WithheldPay({ data, onReleased }: { data: PayrunMonth; onReleased: () =
     setSaving(true)
     setError(null)
     setDone(null)
-    await saveFile(withheldFileUrl(data.month, ids)).catch((failure) => setError(failure as UiError))
+    const body = new URLSearchParams({ month: data.month, employees: JSON.stringify(ids) })
+    await saveFile(WITHHELD_FILE_URL, body).catch((failure) => setError(failure as UiError))
     setSaving(false)
   }
   const mark = async () => {

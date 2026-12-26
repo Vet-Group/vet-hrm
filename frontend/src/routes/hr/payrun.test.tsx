@@ -148,12 +148,12 @@ describe('Kỳ lương', () => {
     page(<HrPayroll />)
     fireEvent.click(screen.getByRole('button', { name: 'Đánh dấu đã trả lương' }))
     const question = within(screen.getByRole('dialog', { name: 'Đánh dấu đã trả lương: tháng 01/2027?' }))
-    expect(question.getByText(/xác nhận những người này chưa được chuyển/)).toBeTruthy()
+    expect(question.getByText(/ghi những người này vào danh sách còn phải trả/)).toBeTruthy()
     expect(question.getByText(/đã huỷ\. Kiểm tra đã chuyển khoản/)).toBeTruthy()
     expect(question.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Hoa Thi Mau (HR-EMP-4)', 'Mai Van Mau (HR-EMP-5)'])
     fireEvent.click(question.getByRole('button', { name: 'Đánh dấu đã trả lương' }))
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
-    expect(run).toHaveBeenCalledWith({ month: '2027-01', not_transferred: '["HR-EMP-4"]' })
+    expect(run).toHaveBeenCalledWith({ month: '2027-01', not_transferred: '["HR-EMP-4"]', cancelled_checked: '["HR-EMP-5"]' })
   })
 
   it('says that a month is not over before its workdays are locked, and asks nothing once it is', () => {
@@ -419,6 +419,7 @@ describe('Tệp chuyển khoản lương', () => {
   }
 
   it('downloads the file of the chosen withheld people, then marks them after a question with the day', async () => {
+    vi.stubGlobal('csrf_token', 'token-mau')
     open({}, heldMonth)
     expect(held().getByText('Còn 2 người chưa nhận lương của tháng 01/2027.')).toBeTruthy()
     // Counted once on a page whose file panel is not ready.
@@ -433,9 +434,11 @@ describe('Tệp chuyển khoản lương', () => {
     expect(held().queryByText(/^Chưa chọn ai/)).toBeNull()
     fireEvent.click(file)
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual([
-      `/api/method/vet_hrm.payroll.run.download_withheld_bank_file?month=2027-01&employees=${encodeURIComponent('["HR-EMP-4"]')}`,
-    ])
+    // A POST with the token of the page: whose pay was held is in no URL.
+    const [url, sent] = fetched.mock.calls[0]!
+    expect(url).toBe('/api/method/vet_hrm.payroll.run.download_withheld_bank_file')
+    expect([sent!.method, sent!.headers]).toEqual(['POST', { 'X-Frappe-CSRF-Token': 'token-mau' }])
+    expect(Object.fromEntries(sent!.body as URLSearchParams)).toEqual({ month: '2027-01', employees: '["HR-EMP-4"]' })
     fireEvent.click(mark)
     const question = within(screen.getByRole('dialog', { name: 'Đánh dấu đã chuyển: tháng 01/2027?' }))
     expect(question.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
