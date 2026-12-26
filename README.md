@@ -693,9 +693,9 @@ a morning or an afternoon, an explanation of the punches ("Giải trình công")
 balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it
 (`leave_ledger.days_taken`): each part is compared with the balance of its own year, the request is over when either is short, and
-`annual_leave` also carries `years`. A year that takes days and is not opened yet leaves the balance null. Once a year
-is closed or has days carried on, hrms still gives its old balance for its last days, so a request that takes days of it,
-also a late or early one, is not compared: `years` marks it `closed`, the page warns and `approve_many` refuses it. When it fits, who decides it and HR read the days asked and left in one line
+`annual_leave` also carries `years`. A year that takes days and is not opened yet leaves the balance null. Once days of a
+year are carried on (a submitted allocation that carries forward starts after it), hrms still gives its old balance for its
+last days, so a request that takes days of it, also a late or early one, is not compared: `years` marks it `closed`, the page warns and `approve_many` refuses it. When it fits, who decides it and HR read the days asked and left in one line
 (`annual_leave` of `request_detail`); nobody else does, and never for a private request.
 
 Whoever decides a health request without being HR is not told its type, nor what gives it away (`self_service._without_type`):

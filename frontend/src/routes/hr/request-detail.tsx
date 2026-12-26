@@ -250,7 +250,7 @@ function AnnualNotice({ doc }: { doc: RequestDetail }) {
   }
   if (!leave.over) return null
   return (
-    <Notice tone="warn" title={years ? `Vượt phép năm: xin ${formatNumber(asked)} ngày qua hai năm` : `Vượt phép: còn ${formatNumber(balance)}, xin ${formatNumber(asked)}`}>
+    <Notice tone="warn" title={years && years.length > 1 ? `Vượt phép năm: xin ${formatNumber(asked)} ngày qua hai năm` : `Vượt phép: còn ${formatNumber(balance)}, xin ${formatNumber(asked)}`}>
       {years ? `${each}Bạn vẫn duyệt được.` : 'Đơn dùng nhiều ngày phép năm hơn số còn lại. Bạn vẫn duyệt được.'}
     </Notice>
   )

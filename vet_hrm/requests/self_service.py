@@ -101,9 +101,8 @@ def _target_employee(employee: str | None) -> str:
 	return own
 
 
-def _annual_period(employee: str, day=None, *more: str) -> tuple | None:
-	"""(first day, last day) of the annual leave allocation of the employee that covers `day`, today by default, then the
-	fields of it named in `more`."""
+def _annual_period(employee: str, day=None) -> tuple | None:
+	"""(first day, last day) of the annual leave allocation of the employee that covers `day`, today by default."""
 	day = day or nowdate()
 	return frappe.db.get_value(
 		"Leave Allocation",
@@ -114,7 +113,7 @@ def _annual_period(employee: str, day=None, *more: str) -> tuple | None:
 			"from_date": ["<=", day],
 			"to_date": [">=", day],
 		},
-		["from_date", "to_date", *more],
+		["from_date", "to_date"],
 	)
 
 
@@ -733,17 +732,18 @@ def _overtime(doc) -> dict | None:
 def _annual_leave(doc) -> dict | None:
 	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (`_years_for_decider`),
 	the days asked, and whether they are more than is left (the Base warns the approver and does not block). A balance of
-	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years, and a request
-	of a closed year, also have "years" (year, balance and days asked of each, "closed" for one whose balance is not to be
-	compared: `_closed`): it is over when either year is short, and its balance is the one of the first year, None when
-	either is not opened. None for any other request."""
+	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years, or only of
+	another than the one it starts in, and a request of a closed year, also have "years" (year, balance and days asked of
+	each, "closed" for one whose balance is not to be compared: `_closed`): it is over when either year is short, and its
+	balance is the one of the first year, None when either is not opened. None for any other request."""
 	asked = _annual_days(doc) if doc.status == R.PENDING else None
 	if asked is None:
 		return None
 	years = _years_for_decider(doc, asked)
 	opened = all(year["balance"] is not None for year in years)
 	answer = {"balance": years[0]["balance"] if opened else None, "asked": asked, "over": _short(years)}
-	return answer | ({"years": years} if len(years) > 1 or "closed" in years[0] else {})
+	told = len(years) > 1 or "closed" in years[0] or years[0]["year"] != getdate(doc.start_at).year
+	return answer | ({"years": years} if told else {})
 
 
 def _short(years: list[dict]) -> bool:
@@ -789,11 +789,23 @@ def _years_for_decider(doc, asked: float) -> list[dict]:
 
 
 def _closed(employee: str, day) -> bool:
-	"""Whether hrms has closed the annual leave allocation of `day` or days of it are carried on: the balance hrms still
-	gives for its last days then holds days that the next year may have too. (Carried days that expire inside a year close
-	nothing: hrms writes them off with a ledger row and leaves the allocation open.)"""
-	held = _annual_period(employee, str(day), "expired", "carry_forwarded_leaves_count")
-	return bool(held and (held[2] or flt(held[3])))
+	"""Whether days of the annual leave year of `day` are carried on, as hrms's `validate_back_dated_application` asks it:
+	a submitted allocation that carries forward starts after it. The balance hrms still gives for the last days of the year
+	then holds days that the next one has too. The fields it marks on the old allocation are not asked: they stay when the
+	new one is a draft that is deleted, or is cancelled."""
+	period = _annual_period(employee, str(day))
+	return bool(period) and bool(
+		frappe.db.exists(
+			"Leave Allocation",
+			{
+				"employee": employee,
+				"leave_type": R.ANNUAL_LEAVE,
+				"docstatus": 1,
+				"carry_forward": 1,
+				"from_date": [">", period[1]],
+			},
+		)
+	)
 
 
 def _balance_for_decider(doc, day=None) -> float | None:

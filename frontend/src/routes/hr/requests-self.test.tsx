@@ -553,6 +553,13 @@ describe('one request', () => {
     vi.useRealTimers()
   })
 
+  it('names the year of the days when a leave over two years takes them of the second only', () => {
+    open({ ...pending, uses_annual_leave: true, start: '2026-12-31 00:00:00', annual_leave: { balance: 0.5, asked: 1, over: true, years: [{ year: 2027, balance: 0.5, asked: 1 }] } })
+    expect(screen.getByRole('alert').textContent).toContain('Vượt phép: còn 0,5, xin 1')
+    expect(screen.getByRole('alert').textContent).toContain('Năm 2027: xin 1 ngày, còn 0,5 ngày.')
+    expect(screen.queryByText(/qua hai năm/)).toBeNull()
+  })
+
   it('warns that a closed year cannot be compared, without the two balances that may hold the same day', () => {
     const [first, second] = years(1)
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 1, asked: 1.5, over: false, years: [{ ...first!, closed: true }, second!] } })

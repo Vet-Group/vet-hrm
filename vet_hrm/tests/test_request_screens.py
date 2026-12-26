@@ -1079,6 +1079,53 @@ class TestApproveMany(ScreensCase):
 		)
 		self.assertEqual(self.approve(MANAGER, april, late), {april: None, late: None})
 
+	def next_year_carrying(self, docstatus: int):
+		"""A 2027 allocation that carries forward, made by hand: hrms marks the one of 2026 as it validates it."""
+		if changes := leave_opening._leave_type_changes(2027):
+			frappe.get_doc("Leave Type", rules.ANNUAL_LEAVE).update(changes).save(ignore_permissions=True)
+		return frappe.get_doc(
+			{
+				"doctype": "Leave Allocation",
+				"employee": self.requester,
+				"leave_type": rules.ANNUAL_LEAVE,
+				"from_date": "2027-01-01",
+				"to_date": "2027-12-31",
+				"new_leaves_allocated": 2,
+				"carry_forward": 1,
+				"docstatus": docstatus,
+			}
+		).insert(ignore_permissions=True)
+
+	def assert_still_open(self, name: str) -> None:
+		self.assertEqual(
+			(self.annual(name), self.approve(MANAGER, name)),
+			({"balance": 1.0, "asked": 1.0, "over": False}, {name: None}),
+		)
+
+	def test_a_year_stays_open_after_a_draft_that_carries_forward_is_deleted(self):
+		self.allocate(2026, 1)
+		name = self.leave("2026-12-31", "2026-12-31")
+		self.next_year_carrying(docstatus=0).delete(ignore_permissions=True)
+		self.assert_still_open(name)
+
+	def test_a_year_stays_open_after_the_allocation_that_carried_is_cancelled(self):
+		self.allocate(2026, 1)
+		name = self.leave("2026-12-31", "2026-12-31")
+		allocation = self.next_year_carrying(docstatus=1)
+		allocation.flags.ignore_permissions = True
+		allocation.cancel()
+		self.assert_still_open(name)
+
+	def test_a_leave_whose_old_year_days_are_all_off_names_the_new_year(self):
+		self.allocate(2027, 1)
+		fake.give_holiday_lists(2028)
+		holidays = frappe.get_doc("Holiday List", fake.HOLIDAY_LIST)
+		holidays.append("holidays", {"holiday_date": "2027-12-31", "description": "made up"})
+		holidays.save(ignore_permissions=True)
+		name = self.leave("2027-12-31", "2028-01-03")
+		year = {"year": 2028, "balance": None, "asked": 2.0}
+		self.assertEqual(self.annual(name), {"balance": None, "asked": 2.0, "over": True, "years": [year]})
+
 	def test_a_part_of_a_leave_never_takes_less_than_nothing(self):
 		# hrms counts a part of one day with a half day named elsewhere as half a day, less the New Year holiday.
 		leave = frappe._dict(
