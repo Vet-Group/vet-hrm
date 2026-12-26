@@ -187,11 +187,21 @@ DAY_FIELDS = (
 )
 
 
-def days_taken(leave) -> float:
-	"""The days a leave takes once it is posted. hrms counts every Saturday of the range whole but the one named as the half
-	day; the ledger gives the other halves of an annual leave back, and of no other type."""
+def days_taken(leave, first=None, last=None) -> float:
+	"""The days a leave takes once it is posted, those inside `first`..`last` when given. hrms counts every Saturday of the
+	range whole but the one named as the half day; the ledger gives the other halves of an annual leave back, and of no other
+	type. A leave that runs past `first` or `last` is counted part by part, as hrms posts one over two allocations."""
 	days = flt(leave.total_leave_days)
-	return days - leave_credit(leave) if leave.leave_type == R.ANNUAL_LEAVE else days
+	if first:
+		start, end = getdate(leave.from_date), getdate(leave.to_date)
+		if start < getdate(first) or end > getdate(last):
+			start, end = max(start, getdate(first)), min(end, getdate(last))
+			days = flt(
+				hrms_leave.get_number_of_leave_days(
+					leave.employee, leave.leave_type, start, end, leave.half_day, leave.half_day_date
+				)
+			)
+	return days - leave_credit(leave, first, last) if leave.leave_type == R.ANNUAL_LEAVE else days
 
 
 def _carry(employee: str, allocation) -> tuple[float, date | None]:

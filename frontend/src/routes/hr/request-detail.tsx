@@ -205,9 +205,17 @@ const Chevron = ({ d }: { d: string }) => (
   </svg>
 )
 
+/** Of a leave over two years: what each year is asked and has left. */
+const yearsText = (years: NonNullable<NonNullable<RequestDetail['annual_leave']>['years']>): string =>
+  years
+    .map(({ year, asked, balance }) => `Năm ${year}: xin ${formatNumber(asked)} ngày, ${balance === null ? 'chưa mở phép' : `còn ${formatNumber(balance)} ngày`}.`)
+    .join(' ')
+
 /** The days asked and left, for who decides. More than is left is said by the warning below instead. */
-const annualText = (leave: RequestDetail['annual_leave']): string =>
-  leave && !leave.over && leave.balance !== null ? `Xin ${formatNumber(leave.asked)} ngày, còn ${formatNumber(leave.balance)} ngày` : 'Dùng phép năm'
+const annualText = (leave: RequestDetail['annual_leave']): string => {
+  if (!leave || leave.over || leave.balance === null) return 'Dùng phép năm'
+  return leave.years ? yearsText(leave.years) : `Xin ${formatNumber(leave.asked)} ngày, còn ${formatNumber(leave.balance)} ngày`
+}
 
 /** What the request asks. Its type and its person are the heading of the page. */
 function asked(doc: RequestDetail): ChangeField[] {
@@ -253,7 +261,18 @@ function DecisionBox(props: ActionProps) {
         {doc.workday_tonight ? <Notice tone="info" title="Công sẽ cập nhật sau lượt tính đêm nay" /> : null}
         <ChangeBlock title="Đơn" fields={asked(doc)} />
         {doc.annual_leave?.over ? (
-          doc.annual_leave.balance === null ? (
+          doc.annual_leave.years ? (
+            <Notice
+              tone="warn"
+              title={
+                doc.annual_leave.balance === null
+                  ? `Đơn xin ${formatNumber(doc.annual_leave.asked)} ngày phép năm, nhưng ERP chưa mở đủ phép hai năm của người này`
+                  : `Vượt phép năm: xin ${formatNumber(doc.annual_leave.asked)} ngày qua hai năm`
+              }
+            >
+              {`${yearsText(doc.annual_leave.years)} ${doc.annual_leave.balance === null ? 'Báo HR mở phép năm; bạn vẫn duyệt được.' : 'Bạn vẫn duyệt được.'}`}
+            </Notice>
+          ) : doc.annual_leave.balance === null ? (
             <Notice tone="warn" title={`Đơn xin ${formatNumber(doc.annual_leave.asked)} ngày phép năm, nhưng ERP chưa mở phép năm của người này`}>
               Chưa đối chiếu được số phép còn lại. Báo HR mở phép năm; bạn vẫn duyệt được.
             </Notice>

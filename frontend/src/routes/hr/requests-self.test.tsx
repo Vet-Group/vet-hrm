@@ -516,6 +516,27 @@ describe('one request', () => {
     expect(screen.queryByText(/Vượt phép/)).toBeNull()
   })
 
+  const years = (next: number | null) => [
+    { year: 2026, balance: 1, asked: 1 },
+    { year: 2027, balance: next, asked: 0.5 },
+  ]
+
+  it('names the days asked and left of each year for a leave over two years', () => {
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 1, asked: 1.5, over: false, years: years(10) } })
+    expect(screen.getByText('Năm 2026: xin 1 ngày, còn 1 ngày. Năm 2027: xin 0,5 ngày, còn 10 ngày.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('warns with the figures of both years when one of them is short or not opened', () => {
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 1, asked: 1.5, over: true, years: years(0.25) } })
+    expect(screen.getByRole('alert').textContent).toContain('Vượt phép năm: xin 1,5 ngày qua hai năm')
+    expect(screen.getByRole('alert').textContent).toContain('Năm 2027: xin 0,5 ngày, còn 0,25 ngày.')
+    cleanup()
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 1.5, over: true, years: years(null) } })
+    expect(screen.getByRole('alert').textContent).toContain('ERP chưa mở đủ phép hai năm của người này')
+    expect(screen.getByRole('alert').textContent).toContain('Năm 2027: xin 0,5 ngày, chưa mở phép.')
+  })
+
   it('says the workdays follow tonight only when the server says so', () => {
     const approved = { ...pending, status: 'Approved', can_decide: false, waiting_on: null, approver_name: null }
     open({ ...approved, workday_tonight: true })

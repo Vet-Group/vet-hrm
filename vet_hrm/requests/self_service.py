@@ -10,6 +10,7 @@ What tells a health type apart is left out with it (`_without_type`): its steps,
 """
 
 import json
+from contextlib import contextmanager
 from urllib.parse import quote
 
 import frappe
@@ -729,14 +730,22 @@ def _overtime(doc) -> dict | None:
 
 
 def _annual_leave(doc) -> dict | None:
-	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (`_balance_for_decider`),
+	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (`_years_for_decider`),
 	the days asked, and whether they are more than is left (the Base warns the approver and does not block). A balance of
-	None is not opened yet: nothing to take from, so it is over too. None for any other request."""
+	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years also has
+	"years", those three figures but `over` of each: it is over when either year is short, and its balance is the one of
+	the first year, None when either is not opened. None for any other request."""
 	asked = _annual_days(doc) if doc.status == R.PENDING else None
 	if asked is None:
 		return None
-	balance = _balance_for_decider(doc)
-	return {"balance": balance, "asked": asked, "over": R.over_balance(balance or 0.0, asked)}
+	years = _years_for_decider(doc, asked)
+	opened = all(year["balance"] is not None for year in years)
+	answer = {"balance": years[0]["balance"] if opened else None, "asked": asked, "over": _short(years)}
+	return answer | ({"years": years} if len(years) > 1 else {})
+
+
+def _short(years: list[dict]) -> bool:
+	return any(R.over_balance(year["balance"] or 0.0, year["asked"]) for year in years)
 
 
 def _annual_days(doc) -> float | None:
@@ -754,25 +763,54 @@ def _annual_days(doc) -> float | None:
 	return None
 
 
-def _balance_for_decider(doc) -> float | None:
-	"""The annual leave left for a request, read for who decides it: the balance of the portal, of the year the request
-	starts in, less the leave approved already that HR has not posted yet. hrms refuses the number to anyone but the
-	employee, their hrms leave approver and readers of the Employee, and the VET direct manager (a `reports_to` or
-	department approver) is none of them, so it is read as the system; the caller has passed the read check of the request,
-	and the Base shows the approver this number too."""
-	user, day = frappe.session.user, str(getdate(doc.start_at))
+def _years_for_decider(doc, asked: float) -> list[dict]:
+	"""{"year", "balance", "asked"} of each leave year a request takes days of, for who decides it. A leave past the end of
+	the allocation it starts in is split there, as the ledger will post it, and each part has the balance of its own year."""
+	first = getdate(doc.start_at)
+	parts = [(first, asked)]
+	period = _annual_period(doc.employee, str(first)) if doc.leave_application else None
+	if period and getdate(doc.end_at) > getdate(period[1]):
+		after = getdate(add_days(period[1], 1))
+		with _as_system():  # hrms counts the days of a part only for who may read the leave
+			leave = frappe.db.get_value(LEAVE, doc.leave_application, leave_ledger.DAY_FIELDS, as_dict=True)
+			split = (
+				(first, leave_ledger.days_taken(leave, first, period[1])),
+				(after, leave_ledger.days_taken(leave, after, leave.to_date)),
+			)
+		# a holiday alone takes nothing of its year
+		parts = [(day, days) for day, days in split if days] or parts
+	return [
+		{"year": day.year, "balance": _balance_for_decider(doc, day), "asked": days} for day, days in parts
+	]
+
+
+def _balance_for_decider(doc, day=None) -> float | None:
+	"""The annual leave left for a request, read for who decides it: the balance of the portal, of the year of `day` (the
+	first day of the request by default), less the leave approved already that HR has not posted yet. hrms refuses the number
+	to anyone but the employee, their hrms leave approver and readers of the Employee, and the VET direct manager (a
+	`reports_to` or department approver) is none of them, so it is read as the system; the caller has passed the read check
+	of the request, and the Base shows the approver this number too."""
+	day = str(day or getdate(doc.start_at))
+	with _as_system():
+		left = annual_left(doc.employee, day=day)
+		return None if left is None else flt(left - _approved_not_posted(doc, day), 2)
+
+
+@contextmanager
+def _as_system():
+	user = frappe.session.user
 	frappe.set_user("Administrator")
 	try:
-		left = annual_left(doc.employee, day=day)
+		yield
 	finally:
 		frappe.set_user(user)
-	return None if left is None else flt(left - _approved_not_posted(doc, day), 2)
 
 
 def _approved_not_posted(doc, day: str) -> float:
 	"""The days of annual leave, in the allocation of `day`, of the other leaves of the employee whose request is approved
-	and that have no ledger row before HR submits them; as the ledger will count them, half a day for each Saturday. (The
-	quarter day of a late or early request is in the ledger as soon as it is approved.)"""
+	and that have no ledger row before HR submits them; as the ledger will count them, half a day for each Saturday, and
+	only the days inside that allocation. (The quarter day of a late or early request is in the ledger as soon as it is
+	approved.)"""
 	period = _annual_period(doc.employee, day)
 	if not period:
 		return 0.0
@@ -796,13 +834,14 @@ def _approved_not_posted(doc, day: str) -> float:
 			(leave.employee == doc.employee)
 			& (leave.leave_type == R.ANNUAL_LEAVE)
 			& (leave.docstatus == 0)
-			& leave.from_date[period[0] : period[1]]
+			& (leave.from_date <= period[1])
+			& (leave.to_date >= period[0])
 			& (leave.name != (doc.leave_application or ""))
 			& (request.status == R.APPROVED)
 		)
 		.run(as_dict=True)
 	)
-	return sum(leave_ledger.days_taken(row) for row in rows)
+	return sum(leave_ledger.days_taken(row, *period) for row in rows)
 
 
 # ---------------------------------------------------------------- decisions
@@ -955,10 +994,10 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 		) or R.too_long(doc.request_type, days or 0):
 			return None, _("Cần mở đơn để duyệt riêng.")
 		if days is not None:
-			left = _balance_for_decider(doc)
-			if left is None:
+			years = _years_for_decider(doc, days)
+			if any(year["balance"] is None for year in years):
 				return None, _("ERP chưa mở phép năm của người này.")
-			if R.over_balance(left, days):
+			if _short(years):
 				return None, _("Vượt phép năm còn lại.")
 		return approval.approve(REQUEST, name), None
 	except (frappe.ValidationError, frappe.PermissionError):

@@ -329,8 +329,8 @@ export interface RequestDetail {
   overtime?: { day: number; night: number } | null
   /** Designer overtime only. */
   items?: DesignItem[] | null
-  /** For who decides it, and HR: the annual leave left (the balance the portal shows; null: not opened yet), the days a pending request asks, and whether they are more. */
-  annual_leave?: { balance: number | null; asked: number; over: boolean } | null
+  /** For who decides it, and HR: the annual leave left (the balance the portal shows; null: not opened yet), the days a pending request asks, and whether they are more. A leave over two years also has both figures of each year: it is over when either is short. */
+  annual_leave?: { balance: number | null; asked: number; over: boolean; years?: { year: number; balance: number | null; asked: number }[] } | null
   /** Both for who may decide the request now, else null. */
   queue?: RequestQueue | null
   team?: RequestTeam | null

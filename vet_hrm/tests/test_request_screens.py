@@ -917,6 +917,68 @@ class TestApproveMany(ScreensCase):
 		at = f"2027-01-{day:02} 00:00:00"
 		return self.file(user, "Đi trễ", start_at=at, end_at=at, **values)
 
+	def annual(self, name: str) -> dict:
+		return self.as_user(MANAGER, screens.request_detail, name)["annual_leave"]
+
+	def test_a_leave_over_the_year_end_is_compared_with_the_balance_of_each_year(self):
+		self.allocate(2026, 1)
+		self.allocate(2027, 10)
+		# Thursday, the New Year holiday and a half Saturday: 1 day of the old year, half a day of the new one.
+		name = self.leave("2026-12-31", "2027-01-02")
+		self.assertEqual(
+			self.annual(name),
+			{
+				"balance": 1.0,
+				"asked": 1.5,
+				"over": False,
+				"years": [
+					{"year": 2026, "balance": 1.0, "asked": 1.0},
+					{"year": 2027, "balance": 10.0, "asked": 0.5},
+				],
+			},
+		)
+		self.assertEqual(self.approve(MANAGER, name), {name: None})
+
+	def test_an_approved_leave_over_the_year_end_is_off_each_year_before_hr_books_it_and_after(self):
+		self.allocate(2026, 3)
+		self.allocate(2027, 10)
+		# The Saturday is the half day the leave names: 2 days of the old year, half a day of the new one.
+		crossing = self.leave("2026-12-30", "2027-01-02")
+		december, january = self.leave("2026-12-28", "2026-12-28"), self.leave("2027-01-05", "2027-01-05")
+		self.assertEqual(self.approve(MANAGER, crossing), {crossing: None})
+		figures = [(1.0, 1.0, False), (9.5, 1.0, False)]
+		self.assertEqual([self.shown(december), self.shown(january)], figures)
+		fake.make_user(HR_POSTER, "HR User")
+		self.as_user(
+			HR_POSTER, screens.submit_leave, frappe.db.get_value(REQUEST, crossing, "leave_application")
+		)
+		self.assertEqual([self.shown(december), self.shown(january)], figures)
+
+	def test_a_leave_over_the_year_end_is_over_when_the_new_year_is_short(self):
+		self.allocate(2026, 5)
+		self.allocate(2027, 0.25)
+		name = self.leave("2026-12-31", "2027-01-02")
+		seen = self.annual(name)
+		self.assertEqual((seen["balance"], seen["asked"], seen["over"]), (5.0, 1.5, True))
+		self.assertEqual(self.approve(MANAGER, name), {name: self.OVER})
+
+	def test_a_leave_into_a_year_that_is_not_opened_waits_for_it(self):
+		self.allocate(2026, 5)
+		name = self.leave("2026-12-31", "2027-01-02")
+		seen = self.annual(name)
+		self.assertEqual((seen["balance"], seen["asked"], seen["over"]), (None, 1.5, True))
+		self.assertEqual(
+			seen["years"],
+			[{"year": 2026, "balance": 5.0, "asked": 1.0}, {"year": 2027, "balance": None, "asked": 0.5}],
+		)
+		self.assertEqual(self.approve(MANAGER, name), {name: "ERP chưa mở phép năm của người này."})
+
+	def test_a_new_year_holiday_takes_nothing_of_a_year_that_is_not_opened(self):
+		self.allocate(2026, 1)
+		name = self.leave("2026-12-31", "2027-01-01")
+		self.assertEqual(self.annual(name), {"balance": 1.0, "asked": 1.0, "over": False})
+		self.assertEqual(self.approve(MANAGER, name), {name: None})
+
 	def test_the_simple_kinds_are_approved_each_with_its_own_notice(self):
 		names = [
 			self.file(kind=rules.SHORT_LEAVE, **LEAVE_DAY),
