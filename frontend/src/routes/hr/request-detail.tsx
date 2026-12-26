@@ -244,7 +244,7 @@ function AnnualNotice({ doc }: { doc: RequestDetail }) {
   if (closed) {
     return (
       <Notice tone="warn" title={`Đơn xin ${formatNumber(closed.asked)} ngày của phép năm ${closed.year} đã đóng`}>
-        {`Số dư của năm ${closed.year} đã chuyển sang năm ${closed.year + 1}, nên không duyệt được đơn này nữa. Từ chối đơn; HR nhờ người quản trị trừ ${formatNumber(closed.asked)} ngày này vào phép cũ đã chuyển sang năm ${closed.year + 1}.`}
+        {`Phép năm ${closed.year + 1} đã mở nên không duyệt được đơn này nữa. Từ chối đơn; HR nhờ người quản trị trừ ${formatNumber(closed.asked)} ngày này vào phép năm ${closed.year + 1}.`}
       </Notice>
     )
   }

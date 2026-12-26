@@ -232,6 +232,7 @@ def portal(monkeypatch):
 	late.DAY = 0.25
 	leave_ledger = types.ModuleType("vet_hrm.leave_ledger")
 	leave_ledger.leave_credit = lambda leave: 0.0  # tested on a bench
+	leave_ledger.PERIOD = "Leave Period"
 	stubs = {
 		"frappe": fake,
 		"frappe.utils": utils,
