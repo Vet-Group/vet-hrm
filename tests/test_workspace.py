@@ -99,6 +99,8 @@ def workspace(monkeypatch):
 		holiday_gaps=lambda people, start, end: [who for who in people if fake.list_ends.get(who, end) < end]
 	)
 	monkeypatch.setattr(importlib.import_module("vet_hrm.attendance"), "workday", workday, raising=False)
+	leave_month = types.SimpleNamespace(to_check=lambda: {"errors": [], "year_closed": []})
+	monkeypatch.setattr(importlib.import_module("vet_hrm"), "leave_month", leave_month, raising=False)
 	module.frappe = fake
 	yield module
 	sys.modules.pop("vet_hrm.workspace", None)
@@ -757,6 +759,7 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 		"contract": [],
 		"no_contract": [],
 		"left_active": [],
+		"leave_check": [],
 		"dependants": [],
 		"joiners": [],
 	}
