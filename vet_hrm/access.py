@@ -174,7 +174,7 @@ def _add_level_rules() -> None:
 				continue
 			access_restore.remember("Custom DocPerm", {"parent": doctype})
 			add_permission(doctype, role, permlevel=level)
-			if role in A.HR:
+			if role in A.HR and doctype not in A.READ_LEVELS:
 				update_permission_property(doctype, role, level, "write", 1)
 
 

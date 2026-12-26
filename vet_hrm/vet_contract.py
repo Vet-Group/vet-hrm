@@ -256,7 +256,7 @@ RESTRICTED_HISTORY = {
 	"VET Designer OT Rate": ("unit_price",),
 	"VET Lark Payslip Line": ("value",),
 	"VET Payroll Rehearsal Line": ("lark_value", "erp_value", "difference"),
-	"VET Payroll Month": ("report",),
+	"VET Payroll Month": ("report", "payment_record"),
 	# The free-text reason HR gives for forcing a month's insurance on or off (a child table of VET Payroll Month).
 	"VET Insurance Override": ("reason",),
 }

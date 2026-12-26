@@ -9,6 +9,8 @@ the statutory rules), beside the steps of `payroll.run`, which the screen calls 
 - `set_milestones`, `create_month` (HR Manager).
 """
 
+import json
+
 import frappe
 from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
@@ -79,9 +81,17 @@ def _problems(by_reason: dict[str, list[str]]) -> list[dict]:
 	return [stepper.item(reason, _people(ids)) for reason, ids in sorted(by_reason.items()) if ids]
 
 
+def _report(doc) -> dict:
+	try:
+		report = json.loads(doc.report or "{}")
+	except ValueError:
+		return {}
+	return report if isinstance(report, dict) else {}
+
+
 def _reported(doc) -> dict[str, list[str]]:
 	"""The problems the last step wrote to the month's report (reason -> employee ids)."""
-	problems = run._report(doc).get("problems") or {}
+	problems = _report(doc).get("problems") or {}
 	return {reason: ids for reason, ids in problems.items() if isinstance(ids, list)}
 
 
@@ -191,7 +201,7 @@ def month_steps(month: str) -> dict:
 		"slips": slips,
 		"steps": stepper.steps(doc.status, blockers),
 		"warnings": warnings,
-		"failed": run._report(doc).get("failed"),
+		"failed": _report(doc).get("failed"),
 		"milestones": [
 			{**m, "date": m["date"].isoformat() if m["date"] else None}
 			for m in stepper.milestones(dates, doc.status, getdate(nowdate()))

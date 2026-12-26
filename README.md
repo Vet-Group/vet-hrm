@@ -120,8 +120,9 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
-- Who has been paid is kept, who has not is computed. The month's report holds the bank file that is not yet decided
-  (`file`) and every recorded transfer (`transfers`); everybody with a slip of the month who is in no transfer is listed
+- Who has been paid is kept, who has not is computed. The month's `payment_record` holds the bank file that is not yet
+  decided (`file`) and every recorded transfer (`transfers`). It is at the bank level (9): only HR Manager reads the
+  field, and the payroll payer gets the names through the payment methods. Everybody with a slip of the month who is in no transfer is listed
   as still to be paid, unless their submitted net pay is zero or less. A download keeps its file; `mark_paid` asks whether
   that file was sent to the bank and records its people only if it was. Another file is refused until this one is
   recorded, or HR confirms it was not sent. Pay that HR withholds (`Salary Withholding`) is left out of the file of the

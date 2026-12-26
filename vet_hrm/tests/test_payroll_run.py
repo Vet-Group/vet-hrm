@@ -13,14 +13,16 @@ from datetime import date
 from unittest.mock import patch
 
 import frappe
+import frappe.client
 from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
+from frappe.desk.form.load import getdoc
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months
 from hrms.payroll.doctype.payroll_entry.payroll_entry import submit_salary_slips_for_employees
 from openpyxl import load_workbook
 
-from vet_hrm import guards, vn_payroll
-from vet_hrm.access_fields import PAYER
+from vet_hrm import access, guards, vn_payroll
+from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
 from vet_hrm.patches import payroll_structure
@@ -1183,6 +1185,10 @@ class TestPayrollRun(IntegrationTestCase):
 			frappe.get_doc(
 				{"doctype": run.DOCTYPE, "month": MONTH, "company": COMPANY, "payroll_entry": "Another entry"}
 			).insert()
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc(
+				{"doctype": run.DOCTYPE, "month": MONTH, "company": COMPANY, "payment_record": "{}"}
+			).insert()
 		doc = self._month()
 		doc.status, doc.report = rules.CLOSED, "{}"
 		doc.flags.payroll_run = True  # anything but the run's own token
@@ -1379,15 +1385,18 @@ class TestPayrollRun(IntegrationTestCase):
 		run.submit_slips(MONTH)
 		return records
 
-	def _report(self) -> dict:
-		return json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report") or "{}")
+	def _record_text(self) -> str:
+		return frappe.db.get_value(run.DOCTYPE, MONTH, "payment_record") or ""
+
+	def _payments(self) -> dict:
+		return json.loads(self._record_text() or "{}")
 
 	def _file(self) -> dict | None:
-		return self._report().get("file")
+		return self._payments().get("file")
 
 	def _paid_to(self) -> list[tuple]:
 		"""(employees, the day, who recorded it) of each transfer the month keeps."""
-		return [(t["employees"], t["paid_on"], t["by"]) for t in self._report()["transfers"]]
+		return [(t["employees"], t["paid_on"], t["by"]) for t in self._payments()["transfers"]]
 
 	def _unpaid(self) -> dict[str, str]:
 		"""Who the screen lists as still to be paid, with the reason."""
@@ -1477,7 +1486,7 @@ class TestPayrollRun(IntegrationTestCase):
 			self.assertIn("changed since this page was read", told)
 		self.assertIn("was sent to the bank", self._refused(run.mark_paid, MONTH, second))
 		self.assertEqual(self._status(), rules.CONFIRMED)
-		self.assertNotIn("transfers", self._report())
+		self.assertNotIn("transfers", self._payments())
 
 	def test_a_file_that_was_not_sent_records_nobody(self):
 		self._submitted_month()
@@ -1627,11 +1636,102 @@ class TestPayrollRun(IntegrationTestCase):
 		frappe.db.set_value("Salary Slip", self._slip(self.part_time).name, "net_pay", 0)
 		self.assertEqual(list(self._unpaid()), [self.official.employee])
 		# A month marked as paid before transfers were recorded.
-		frappe.db.set_value(run.DOCTYPE, MONTH, {"status": rules.PAID, "report": '{"slips": {}}'})
+		frappe.db.set_value(run.DOCTYPE, MONTH, {"status": rules.PAID, "payment_record": None})
 		steps = payrun.month_steps(MONTH)
 		self.assertEqual((steps["unpaid"], steps["can_download_bank_file"]), (None, True))
 		for refused in (self._file_for, self._record):
 			self.assertIn("before ERP recorded who was paid", self._refused(refused, self.official))
+
+	def test_the_payment_record_is_read_by_hr_manager_only(self):
+		self._paid(self.part_time)
+		ids = (self.official.employee, self.part_time.employee)
+		self.assertIn(self.official.employee, self._record_text())
+		rules_of = access.current_rules(run.DOCTYPE)
+		self.assertEqual(
+			{(role, rights) for role, level, rights in rules_of if level == BANK},
+			{("HR Manager", frozenset(("read",)))},
+		)
+		match = {"payment_record": ["like", f"%{self.official.employee}%"]}
+		for number, role in enumerate(("HR User", "VET HR Viewer", "VET Payroll Reader")):
+			self._as(f"payroll-record-{number}@example.test", role)
+			with self.subTest(role=role):
+				seen = [frappe.client.get(run.DOCTYPE, MONTH)]
+				for read in (
+					lambda: frappe.client.get_value(run.DOCTYPE, "payment_record", {"name": MONTH}),
+					lambda: frappe.client.get_list(run.DOCTYPE, fields=["name", "payment_record"]),
+				):
+					try:
+						seen.append(read())
+					except frappe.PermissionError:
+						pass
+				frappe.local.response.clear()
+				getdoc(run.DOCTYPE, MONTH)
+				seen.append(frappe.local.response)
+				text = str(seen)
+				self.assertIn(MONTH, text)  # the month itself is theirs to read
+				self.assertIsNone(seen[0].get("payment_record"))  # Frappe keeps the key, without the value
+				for employee in ids:
+					self.assertNotIn(employee, text)
+				# Nor by asking which month holds an id.
+				with self.assertRaises(frappe.PermissionError):
+					frappe.client.get_list(run.DOCTYPE, filters=match)
+		# The payer has no right on the month: the payment methods alone give them names.
+		self._as("payroll-record-payer@example.test", PAYER)
+		for read in (
+			lambda: frappe.client.get(run.DOCTYPE, MONTH),
+			lambda: frappe.client.get_value(run.DOCTYPE, "payment_record", {"name": MONTH}),
+			lambda: frappe.client.get_list(run.DOCTYPE, fields=["name", "payment_record"]),
+			lambda: getdoc(run.DOCTYPE, MONTH),
+		):
+			with self.assertRaises(frappe.PermissionError):
+				read()
+		self._as("payroll-record-manager@example.test", "HR Manager")
+		self.assertIn(self.official.employee, frappe.client.get(run.DOCTYPE, MONTH)["payment_record"])
+
+	def test_the_payment_record_survives_the_steps_and_no_form_writes_it(self):
+		self._submitted_month()
+		self._download("Administrator")
+		opened = self._record_text()
+		self._as("payroll-record-steps@example.test", "HR Manager")
+		# A save by a user, who is held to the levels, and the steps, which are not.
+		payrun.set_milestones(MONTH, pay_on="2027-02-05")
+		self.assertEqual(self._record_text(), opened)
+		# A form of HR Manager, who only reads the level, changes nothing; anybody else is refused.
+		frappe.client.set_value(run.DOCTYPE, MONTH, "payment_record", "{}")
+		self.assertEqual(self._record_text(), opened)
+		frappe.set_user("Administrator")
+		with self.assertRaisesRegex(frappe.ValidationError, "only through the payroll steps"):
+			frappe.client.set_value(run.DOCTYPE, MONTH, "payment_record", "{}")
+		self._mark_paid()
+		paid = self._record_text()
+		run.close(MONTH)
+		self.assertEqual(self._record_text(), paid)
+
+	def test_a_hold_into_another_month_made_after_a_sent_file_stays_and_nothing_pays_again(self):
+		self._submitted_month()
+		self._download("Administrator")
+		first = calendar.month_bounds(MONTH)[0]
+		withholding = self._hold(self.part_time, first=add_days(first, 9))
+		self._mark_paid()
+		self.assertEqual(self._unpaid(), {})
+		held = frappe.get_doc("Salary Withholding", withholding)
+		self.assertEqual((held.status, [c.is_salary_released for c in held.cycles]), ("Withheld", [0]))
+		slip = self._slip(self.part_time)
+		self.assertEqual((slip.status, slip.salary_withholding), ("Submitted", None))
+		self.assertIn("have no pay", self._refused(self._record, self.part_time))
+		# hrms takes slips that say "Withheld" into a leaver's statement: not this one.
+		end = calendar.month_bounds(MONTH)[1]
+		frappe.db.set_value("Employee", self.part_time.employee, "relieving_date", end)
+		statement = frappe.get_doc(
+			{
+				"doctype": "Full and Final Statement",
+				"employee": self.part_time.employee,
+				"company": COMPANY,
+				"transaction_date": end,
+			}
+		).insert(ignore_permissions=True)
+		self.assertNotIn(slip.name, [row.reference_document for row in statement.payables])
+		self._cancel(withholding)  # no slip links it, so HR can lift it
 
 	def test_no_employee_of_a_payment_is_in_the_history_the_access_log_or_a_url(self):
 		held = self.part_time.employee
@@ -2063,9 +2163,9 @@ class TestPayrollRun(IntegrationTestCase):
 				self._assert_a_failure_tells_no_secret(
 					run.download_bank_file, (bank_file, inside), f"ValueError in the bank file of {MONTH}"
 				)
-		# And when keeping the file in the report fails.
+		# And when keeping the file in the payment record fails.
 		self._assert_a_failure_tells_no_secret(
-			run.download_bank_file, (run, "_write"), f"ValueError in the bank file of {MONTH}"
+			run.download_bank_file, (run, "_keep"), f"ValueError in the bank file of {MONTH}"
 		)
 		# The file of chosen people of a paid month as well.
 		self._mark_paid(sent=0)
