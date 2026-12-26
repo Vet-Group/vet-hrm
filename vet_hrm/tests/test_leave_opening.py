@@ -358,7 +358,7 @@ class TestLeaveOpening(IntegrationTestCase):
 		frappe.db.delete("Leave Ledger Entry", {"transaction_name": f"VETHRM:OPEN:{YEAR}"})
 		report = self.run_opening(self.dump(), apply=True)
 		self.assertIn(self.senior, report["unchanged"])
-		self.assertEqual(self.marks(), {self.senior: 1, self.joiner: 1, self.negative: 1})
+		self.assertEqual(self.marks(), {self.senior: 1, self.joiner: 1, self.negative: 1, self.by_hr: 1})
 
 	def test_who_hr_has_to_settle_is_not_marked(self):
 		frappe.db.set_value("Employee", self.negative, "custom_no_annual_leave", 1)
