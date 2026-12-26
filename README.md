@@ -133,9 +133,13 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   slips off "Withheld". Both refuse a live cycle that also covers another month. A slip that a draft or submitted Full and
   Final Statement holds is in no file and in no transfer, and `mark_paid` refuses a sent file with one: the person stays
   listed as on a leaver's statement, also when hrms calls the statement "Paid", as any journal entry that names it does
-  that and the entry hrms drafts leaves salary slips out. `file_not_sent` of HR Manager drops the undecided file of a paid
+  that and the entry hrms drafts leaves salary slips out. `record_statement_payment` of HR Manager records that the one
+  submitted statement that holds the slip paid it (day, user, statement), and releases the hold as `record_transfer`
+  does. The slip must be one row of the payables, at its net pay. The record counts only while that statement is
+  submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. Then only HR
+  Manager can pay them, and names them in `not_paid` to confirm that they were not paid. `file_not_sent` of HR Manager drops the undecided file of a paid
   or closed month. When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
-  run, a month that names the old id refuses every file, `mark_paid` and `record_transfer`. If the refusal stays, the job
+  run, a month that names the old id refuses every file, `mark_paid`, `record_transfer` and `record_statement_payment`. If the refusal stays, the job
   failed: run it again with
   `bench --site <site> execute vet_hrm.payroll.run.rename_in_payments --kwargs "{'old': '<old id>', 'new': '<new id>', 'merge': 0}"`
   (`'merge': 1` after a merge). A merge of two employees who both have a slip in a month, only one of them paid, leaves a
@@ -1108,8 +1112,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   first; the step that drafts the slips lists the second kind already, while the inputs can still be corrected.
   `download_bank_file` (POST, so no URL holds an employee id) makes the file of a confirmed month only when `left_out` (a
   JSON list of employee ids) names everybody without a row and nobody who has one by now, and the file of a paid or closed
-  month only for `employees` who are still to be paid; `replaces` names the undecided file it replaces. The button "Bank transfer file" of the Desk form opens this
-  screen.
+  month only for `employees` who are still to be paid; `replaces` names the undecided file it replaces. The buttons "Bank transfer file" and, in a closed month,
+  "Pay still to be paid" of the Desk form open this screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
   joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved
