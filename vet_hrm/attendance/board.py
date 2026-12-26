@@ -15,7 +15,7 @@ from frappe.utils import cint, flt
 from vet_hrm import workspace
 from vet_hrm.attendance import board_rows, calendar, engine, workday
 from vet_hrm.requests import rules
-from vet_hrm.requests.api import month_requests_of
+from vet_hrm.requests.api import month_requests_of, requests_of_months
 
 DOCTYPE, DAY, REQUEST = workday.DOCTYPE, "VET Workday Day", workspace.REQUEST
 LEAVE_TYPES = frozenset(workspace.ABSENCE_TYPES)
@@ -90,7 +90,12 @@ def _requests_of(records: list[dict], month: str) -> dict[str, dict]:
 	"""The approved request-days of the month of each person of `records`, by date, each with whether it is `outside` the
 	employment dates; the Base's own months have no day rows and no requests."""
 	asked = month_requests_of([r["employee"] for r in records if r["lark"] != workday.LARK_COPY], month)
-	employed = workday.employment_dates_of(list(asked)) if asked else {}
+	return _by_date(asked, workday.employment_dates_of(list(asked)) if asked else {})
+
+
+def _by_date(asked: dict[str, list[dict]], employed: dict[str, tuple]) -> dict[str, dict]:
+	"""The `month_requests_of` of each person by date, each request-day with whether it is `outside` the employment dates
+	(`employed`, `workday.employment_dates_of`)."""
 	by_person = {employee: defaultdict(list) for employee in asked}
 	for employee, rows in asked.items():
 		for row in rows:
@@ -152,10 +157,11 @@ def _totals(record: dict, days: list[dict]) -> dict:
 	}
 
 
-def _pending(month: str) -> list[dict]:
-	"""Pending requests that touch the month: they can still change its total. A private one has no type and no hours for
-	anyone but HR."""
-	first, last = calendar.month_bounds(month)
+def _pending(months: list[str]) -> dict[str, list[dict]]:
+	"""Pending requests that touch each of `months` (oldest first), in one read: they can still change its total. A private
+	one has no type and no hours for anyone but HR."""
+	bounds = {month: calendar.month_bounds(month) for month in months}
+	first, last = bounds[months[0]][0], bounds[months[-1]][1]
 	rows = workspace._requests(
 		filters=[
 			["status", "=", workspace.PENDING],
@@ -166,7 +172,7 @@ def _pending(month: str) -> list[dict]:
 		order_by="start_at asc",
 		limit_page_length=0,
 	)
-	return [
+	pending = [
 		{
 			"kind": "pending",
 			"employee": row["employee"],
@@ -179,6 +185,14 @@ def _pending(month: str) -> list[dict]:
 		}
 		for row in workspace._hide_health_types(sorted(rows, key=workspace.by_day))
 	]
+	return {
+		month: [
+			item
+			for item in pending
+			if item["start_at"][:10] <= str(end) and item["end_at"][:10] >= str(start)
+		]
+		for month, (start, end) in bounds.items()
+	}
 
 
 def _queued(record: dict, rows: list[dict]) -> list[dict]:
@@ -198,26 +212,31 @@ def _queued(record: dict, rows: list[dict]) -> list[dict]:
 
 
 def queues_of(months: list[str]) -> dict[str, list[dict]]:
-	"""The `queue` of `board`, unsorted, for each of `months`, which are open, for who only counts them. The requests
-	are read only of who missed a punch: they take nothing else off the queue."""
+	"""The `queue` of `board`, unsorted, for each of `months` (open, oldest first), for who only counts them, in as many
+	reads as for one month. The requests are read only of who missed a punch: they take nothing else off the queue."""
 	if not months:
 		return {}
 	records = frappe.get_list(
 		DOCTYPE, filters={"month": ["in", months]}, fields=[*RECORD_FIELDS, "month"], limit_page_length=0
 	)
 	days = _days_by_record([r["name"] for r in records]) if records else {}
+	missed = list(
+		dict.fromkeys(
+			r["employee"]
+			for r in records
+			if r["lark"] != workday.LARK_COPY and any(d["forgot_out"] for d in days.get(r["name"], []))
+		)
+	)
+	asked = requests_of_months(missed, months)
+	employed = workday.employment_dates_of(missed) if any(asked) else {}
+	requests = {month: _by_date(rows, employed) for month, rows in zip(months, asked, strict=True)}
 	hr = workspace._is_hr()
-	queues = {}
-	for month in months:
-		own = [r for r in records if r["month"] == month]
-		missed = [r for r in own if any(d["forgot_out"] for d in days.get(r["name"], []))]
-		requests = _requests_of(missed, month)
-		queues[month] = [
-			item
-			for r in own
-			for item in _queued(r, _day_rows(days.get(r["name"], []), requests.get(r["employee"], {}), hr))
-		] + _pending(month)
-	return queues
+	queues = {month: [] for month in months}
+	for record in records:
+		by_date = requests[record["month"]].get(record["employee"], {})
+		queues[record["month"]] += _queued(record, _day_rows(days.get(record["name"], []), by_date, hr))
+	pending = _pending(months)
+	return {month: queue + pending[month] for month, queue in queues.items()}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -251,7 +270,7 @@ def board(month: str) -> dict:
 	locked_count = sum(1 for p in people if p["locked"])
 	locked = bool(people) and locked_count == len(people)
 	if not locked:
-		queue += _pending(month)
+		queue += _pending([month])[month]
 	queue.sort(key=lambda row: (row["employee_name"], row["date"] or ""))
 	return {
 		"month": month,

@@ -934,6 +934,8 @@ def test_the_work_of_today_puts_late_requests_then_the_urgent_then_the_rest_in_t
 	[
 		([], None),
 		(["blocked", "blocked"], None),  # the board holds those people alone: they are said once
+		(["pending"], None),  # no person-day: the requests have their own entry
+		(["blocked", "pending"], None),
 		(["day", "day", "pending"], 0),
 		(["blocked", "blocked", "day"], 2),
 	],

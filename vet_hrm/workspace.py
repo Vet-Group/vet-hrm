@@ -618,8 +618,10 @@ def _requests_work(_today) -> list[dict]:
 
 
 def _attendance_work(today) -> list[dict]:
-	"""For each open month: the people whose unverified punches keep it from being locked, and the board's queue when it
-	holds more than those, counted as the board counts it (so `unverified` of its rows are those people again)."""
+	"""For each open month, one with an unlocked record (a month with no records yet is not listed): the people whose
+	unverified punches keep it from being locked, and the board's queue when it holds a person-day to look at, counted as
+	the board counts it (so `unverified` of its rows are those people again). Without a person-day the queue is those
+	people and pending requests, which have entries of their own."""
 	from vet_hrm.attendance import board
 
 	rows = frappe.get_list(
@@ -637,9 +639,9 @@ def _attendance_work(today) -> list[dict]:
 		month = row["month"]
 		urgent = month < this_month
 		work += _work("attendance", int(row["n"]), urgent, month=month)
-		unverified = sum(item["kind"] == "blocked" for item in queues[month])
-		if len(queues[month]) > unverified:
-			work += _work("board_queue", len(queues[month]), urgent, month=month, unverified=unverified)
+		kinds = Counter(item["kind"] for item in queues[month])
+		if kinds["day"]:
+			work += _work("board_queue", kinds.total(), urgent, month=month, unverified=kinds["blocked"])
 	return work
 
 
