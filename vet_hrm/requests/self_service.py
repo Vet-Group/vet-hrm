@@ -732,9 +732,9 @@ def _overtime(doc) -> dict | None:
 def _annual_leave(doc) -> dict | None:
 	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (`_years_for_decider`),
 	the days asked, and whether they are more than is left (the Base warns the approver and does not block). A balance of
-	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years also has
-	"years", those three figures but `over` of each: it is over when either year is short, and its balance is the one of
-	the first year, None when either is not opened. None for any other request."""
+	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years also has "years"
+	(year, balance and days asked of each): it is over when either year is short, and its balance is the one of the first
+	year, None when either is not opened. None for any other request."""
 	asked = _annual_days(doc) if doc.status == R.PENDING else None
 	if asked is None:
 		return None
