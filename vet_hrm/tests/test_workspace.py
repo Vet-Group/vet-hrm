@@ -3,6 +3,7 @@ counts, who left while the profile is still active, whose family deduction ends 
 (`vet_hrm.workspace.today`), whose counts are the rows of the screens they open. Made-up people only; each test is rolled
 back to a savepoint. The windows are in `tests/test_workspace.py`."""
 
+from datetime import date
 from unittest.mock import patch
 
 import frappe
@@ -195,6 +196,12 @@ class TestToday(RequestsCase):
 		)
 		return doc.name
 
+	def filed(self, first: str, last: str, status: str, session: str = rules.MORNING) -> None:
+		doc = self.request()
+		values = {"status": status, "session": session}
+		values |= {"start_at": f"{first} 07:30:00", "end_at": f"{last} 11:30:00"}
+		frappe.db.set_value(doc.doctype, doc.name, values, update_modified=False)
+
 	def test_the_requests_are_the_rows_of_the_pending_list(self):
 		self.pending(0)
 		self.pending(5)
@@ -215,6 +222,69 @@ class TestToday(RequestsCase):
 			people = self.as_hr(board.board, month)["people"]
 			self.assertEqual(work["attendance", month]["count"], sum(p["blocked"] for p in people))
 		self.assertGreaterEqual(work["attendance", "2027-01"]["count"], 2)
+
+	def test_the_queue_of_each_open_month_is_the_one_its_board_shows(self):
+		def day(month: int, number: int, **flags) -> dict:
+			return {"date": date(2027, month, number), "day_cap": 1.0, **flags}
+
+		def in_order(queue: list[dict]) -> list[dict]:
+			return sorted(queue, key=lambda row: (row["kind"], row["employee"], row["date"] or ""))
+
+		self.workday(
+			self.requester,
+			"2027-02",
+			days=[day(2, 1, forgot_out=1), day(2, 2, forgot_out=1), day(2, 3, wrong_location=1)],
+		)
+		self.workday(self.other, "2027-02", blocked=1, days=[day(2, 1, late=1)])
+		self.workday(self.manager, "2027-02", days=[day(2, 4, wrong_location=1)])  # locked below
+		frappe.db.set_value(workday.DOCTYPE, {"employee": self.manager, "month": "2027-02"}, "locked", 1)
+		self.workday(self.requester, "2027-03", blocked=1)
+		self.workday(self.requester, "2027-04", days=[day(4, 1, wrong_location=1)])
+		frappe.db.set_value(workday.DOCTYPE, {"month": "2027-04"}, "locked", 1)
+		self.filed("2027-02-01", "2027-02-01", rules.APPROVED, rules.FULL_DAY)  # explains that missed punch
+		self.filed("2027-02-26", "2027-03-02", rules.PENDING)  # touches both months
+
+		months = ["2027-02", "2027-03"]
+		together = self.as_hr(board.queues_of, months)
+		for month in months:
+			shown = self.as_hr(board.board, month)["queue"]
+			self.assertEqual(in_order(together[month]), in_order(shown))
+			self.assertEqual(in_order(self.as_hr(board.queues_of, [month])[month]), in_order(shown))
+		self.assertEqual(
+			[row["kind"] for row in in_order(together["2027-02"])],
+			["blocked", "day", "day", "day", "pending"],
+		)
+		work = self.work()
+		entry = work["board_queue", "2027-02"]
+		self.assertEqual((entry["count"], entry["unverified"]), (5, 1))
+		# Unverified punches and a pending request alone have their own entries.
+		self.assertNotIn(("board_queue", "2027-03"), work)
+		self.assertNotIn(("board_queue", "2027-04"), work)
+
+	def test_the_queries_do_not_grow_with_the_open_months(self):
+		def missed(number: int) -> None:
+			for employee in (self.requester, self.other):
+				day = {"date": date(2027, number, 1), "day_cap": 1.0, "forgot_out": 1}
+				self.workday(employee, f"2027-{number:02d}", days=[day])
+			self.filed(f"2027-{number:02d}-01", f"2027-{number:02d}-01", rules.APPROVED)
+
+		def counted() -> tuple[int, int]:
+			frappe.clear_cache()
+			return self.queries(), self.queries()
+
+		missed(2)
+		one = counted()
+		missed(3)
+		two = counted()
+		print(
+			f"queries of today with missed punches, from empty caches and after that: {one} with 1 open month, "
+			f"{two} with 2"
+		)
+		work = self.work()
+		for month in ("2027-02", "2027-03"):
+			self.assertEqual(work["board_queue", month]["count"], 2)
+		self.assertLessEqual(two[0], one[0])
+		self.assertLessEqual(two[1], one[1])
 
 	def test_the_dates_are_the_rows_of_the_panel_beside_them(self):
 		frappe.db.set_value("Employee", self.other, "relieving_date", add_days(nowdate(), -3))

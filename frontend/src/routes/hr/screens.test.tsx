@@ -87,6 +87,17 @@ describe('the overview, the work of today', () => {
     ])
   })
 
+  it("opens a month's attendance board for its queue, and says how many of it are the unverified people", () => {
+    const panel = show([
+      { key: 'board_queue', count: 44, urgent: true, month: '2026-11', unverified: 2 },
+      { key: 'board_queue', count: 5, urgent: false, month: '2026-12', unverified: 0 },
+    ])
+    expect(panel.getAllByRole('link').map((link) => [link.textContent?.replace(/\s+/g, ' ').trim(), link.getAttribute('href')])).toEqual([
+      ['44 Việc bảng công cần xử lý Gấp Tháng 11/2026 · gồm 2 người chưa xác thực→', '/hr/attendance?month=2026-11'],
+      ['5 Việc bảng công cần xử lý Tháng 12/2026→', '/hr/attendance?month=2026-12'],
+    ])
+  })
+
   it('says how long the oldest request waited when none is late, with no badge', () => {
     const panel = show([{ key: 'requests', count: 1, urgent: false, overdue: 0, overdue_days: 3, oldest_days: 0 }])
     expect(panel.getByText('Cũ nhất chờ dưới 1 ngày')).toBeTruthy()

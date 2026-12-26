@@ -71,6 +71,8 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'requests'; overdue: number; overdue_days: number; oldest_days: number }
   /** People with unverified punches in an open month. */
   | { key: 'attendance'; month: string }
+  /** The queue of an open month's attendance board; `unverified` of its rows are the people of `attendance`. */
+  | { key: 'board_queue'; month: string; unverified: number }
   /** `days`: past the last working day, of who has waited longest. */
   | { key: 'left_active'; days: number }
   | { key: 'no_contract' }
