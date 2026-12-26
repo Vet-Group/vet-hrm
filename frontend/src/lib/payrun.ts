@@ -13,6 +13,7 @@ export const PAYRUN_METHOD = {
   rules: `${API}.statutory_rules`,
   bankFileCheck: `${RUN}.bank_file_check`,
   recordTransfer: `${RUN}.record_transfer`,
+  recordStatementPayment: `${RUN}.record_statement_payment`,
   fileNotSent: `${RUN}.file_not_sent`,
 } as const
 
@@ -107,6 +108,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
 /** Why somebody is still to be paid, as known now; `unpaid` of the month carries the code. */
 export const UNPAID_LABEL: Record<string, string> = {
   in_statement: 'Có trong bảng quyết toán nghỉ việc',
+  statement_cancelled: 'Đã ghi trả qua bảng quyết toán, nhưng bảng đó đã huỷ: kiểm tra tiền đã chuyển chưa',
   withheld: 'Đang giữ lương',
   slip_not_submitted: 'Phiếu lương chưa chốt',
   no_bank: 'Chưa có tài khoản ngân hàng',

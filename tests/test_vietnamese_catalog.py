@@ -68,7 +68,13 @@ def sentences(module: str, *functions: str) -> set[str]:
 
 def test_every_refusal_of_the_bank_file_is_said_in_vietnamese():
 	said = sentences("payroll/stray_slips.py", "refuse") | sentences(
-		"payroll/run.py", "_refuse_unverified", "_payment_month", "_refuse_unpayable", "_bank_workbook"
+		"payroll/run.py",
+		"_refuse_unverified",
+		"_payment_month",
+		"_refuse_unpayable",
+		"_bank_workbook",
+		"_throw_undecided",
+		"_paying_statements",
 	)
 	assert len(said) > 10
 	assert said - {source for source, text in entries() if text} == set()

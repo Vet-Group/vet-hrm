@@ -683,13 +683,18 @@ function PaidQuestion({ pay, sent, onSent }: { pay: Pick<PayrunMonth, 'file' | '
 
 /** Who of a paid or closed month is still to be paid: a file for the chosen people and, after the transfer, the record of HR. */
 function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => void }) {
-  const record = useMutation<{ month: string; employees: string; paid_on: string }, { recorded: number }>(PAYRUN_METHOD.recordTransfer)
+  const transfer = useMutation<{ month: string; employees: string; paid_on: string }, { recorded: number }>(PAYRUN_METHOD.recordTransfer)
+  const byStatement = useMutation<{ month: string; employees: string; paid_on: string }, { recorded: number }>(PAYRUN_METHOD.recordStatementPayment)
   const [picked, setPicked] = useState<string[]>([])
   const [paidOn, setPaidOn] = useState(() => todayInVietnam())
   const [asking, setAsking] = useState(false)
+  // What the open question records: the pay went out by the leaver statement, not by a transfer of its own.
+  const [settled, setSettled] = useState(false)
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   const [error, setError] = useState<UiError | null>(null)
+  const record = settled ? byStatement : transfer
+  const markLabel = settled ? 'Đã trả qua quyết toán' : 'Đánh dấu đã chuyển'
   const unpaid = data.unpaid ?? []
   const chosen = unpaid.filter((row) => picked.includes(row.id))
   const ids = chosen.map((row) => row.id)
@@ -703,13 +708,19 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
     onChanged()
     setSaving(false)
   }
+  const ask = (statement: boolean) => {
+    setError(null)
+    setDone(null)
+    setSettled(statement)
+    setAsking(true)
+  }
   const mark = async () => {
     setError(null)
     try {
       await record.run({ month: data.month, employees: JSON.stringify(ids), paid_on: paidOn })
       setAsking(false)
       setPicked([])
-      setDone(`Đã ghi đã chuyển lương cho ${formatNumber(ids.length)} người`)
+      setDone(settled ? `Đã ghi trả lương qua bảng quyết toán cho ${formatNumber(ids.length)} người` : `Đã ghi đã chuyển lương cho ${formatNumber(ids.length)} người`)
       onChanged()
     } catch (failure) {
       setError(failure as UiError)
@@ -759,16 +770,13 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
             <div className="flex flex-wrap items-center gap-3">
               <DownloadFile month={data.month} label="Tải tệp cho người đã chọn" file={data.file} saving={saving} disabled={!ids.length} onConfirm={(replaces) => void download(replaces)} />
               {data.can_run ? (
-                <Button
-                  size="touch"
-                  disabled={!ids.length || record.busy}
-                  onClick={() => {
-                    setError(null)
-                    setDone(null)
-                    setAsking(true)
-                  }}
-                >
+                <Button size="touch" disabled={!ids.length || record.busy} onClick={() => ask(false)}>
                   Đánh dấu đã chuyển
+                </Button>
+              ) : null}
+              {data.can_run && unpaid.some((row) => row.reason === 'in_statement') ? (
+                <Button size="touch" disabled={!ids.length || record.busy || chosen.some((row) => row.reason !== 'in_statement')} onClick={() => ask(true)}>
+                  Đã trả qua quyết toán
                 </Button>
               ) : null}
             </div>
@@ -779,14 +787,18 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
       </div>
       <ConfirmDialog
         open={asking}
-        title={`Đánh dấu đã chuyển: ${monthInText(data.month)}?`}
-        confirmLabel="Đánh dấu đã chuyển"
+        title={`${markLabel}: ${monthInText(data.month)}?`}
+        confirmLabel={markLabel}
         busy={record.busy}
         error={error}
         onConfirm={() => void mark()}
         onClose={() => setAsking(false)}
       >
-        <p className="m-0">Những người dưới đây được ghi là đã trả, không hoàn tác được: chỉ bấm khi đã chuyển khoản.</p>
+        <p className="m-0">
+          {settled
+            ? 'Những người dưới đây được ghi là đã nhận lương tháng này qua bảng quyết toán nghỉ việc: chỉ bấm khi tiền của bảng đó đã chuyển và có cả khoản lương này. Nếu bảng bị huỷ, họ trở lại danh sách còn phải trả.'
+            : 'Những người dưới đây được ghi là đã trả, không hoàn tác được: chỉ bấm khi đã chuyển khoản.'}
+        </p>
         <Rows rows={chosen} />
         <Field label="Ngày chuyển khoản">
           <Input type="date" max={todayInVietnam()} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />

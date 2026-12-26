@@ -511,6 +511,33 @@ describe('Tệp chuyển khoản lương', () => {
     expect(still().getByRole('checkbox', { name: 'Hoa Thi Mau (HR-EMP-4) · Có trong bảng quyết toán nghỉ việc' })).toBeTruthy()
   })
 
+  it('records after a question that a leaver statement paid the chosen people, only when all of them are on one', async () => {
+    // Only the step of the statement answers here: a transfer recorded in its place would not be seen.
+    const statement = 'vet_hrm.payroll.run.record_statement_payment'
+    vi.mocked(ui.useMutation).mockImplementation((method) => ({ run: method === statement ? run : vi.fn(), busy: false }))
+    const paidByStatement = () => still().queryByRole('button', { name: 'Đã trả qua quyết toán' }) as HTMLButtonElement | null
+    open({}, paidMonth)
+    expect(paidByStatement()).toBeNull()
+    cleanup()
+    const unpaid = [{ ...hoa, reason: 'in_statement' }, { id: 'HR-EMP-3', name: 'Mau Van Thu', reason: 'withheld' }]
+    open({}, { ...paidMonth, can_run: false, actions: [], unpaid })
+    expect(paidByStatement()).toBeNull()
+    cleanup()
+    open({}, { ...paidMonth, unpaid })
+    expect(paidByStatement()!.disabled).toBe(true)
+    fireEvent.click(still().getByRole('checkbox', { name: /Hoa Thi Mau/ }))
+    fireEvent.click(still().getByRole('checkbox', { name: /Mau Van Thu/ }))
+    expect(paidByStatement()!.disabled).toBe(true)
+    fireEvent.click(still().getByRole('checkbox', { name: /Mau Van Thu/ }))
+    fireEvent.click(paidByStatement()!)
+    const question = within(screen.getByRole('dialog', { name: 'Đã trả qua quyết toán: tháng 01/2027?' }))
+    expect(question.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
+    fireEvent.change(question.getByLabelText('Ngày chuyển khoản'), { target: { value: '2027-02-05' } })
+    fireEvent.click(question.getByRole('button', { name: 'Đã trả qua quyết toán' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01', employees: '["HR-EMP-4"]', paid_on: '2027-02-05' }))
+    expect(await still().findByText('Đã ghi trả lương qua bảng quyết toán cho 1 người')).toBeTruthy()
+  })
+
   it('drops the answer about a file when another file takes its place, and names a hold left open', async () => {
     const file = (id: string) => ({ id, on: '2027-02-01 09:00:00.000000', by: 'mau@example.test', employees: [mau.id], changed: [] })
     const read = (id: string) => vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: ['mark_paid'], file: file(id), unpaid: [{ ...mau, reason: '' }] })))

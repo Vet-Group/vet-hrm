@@ -46,5 +46,7 @@ frappe.ui.form.on("VET Payroll Month", {
 			// The screen that checks the file before it is downloaded.
 			frm.add_custom_button(__("Bank transfer file"), screen, __("Run"));
 		}
+		// Pay still to be paid after the month was closed, withheld pay for one.
+		if (frm.doc.status === "Closed") frm.add_custom_button(__("Pay still to be paid"), screen, __("Run"));
 	},
 });

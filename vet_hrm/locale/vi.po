@@ -555,6 +555,12 @@ msgstr "Cho biết tệp chuyển khoản đã gửi ngân hàng hay chưa."
 msgid "The bank file made on {0} by {1} is not decided yet. If it was sent to the bank, record that first. If it was not, reload the page and replace it."
 msgstr "Tệp chuyển khoản tải lúc {0} ({1}) chưa được ghi nhận. Nếu đã gửi ngân hàng, hãy ghi nhận trước. Nếu chưa gửi, tải lại trang rồi tải tệp mới thay tệp đó."
 
+msgid "The salary slip of {1} of employees {0} is not on exactly one Full and Final Statement that is submitted. Submit the statement that paid it, take the slip out of any other or cancel that one, then try again."
+msgstr "Phiếu lương tháng {1} của nhân viên {0} phải nằm trong đúng một bảng quyết toán nghỉ việc đã xác nhận. Xác nhận bảng đã trả phiếu này, bỏ phiếu khỏi bảng khác hoặc huỷ bảng khác đó, rồi thử lại."
+
+msgid "Pay still to be paid"
+msgstr "Lương còn phải trả"
+
 msgid "The bank file made on {0} by {1} was not sent to the bank, says {2}."
 msgstr "Tệp chuyển khoản tải lúc {0} ({1}) chưa gửi ngân hàng, theo {2}."
 
