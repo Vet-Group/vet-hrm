@@ -84,7 +84,7 @@ const TOTAL = 60
 const DAY = 25
 
 const shade = ({ weekday, holiday }: Pick<DayColumn, 'weekday' | 'holiday'>): string => (weekday === SUNDAY ? 'bg-selected' : holiday ? 'bg-neutral-bg' : '')
-const HEAD = 'sticky top-0 border-b border-line py-1.5 text-[12.5px] font-medium text-muted'
+const HEAD = 'sticky top-0 border-b border-line py-1.5 text-[12.5px] font-medium text-fg-2'
 // The column of the day under the pointer: a tall tint of the cell itself, cut by the clip around the table. CSS only.
 const CROSS = "relative hover:after:pointer-events-none hover:after:absolute hover:after:inset-x-0 hover:after:-inset-y-[9999px] hover:after:z-[15] hover:after:bg-fg/5 hover:after:content-['']"
 
