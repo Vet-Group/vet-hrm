@@ -64,6 +64,8 @@ OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK, REHEARSAL)
 # A closed Lark month is written by the import only, a rehearsal by its run (no permission check): nobody creates, edits
 # or deletes one by hand.
 READ_ONLY = (PAYSLIP, REHEARSAL)
+# Listed levels that the payroll steps alone write: HR reads them.
+READ_LEVELS = ("VET Payroll Month",)
 FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, APPRAISAL_CYCLE, *OWN_PAY_DOCTYPES)
 # Frappe's Tag Link is read by the role All, per DocType and not per document: `document_name` is a Dynamic Link, so no
 # User Permission narrows it, and each row keeps the title of its document. A staff user would list the ids, names and
@@ -239,6 +241,8 @@ FIELDS = {
 	PAYSLIP_LINE: {PAY: ("value",)},
 	REHEARSAL_LINE: {PAY: ("lark_value", "erp_value", "difference")},
 	EMPLOYEE_BANK: {BANK: ("bank", "bank_account_no", "account_holder")},
+	# Who was and was not paid. The payer reads nothing of the month itself and gets it through the checked methods.
+	"VET Payroll Month": {BANK: ("payment_record",)},
 }
 
 # Fields of `FIELDS` that hrms adds after the oldest release this app runs on: (DocType, field) -> that release (major,

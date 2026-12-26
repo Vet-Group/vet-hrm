@@ -100,6 +100,17 @@ def past_skips(people: list, start, split: list) -> tuple[set, dict]:
 	return skipped | set(bare), ({"joiner_without_day_rows": bare} if bare else {})
 
 
+def held_cycles(cycles: list, start, end) -> tuple[list, bool]:
+	"""The cycles of a Salary Withholding that still hold pay of the month from `start` to `end`, and whether one of them
+	also has days outside it: hrms releases a cycle whole, so releasing that one would pay the other month too."""
+	held = [
+		cycle
+		for cycle in cycles
+		if not cycle.is_salary_released and cycle.from_date <= end and cycle.to_date >= start
+	]
+	return held, any(cycle.from_date < start or cycle.to_date > end for cycle in held)
+
+
 def month_slips(company: str, month: str) -> dict:
 	"""The filters of the slips of a company's month, of any status. The flag keeps a month of 2026 to the slips of the
 	parallel run, and a later month to the others."""

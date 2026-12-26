@@ -7,6 +7,7 @@ export function ConfirmDialog({
   title,
   confirmLabel,
   busy,
+  disabled,
   error,
   onConfirm,
   onClose,
@@ -16,6 +17,8 @@ export function ConfirmDialog({
   title: string
   confirmLabel: string
   busy: boolean
+  /** The question is not answered yet. */
+  disabled?: boolean
   error?: UiError | null
   onConfirm: () => void
   onClose: () => void
@@ -32,7 +35,7 @@ export function ConfirmDialog({
           <Button size="touch" disabled={busy} onClick={onClose}>
             Đóng
           </Button>
-          <Button variant="primary" size="touch" disabled={busy} onClick={onConfirm}>
+          <Button variant="primary" size="touch" disabled={busy || disabled} onClick={onConfirm}>
             {busy ? 'Đang ghi…' : confirmLabel}
           </Button>
         </DialogFooter>

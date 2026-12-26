@@ -136,6 +136,50 @@ describe('Kỳ lương', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('asks whether the bank file was sent when a month is marked as paid, and names who stays to be paid and why', async () => {
+    const reload = vi.fn()
+    const data = month({
+      actions: ['mark_paid'],
+      file: { id: 'mau-1', on: '2027-02-01 09:00:00.000000', by: 'mau@example.test', employees: ['HR-EMP-1', 'HR-EMP-2'], changed: ['HR-EMP-2'] },
+      unpaid: [
+        { id: 'HR-EMP-1', name: 'Nguyen Van Mau', reason: '' },
+        { id: 'HR-EMP-2', name: 'Tran Thi Mau', reason: '' },
+        { id: 'HR-EMP-4', name: 'Hoa Thi Mau', reason: 'withheld' },
+        { id: 'HR-EMP-5', name: 'Mai Van Mau', reason: 'no_bank' },
+      ],
+    })
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue({ ...answer(data), reload })
+    run.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Mau', detail: null })
+    page(<HrPayroll />)
+    fireEvent.click(screen.getByRole('button', { name: 'Đánh dấu đã trả lương' }))
+    const question = within(screen.getByRole('dialog', { name: 'Đánh dấu đã trả lương: tháng 01/2027?' }))
+    const mark = () => question.getByRole('button', { name: 'Đánh dấu đã trả lương' }) as HTMLButtonElement
+    const listed = () => question.getAllByRole('listitem').map((item) => item.textContent)
+    expect(mark().disabled).toBe(true)
+    expect(question.getByText(/Phiếu lương đã đổi sau khi tải tệp/)).toBeTruthy()
+    fireEvent.click(question.getByRole('radio', { name: 'Đã gửi tệp này cho ngân hàng' }))
+    expect(question.getByText('Còn phải trả sau khi đánh dấu: 2 người.')).toBeTruthy()
+    expect(listed()).toEqual(['Tran Thi Mau (HR-EMP-2)', 'Hoa Thi Mau (HR-EMP-4)', 'Mai Van Mau (HR-EMP-5)'])
+    expect(question.getByText('Chưa có tài khoản ngân hàng')).toBeTruthy()
+    fireEvent.click(question.getByRole('radio', { name: 'Chưa gửi, không ghi ai đã được trả' }))
+    expect(question.getByText('Còn phải trả sau khi đánh dấu: 4 người.')).toBeTruthy()
+    fireEvent.click(mark())
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    expect(run).toHaveBeenCalledWith({ month: '2027-01', file: 'mau-1', sent: 0 })
+  })
+
+  it('marks a month with no bank file as paid and says that nobody is recorded', async () => {
+    const data = month({ actions: ['mark_paid'], unpaid: [{ id: 'HR-EMP-1', name: 'Nguyen Van Mau', reason: '' }] })
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(data))
+    page(<HrPayroll />)
+    fireEvent.click(screen.getByRole('button', { name: 'Đánh dấu đã trả lương' }))
+    const question = within(screen.getByRole('dialog', { name: 'Đánh dấu đã trả lương: tháng 01/2027?' }))
+    expect(question.getByText('Chưa tải tệp chuyển khoản nào nên chưa ghi ai đã được trả.')).toBeTruthy()
+    expect(question.queryByRole('radio')).toBeNull()
+    fireEvent.click(question.getByRole('button', { name: 'Đánh dấu đã trả lương' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01' }))
+  })
+
   it('says that a month is not over before its workdays are locked, and asks nothing once it is', () => {
     expect(payrun.runConsequence('lock_workdays', '2027-01', '2027-01-26')).toMatch(/^Tháng này chưa hết\./)
     expect(payrun.runConsequence('lock_workdays', '2027-02', '2027-01-26')).toMatch(/^Tháng này chưa hết\./)
@@ -206,8 +250,15 @@ describe('Kỳ lương', () => {
 })
 
 describe('Tệp chuyển khoản lương', () => {
-  const fileUrl = (...leftOut: string[]) =>
-    `/api/method/vet_hrm.payroll.run.download_bank_file?month=2027-01&left_out=${encodeURIComponent(JSON.stringify(leftOut))}`
+  const again = (view: ReturnType<typeof page>) =>
+    view.rerender(
+      <MemoryRouter initialEntries={['/']}>
+        <HrPayroll />
+      </MemoryRouter>,
+    )
+  const bodies = () => fetched.mock.calls.map(([, sent]) => Object.fromEntries(sent!.body as URLSearchParams))
+  /** What the file of the month was asked with, when these people are left out. */
+  const asked = (...leftOut: string[]) => ({ month: '2027-01', left_out: JSON.stringify(leftOut), replaces: '' })
   const mau = { id: 'HR-EMP-1', name: 'Nguyen Van Mau' }
   const thi = { id: 'HR-EMP-2', name: 'Tran Thi Mau' }
   const le = { id: 'HR-EMP-3', name: 'Le Van Mau' }
@@ -259,7 +310,8 @@ describe('Tệp chuyển khoản lương', () => {
     expect(download().disabled).toBe(true)
     fireEvent.click(download())
     await waitFor(() => expect(download().disabled).toBe(false))
-    expect(fetched.mock.calls).toEqual([[fileUrl(), { credentials: 'same-origin' }]])
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([payrun.BANK_FILE_URL])
+    expect(bodies()).toEqual([asked()])
     expect(saved).toEqual([['blob:mau', 'bank-transfer-2027-01.xlsx']])
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mau')
     expect(refetch).toHaveBeenCalledTimes(1)
@@ -361,7 +413,7 @@ describe('Tệp chuyển khoản lương', () => {
     fireEvent.click(question.getByRole('button', { name: 'Tải tệp, bỏ qua 5 người' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-1', 'HR-EMP-2', 'HR-EMP-3', 'HR-EMP-5', 'HR-EMP-4')])
+    expect(bodies()).toEqual([asked('HR-EMP-1', 'HR-EMP-2', 'HR-EMP-3', 'HR-EMP-5', 'HR-EMP-4')])
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
   })
 
@@ -378,7 +430,119 @@ describe('Tệp chuyển khoản lương', () => {
     expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
     fireEvent.click(download())
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual([fileUrl('HR-EMP-3', 'HR-EMP-4')])
+    expect(bodies()).toEqual([asked('HR-EMP-3', 'HR-EMP-4')])
+  })
+
+  const still = () => within(screen.getByRole('region', { name: 'Còn phải trả' }))
+  const paidMonth: Partial<PayrunMonth> = {
+    status: 'Paid',
+    actions: ['close'],
+    unpaid: [
+      { ...le, reason: 'no_bank' },
+      { ...hoa, reason: 'withheld' },
+    ],
+  }
+  const openFile = { id: 'mau-1', on: '2027-02-01 09:00:00.000000', by: 'mau@example.test', employees: ['HR-EMP-3'], changed: [] }
+
+  it('makes the file of the chosen people who are still to be paid, then records them after a question with the day', async () => {
+    vi.stubGlobal('csrf_token', 'token-mau')
+    open({}, paidMonth)
+    expect(screen.queryByRole('region', { name: 'Tệp chuyển khoản lương' })).toBeNull()
+    expect(payrun.useBankFileCheck).not.toHaveBeenCalled()
+    expect(still().getByText('Còn 2 người chưa nhận lương của tháng 01/2027.')).toBeTruthy()
+    const make = still().getByRole('button', { name: 'Tải tệp cho người đã chọn' }) as HTMLButtonElement
+    const mark = still().getByRole('button', { name: 'Đánh dấu đã chuyển' }) as HTMLButtonElement
+    expect([make.disabled, mark.disabled]).toEqual([true, true])
+    fireEvent.click(still().getByRole('checkbox', { name: 'Hoa Thi Mau (HR-EMP-4) · Đang giữ lương' }))
+    fireEvent.click(make)
+    await waitFor(() => expect(saved).toHaveLength(1))
+    // A POST with the token of the page: whose pay it is stands in no URL.
+    const [url, sent] = fetched.mock.calls[0]!
+    expect(url).toBe(payrun.BANK_FILE_URL)
+    expect([sent!.method, sent!.headers]).toEqual(['POST', { 'X-Frappe-CSRF-Token': 'token-mau' }])
+    expect(bodies()).toEqual([{ month: '2027-01', employees: '["HR-EMP-4"]', replaces: '' }])
+    fireEvent.click(mark)
+    const question = within(screen.getByRole('dialog', { name: 'Đánh dấu đã chuyển: tháng 01/2027?' }))
+    expect(question.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.change(question.getByLabelText('Ngày chuyển khoản'), { target: { value: '2027-02-05' } })
+    fireEvent.click(question.getByRole('button', { name: 'Đánh dấu đã chuyển' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01', employees: '["HR-EMP-4"]', paid_on: '2027-02-05' }))
+    expect(still().getByText('Đã ghi đã chuyển lương cho 1 người')).toBeTruthy()
+  })
+
+  it('asks that an undecided file was not sent before it makes another one', async () => {
+    open({}, { ...paidMonth, file: openFile })
+    expect(still().getByText(/cho 1 người, chưa ghi nhận\.$/)).toBeTruthy()
+    fireEvent.click(still().getByRole('checkbox', { name: /Hoa Thi Mau/ }))
+    fireEvent.click(still().getByRole('button', { name: 'Tải tệp cho người đã chọn' }))
+    const question = within(screen.getByRole('dialog', { name: 'Tải tệp cho người đã chọn: tháng 01/2027?' }))
+    expect(question.getByText(/đã gửi ngân hàng chưa\?/)).toBeTruthy()
+    expect(fetched).not.toHaveBeenCalled()
+    fireEvent.click(question.getByRole('button', { name: 'Chưa gửi, tải tệp mới' }))
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(bodies()).toEqual([{ month: '2027-01', employees: '["HR-EMP-4"]', replaces: 'mau-1' }])
+  })
+
+  it('drops the answer about a file when another file takes its place, and names a hold left open', async () => {
+    const file = (id: string) => ({ id, on: '2027-02-01 09:00:00.000000', by: 'mau@example.test', employees: [mau.id], changed: [] })
+    const read = (id: string) => vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: ['mark_paid'], file: file(id), unpaid: [{ ...mau, reason: '' }] })))
+    run.mockResolvedValue({ wider: [mau.id] })
+    read('mau-1')
+    const view = page(<HrPayroll />)
+    fireEvent.click(screen.getByRole('button', { name: 'Đánh dấu đã trả lương' }))
+    const question = within(screen.getByRole('dialog', { name: 'Đánh dấu đã trả lương: tháng 01/2027?' }))
+    const mark = () => question.getByRole('button', { name: 'Đánh dấu đã trả lương' }) as HTMLButtonElement
+    const sent = () => question.getByRole('radio', { name: 'Đã gửi tệp này cho ngân hàng' }) as HTMLInputElement
+    fireEvent.click(sent())
+    expect(mark().disabled).toBe(false)
+    read('mau-2')
+    again(view)
+    expect([sent().checked, mark().disabled]).toEqual([false, true])
+    fireEvent.click(sent())
+    fireEvent.click(mark())
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01', file: 'mau-2', sent: 1 }))
+    expect(await screen.findByText(/^Khoản giữ lương của Nguyen Van Mau vẫn còn mở/)).toBeTruthy()
+  })
+
+  it('closes the question about a file when another file takes its place, so only the file it names is replaced', async () => {
+    const read = (id: string) => vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(payableMonth({ ...paidMonth, file: { ...openFile, id } })))
+    read('mau-1')
+    vi.mocked(payrun.useBankFileCheck).mockReturnValue({ ...answer(bankFileCheck({})), refetch })
+    const view = page(<HrPayroll />)
+    const ask = () => {
+      fireEvent.click(still().getByRole('button', { name: 'Tải tệp cho người đã chọn' }))
+    }
+    fireEvent.click(still().getByRole('checkbox', { name: /Hoa Thi Mau/ }))
+    ask()
+    expect(screen.getByRole('dialog', { name: 'Tải tệp cho người đã chọn: tháng 01/2027?' })).toBeTruthy()
+    read('mau-2')
+    again(view)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fetched).not.toHaveBeenCalled()
+    ask()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Chưa gửi, tải tệp mới' }))
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(bodies()).toEqual([{ month: '2027-01', employees: '["HR-EMP-4"]', replaces: 'mau-2' }])
+  })
+
+  it('warns on a paid month about slips changed since the file, even when nobody is left to pay', () => {
+    open({}, { ...paidMonth, unpaid: [], file: { ...openFile, changed: ['HR-EMP-4'] } })
+    expect(still().getByText(/Phiếu lương đã đổi sau khi tải tệp/)).toBeTruthy()
+    expect(still().getByRole('listitem').textContent).toBe('HR-EMP-4')
+  })
+
+  it('offers the file but not the record to who only pays, nothing when nobody is left, and nobody for a month without a record', () => {
+    open({}, { ...paidMonth, can_run: false, actions: [] })
+    expect(still().getByRole('button', { name: 'Tải tệp cho người đã chọn' })).toBeTruthy()
+    expect(still().queryByRole('button', { name: 'Đánh dấu đã chuyển' })).toBeNull()
+    cleanup()
+    open({}, { ...paidMonth, unpaid: [] })
+    expect(screen.queryByRole('region', { name: 'Còn phải trả' })).toBeNull()
+    cleanup()
+    open({}, { ...paidMonth, status: 'Closed', actions: [], unpaid: null })
+    expect(still().getByText(/nên không liệt kê ai\.$/)).toBeTruthy()
+    expect(still().queryByRole('button')).toBeNull()
   })
 
   it('offers no file while nobody can be paid', () => {

@@ -105,6 +105,7 @@ doc_events = {
 			"vet_hrm.guards.refuse_confirmed_slip_change",
 		],
 		"before_submit": "vet_hrm.guards.refuse_dong_posted_as_company_currency",
+		"on_trash": "vet_hrm.guards.refuse_deleting_the_only_slip",
 	},  # payroll structure
 	"Employee Checkin": {
 		"before_insert": "vet_hrm.checkin.refuse_punch_for_others",

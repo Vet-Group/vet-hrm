@@ -5,6 +5,7 @@ from datetime import date
 from fractions import Fraction
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -401,3 +402,18 @@ def test_the_screen_has_words_for_every_reason_of_the_check():
 	assert without_row <= set(reasons)
 	# A reason that moves to the warnings is no longer asked about before the download: that is a decision, not a tidy-up.
 	assert set(bank_file.BLOCKERS) == {"no_bank", "duplicate_bank", "no_net_pay"}
+
+
+def test_a_held_cycle_counts_for_its_month_and_says_when_it_reaches_into_another():
+	def cycle(first, last, released=0):
+		return SimpleNamespace(from_date=first, to_date=last, is_salary_released=released)
+
+	start, end = date(2027, 2, 1), date(2027, 2, 28)
+	whole = cycle(start, end)
+	assert month.held_cycles([whole], start, end) == ([whole], False)
+	part = cycle(date(2027, 2, 10), date(2027, 2, 20))
+	assert month.held_cycles([part], start, end) == ([part], False)
+	for wider in (cycle(date(2027, 1, 10), date(2027, 2, 9)), cycle(date(2027, 2, 10), date(2027, 3, 9))):
+		assert month.held_cycles([wider], start, end) == ([wider], True)
+	released, other = cycle(start, end, released=1), cycle(date(2027, 3, 1), date(2027, 3, 31))
+	assert month.held_cycles([released, other], start, end) == ([], False)

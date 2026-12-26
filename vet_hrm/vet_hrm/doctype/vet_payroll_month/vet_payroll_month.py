@@ -9,7 +9,7 @@ from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month, stepper
 
 # Fields only a payroll step writes (the step sets `flags.payroll_run`).
-RUN_FIELDS = ("status", "payroll_entry", "month_days", "report")
+RUN_FIELDS = ("status", "payroll_entry", "month_days", "report", "payment_record")
 
 
 class VETPayrollMonth(Document):

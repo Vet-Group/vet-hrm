@@ -70,6 +70,13 @@ def _people(ids) -> list[dict]:
 	return [{"id": employee, "name": names.get(employee) or employee} for employee in sorted(ids)]
 
 
+def _unpaid(doc) -> list[dict] | None:
+	reasons = without_values(lambda: run.still_to_pay(doc), "the people still to be paid", DOCTYPE, doc.name)
+	if reasons is None:
+		return None
+	return [{**person, "reason": reasons[person["id"]]} for person in _people(reasons)]
+
+
 def _problems(by_reason: dict[str, list[str]]) -> list[dict]:
 	return [stepper.item(reason, _people(ids)) for reason, ids in sorted(by_reason.items()) if ids]
 
@@ -167,8 +174,9 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 @frappe.whitelist(methods=["GET"])
 def month_steps(month: str) -> dict:
 	"""The stepper of one month: the eight steps, the blockers of the open one, the warnings of the last step, the four
-	milestone dates, the number of slips, the run steps HR Manager may start now and whether the reader may have the payment
-	file (`run.bank_file_check`, `run.download_bank_file`)."""
+	milestone dates, the number of slips, the run steps HR Manager may start now, whether the reader may have the payment
+	file (`run.download_bank_file`), the file that is not yet decided (`run.waiting_file`), and from `Confirmed` on who is
+	still to be paid with the reason known now (`run.still_to_pay`; null for a paid month that did not record who was)."""
 	frappe.only_for(PAY_ROLES)
 	doc = _month(month)
 	try:
@@ -181,6 +189,9 @@ def month_steps(month: str) -> dict:
 	slips = frappe.db.count(SLIP, slip_filters(doc))
 	roles = frappe.get_roles()
 	can_run = run.HR_MANAGER in roles
+	can_pay = any(role in roles for role in run.PAYMENT_ROLES)
+	# Names of who was not paid: for those who act on them only.
+	paying = doc.status in run.FILE_STATUSES and can_pay
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
 		"month": doc.month,
@@ -197,8 +208,9 @@ def month_steps(month: str) -> dict:
 		],
 		"can_run": can_run,
 		"actions": list(stepper.ACTIONS.get(doc.status, ())) if can_run else [],
-		"can_download_bank_file": doc.status in run.PAYMENT_STATUSES
-		and any(role in roles for role in run.PAYMENT_ROLES),
+		"can_download_bank_file": paying,
+		"unpaid": _unpaid(doc) if paying else [],
+		"file": run.waiting_file(doc) if paying else None,
 	}
 
 

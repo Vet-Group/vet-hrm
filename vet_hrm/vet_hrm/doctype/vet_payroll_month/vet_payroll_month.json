@@ -16,6 +16,7 @@
   "month_days",
   "column_break_run",
   "report",
+  "payment_record",
   "section_insurance",
   "insurance_overrides",
   "section_milestones",
@@ -102,6 +103,17 @@
    "description": "Số lượng và mã nhân viên theo từng lý do; không có số tiền."
   },
   {
+   "description": "Mã nhân viên theo tệp chuyển khoản và từng lần đã trả; không có số tiền.",
+   "fieldname": "payment_record",
+   "fieldtype": "Long Text",
+   "ignore_xss_filter": 1,
+   "label": "Tệp chuyển khoản và các lần đã trả",
+   "no_copy": 1,
+   "permlevel": 9,
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "section_insurance",
    "fieldtype": "Section Break",
    "label": "Ép bảo hiểm theo tháng"
@@ -144,7 +156,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-25 00:50:00.000000",
+ "modified": "2026-12-26 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET Payroll Month",
@@ -158,6 +170,11 @@
    "report": 1,
    "role": "HR Manager",
    "write": 1
+  },
+  {
+   "permlevel": 9,
+   "read": 1,
+   "role": "HR Manager"
   },
   {
    "print": 1,
