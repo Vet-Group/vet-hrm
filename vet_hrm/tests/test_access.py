@@ -253,7 +253,7 @@ class TestAccess(IntegrationTestCase):
 			expected = {("HR Manager", 0, HR_MANAGER), ("HR User", 0, HR_USER), (A.VIEWER, 0, VIEW)}
 			if doctype in WITH_AMOUNTS:
 				expected |= {("HR Manager", 8, RW), ("HR User", 8, RW), (A.VIEWER, 8, R)}
-			if doctype == "Salary Slip":  # its bank fields and whether its pay is held back
+			if doctype in ("Salary Slip", "Payroll Entry"):  # bank fields, whether pay is held back
 				expected.add(("HR Manager", 9, RW))
 			self.assertEqual(access.current_rules(doctype), expected, doctype)
 		grievance = {
@@ -336,6 +336,13 @@ class TestAccess(IntegrationTestCase):
 		held = frappe.generate_hash(length=12)
 		told = {"status": "Withheld", "salary_withholding": held, "salary_withholding_cycle": held}
 		frappe.db.set_value("Salary Slip", slip, told)
+		entry = raw_insert(
+			{
+				"doctype": "Payroll Entry",
+				"company": COMPANY,
+				"employees": [{"employee": self.other, "is_salary_withheld": 1}],
+			}
+		)
 		for user in (HR, VIEWER):
 			frappe.set_user(user)
 			self.assertFalse(frappe.has_permission("Salary Withholding", "read"), user)
@@ -348,6 +355,9 @@ class TestAccess(IntegrationTestCase):
 				self.assertNotIn(value, rows, user)
 			with self.assertRaises(frappe.PermissionError, msg=user):
 				frappe.get_list("Salary Slip", filters={"status": "Withheld"})
+			getdoc("Payroll Entry", entry)
+			(row,) = frappe.local.response.docs[-1].employees
+			self.assertEqual((row.employee, row.get("is_salary_withheld")), (self.other, None), user)
 		frappe.set_user("Administrator")
 		self.assertIn(held, getdoc_response("Salary Slip", slip))
 

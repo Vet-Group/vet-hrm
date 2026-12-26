@@ -189,6 +189,8 @@ FIELDS = {
 			"salary_withholding_cycle",
 		),
 	},
+	# The employees of a Payroll Entry: hrms ticks the ones whose pay is held back.
+	"Payroll Employee Detail": {BANK: ("is_salary_withheld",)},
 	"Salary Detail": {
 		PAY: (
 			"amount",

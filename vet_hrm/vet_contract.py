@@ -142,6 +142,7 @@ RESTRICTED_HISTORY = {
 	# Bank accounts.
 	"Bank Details Change Request": ("bank_name", "bank_ac_no", "iban"),
 	"VET Employee Bank": ("bank", "bank_account_no", "account_holder"),
+	"Payroll Employee Detail": ("is_salary_withheld",),
 	# Salary Slip and its earning and deduction rows.
 	"Salary Slip": (
 		"custom_vn_dependants",  # level 0, a personal count like the Employee's
