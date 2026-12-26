@@ -724,29 +724,32 @@ balance the portal shows (`self_service.annual_left`, one figure for the home an
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it
 (`leave_ledger.days_taken`): each part is compared with the balance of its own year, the request is over when either is short, and
 `annual_leave` also carries `years`. A year that takes days and is not opened yet leaves the balance null. Once days of a
-year are carried on (a submitted allocation that carries forward starts after it, or the opening wrote the negative balance of the year as a row of the next), hrms still gives its old balance for its
+year are carried on (the opening of the next year marked the person, whatever the balance was, or a submitted allocation that carries forward starts after it), hrms still gives its old balance for its
 last days, so a request that takes days of it, also a late or early one, is not compared: `years` marks it `closed`, the page warns, and neither an approval (one by one or from the list) nor
 the posting by HR goes through (`self_service.refuse_closed_year`; what to do then is below). The Lark carry-over is not refused: the Base took its days. When it fits, who decides it and HR read the days asked and left in one line
 (`annual_leave` of `request_detail`); nobody else does, and never for a private request.
 
 A request refused because its year is closed is rejected or cancelled, and its days in the open year are filed again. When the
-days off of the closed year stand, the administrator takes them off the carried days of the next year, before the March payroll
-pays those out:
+days off of the closed year stand, the administrator takes them off the annual leave of the next year, before the March payroll
+pays the carried days out:
 
     bench --site <site> execute vet_hrm.leave_ledger.set_manual \
         --kwargs '{"employee": "<Employee id>", "source": "closed-year:<request id>", "days": 1, "start": "2027-01-01"}'
 
 - `days`: only those of the closed year (the page of the request names them before it is rejected). `start`: the first day of
-  the next year's allocation. Each request is a `source` of its own, so a second request of the same person adds to the first,
+  the person's allocation of the new year, read from the allocation: 1 January, or later when the monthly accrual made it from the
+  day of the official contract. A row dated before the allocation is never counted, so when there is none yet, wait for it.
+  Each request is a `source` of its own, so a second request of the same person adds to the first,
   the same command again takes nothing more, and `"days": 0` removes the row. hrms counts it as leave taken, from the carried
-  days first, so the "VET Leave Payout" report leaves it out and the new days stay. A correction of the allocation itself comes off the
+  days first (from the new days when the year ended at zero), so the "VET Leave Payout" report leaves it out and the new days stay. A correction of the allocation itself comes off the
   new days instead, and the carried day is still paid out.
 - Not for days that HR had posted before the opening and then cancelled (a leave over the year end that is shortened and filed
   again): the opening carried the balance without them, so they are off already.
 - The paid day in the attendance: HR's extra công, only in a month that is still open. A month that is locked refuses it, as
   does one copied from the Base (`lark` = "copy"): for December 2026 the Base is corrected before that month is loaded.
-- A year that ended at exactly zero is not seen as closed: nothing tells its next allocation from the one the monthly accrual
-  may make before the opening. A request on its last days can still be approved, so decide those before the opening.
+- A year is closed by the opening of the next one, also when it ended at zero or below, and never by the monthly accrual, which
+  may make the allocation of the new year before the opening. Who the opening left for HR to settle is not marked, so
+  their old year still takes requests until an apply settles them or HR makes an allocation that carries days forward.
 
 Whoever decides a health request without being HR is not told its type, nor what gives it away (`self_service._without_type`):
 no steps, no earlier approval, whole days in place of hours, and the same sentence after the decision whether it is done or goes on.
@@ -821,6 +824,13 @@ set) as its hrms carry-forward, which expires after 31 March, plus the seniority
 accrual is not part of it. A dry-run only reads; `apply=1, confirm="<site>"` on or after 1 January, with a dump at most
 48 hours old, sets the Leave Type's carry-forward expiry, creates the Leave Period per company when missing and the
 allocations. A rerun creates nothing and sets the carried days again where the Base balance changed (before 31 March).
+The apply also marks each person it settled, those with nothing to open included, in the leave ledger (a row of 0 days,
+`VETHRM:OPEN:<year>`): from then on no request takes a day of their year before. It is not written for who is listed for HR (a
+balance that cannot be read, no row of the year before, HR's own allocation, days that came after 31 March), and a rerun adds
+the missing ones. `marked` of the report lists who gets a mark (a dry-run: who would), so ids there for a year opened by an
+earlier version ask for one more apply. Restoring the table Leave Ledger Entry takes the marks back. For one person there is no way
+back: once marked, cancelling the allocation does not open the old year again, and `leave_ledger.set_manual` (above, "A request
+refused because its year is closed") is the way to correct their days.
 Someone relieved before 1 January gets nothing even with the status still Active (`relieved_before_year`); an
 allocation they already hold is not touched.
 With `"source": "erp"` the carried days are ERP's own closing balance of the year before (the hrms balance on 31/12, so

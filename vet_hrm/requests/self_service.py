@@ -798,18 +798,16 @@ def _years_for_decider(doc, asked: float) -> list[dict]:
 
 
 def _closed(employee: str, day) -> bool:
-	"""Whether days of the annual leave year of `day` are carried on, as hrms's `validate_back_dated_application` asks it:
-	a submitted allocation that carries forward starts after it. The balance hrms still gives for the last days of the year
-	then holds days that the next one has too. The fields it marks on the old allocation are not asked: they stay when the
-	new one is a draft that is deleted, or is cancelled. A year that ended below zero carries no day on: the opening's
-	negative row of the next year tells it.
-
-	shortcut: a year that ended at exactly zero is not seen as closed. Its next allocation looks like the one the monthly
-	accrual may make before the opening (`leave_month`); it can be told once the opening marks who it opened."""
+	"""Whether the annual leave year of `day` is closed for the employee: the opening of the next one settled them, with days
+	left, none or below zero (`leave_ledger.opened`). The balance hrms still gives for the last days of the year is then in
+	the next one too. The opening marks nobody whose allocation HR made by hand, so days carried on by one are asked as well,
+	as hrms's `validate_back_dated_application` does: a submitted allocation that carries forward starts after the year. The
+	fields hrms marks on the old allocation are not asked: they stay when the new one is a draft that is deleted, or is
+	cancelled. An allocation without carried days tells nothing: the monthly accrual may make it before the opening."""
 	period = _annual_period(employee, str(day))
 	if not period:
 		return False
-	return leave_ledger.negative_year(employee, getdate(period[1]).year + 1) > 0 or bool(
+	return leave_ledger.opened(employee, getdate(period[1]).year + 1) or bool(
 		frappe.db.exists(
 			"Leave Allocation",
 			{
@@ -825,8 +823,8 @@ def _closed(employee: str, day) -> bool:
 
 def _closed_reason(year: int) -> str:
 	return _(
-		"The annual leave of {0} is closed and its balance was carried into the next year, so this request takes no day of "
-		"it. Reject or cancel the request; HR asks the administrator to take the days off the carried days of the next year."
+		"The annual leave of {0} is closed, so this request takes no day of it. Reject or cancel the request; HR asks the "
+		"administrator to take the days off the annual leave of the next year."
 	).format(year)
 
 
