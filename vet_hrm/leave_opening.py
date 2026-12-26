@@ -9,7 +9,9 @@ Base makes its own new-year rows only at 01/01 08:00). The rules are `leave_rule
 
 With `"source": "erp"` the days carried in are ERP's own closing balance of the year before (the hrms leave balance of
 the annual Leave Type on 31/12, Leave Applications and Leave Adjustments counted) instead of the Base's: no dump is
-needed, and an employee without a submitted allocation on that day is listed under `no_previous_row`. `compare` reads
+needed, and an employee without a submitted allocation on that day is listed under `no_previous_row`. The days December
+still earned are given first (`leave_month.close_year`; a dry-run only lists them): the opening closes that year.
+`compare` reads
 both closing balances and reports where they differ (Employee ids and counts only), to check the ERP ledger against
 the Base before the opening.
 
@@ -89,9 +91,13 @@ def run(
 		fields=["name", "date_of_joining", "relieving_date", "company", "custom_no_annual_leave", KEY],
 	)
 	first_day = getdate(f"{year}-01-01")
+	year_before = None
 	# The status may still say Active: the relieving date decides, as in the nightly run (`leave_month`).
 	relieved = {e.name for e in employees if e.relieving_date and getdate(e.relieving_date) < first_day}
 	if source == ERP:
+		from vet_hrm.leave_month import close_year  # it reaches this module on import
+
+		year_before = close_year(year - 1, apply)
 		lark_of = {e.name: e.name for e in employees}  # the plan looks a row up by this id
 		rows_of, orphans = _erp_rows(employees, year - 1), []
 	else:
@@ -179,6 +185,7 @@ def run(
 		"source": source,
 		"dumped_at": dump["dumped_at"].isoformat() if dump else None,
 		"apply_problems": problems,
+		"year_before": year_before,
 		"counts": {
 			"employees": len(employees),
 			"create": len(create),
