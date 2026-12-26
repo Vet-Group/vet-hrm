@@ -587,10 +587,10 @@ const SENT_CHOICES = [
 /** Who of the undecided file no longer has the slip it was made from. */
 function ChangedSlips({ file, unpaid }: { file: PayrunMonth['file']; unpaid: PayrunRow[] }) {
   return file?.changed.length ? (
-    <>
+    <div>
       <p className="m-0 font-medium">Phiếu lương đã đổi sau khi tải tệp, kiểm tra số tiền đã chuyển.</p>
       <Rows rows={file.changed.map((id) => unpaid.find((row) => row.id === id) ?? { id, name: id })} />
-    </>
+    </div>
   ) : null
 }
 
