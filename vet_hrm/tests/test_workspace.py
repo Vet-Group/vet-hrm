@@ -3,13 +3,14 @@ counts, who left while the profile is still active, whose family deduction ends 
 (`vet_hrm.workspace.today`), whose counts are the rows of the screens they open. Made-up people only; each test is rolled
 back to a savepoint. The windows are in `tests/test_workspace.py`."""
 
+import json
 from datetime import date
 from unittest.mock import patch
 
 import frappe
 from frappe.utils import add_days, add_months, get_last_day, getdate, now_datetime, nowdate
 
-from vet_hrm import workspace
+from vet_hrm import leave_month, workspace
 from vet_hrm.attendance import board, workday
 from vet_hrm.payroll import payrun
 from vet_hrm.requests import approval, rules
@@ -116,8 +117,44 @@ class TestUpcoming(RequestsCase):
 		frappe.set_user(BOARD)
 		self.assertEqual(
 			workspace.upcoming(),
-			dict.fromkeys(("probation", "contract", "no_contract", "left_active", "dependants", "joiners")),
+			dict.fromkeys(
+				(
+					"probation",
+					"contract",
+					"no_contract",
+					"left_active",
+					"leave_check",
+					"dependants",
+					"joiners",
+				)
+			),
 		)
+
+	def test_whose_annual_leave_the_last_night_left_to_hr_is_listed_once_with_the_reason(self):
+		left = {"year_closed": [self.other], "more_than_earned": [self.requester, self.other], "errors": []}
+		frappe.db.set_default(leave_month.CHECK, json.dumps(left), leave_month.MARKS)
+		# a rollback keeps what was cached
+		self.addCleanup(leave_month.clear_defaults_cache, leave_month.MARKS)
+		frappe.db.set_value("Employee", self.requester, "status", "Left")
+		adjustment = {
+			"doctype": "Leave Adjustment",
+			"name": "CHECK-1",
+			"employee": self.other,
+			"docstatus": 1,
+		}
+		frappe.get_doc(adjustment | {"leave_type": rules.ANNUAL_LEAVE}).db_insert()
+		rows = self.upcoming()["leave_check"]
+		self.assertEqual(
+			[(row["name"], row["reason"], row["adjusted"]) for row in rows],
+			[(self.other, "year_closed", True), (self.requester, "more_than_earned", False)],
+		)
+		self.assertEqual(
+			set(rows[0]), {"name", "employee_name", "department", "date", "days", "reason", "adjusted"}
+		)
+		frappe.set_user(HR_READER)
+		self.addCleanup(frappe.set_user, "Administrator")
+		[entry] = [row for row in workspace.today()["work"] if row["key"] == "leave_check"]
+		self.assertEqual((entry["count"], entry["urgent"]), (2, False))
 
 	def dependant(self, employee: str, months: int, count: int = 1, **values) -> None:
 		"""`count` dependants of a person whose deduction ends on the last day of the month `months` from this one."""

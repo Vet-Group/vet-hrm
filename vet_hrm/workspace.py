@@ -486,6 +486,48 @@ def _no_contract(today) -> list[dict] | None:
 	return _upcoming(JOINER_FIELDS, filters, today)
 
 
+def _leave_check(today) -> list[dict] | None:
+	"""Whose annual leave the last nightly run left to HR, the most pressing first: one row per person with why (`reason`,
+	of `leave_month.TO_CHECK`), and whether a Leave Adjustment of theirs was submitted this year (`adjusted`: the day may be
+	given already). Someone who left is among them. None for who is not HR or may not read employees."""
+	from vet_hrm import leave_month
+
+	if not _is_hr() or not frappe.has_permission(EMPLOYEE, "read"):
+		return None
+	reasons = {}
+	for reason, employees in leave_month.to_check().items():
+		for employee in employees:
+			reasons.setdefault(employee, reason)
+	if not reasons:
+		return []
+	people = {
+		row["name"]: row
+		for row in frappe.get_list(
+			EMPLOYEE,
+			filters=[["name", "in", list(reasons)]],
+			fields=list(UPCOMING_BASE),
+			limit_page_length=0,
+		)
+	}
+	adjusted = set(
+		frappe.get_all(
+			"Leave Adjustment",
+			filters=[
+				["employee", "in", list(reasons)],
+				["leave_type", "=", rules.ANNUAL_LEAVE],
+				["docstatus", "=", 1],
+				["creation", ">=", today.replace(month=1, day=1)],
+			],
+			pluck="employee",
+		)
+	)
+	return [
+		{**people[employee], "date": None, "days": None, "reason": reason, "adjusted": employee in adjusted}
+		for employee, reason in reasons.items()
+		if employee in people
+	][:UPCOMING_LIMIT]
+
+
 def _holiday_year(today) -> int | None:
 	"""The year to make a Holiday List for, when the list in force for a company with active staff ends before the year does:
 	from 1 December the next one first (a gap in the last days of this year must not hide it), then this one."""
@@ -581,8 +623,9 @@ def _dependants(today) -> list[dict] | None:
 @frappe.whitelist(methods=["GET"])
 def upcoming() -> dict:
 	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who works without one, who
-	is past the last working day with a profile still Active, the family deductions that end this month or the next, and
-	the joiners of this month and the next days. A part is None for who may not read it."""
+	is past the last working day with a profile still Active, whose annual leave the last night left to HR, the family
+	deductions that end this month or the next, and the joiners of this month and the next days. A part is None for who
+	may not read it."""
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().date()
 	joined = _between("date_of_joining", today.replace(day=1), today + timedelta(days=JOINER_DAYS))
@@ -591,6 +634,7 @@ def upcoming() -> dict:
 		"contract": _contract_ends(today),
 		"no_contract": _no_contract(today),
 		"left_active": _left_active(today),
+		"leave_check": _leave_check(today),
 		"dependants": _dependants(today),
 		"joiners": _upcoming(JOINER_FIELDS, joined, today),
 	}
@@ -668,6 +712,10 @@ def _no_contract_work(today) -> list[dict]:
 	return _work("no_contract", len(_no_contract(today) or []))
 
 
+def _leave_check_work(today) -> list[dict]:
+	return _work("leave_check", len(_leave_check(today) or []))
+
+
 def _probation_work(today) -> list[dict]:
 	rows = _probation(today) or []
 	days = rows[0]["days"] if rows else None
@@ -728,6 +776,7 @@ HR_WORK = {
 	"left_active": _left_active_work,
 	"contract": _contract_work,
 	"no_contract": _no_contract_work,
+	"leave_check": _leave_check_work,
 	"probation": _probation_work,
 	"pay": _pay_work,
 	"holiday_list": _holiday_work,

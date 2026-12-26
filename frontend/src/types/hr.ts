@@ -48,6 +48,9 @@ export interface UpcomingRow {
   days: number | null
   /** Family deductions only: how many dependants of the person end on `date`. */
   count?: number
+  /** Annual leave to check only: why the last night left the person to HR, and whether a Leave Adjustment of this year exists. */
+  reason?: 'errors' | 'year_closed' | 'open_again' | 'more_than_earned'
+  adjusted?: boolean
 }
 
 /** The groups of "Hạn sắp tới"; null: the person may not read that part. */
@@ -60,6 +63,8 @@ export interface Upcoming {
   no_contract: UpcomingRow[] | null
   /** Past the last working day while the profile is still active. */
   left_active: UpcomingRow[] | null
+  /** Whose annual leave the last nightly run left to HR; without a date. */
+  leave_check: UpcomingRow[] | null
   /** Family deductions that end this month or the next: one row per person and day, nothing of the dependant. */
   dependants: UpcomingRow[] | null
   /** Joined this month, or joining in the next 14 days. */
@@ -75,7 +80,7 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'board_queue'; month: string; unverified: number }
   /** `days`: past the last working day, of who has waited longest. */
   | { key: 'left_active'; days: number }
-  | { key: 'no_contract' }
+  | { key: 'no_contract' | 'leave_check' }
   /** `days`: to the next one that ends; null when all have ended or lack the date. */
   | { key: 'contract'; ended: number; no_end: number; days: number | null }
   | { key: 'probation'; days: number }

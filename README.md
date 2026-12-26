@@ -835,6 +835,22 @@ Someone relieved before 1 January gets nothing even with the status still Active
 allocation they already hold is not touched.
 With `"source": "erp"` the carried days are ERP's own closing balance of the year before (the hrms balance on 31/12, so
 the Leave Applications of the year count) and no dump is needed; the default `"source": "lark"` keeps the Base's.
+The year before first gets the days December still earned (`leave_month.close_year`, `year_before` in the report): a 14th
+workday on 31 December is only known in January. The nightly accrual does the same until 31 March for whose year is not closed yet.
+Apply the opening after the workdays of December are right; when they change later:
+
+- not opened yet: the next night gives the day, and the opening carries it;
+- opened already: nothing is given. `bench --site <site> execute vet_hrm.leave_month.close_year --kwargs '{"year": 2027, "apply": 0}'`
+  only reads and lists them under `year_closed`; HR gives the day with a Leave Adjustment on the allocation of the new year;
+- a first allocation of the old year that comes after the opening (made official in December), or whoever the opening
+  listed under `errors`: listed under `open_again`; apply the opening once more and it carries their days;
+- fewer workdays than before: a day given stays, listed under `more_than_earned`.
+
+HR sees these four lists on the overview of the HR space ("Việc hôm nay" and "Hạn sắp tới") as the last night left them:
+`errors` all year, the others until 31 March.
+To lower an old year's leave in January, submit a Leave Adjustment (Reduce) on its allocation with 31 December as the
+posting date, before the opening. Do not edit the allocation: the night raises its days again.
+
 `bench --site <site> execute vet_hrm.leave_opening.compare --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` only reads
 and lists, per size class of the gap, the Employee ids whose ERP and Base closing balances differ, with the ids that
 have no Base balance or no ERP allocation and counts of equal, higher and lower; no day count, no name.
