@@ -247,10 +247,13 @@ class TestAccess(IntegrationTestCase):
 	def test_the_full_role_set_of_each_doctype(self):
 		for doctype in A.PAY_DOCTYPES:
 			self.assertTrue(frappe.get_meta(doctype).is_submittable, doctype)
+			if doctype == "Salary Withholding":  # whose pay is held back
+				self.assertEqual(access.current_rules(doctype), {("HR Manager", 0, HR_MANAGER)})
+				continue
 			expected = {("HR Manager", 0, HR_MANAGER), ("HR User", 0, HR_USER), (A.VIEWER, 0, VIEW)}
 			if doctype in WITH_AMOUNTS:
 				expected |= {("HR Manager", 8, RW), ("HR User", 8, RW), (A.VIEWER, 8, R)}
-			if doctype == "Salary Slip":  # its bank fields
+			if doctype == "Salary Slip":  # its bank fields and whether its pay is held back
 				expected.add(("HR Manager", 9, RW))
 			self.assertEqual(access.current_rules(doctype), expected, doctype)
 		grievance = {
@@ -327,6 +330,26 @@ class TestAccess(IntegrationTestCase):
 			if user != "Administrator":
 				self.assertFalse(frappe.has_permission(A.PAYSLIP, "write", doc=slip), user)
 				self.assertFalse(frappe.has_permission(A.PAYSLIP, "create"), user)
+
+	def test_only_hr_manager_reads_whose_pay_is_held_back(self):
+		slip = self.records["Salary Slip"][1]
+		held = frappe.generate_hash(length=12)
+		told = {"status": "Withheld", "salary_withholding": held, "salary_withholding_cycle": held}
+		frappe.db.set_value("Salary Slip", slip, told)
+		for user in (HR, VIEWER):
+			frappe.set_user(user)
+			self.assertFalse(frappe.has_permission("Salary Withholding", "read"), user)
+			response = getdoc_response("Salary Slip", slip)
+			self.assertIn(str(self.amount), response, user)
+			rows = json.dumps(self.listed("Salary Slip", fields=["net_pay", *told]), default=str)
+			self.assertIn(str(self.amount), rows, user)
+			for value in ("Withheld", held):
+				self.assertNotIn(value, response, user)
+				self.assertNotIn(value, rows, user)
+			with self.assertRaises(frappe.PermissionError, msg=user):
+				frappe.get_list("Salary Slip", filters={"status": "Withheld"})
+		frappe.set_user("Administrator")
+		self.assertIn(held, getdoc_response("Salary Slip", slip))
 
 	def test_settings_and_read_tracking_after_migrate(self):
 		for doctype, field in A.SETTINGS:

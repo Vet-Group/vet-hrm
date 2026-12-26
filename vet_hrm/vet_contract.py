@@ -177,6 +177,9 @@ RESTRICTED_HISTORY = {
 		"total_income_tax",
 		"bank_name",
 		"bank_account_no",
+		"status",
+		"salary_withholding",
+		"salary_withholding_cycle",
 	),
 	"Salary Detail": (
 		"amount",

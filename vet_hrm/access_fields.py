@@ -58,6 +58,8 @@ OWN_ROLES = {
 	PAYSLIP: (*HR, VIEWER),
 	REHEARSAL: (*HR, VIEWER),
 	EMPLOYEE_BANK: ("HR Manager", PAYER),
+	# Whose pay is held back, and why.
+	"Salary Withholding": ("HR Manager",),
 	TAG_LINK: ("System Manager", *HR),
 }
 OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK, REHEARSAL)
@@ -177,8 +179,15 @@ FIELDS = {
 			"future_income_tax_deductions",
 			"total_income_tax",
 		),
-		# Copied from the Employee when the slip is made.
-		BANK: ("bank_name", "bank_account_no"),
+		BANK: (
+			# Copied from the Employee when the slip is made.
+			"bank_name",
+			"bank_account_no",
+			# Whose pay is held back (`status` can be "Withheld"), as `Salary Withholding`.
+			"status",
+			"salary_withholding",
+			"salary_withholding_cycle",
+		),
 	},
 	"Salary Detail": {
 		PAY: (
