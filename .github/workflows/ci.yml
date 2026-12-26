@@ -163,9 +163,12 @@ jobs:
 
       - name: Install hrms
         run: |
-          # erp's bench image fetches hrms at its pin since v0.7.11; older images do not.
+          # erp's bench image has hrms at the pin of erp-ref, which may be another release than HRMS_REF.
           docker exec vet-ci-bench bash -c "set -euo pipefail
-            [ -d apps/hrms ] || bench get-app --skip-assets --branch $HRMS_REF https://github.com/frappe/hrms
+            git -C apps/hrms fetch --quiet --depth 1 https://github.com/frappe/hrms refs/tags/$HRMS_REF
+            git -C apps/hrms checkout --quiet --detach FETCH_HEAD
+            grep -x '__version__ = \"${HRMS_REF#v}\"' apps/hrms/hrms/__init__.py
+            bench setup requirements --python hrms
             bench --site test_site install-app hrms"
 
       - name: Install this app
