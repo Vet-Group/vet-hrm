@@ -133,6 +133,8 @@ class TestUpcoming(RequestsCase):
 	def test_whose_annual_leave_the_last_night_left_to_hr_is_listed_once_with_the_reason(self):
 		left = {"year_closed": [self.other], "more_than_earned": [self.requester, self.other], "errors": []}
 		frappe.db.set_default(leave_month.CHECK, json.dumps(left), leave_month.MARKS)
+		# a rollback keeps what was cached
+		self.addCleanup(leave_month.clear_defaults_cache, leave_month.MARKS)
 		frappe.db.set_value("Employee", self.requester, "status", "Left")
 		adjustment = {
 			"doctype": "Leave Adjustment",

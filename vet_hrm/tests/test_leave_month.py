@@ -40,6 +40,8 @@ class TestLeaveMonth(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
 		frappe.db.savepoint("leave_month_test")
+		# a rollback keeps what was cached
+		self.addCleanup(leave_month.clear_defaults_cache, leave_month.MARKS)
 		self.addCleanup(frappe.db.rollback, save_point="leave_month_test")
 		for employee, month, total in (
 			(self.long_official, "2027-03", 14),

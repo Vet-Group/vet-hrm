@@ -29,6 +29,7 @@ because the Base counts so and closes its year on 31 December; change `leave_rul
 import json
 
 import frappe
+from frappe.defaults import clear_defaults_cache
 from frappe.utils import cint, flt, getdate, nowdate
 
 from vet_hrm import lark_map, leave_opening
@@ -56,12 +57,13 @@ def daily() -> None:
 	left = {reason: [i for report in reports for i in report.get(reason, [])] for reason in TO_CHECK}
 	left["errors"] = [error["employee"] for error in left["errors"]]
 	frappe.db.set_default(CHECK, json.dumps(left), MARKS)
+	# Once more: the overview read before the commit would keep the list of the night before cached.
+	frappe.db.after_commit.add(lambda: clear_defaults_cache(MARKS))
 
 
 def to_check() -> dict[str, list[str]]:
 	"""reason (`TO_CHECK`) -> the Employee ids the last night left to HR, for the overview of the HR space."""
-	# The row itself, not the cached defaults: a read during the run would keep the old value cached.
-	left = frappe.db.get_value("DefaultValue", {"parent": MARKS, "defkey": CHECK}, "defvalue")
+	left = frappe.db.get_default(CHECK, MARKS)
 	return json.loads(left) if left else {}
 
 
