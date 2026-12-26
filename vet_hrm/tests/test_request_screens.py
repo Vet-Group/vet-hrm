@@ -11,9 +11,10 @@ import frappe
 import frappe.client
 from frappe.desk.form.load import getdoc
 from frappe.utils import add_days, getdate, nowdate
+from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 from hrms.hr.doctype.leave_ledger_entry import leave_ledger_entry
 
-from vet_hrm import checkin, leave_ledger, leave_opening, portal, workspace
+from vet_hrm import checkin, leave_ledger, leave_opening, leave_payout, portal, workspace
 from vet_hrm import lark_fields as F
 from vet_hrm.attendance import workday
 from vet_hrm.requests import approval, my_work, private, rules
@@ -870,8 +871,8 @@ class TestApproveMany(ScreensCase):
 	MINE, OVER = "Bạn đã duyệt đơn này rồi.", "Vượt phép năm còn lại."
 	OPENS = "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
 	CLOSED = (
-		"The annual leave of {0} is closed and its days left are in the next year, so this request takes no day of it. "
-		"Reject or cancel the request; HR takes the days off the next year with a Leave Adjustment."
+		"The annual leave of {0} is closed and its balance was carried into the next year, so this request takes no day of "
+		"it. Reject or cancel the request; HR asks the administrator to take the days off the carried days of the next year."
 	)
 
 	def setUp(self):
@@ -1192,6 +1193,59 @@ class TestApproveMany(ScreensCase):
 		late = self.file(REQUESTER, "Đi trễ", start_at=at, end_at=at, uses_annual_leave=1)
 		for name in (leave, late):
 			self.assert_refused(2027, self.decide, MANAGER, approval.approve, name)
+
+	def carried_and_new(self) -> tuple[float, float]:
+		"""The carried days the March payroll pays out, and the days left of 2027 once the carried ones have expired."""
+		paid = {row["employee"]: row["days"] for row in leave_payout.rows(2027)}
+		end = "2027-12-31"
+		left = get_leave_balance_on(self.requester, rules.ANNUAL_LEAVE, end, to_date=end)
+		return paid.get(self.requester, 0), left
+
+	def test_a_refused_day_comes_off_the_carried_days_by_a_manual_ledger_row(self):
+		"""The way of the README: the day is not paid out in March, and the new days stay."""
+		if changes := leave_opening._leave_type_changes(2027):
+			frappe.get_doc("Leave Type", rules.ANNUAL_LEAVE).update(changes).save(ignore_permissions=True)
+		self.allocate(2026, 3)
+		first, second = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
+		self.open_year(2027, carry=3, new=2)
+		self.assertEqual(self.carried_and_new(), (3, 2))
+		for name, carried in ((first, 2), (second, 1)):
+			self.assert_refused(2026, self.decide, MANAGER, approval.approve, name)
+			self.decide(MANAGER, approval.reject, name, note="made up")
+			for _run in range(2):  # the same request again takes nothing more
+				leave_ledger.set_manual(self.requester, f"closed-year:{name}", 1, "2027-01-01")
+			leave_ledger.sync(self.requester)
+			self.assertEqual(self.carried_and_new(), (carried, 2))
+		leave_ledger.set_manual(self.requester, f"closed-year:{second}", 0, "2027-01-01")  # taken back
+		with patch.object(leave_ledger_entry, "today", return_value="2027-04-05"):
+			leave_ledger_entry.process_expired_allocation()
+		self.assertEqual(self.carried_and_new(), (2, 2))
+
+	def test_a_year_that_closed_below_zero_is_closed(self):
+		self.allocate(2026, 1)
+		posted, waiting = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
+		self.decide(MANAGER, approval.approve, posted)
+		# As the opening does it: the days below zero are a row of the new year, also for who gets no allocation of it.
+		leave_ledger.set_negative(self.requester, 2027, 2)
+		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
+		self.open_year(2027, carry=0, new=2)
+		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
+		self.assert_refused(2026, self.post, posted)
+		of_the_new_year = self.leave("2027-01-05", "2027-01-05")
+		self.decide(MANAGER, approval.approve, of_the_new_year)
+		self.post(of_the_new_year)
+
+	def test_a_year_is_not_closed_by_an_allocation_that_the_monthly_accrual_makes(self):
+		"""The accrual may run before the opening and gives its allocation the same description, so an allocation without
+		carried days does not tell that the year before is closed."""
+		self.allocate(2026, 3)
+		first, second = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
+		self.decide(MANAGER, approval.approve, first)  # no allocation of 2027 at all
+		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		leave_opening._create(row | {"seniority": 1, "carry": 0}, None, leave_opening.note(2027))
+		self.decide(MANAGER, approval.approve, second)
+		self.post(second)
+		self.assertEqual(self.taken(second), {"2026-12-31": -1.0})
 
 	def test_the_lark_carry_over_still_posts_what_lark_approved_in_a_closed_year(self):
 		number = "VHRQ-T-CLOSED"

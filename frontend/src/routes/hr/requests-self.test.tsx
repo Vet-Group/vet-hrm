@@ -565,12 +565,16 @@ describe('one request', () => {
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 1, asked: 1.5, over: false, years: [{ ...first!, closed: true }, second!] } })
     expect(screen.getByRole('alert').textContent).toContain('phép năm 2026 đã đóng')
     expect(screen.getByRole('alert').textContent).toContain('không duyệt được đơn này nữa')
+    // Only the days of the closed year, not the 1.5 days of the whole request.
+    expect(screen.getByRole('alert').textContent).toContain('Đơn xin 1 ngày của phép năm 2026')
+    expect(screen.getByRole('alert').textContent).toContain('trừ 1 ngày này vào phép cũ')
+    expect(screen.getByRole('alert').textContent).not.toMatch(/1,5|Leave Adjustment/)
     expect(screen.queryByText(/còn 1 ngày/)).toBeNull()
   })
 
   it('warns the same for a request that lies wholly in a closed year', () => {
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 1, asked: 0.25, over: false, years: [{ year: 2026, balance: 1, asked: 0.25, closed: true }] } })
-    expect(screen.getByRole('alert').textContent).toContain('Đơn xin 0,25 ngày phép năm, trong đó phép năm 2026 đã đóng')
+    expect(screen.getByRole('alert').textContent).toContain('Đơn xin 0,25 ngày của phép năm 2026 đã đóng')
     expect(screen.queryByText(/còn 1 ngày/)).toBeNull()
   })
 
