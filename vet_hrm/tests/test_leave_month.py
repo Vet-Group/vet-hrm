@@ -441,6 +441,21 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.night("2028-04-01")
 		self.assertEqual(self.to_check(), {})
 
+	def test_a_failed_close_of_the_old_year_does_not_stop_the_month_of_the_new_one(self):
+		def failing(year):
+			frappe.db.set_value("Employee", self.by_hr, "first_name", "Half done")
+			raise frappe.ValidationError("the old year")
+
+		with (
+			mock.patch.object(leave_month, "close_year", failing),
+			mock.patch.object(leave_month, "run", return_value={"errors": []}) as month,
+			mock.patch.object(frappe, "log_error") as logged,
+		):
+			self.night("2028-01-03")
+		month.assert_called_once_with()
+		logged.assert_called_once()
+		self.assertEqual(frappe.db.get_value("Employee", self.by_hr, "first_name"), "Month HR")
+
 	def test_a_leave_adjustment_lowers_the_old_year_and_the_night_keeps_it(self):
 		self.workdays(self.long_official, "2027-12", 14)
 		self.night("2028-01-01")

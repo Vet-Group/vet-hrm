@@ -52,13 +52,24 @@ def nightly() -> None:
 
 def daily() -> None:
 	today = getdate(nowdate())
-	reports = [close_year(today.year - 1)] if today <= L.carry_until(today.year) else []
+	reports = [_close_last_year(today.year - 1)] if today <= L.carry_until(today.year) else []
 	reports.append(run())
 	left = {reason: [i for report in reports for i in report.get(reason, [])] for reason in TO_CHECK}
 	left["errors"] = [error["employee"] for error in left["errors"]]
 	frappe.db.set_default(CHECK, json.dumps(left), MARKS)
 	# Once more: the overview read before the commit would keep the list of the night before cached.
 	frappe.db.after_commit.add(lambda: clear_defaults_cache(MARKS))
+
+
+def _close_last_year(year: int) -> dict:
+	"""`close_year`, where a failure undoes itself only: the month of this year is still given the same night."""
+	frappe.db.savepoint("leave_close_year")
+	try:
+		return close_year(year)
+	except Exception:
+		frappe.db.rollback(save_point="leave_close_year")
+		frappe.log_error(title="Leave month: the year before was not closed")
+		return {}
 
 
 def to_check() -> dict[str, list[str]]:
