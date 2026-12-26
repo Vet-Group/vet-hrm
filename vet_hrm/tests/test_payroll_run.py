@@ -1641,6 +1641,9 @@ class TestPayrollRun(IntegrationTestCase):
 		for refused in (self._file_for, self._record):
 			self.assertIn("before ERP recorded who was paid", self._refused(refused, self.official))
 
+	def _delete_slip(self, name: str, **kwargs) -> None:
+		frappe.delete_doc("Salary Slip", name, ignore_permissions=True, **kwargs)
+
 	def test_a_cancelled_slip_is_deleted_to_say_there_is_no_pay_of_the_month(self):
 		self._submitted_month()
 		self._download("Administrator")
@@ -1648,10 +1651,48 @@ class TestPayrollRun(IntegrationTestCase):
 		slip.cancel()
 		with self.assertRaisesRegex(VetHrmError, "cancelled salary slip without a replacement"):
 			ledger_totals.monthly_totals(MONTH)
-		frappe.delete_doc("Salary Slip", slip.name, ignore_permissions=True)
+		self.assertEqual(payrun.month_steps(MONTH)["file"]["changed"], [self.part_time.employee])
+		# The file may be at the bank with them in it.
+		self.assertIn("Amend the slip", self._refused(self._delete_slip, slip.name))
+		# It was not: the file that takes its place leaves them out.
+		self._download("Administrator", self.part_time.employee)
+		self._delete_slip(slip.name)
 		self.assertTrue(ledger_totals.monthly_totals(MONTH))
 		self.assertEqual(list(self._unpaid()), [self.official.employee])
-		self.assertEqual(payrun.month_steps(MONTH)["file"]["changed"], [self.part_time.employee])
+
+	def test_marking_paid_without_the_file_lets_a_cancelled_slip_be_deleted(self):
+		self._submitted_month()
+		self._download("Administrator")
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		self.assertIn("Amend the slip", self._refused(self._delete_slip, slip.name))
+		self._mark_paid(sent=0)
+		self._delete_slip(slip.name)
+		self.assertEqual(list(self._unpaid()), [self.official.employee])
+
+	def test_somebody_recorded_as_paid_keeps_their_only_slip(self):
+		self._submitted_month()
+		self._download("Administrator")
+		self._mark_paid()
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		self.assertIn("was paid for this month", self._refused(self._delete_slip, slip.name))
+		self._amendment(slip).insert(ignore_permissions=True).submit()
+		# Another slip of theirs is in the month now (`force`: the amendment links the cancelled one).
+		self._delete_slip(slip.name, force=True)
+		self.assertTrue(ledger_totals.monthly_totals(MONTH))
+
+	def test_a_file_of_a_paid_month_keeps_the_slip_until_another_replaces_it(self):
+		self._submitted_month()
+		self._download("Administrator")
+		self._mark_paid(sent=0)
+		self._file_for(self.part_time)
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		self.assertIn("Amend the slip", self._refused(self._delete_slip, slip.name))
+		self._file_for(self.official)
+		self._delete_slip(slip.name)
+		self.assertEqual(list(self._unpaid()), [self.official.employee])
 
 	def test_only_hr_manager_makes_a_file_that_pays_withheld_pay(self):
 		self._paid(self.part_time)

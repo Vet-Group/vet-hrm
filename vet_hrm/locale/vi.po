@@ -543,6 +543,9 @@ msgstr "Nhân viên {0} không có phiếu lương tháng {1} đã chốt. Chố
 msgid "Employees {0} have no pay of {1} left to pay. Reload the page and choose again."
 msgstr "Nhân viên {0} không còn khoản lương nào của {1} phải trả. Tải lại trang rồi chọn lại."
 
+msgid "Salary slip {0} is kept: its employee was paid for this month, or is in a bank file not yet decided. Amend the slip instead of deleting it. If that file was not sent, first replace it or mark the month as paid without it."
+msgstr "Phiếu lương {0} được giữ lại: nhân viên này đã được trả lương tháng này, hoặc đang nằm trong tệp chuyển khoản chưa ghi nhận. Hãy sửa đổi phiếu (Amend), đừng xoá. Nếu tệp đó chưa gửi ngân hàng, hãy tải tệp mới thay nó hoặc đánh dấu đã trả lương mà không tính tệp đó trước."
+
 msgid "Salary slip {0} is the only one of its employee in a confirmed or paid payroll month, so it is kept: who is still to be paid is read from it."
 msgstr "Phiếu lương {0} là phiếu duy nhất của nhân viên này trong kỳ lương đã chốt hoặc đã trả nên phải giữ lại: danh sách còn phải trả được đọc từ phiếu này."
 

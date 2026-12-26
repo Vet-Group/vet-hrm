@@ -131,7 +131,9 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   slips off "Withheld". Both refuse a live cycle that also covers another month and a slip that a Full and Final Statement
   holds. From `Confirmed` on the only draft slip
   of an employee in the month cannot be deleted. A cancelled one can: cancelling and then deleting a slip says there is
-  no pay for that month, and the person is no longer listed. The payroll payer cannot make a file that pays somebody
+  no pay for that month, and the person is no longer listed. Unless the payment record holds them: who was recorded as
+  paid, or is in the file not yet decided, keeps their only slip, to be amended (a file that was not sent is first
+  replaced, or the month marked as paid without it). The payroll payer cannot make a file that pays somebody
   whose pay is withheld now; HR Manager can. `mark_paid` leaves a hold that also covers another month as it is and names
   the people: HR cancels it and makes one for the other month. A raise made by amending a slip after the transfer is not
   named, as the person is recorded as paid. When the bank rejects one person

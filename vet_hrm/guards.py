@@ -1,6 +1,8 @@
 """Save guards of vet_hrm on records of other apps, declared in `SAVE_GUARDS` of `vet_contract.py`: each only checks
 and raises."""
 
+import json
+
 import frappe
 from frappe import _
 from frappe.utils import flt
@@ -176,21 +178,29 @@ def refuse_confirmed_slip_change(doc, method=None):
 
 @save_guard
 def refuse_deleting_the_only_slip(doc, method=None):
-	"""Delete guard of a Salary Slip: from `Confirmed` on, a month keeps the only draft slip an employee has in it. Who is
-	still to be paid is computed from the slips of the month, so without it the person would drop off that list. A
-	cancelled slip may be deleted: HR says so that there is no pay for the month, and Frappe's Deleted Document keeps who
-	deleted it and when."""
+	"""Delete guard of the only slip an employee has in a month. A draft is kept from `Confirmed` on: who is still to be
+	paid is computed from the slips, so without it the person would drop off that list. A cancelled one may be deleted (HR
+	says so that there is no pay for the month; Frappe's Deleted Document keeps who and when), unless the month's payment
+	record holds the person, as transferred or in the undecided file: the money may have gone to them, and the month's
+	totals would leave them out."""
 	month = doc.get("custom_vn_payroll_month")
-	if not month or doc.docstatus == 2:
+	if not month:
 		return
-	if frappe.db.get_value("VET Payroll Month", month, "status") not in (
-		rules.CONFIRMED,
-		rules.PAID,
-		rules.CLOSED,
-	):
-		return
+	row = frappe.db.get_value("VET Payroll Month", month, ["status", "payment_record"], as_dict=True)
 	others = {"employee": doc.employee, "custom_vn_payroll_month": month, "name": ["!=", doc.name]}
-	if not frappe.db.exists("Salary Slip", others):
+	if not row or frappe.db.exists("Salary Slip", others):
+		return
+	if doc.docstatus == 2:
+		record = json.loads(row.payment_record or "{}")
+		payments = [*record.get("transfers", []), record.get("file") or {}]
+		if any(doc.employee in payment.get("employees", []) for payment in payments):
+			frappe.throw(
+				_(
+					"Salary slip {0} is kept: its employee was paid for this month, or is in a bank file not yet decided. Amend the slip instead of deleting it. If that file was not sent, first replace it or mark the month as paid without it."
+				).format(doc.name),
+				VetHrmError,
+			)
+	elif row.status in (rules.CONFIRMED, rules.PAID, rules.CLOSED):
 		frappe.throw(
 			_(
 				"Salary slip {0} is the only one of its employee in a confirmed or paid payroll month, so it is kept: who is still to be paid is read from it."
