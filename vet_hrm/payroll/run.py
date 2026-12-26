@@ -1199,7 +1199,12 @@ def still_to_pay(doc) -> dict[str, dict] | None:
 		return None
 	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 1}
 	statements, held = _on_statements(doc), set(_withheld(doc))
-	single = {e: rows[0]["name"] for e, rows in statements.items() if [r["docstatus"] for r in rows] == [1]}
+	# One statement can hold two slips of a person, after a merge.
+	single = {
+		employee: rows[0]["name"]
+		for employee, rows in statements.items()
+		if rows[0]["docstatus"] and len({row["name"] for row in rows}) == 1
+	}
 	named = single if HR_MANAGER in frappe.get_roles() else {}
 	_paid, undone = _recorded(doc)
 	submitted = set(frappe.get_all(SLIP, where, pluck="employee"))
@@ -1734,7 +1739,7 @@ def _check_payable(
 		if undone - not_paid:
 			frappe.throw(
 				_(
-					"The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Reload the page, check it, and confirm that they were not paid."
+					"The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Reload the page and check it. If it paid them, amend it and record the payment on the new one. If not, confirm that they were not paid."
 				).format(", ".join(sorted(undone - not_paid))),
 				VetHrmError,
 			)

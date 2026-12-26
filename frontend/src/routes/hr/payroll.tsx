@@ -649,6 +649,7 @@ function MaybePaid({ rows }: { rows: PayrunRow[] }) {
   return rows.length ? (
     <div>
       <p className="m-0 font-medium">Bảng quyết toán đã ghi trả cho những người dưới đây đã bị huỷ, có thể họ đã nhận tiền. Chỉ tiếp tục khi chắc chắn tiền của bảng đó chưa chuyển.</p>
+      <p className="m-0">Nếu bảng đó đã trả họ, sửa đổi bảng (Amend) rồi ghi trả qua bảng mới.</p>
       <Rows rows={rows} />
     </div>
   ) : null

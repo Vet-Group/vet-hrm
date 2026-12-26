@@ -556,6 +556,7 @@ describe('Tệp chuyển khoản lương', () => {
     fireEvent.click(still().getByRole('button', { name: 'Đánh dấu đã chuyển' }))
     const mark = within(screen.getByRole('dialog', { name: 'Đánh dấu đã chuyển: tháng 01/2027?' }))
     expect(mark.getByText(/có thể họ đã nhận tiền/)).toBeTruthy()
+    expect(mark.getByText(/ghi trả qua bảng mới/)).toBeTruthy()
     fireEvent.click(mark.getByRole('button', { name: 'Đánh dấu đã chuyển' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ not_paid: '["HR-EMP-4"]' })))
   })

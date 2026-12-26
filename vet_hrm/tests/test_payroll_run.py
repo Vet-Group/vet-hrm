@@ -2194,6 +2194,27 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(self._paid_to(), [])
 		self.assertEqual(self._by_statement(self.part_time), {"recorded": 1})
 
+	def test_one_statement_that_holds_both_slips_of_a_merged_person_is_named_and_recorded(self):
+		self._submitted_month()
+		self._mark_paid()
+		# One bank record a person: two would stop the merge.
+		frappe.delete_doc("VET Employee Bank", self.official.employee, ignore_permissions=True)
+		self._rename(self.official.employee, self.part_time.employee, merge=True)
+		statement = self._statement(self.part_time)
+		first = next(row for row in statement.payables if row.reference_document)
+		other = frappe.get_doc("Salary Slip", self._filters(name=["!=", first.reference_document]))
+		row = {"reference_document": other.name, "amount": other.net_pay, "paid_via_salary_slip": 1}
+		statement.append(
+			"payables", {"component": "Salary Slip", "reference_document_type": "Salary Slip", **row}
+		)
+		self._submit_statement(statement)
+		(listed,) = payrun.month_steps(MONTH)["unpaid"]
+		self.assertEqual((listed["reason"], listed["statement"]), ("in_statement", statement.name))
+		self.assertEqual(
+			self._by_statement(self.part_time, statements=[listed["statement"]]), {"recorded": 1}
+		)
+		self.assertEqual(self._unpaid(), {})
+
 	def test_an_undecided_file_with_the_person_is_decided_before_the_statement_is_recorded(self):
 		self._submitted_month()
 		self._mark_paid()
