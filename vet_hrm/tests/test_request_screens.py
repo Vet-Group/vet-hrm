@@ -5,6 +5,7 @@ ever answered. Each test is rolled back to a savepoint."""
 
 import json
 import re
+from datetime import date
 from unittest.mock import patch
 
 import frappe
@@ -1246,6 +1247,68 @@ class TestApproveMany(ScreensCase):
 		self.decide(MANAGER, approval.approve, second)
 		self.post(second)
 		self.assertEqual(self.taken(second), {"2026-12-31": -1.0})
+
+	def open_by_the_command(self) -> dict:
+		"""The real opening of 2027 from ERP's own closing balances, on 5 January."""
+		with patch.object(leave_opening, "_today", return_value=date(2027, 1, 5)):
+			report = leave_opening.run(year=2027, source="erp", apply=1, confirm=frappe.local.site)
+		self.assertNotIn(self.requester, [row["employee"] for row in report["errors"]])
+		return report
+
+	def ended_at_zero(self) -> tuple[str, str]:
+		"""The one day of 2026 is taken. Left over: a leave that is approved and not posted, and one that waits."""
+		self.allocate(2026, 1)
+		posted, approved, waiting = (self.leave(f"2026-12-{day}", f"2026-12-{day}") for day in (29, 30, 31))
+		for name in (posted, approved):
+			self.decide(MANAGER, approval.approve, name)
+		self.post(posted)
+		end = "2026-12-31"
+		self.assertEqual(get_leave_balance_on(self.requester, rules.ANNUAL_LEAVE, end, to_date=end), 0)
+		return approved, waiting
+
+	def assert_year_closed(self, approved: str, waiting: str) -> None:
+		self.assertTrue(self.annual(waiting)["years"][0].get("closed"))
+		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
+		self.assert_refused(2026, self.post, approved)
+		self.assertEqual((self.status(waiting), self.taken(approved)), (rules.PENDING, {}))
+
+	def test_a_year_that_ended_at_zero_is_closed_for_who_gets_no_allocation_of_the_next(self):
+		approved, waiting = self.ended_at_zero()
+		self.assertIn(self.requester, self.open_by_the_command()["skipped"]["nothing_to_open"])
+		self.assert_year_closed(approved, waiting)
+
+	def test_a_year_that_ended_at_zero_is_closed_for_who_gets_an_allocation_of_the_next(self):
+		frappe.db.set_value("Employee", self.requester, "date_of_joining", "2015-01-01")
+		approved, waiting = self.ended_at_zero()
+		self.assertIn(self.requester, self.open_by_the_command()["create"])
+		self.assert_year_closed(approved, waiting)
+		of_the_new_year = self.leave("2027-01-05", "2027-01-05")
+		self.decide(MANAGER, approval.approve, of_the_new_year)
+		self.post(of_the_new_year)
+		self.assertEqual(self.taken(of_the_new_year), {"2027-01-05": -1.0})
+
+	def test_a_year_that_ended_at_zero_is_closed_by_the_opening_and_not_by_the_accrual_before_it(self):
+		approved, waiting = self.ended_at_zero()
+		early = self.leave("2026-12-22", "2026-12-22")
+		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		leave_opening._create(row | {"seniority": 1, "carry": 0}, None, leave_opening.note(2027))
+		self.assertFalse(self.annual(waiting).get("years"))
+		self.decide(MANAGER, approval.approve, early)
+		self.assertIn(self.requester, self.open_by_the_command()["unchanged"])
+		self.assert_year_closed(approved, waiting)
+
+	def test_a_closed_year_is_open_again_once_the_leave_tables_are_restored(self):
+		"""The undo of an opening puts whole tables back: what closes a year has to be in them."""
+		approved, waiting = self.ended_at_zero()
+		tables = ("Leave Allocation", "Leave Ledger Entry")
+		before = {table: frappe.get_all(table, pluck="name") for table in tables}
+		self.open_by_the_command()
+		self.assert_year_closed(approved, waiting)
+		for table, names in before.items():
+			frappe.db.delete(table, {"name": ["not in", names]})
+		self.decide(MANAGER, approval.approve, waiting)
+		self.post(approved)
+		self.assertEqual(self.taken(approved), {"2026-12-30": -1.0})
 
 	def test_the_lark_carry_over_still_posts_what_lark_approved_in_a_closed_year(self):
 		number = "VHRQ-T-CLOSED"

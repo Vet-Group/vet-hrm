@@ -110,6 +110,8 @@ class TestLeaveMonth(IntegrationTestCase):
 		again = self.run_month()
 		self.assertNotIn(self.long_official, again.get("create", []))
 		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), 3.0)
+		# Only the opening marks a year as opened: the accrual may run before it.
+		self.assertFalse(frappe.db.exists("Leave Ledger Entry", {"transaction_name": "VETHRM:OPEN:2027"}))
 
 	def test_a_month_under_14_workdays_does_not_earn_its_day_yet(self):
 		frappe.db.set_value("VET Monthly Workday", f"{self.long_official}-2027-03", "month_total", 13)
