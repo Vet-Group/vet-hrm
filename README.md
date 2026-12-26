@@ -737,7 +737,9 @@ pays the carried days out:
         --kwargs '{"employee": "<Employee id>", "source": "closed-year:<request id>", "days": 1, "start": "2027-01-01"}'
 
 - `days`: only those of the closed year (the page of the request names them before it is rejected). `start`: the first day of
-  the next year's allocation (1 January when there is none yet: the monthly accrual makes it). Each request is a `source` of its own, so a second request of the same person adds to the first,
+  the person's allocation of the new year, read from the allocation: 1 January, or later when the monthly accrual made it from the
+  day of the official contract. A row dated before the allocation is never counted, so when there is none yet, wait for it.
+  Each request is a `source` of its own, so a second request of the same person adds to the first,
   the same command again takes nothing more, and `"days": 0` removes the row. hrms counts it as leave taken, from the carried
   days first (from the new days when the year ended at zero), so the "VET Leave Payout" report leaves it out and the new days stay. A correction of the allocation itself comes off the
   new days instead, and the carried day is still paid out.
@@ -825,7 +827,10 @@ allocations. A rerun creates nothing and sets the carried days again where the B
 The apply also marks each person it settled, those with nothing to open included, in the leave ledger (a row of 0 days,
 `VETHRM:OPEN:<year>`): from then on no request takes a day of their year before. It is not written for who is listed for HR (a
 balance that cannot be read, no row of the year before, HR's own allocation, days that came after 31 March), and a rerun adds
-the missing ones. Restoring the table Leave Ledger Entry takes the marks back; cancelling an allocation by hand does not.
+the missing ones. `marked` of the report lists who gets a mark (a dry-run: who would), so ids there for a year opened by an
+earlier version ask for one more apply. Restoring the table Leave Ledger Entry takes the marks back. For one person there is no way
+back: once marked, cancelling the allocation does not open the old year again, and `leave_ledger.set_manual` (above, "A request
+refused because its year is closed") is the way to correct their days.
 Someone relieved before 1 January gets nothing even with the status still Active (`relieved_before_year`); an
 allocation they already hold is not touched.
 With `"source": "erp"` the carried days are ERP's own closing balance of the year before (the hrms balance on 31/12, so

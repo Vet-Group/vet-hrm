@@ -411,12 +411,6 @@ def window_giveback(employee: str, first) -> float:
 	)
 
 
-def negative_year(employee: str, year: int) -> float:
-	"""The days below zero `set_negative` holds for the year."""
-	have = _rows(employee, _key(NEGATIVE, employee, str(year)))
-	return round(-sum(leaves for _, (leaves, _start, _end) in have.values()), L.P)
-
-
 def negative_employees(year: int) -> list[str]:
 	"""The employees `set_negative` holds a row of `year` for."""
 	return frappe.get_all(

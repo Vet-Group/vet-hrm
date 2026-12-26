@@ -39,7 +39,8 @@ the Base before the opening.
 - The year before is closed for each person the opening settled: a mark of the leave ledger (`leave_ledger.set_opened`),
   written with their allocation and negative row, also when there was nothing to open; no request takes a day of that
   year after it. No mark for who is listed for HR: a balance that cannot be read, no row of the year before, HR's own
-  allocation, or days that came after 31 March (a mark of an earlier apply stays). A second apply writes the missing ones.
+  allocation, or days that came after 31 March (a mark of an earlier apply stays). `marked` lists whose mark the apply wrote, or in
+  a dry-run would write: when it names people of a year opened by a version without marks, apply once more.
 - Someone relieved before 1 January gets nothing, even with the status still Active, and is listed under
   `relieved_before_year`; an allocation they already hold is not touched. Relieved on 1 January or later is as anyone.
 - The result holds counts, Employee ids and Lark record ids, never a name.
@@ -148,6 +149,8 @@ def run(
 	# An employee whose allocation is HR's keeps HR's: no carried days and no negative row from here.
 	known_open = {row["employee"] for row in plan["open"]} - set(skipped.get("allocation_of_hr", ()))
 	negative = {e: days for e, days in plan["negative"].items() if e in known_open}
+	unsettled = {*plan["no_previous_row"], *skipped.get("carry_expired", ())}
+	marked = [e for e in sorted(known_open - unsettled) if not leave_ledger.opened(e, year)]
 	start, end = f"{year}-01-01", f"{year}-12-31"
 	companies = sorted({company_of[row["employee"]] for row in create})
 	periods = {c: _period(c, start, end) for c in companies}
@@ -161,7 +164,6 @@ def run(
 			periods[company] = periods[company] or _make_period(company, start, end)
 		to_create = {row["employee"]: row for row in create}
 		to_update = {row["employee"]: (name, row["carry"]) for name, row in update}
-		unsettled = {*plan["no_previous_row"], *skipped.get("carry_expired", ())}
 
 		def open_year(employee: str) -> None:
 			if row := to_create.get(employee):
@@ -169,7 +171,7 @@ def run(
 			elif employee in to_update:
 				_set_carry(*to_update[employee], until)
 			leave_ledger.set_negative(employee, year, negative.get(employee, 0.0))
-			if employee in known_open - unsettled:
+			if employee in marked:
 				leave_ledger.set_opened(employee, year)
 
 		# Who holds a negative row although the allocation is HR's loses it.
@@ -179,6 +181,7 @@ def run(
 		failed = {error["employee"] for error in errors}
 		create = [row for row in create if row["employee"] not in failed]
 		update = [(name, row) for name, row in update if row["employee"] not in failed]
+		marked = [employee for employee in marked if employee not in failed]
 
 	opened = [row for row in plan["open"] if row["employee"] not in skipped.get("allocation_of_hr", ())]
 	return {
@@ -193,12 +196,14 @@ def run(
 			"create": len(create),
 			"update_carry": len(update),
 			"unchanged": len(unchanged),
+			"marked": len(marked),
 			"skipped": sum(len(ids) for ids in skipped.values()),
 			"errors": len(errors),
 		},
 		"create": sorted(row["employee"] for row in create),
 		"update_carry": sorted(row["employee"] for _, row in update),
 		"unchanged": sorted(unchanged),
+		"marked": marked,
 		"carry_days": {
 			"total": round(sum(row["carry"] for row in opened), L.P),
 			"buckets": L.buckets([row["carry"] for row in opened]),
