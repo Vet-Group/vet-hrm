@@ -1405,9 +1405,9 @@ def release_withheld(month: str, employees: str, paid_on: str) -> dict:
 		"Submitted",
 	)
 	report = json.loads(doc.report)
-	report["problems"]["withheld"] = sorted(_recorded_withheld(doc) - chosen)
-	if not report["problems"]["withheld"]:
-		del report["problems"]["withheld"]
+	problems = report.pop("problems") | {"withheld": sorted(_recorded_withheld(doc) - chosen)}
+	if problems := {reason: ids for reason, ids in problems.items() if ids}:  # as `mark_paid` leaves it
+		report["problems"] = problems
 	report["released"] = sorted(_released(doc) | chosen)
 	# Not a save: a closed month refuses one.
 	doc.db_set("report", json.dumps(report, ensure_ascii=False, sort_keys=True))
