@@ -564,6 +564,7 @@ describe('one request', () => {
     const [first, second] = years(1)
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 1, asked: 1.5, over: false, years: [{ ...first!, closed: true }, second!] } })
     expect(screen.getByRole('alert').textContent).toContain('phép năm 2026 đã đóng')
+    expect(screen.getByRole('alert').textContent).toContain('không duyệt được đơn này nữa')
     expect(screen.queryByText(/còn 1 ngày/)).toBeNull()
   })
 

@@ -750,14 +750,17 @@ def _short(years: list[dict]) -> bool:
 	return any(R.over_balance(year["balance"] or 0.0, year["asked"]) for year in years)
 
 
-def _annual_days(doc) -> float | None:
-	"""The days of annual leave a request asks; None when it takes none."""
+def _stored_leave(doc):
+	return frappe.db.get_value(LEAVE, doc.leave_application, leave_ledger.DAY_FIELDS, as_dict=True)
+
+
+def _annual_days(doc, leave=None) -> float | None:
+	"""The days of annual leave a request asks; None when it takes none. `leave`: its Leave Application while that is being
+	saved, the stored one by default."""
 	if not doc.uses_annual_leave:
 		return None
 	if doc.leave_application:
-		return leave_ledger.days_taken(
-			frappe.db.get_value(LEAVE, doc.leave_application, leave_ledger.DAY_FIELDS, as_dict=True)
-		)
+		return leave_ledger.days_taken(leave or _stored_leave(doc))
 	if doc.request_type in R.LATE_EARLY_TYPES:
 		from vet_hrm.late_early_leave import DAY
 
@@ -765,26 +768,32 @@ def _annual_days(doc) -> float | None:
 	return None
 
 
-def _years_for_decider(doc, asked: float) -> list[dict]:
-	"""{"year", "balance", "asked"} of each leave year a request takes days of, for who decides it. A leave past the end of
-	the allocation it starts in is split there, as the ledger will post it, and each part has the balance of its own year."""
+def _annual_parts(doc, asked: float, leave=None) -> list[tuple]:
+	"""(first day, days) of each leave year a request takes days of. A leave past the end of the allocation it starts in is
+	split there, as the ledger will post it."""
 	first = getdate(doc.start_at)
 	parts = [(first, asked)]
 	period = _annual_period(doc.employee, str(first)) if doc.leave_application else None
 	if period and getdate(doc.end_at) > getdate(period[1]):
 		after = getdate(add_days(period[1], 1))
 		with _as_system():  # hrms counts the days of a part only for who may read the leave
-			leave = frappe.db.get_value(LEAVE, doc.leave_application, leave_ledger.DAY_FIELDS, as_dict=True)
+			leave = leave or _stored_leave(doc)
 			split = (
 				(first, leave_ledger.days_taken(leave, first, period[1])),
 				(after, leave_ledger.days_taken(leave, after, leave.to_date)),
 			)
 		# a holiday alone takes nothing of its year
 		parts = [(day, days) for day, days in split if days] or parts
+	return parts
+
+
+def _years_for_decider(doc, asked: float) -> list[dict]:
+	"""{"year", "balance", "asked"} of each leave year a request takes days of, for who decides it: each part of it has the
+	balance of its own year."""
 	return [
 		{"year": day.year, "balance": _balance_for_decider(doc, day), "asked": days}
 		| ({"closed": True} if _closed(doc.employee, day) else {})
-		for day, days in parts
+		for day, days in _annual_parts(doc, asked)
 	]
 
 
@@ -806,6 +815,25 @@ def _closed(employee: str, day) -> bool:
 			},
 		)
 	)
+
+
+def _closed_reason(year: int) -> str:
+	return _(
+		"The annual leave of {0} is closed and its days left are in the next year, so this request takes no day of it. "
+		"Reject or cancel the request; HR takes the days off the next year with a Leave Adjustment."
+	).format(year)
+
+
+def refuse_closed_year(doc, leave=None) -> None:
+	"""The approval of a request, and the posting of its `leave`, take no annual leave of a closed year (`_closed`): the
+	next year has those days too, so they would be taken twice. The Lark carry-over does not ask: its requests were
+	approved in the Base, whose balance they are off already."""
+	asked = _annual_days(doc, leave)
+	if asked is None:
+		return
+	for day, _days in _annual_parts(doc, asked, leave):
+		if _closed(doc.employee, day):
+			frappe.throw(_closed_reason(day.year), title=_("Phép năm đã đóng"))
 
 
 def _balance_for_decider(doc, day=None) -> float | None:
@@ -1024,9 +1052,7 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 				return None, _not_opened(missing)
 			closed = next((year["year"] for year in years if "closed" in year), None)
 			if closed:
-				return None, _("The annual leave of {0} is closed: open the request to approve it.").format(
-					closed
-				)
+				return None, _closed_reason(closed)
 			if _short(years):
 				return None, _("Vượt phép năm còn lại.")
 		return approval.approve(REQUEST, name), None
