@@ -9,6 +9,7 @@ from vet_erp.contract.guards import save_guard
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
 from vet_hrm.patches.payroll_structure import covered_companies
+from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.rehearsal_rules import regime_of
 from vet_hrm.vet_contract import RESTRICTED_HISTORY
 
@@ -171,6 +172,30 @@ def refuse_confirmed_slip_change(doc, method=None):
 		raise slip_changed(doc.employee)
 	if before.get("custom_vn_confirmed_on"):
 		frappe.throw(_("The employee confirmed this slip: go back to the inputs to change it."))
+
+
+@save_guard
+def refuse_deleting_the_only_slip(doc, method=None):
+	"""Delete guard of a Salary Slip: from `Confirmed` on, a month keeps the only slip an employee has in it, draft or
+	cancelled. Who is still to be paid is computed from the slips of the month, so without it the person would drop off
+	that list."""
+	month = doc.get("custom_vn_payroll_month")
+	if not month:
+		return
+	if frappe.db.get_value("VET Payroll Month", month, "status") not in (
+		rules.CONFIRMED,
+		rules.PAID,
+		rules.CLOSED,
+	):
+		return
+	others = {"employee": doc.employee, "custom_vn_payroll_month": month, "name": ["!=", doc.name]}
+	if not frappe.db.exists("Salary Slip", others):
+		frappe.throw(
+			_(
+				"Salary slip {0} is the only one of its employee in a confirmed or paid payroll month, so it is kept: who is still to be paid is read from it."
+			).format(doc.name),
+			VetHrmError,
+		)
 
 
 @save_guard

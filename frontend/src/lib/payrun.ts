@@ -12,7 +12,7 @@ export const PAYRUN_METHOD = {
   sheet: `${API}.sheet_of`,
   rules: `${API}.statutory_rules`,
   bankFileCheck: `${RUN}.bank_file_check`,
-  releaseWithheld: `${RUN}.release_withheld`,
+  recordTransfer: `${RUN}.record_transfer`,
 } as const
 
 export const PAYRUN_PATH = {
@@ -31,12 +31,8 @@ export const useStatutoryRules = (): Query<StatutoryRow[]> => useQuery(PAYRUN_ME
 
 export const useBankFileCheck = (month: string): Query<BankFileCheck> => useQuery(PAYRUN_METHOD.bankFileCheck, { month })
 
-/** The payment file (.xlsx) of a month. The server makes it only when `leftOut` names everybody without a row and nobody with one. */
-export const bankFileUrl = (month: string, leftOut: string[]): string =>
-  `/api/method/${RUN}.download_bank_file?${new URLSearchParams({ month, left_out: JSON.stringify(leftOut) }).toString()}`
-
-/** The payment file of the withheld pay of a paid or closed month, for the chosen employees only: a POST. */
-export const WITHHELD_FILE_URL = `/api/method/${RUN}.download_withheld_bank_file`
+/** The payment file: a POST, so whose pay it names or leaves out is in no URL. */
+export const BANK_FILE_URL = `/api/method/${RUN}.download_bank_file`
 
 /** A step of the run (`vet_hrm.payroll.run`): the method, the label of its button, and whether it asks for a reason. */
 export const RUN_ACTION: Record<string, { method: string; label: string; reason?: true }> = {
@@ -55,7 +51,7 @@ export const RUN_ACTION: Record<string, { method: string; label: string; reason?
 const RUN_CONSEQUENCE: Record<string, string> = {
   publish: 'Nhân viên xem được phiếu lương của mình, xác nhận hoặc khiếu nại. Thông báo được gửi nếu HR đã bật.',
   submit_slips: 'Phiếu lương được chốt, sau đó không quay lại bước đầu vào được nữa. Bước này không ghi sổ kế toán: kế toán ghi một bút toán tổng mỗi tháng.',
-  mark_paid: 'Tháng chuyển sang Đã trả, không chuyển lại được. ERP không tự chuyển tiền: chỉ bấm khi đã chuyển khoản lương.',
+  mark_paid: 'Tháng chuyển sang Đã trả, không hoàn tác được. ERP không tự chuyển tiền: chỉ ghi những gì đã chuyển.',
   close: 'Tháng chuyển sang Đã đóng. Không có bước mở lại.',
 }
 
@@ -107,6 +103,14 @@ export const PROBLEM_LABEL: Record<string, string> = {
   joiner_without_day_rows: 'Người mới vào chưa có công từng ngày',
 }
 
+/** Why somebody is still to be paid, as known now; `unpaid` of the month carries the code. */
+export const UNPAID_LABEL: Record<string, string> = {
+  withheld: 'Đang giữ lương',
+  slip_not_submitted: 'Phiếu lương chưa chốt',
+  no_bank: 'Chưa có tài khoản ngân hàng',
+  '': 'Chưa rõ lý do',
+}
+
 /** What `bank_file_check` found, in words; `{percent}` is the server's. */
 const BANK_FILE_LABEL: Record<string, string> = {
   no_bank: 'Thiếu tài khoản ngân hàng',
@@ -120,14 +124,13 @@ const BANK_FILE_LABEL: Record<string, string> = {
   no_slip: 'Làm việc trong tháng nhưng chưa có phiếu đã chốt',
   unconfirmed: 'Chưa xác nhận phiếu lương',
   withheld: 'Đang giữ lương',
-  released: 'Lương đang giữ đã chuyển bằng tệp riêng',
 }
 
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))
 
 // Nothing is to fix before the file for these, but they have no row in it either.
-const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'on_leave' || code === 'withheld' || code === 'released'
+const withoutRow = ({ code }: PayrunProblem) => code === 'no_slip' || code === 'on_leave' || code === 'withheld'
 
 /** Everybody the payment file leaves out. */
 export const notInFile = (check: BankFileCheck): PayrunProblem[] => [...check.blockers, ...check.warnings.filter(withoutRow)]

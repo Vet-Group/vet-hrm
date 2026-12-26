@@ -120,17 +120,18 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
-- Pay that HR withholds (`Salary Withholding`) has no row in the bank file of the month. `mark_paid` is told who was not
-  transferred and whose cancelled hold was checked, refuses either list when it differs from that moment, and records
-  them: that record, not the hold, says who is still to be paid, so cancelling the withholding afterwards neither loses
-  them nor puts them back in the file of the month. A hold cancelled before `mark_paid` records nobody as unpaid: check
-  that person's transfer before confirming. When a slip was corrected after the hold was made, the amended slip links it
-  and the hold cannot be cancelled: for somebody already transferred, mark the month with them listed, then record the
-  transfer with its real day ("Đánh dấu đã chuyển") without downloading a file for them. Once the month is paid or closed, the payroll
-  screen offers a file for the chosen ones only, then a step of HR Manager that records the transfer (day, user) in the
-  month's report and releases their cycles of the month. Both steps refuse a live cycle that also covers another month and
-  a slip that a Full and Final Statement holds. No ledger entry is made: the amount stays in payroll payable (334) until
-  accounting books the bank transfer.
+- Who has been paid is kept, who has not is computed. The month's report holds the bank file that is not yet decided
+  (`file`) and every recorded transfer (`transfers`); everybody with a slip of the month who is in no transfer is listed
+  as still to be paid, unless their submitted net pay is zero or less. A download keeps its file; `mark_paid` asks whether
+  that file was sent to the bank and records its people only if it was. Another file is refused until this one is
+  recorded, or HR confirms it was not sent. Pay that HR withholds (`Salary Withholding`) is left out of the file of the
+  month. In a paid or closed month the payroll screen makes a file for chosen people who are still to be paid, and
+  `record_transfer` of HR Manager records the transfer (day, user), releases their cycles of the month and takes their
+  slips off "Withheld". Both refuse a live cycle that also covers another month and a slip that a Full and Final Statement
+  holds. From `Confirmed` on the only slip of an employee in the month cannot be deleted. When the bank rejects one person
+  of a file that was recorded, the record keeps them as paid: HR sends that transfer again outside ERP and notes it on the
+  month. A month marked as paid before this record lists nobody. No ledger entry is made: the amount stays in payroll
+  payable (334) until accounting books the bank transfer.
 - A slip in the month that the run did not make (duplicated in Desk, or made by a Payroll Entry) has no payroll month. It
   stops drafting, submitting, the bank file, the MISA file and `mark_paid`, with its name. Correct a cancelled slip with
   Amend, which keeps the month, not with Duplicate. The `base_*` amounts of a slip are the VND figures: do not read them
@@ -758,7 +759,7 @@ confirmation; a recompute that changes the total voids it too. `my_file_complain
 (types "Chấm công" and "Phiếu lương", made on first use) that names the record, only before confirming and once per
 record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). No slip of a payroll month is submitted with other amounts than its draft, or with an Additional Salary cancelled since, confirmed or not. `payroll.run.confirm` answers the employees who have not confirmed, and the
 bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides). An employee with a submitted, unreleased
-Salary Withholding that touches the month has no transfer row (from `mark_paid` on, who it recorded); the sheet "Đang giữ lương" and the report of `mark_paid` name them.
+Salary Withholding that touches the month has no row in the file of the month; its sheet "Đang giữ lương" names them.
 
 Each slip comes with how its figures were reached (`payslip_why.py`, "Vì sao ra số này" on the screen): ordered steps of
 codes and numbers from the amounts stored on the slip and the salary row it was made from, with every rate, cap and
@@ -1024,7 +1025,7 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
   Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
-  lương" while the month is Confirmed or Paid. Somebody with only the role VET Payroll Payer cannot open this screen today:
+  lương" while the month is Confirmed, and "Còn phải trả" once it is Paid or Closed. Somebody with only the role VET Payroll Payer cannot open this screen today:
   `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, for the same people and
   months as `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
   out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
@@ -1037,8 +1038,9 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   screen fetches the file, shows the reason when the server refuses it, and reads the check again after each attempt. While
   a slip has no row because of its account, or pays nothing without such a leave, a question names everybody left out
   first; the step that drafts the slips lists the second kind already, while the inputs can still be corrected.
-  `download_bank_file(month, left_out)` makes the file only when `left_out` (a JSON list of employee ids) names everybody
-  without a row and nobody who has one by now. The button "Bank transfer file" of the Desk form opens this
+  `download_bank_file` (POST, so no URL holds an employee id) makes the file of a confirmed month only when `left_out` (a
+  JSON list of employee ids) names everybody without a row and nobody who has one by now, and the file of a paid or closed
+  month only for `employees` who are still to be paid; `replaces` names the undecided file it replaces. The button "Bank transfer file" of the Desk form opens this
   screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new

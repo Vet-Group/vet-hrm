@@ -78,10 +78,8 @@ export const month = (over: Partial<PayrunMonth> = {}): PayrunMonth => ({
   can_run: true,
   actions: ['submit_slips', 'mark_paid', 'back_to_inputs'],
   can_download_bank_file: false,
-  not_transferred: [],
-  holds_cancelled: [],
-  withheld: [],
-  can_download_withheld_file: false,
+  unpaid: [],
+  file: null,
   ...over,
 })
 

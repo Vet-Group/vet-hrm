@@ -16,6 +16,7 @@ import {
   formatClock,
   formatDate,
   formatNumber,
+  formatServerDayTime,
   formatVnd,
   todayInVietnam,
   useMediaQuery,
@@ -26,25 +27,25 @@ import {
 import { ATTENDANCE_PATH } from '../../lib/attendance-api'
 import { PAYROLL_STATUS_LABEL, monthInText, monthLabel, statusLabel, useHrOps, useHrPage, usePayrollMonths } from '../../lib/hr-api'
 import {
+  BANK_FILE_URL,
   MILESTONE_LABEL,
   PAYRUN_METHOD,
   PAYRUN_PATH,
   PROBLEM_LABEL,
   RUN_ACTION,
   bankFileLabel,
-  bankFileUrl,
   netChangeText,
   newMonthOptions,
   notInFile,
   peopleIn,
   runConsequence,
+  UNPAID_LABEL,
   toLookAt,
   useBankFileCheck,
   usePayrunMonth,
-  WITHHELD_FILE_URL,
 } from '../../lib/payrun'
 import { saveFile } from '../../lib/save-file'
-import type { BankFileCheck, PayrunMilestone, PayrunMonth, PayrunProblem, PayrunRow, PayrunStep } from '../../types/payrun'
+import type { PayrunMilestone, PayrunMonth, PayrunProblem, PayrunRow, PayrunStep } from '../../types/payrun'
 import { ConfirmDialog } from './confirm-dialog'
 import { Empty, Panel, StatusBadge } from './table'
 
@@ -153,14 +154,11 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
   const create = data.can_run ? <CreateMonth onDone={onCreated} /> : null
   // The server refuses the payment file while a slip is a draft.
   const fileReady = data.can_download_bank_file && !data.steps.some((step) => step.blockers.some((problem) => problem.code === 'slips_not_submitted'))
-  // The check of the file is read anew once a withheld pay is released: it says who the file leaves out.
-  // Who still waits for a withheld pay is named in the block of that pay, not a second time as left out of the file.
-  const bankFile = data.can_download_bank_file ? (
-    <BankFile key={data.withheld.length} month={data.month} ready={fileReady} namedBelow={data.can_download_withheld_file && data.withheld.length ? 'withheld' : null} />
-  ) : null
-  const withheldPay = data.can_download_withheld_file ? <WithheldPay data={data} onReleased={query.reload} /> : null
-  // The panels of the payment files name who has no account, no pay or a pay withheld, as of now: the page counts them once.
-  const counted = [...(fileReady ? ['no_bank_account', 'no_net_pay', 'withheld'] : []), ...(withheldPay && data.withheld.length ? ['withheld'] : [])]
+  const bankFile =
+    data.status === 'Confirmed' && data.can_download_bank_file ? <BankFile month={data.month} ready={fileReady} file={data.file} onDownloaded={query.reload} /> : null
+  const stillToPay = (data.status === 'Paid' || data.status === 'Closed') && data.can_download_bank_file ? <StillToPay data={data} onChanged={query.reload} /> : null
+  // The panel of the payment file names who has no account, no pay or a pay withheld, as of now: the page counts them once.
+  const counted = bankFile && fileReady ? ['no_bank_account', 'no_net_pay', 'withheld'] : []
   const warnings = data.warnings.filter((problem) => !counted.includes(problem.code))
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -184,7 +182,7 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
       <Problems month={data.month} steps={data.steps} warnings={warnings} />
       {phone ? bankFile : actions}
       {phone ? stepper : bankFile}
-      {withheldPay}
+      {stillToPay}
       <Milestones data={data} onSaved={query.reload} />
       {phone ? create : null}
     </div>
@@ -356,29 +354,30 @@ function ActionButton({
   action: string
   month: string
   slips: number
-  /** Marking as paid only: who to confirm as not transferred. */
-  pay?: Pick<PayrunMonth, 'not_transferred' | 'holds_cancelled'>
+  /** Marking as paid only: the file not yet decided and who is still to be paid. */
+  pay?: Pick<PayrunMonth, 'file' | 'unpaid'>
   primary: boolean
   onDone: (message: string, queued: boolean) => void
   onRefused: () => void
 }) {
   const step = RUN_ACTION[action]
-  const call = useMutation<{ month: string; reason?: string; not_transferred?: string; cancelled_checked?: string }, { queued?: number } | null>(step?.method ?? '')
+  const call = useMutation<{ month: string; reason?: string; file?: string; sent?: number }, { queued?: number } | null>(step?.method ?? '')
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
+  const [sent, setSent] = useState<boolean | null>(null)
   if (!step) return null
   const consequence = runConsequence(action, month)
   const label = monthLabel(month)
   const run = async () => {
     setError(null)
     try {
-      const ids = (rows: PayrunRow[]) => JSON.stringify(rows.map((row) => row.id))
-      const result = await call.run(pay ? { month, not_transferred: ids(pay.not_transferred), cancelled_checked: ids(pay.holds_cancelled) } : { month })
+      const result = await call.run(pay?.file ? { month, file: pay.file.id, sent: sent ? 1 : 0 } : { month })
       setAsking(false)
       onDone(`Đã chạy: ${step.label}`, Boolean(result?.queued))
     } catch (failure) {
       setError(failure as UiError)
-      // The people to confirm may be others by now.
+      // The file and the people may be others by now.
+      setSent(null)
       if (pay) onRefused()
     }
   }
@@ -386,6 +385,7 @@ function ActionButton({
     <span className="flex flex-col gap-1">
       <Button size="touch" variant={primary && !step.reason ? 'primary' : 'secondary'} disabled={call.busy} onClick={() => {
           setError(null)
+          setSent(null)
           if (step.reason || consequence) setAsking(true)
           else void run()
         }}
@@ -399,24 +399,14 @@ function ActionButton({
           title={`${step.label}: ${monthInText(month)}?`}
           confirmLabel={step.label}
           busy={call.busy}
+          disabled={Boolean(pay?.file) && sent === null}
           error={error}
           onConfirm={() => void run()}
           onClose={() => setAsking(false)}
         >
           <p className="m-0 font-medium">{`${label} · ${formatNumber(slips)} phiếu lương`}</p>
           <p className="m-0">{consequence}</p>
-          {pay?.not_transferred.length ? (
-            <>
-              <p className="m-0 font-medium">Đang giữ lương. Bấm nút là ghi những người này vào danh sách còn phải trả. Ai đã được chuyển khoản thì huỷ lệnh giữ lương của họ trước; nếu không huỷ được vì phiếu lương đang gắn lệnh, cứ đánh dấu tháng, rồi bấm “Đánh dấu đã chuyển” cho họ ở khối “Lương đang giữ” với đúng ngày đã chuyển và không tải tệp cho họ.</p>
-              <Rows rows={pay.not_transferred} />
-            </>
-          ) : null}
-          {pay?.holds_cancelled.length ? (
-            <>
-              <p className="m-0 font-medium">Lệnh giữ lương tháng này của những người dưới đây đã huỷ. Kiểm tra đã chuyển khoản cho họ trước khi bấm.</p>
-              <Rows rows={pay.holds_cancelled} />
-            </>
-          ) : null}
+          {pay ? <PaidQuestion pay={pay} sent={sent} onSent={setSent} /> : null}
         </ConfirmDialog>
       ) : null}
       {step.reason ? (
@@ -438,19 +428,19 @@ function ActionButton({
   )
 }
 
-/** The payment file of a confirmed or paid month, and what to look at before it: money sent cannot be taken back. */
-function BankFile({ month, ready, namedBelow }: { month: string; ready: boolean; namedBelow: string | null }) {
+/** The payment file of a confirmed month, and what to look at before it: money sent cannot be taken back. */
+function BankFile({ month, ready, file, onDownloaded }: { month: string; ready: boolean; file: PayrunMonth['file']; onDownloaded: () => void }) {
   return (
     <Panel label="Tệp chuyển khoản lương">
       <div className="flex flex-col gap-3 p-4">
         <h2 className="m-0 text-[14px] font-semibold">Tệp chuyển khoản lương</h2>
-        {ready ? <BankFileBody month={month} namedBelow={namedBelow} /> : <p className="m-0 text-[13.5px]">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
+        {ready ? <BankFileBody month={month} file={file} onDownloaded={onDownloaded} /> : <p className="m-0 text-[13.5px]">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
       </div>
     </Panel>
   )
 }
 
-function BankFileBody({ month, namedBelow }: { month: string; namedBelow: string | null }) {
+function BankFileBody({ month, file, onDownloaded }: { month: string; file: PayrunMonth['file']; onDownloaded: () => void }) {
   const query = useBankFileCheck(month)
   const [reading, setReading] = useState(false)
   const [readAt, setReadAt] = useState('')
@@ -464,10 +454,12 @@ function BankFileBody({ month, namedBelow }: { month: string; namedBelow: string
     setReading(false)
   }
   // The check is read again after a refusal and after a file: the records it was made from may have changed since.
-  const download = async (leftOut: string[]) => {
+  const download = async (leftOut: string[], replaces: string) => {
     setSaving(true)
     setError(null)
-    await saveFile(bankFileUrl(month, leftOut)).catch((failure) => setError(failure as UiError))
+    const body = new URLSearchParams({ month, left_out: JSON.stringify(leftOut), replaces })
+    await saveFile(BANK_FILE_URL, body).catch((failure) => setError(failure as UiError))
+    onDownloaded()
     await readAgain()
     setSaving(false)
   }
@@ -490,19 +482,24 @@ function BankFileBody({ month, namedBelow }: { month: string; namedBelow: string
               ? 'Không có số tháng trước để so.'
               : `Tháng trước ${formatVnd(check.previous_total)} (tính theo hồ sơ hôm nay), ${netChangeText({ net_change: check.change })?.toLowerCase()}.`}
           </p>
-          {reasons('Không có trong tệp', notInFile(check).filter((problem) => problem.code !== namedBelow), check.change_percent)}
+          {reasons('Không có trong tệp', notInFile(check), check.change_percent)}
           {reasons('Nên xem lại', toLookAt(check), check.change_percent)}
           {check.blockers.length || check.warnings.length ? null : <p className="m-0 text-[13.5px]">Không có điểm nào cần xem lại.</p>}
+          {file ? <FileNote file={file} /> : null}
           {error ? <ErrorNotice error={error} /> : null}
           <div className="flex flex-wrap items-center gap-3">
             {check.people === 0 ? (
               <p className="m-0 text-[13.5px]">Chưa có ai để chuyển khoản nên chưa có tệp.</p>
-            ) : check.blockers.length ? (
-              <LeaveOut month={month} check={check} saving={saving} onConfirm={(leftOut) => void download(leftOut)} />
             ) : (
-              <Button size="touch" loading={saving} onClick={() => void download(peopleIn(notInFile(check)))}>
-                Tải tệp chuyển khoản
-              </Button>
+              <DownloadFile
+                month={month}
+                label={check.blockers.length ? `Tải tệp, bỏ qua ${formatNumber(peopleIn(notInFile(check)).length)} người` : 'Tải tệp chuyển khoản'}
+                file={file}
+                absent={check.blockers.length ? notInFile(check) : []}
+                percent={check.change_percent}
+                saving={saving}
+                onConfirm={(replaces) => void download(peopleIn(notInFile(check)), replaces)}
+              />
             )}
             <Button size="touch" loading={reading} onClick={() => void readAgain()}>
               Kiểm tra lại
@@ -517,67 +514,177 @@ function BankFileBody({ month, namedBelow }: { month: string; namedBelow: string
   )
 }
 
-/** The pay HR withholds of a paid or closed month: a file for the chosen people and, after the transfer, the mark of HR. */
-function WithheldPay({ data, onReleased }: { data: PayrunMonth; onReleased: () => void }) {
-  const release = useMutation<{ month: string; employees: string; paid_on: string }, { released: number }>(PAYRUN_METHOD.releaseWithheld)
+/** The bank file downloaded and not yet decided. */
+function FileNote({ file }: { file: NonNullable<PayrunMonth['file']> }) {
+  return <p className="m-0 text-[13.5px]">{`Đã tải tệp lúc ${formatServerDayTime(file.on)} (${file.by}) cho ${formatNumber(file.employees.length)} người, chưa ghi nhận.`}</p>
+}
+
+/** Downloads a bank file. It asks first when people are left out of it, or when it replaces one not yet decided. */
+function DownloadFile({
+  month,
+  label,
+  file,
+  absent = [],
+  percent = 0,
+  saving,
+  disabled,
+  onConfirm,
+}: {
+  month: string
+  label: string
+  file: PayrunMonth['file']
+  absent?: PayrunProblem[]
+  percent?: number
+  saving: boolean
+  disabled?: boolean
+  /** `replaces`: the id of the file the reader says was not sent to the bank, or empty. */
+  onConfirm: (replaces: string) => void
+}) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <>
+      <Button size="touch" loading={saving} disabled={disabled} onClick={() => (file || absent.length ? setAsking(true) : onConfirm(''))}>
+        {label}
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        title={`${label}: ${monthInText(month)}?`}
+        confirmLabel={file ? 'Chưa gửi, tải tệp mới' : label}
+        busy={false}
+        onConfirm={() => {
+          setAsking(false)
+          onConfirm(file?.id ?? '')
+        }}
+        onClose={() => setAsking(false)}
+      >
+        {file ? <p className="m-0 font-medium">{`Tệp tải lúc ${formatServerDayTime(file.on)} (${file.by}) đã gửi ngân hàng chưa? Chỉ tải tệp mới khi chắc chắn chưa gửi.`}</p> : null}
+        {absent.length ? <p className="m-0">Những người dưới đây không có trong tệp.</p> : null}
+        {absent.map((problem) => (
+          <div key={problem.code}>
+            <p className="m-0 font-medium">{bankFileLabel(problem.code, percent)}</p>
+            <Rows rows={problem.rows} />
+          </div>
+        ))}
+      </ConfirmDialog>
+    </>
+  )
+}
+
+const SENT_CHOICES = [
+  [true, 'Đã gửi tệp này cho ngân hàng'],
+  [false, 'Chưa gửi, không ghi ai đã được trả'],
+] as const
+
+/** What marking as paid records: whether the file was sent, and who stays listed as still to be paid. */
+function PaidQuestion({ pay, sent, onSent }: { pay: Pick<PayrunMonth, 'file' | 'unpaid'>; sent: boolean | null; onSent: (sent: boolean) => void }) {
+  const { file } = pay
+  const unpaid = pay.unpaid ?? []
+  const left = sent && file ? unpaid.filter((row) => !file.employees.includes(row.id)) : unpaid
+  return (
+    <>
+      {file ? (
+        <fieldset className="m-0 flex flex-col border-0 p-0">
+          <legend className="p-0">
+            <FileNote file={file} />
+          </legend>
+          {SENT_CHOICES.map(([value, label]) => (
+            <label key={label} className="flex min-h-9 items-center gap-2.5 mobile:min-h-11">
+              <input type="radio" name="file-sent" checked={sent === value} onChange={() => onSent(value)} className="size-4 shrink-0 accent-accent" />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p className="m-0">Chưa tải tệp chuyển khoản nào nên chưa ghi ai đã được trả.</p>
+      )}
+      {file?.changed.length ? (
+        <>
+          <p className="m-0 font-medium">Phiếu lương đã đổi sau khi tải tệp, kiểm tra số tiền đã chuyển.</p>
+          <Rows rows={file.changed.map((id) => unpaid.find((row) => row.id === id) ?? { id, name: id })} />
+        </>
+      ) : null}
+      {(!file || sent !== null) && left.length ? (
+        <>
+          <p className="m-0 font-medium">{`Còn phải trả sau khi đánh dấu: ${formatNumber(left.length)} người.`}</p>
+          {Object.entries(UNPAID_LABEL).map(([reason, label]) => {
+            const rows = left.filter((row) => row.reason === reason)
+            return rows.length ? (
+              <div key={reason}>
+                <p className="m-0">{label}</p>
+                <Rows rows={rows} />
+              </div>
+            ) : null
+          })}
+        </>
+      ) : null}
+    </>
+  )
+}
+
+/** Who of a paid or closed month is still to be paid: a file for the chosen people and, after the transfer, the record of HR. */
+function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => void }) {
+  const record = useMutation<{ month: string; employees: string; paid_on: string }, { recorded: number }>(PAYRUN_METHOD.recordTransfer)
   const [picked, setPicked] = useState<string[]>([])
   const [paidOn, setPaidOn] = useState(() => todayInVietnam())
   const [asking, setAsking] = useState(false)
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   const [error, setError] = useState<UiError | null>(null)
-  const chosen = data.withheld.filter((row) => picked.includes(row.id))
+  const unpaid = data.unpaid ?? []
+  const chosen = unpaid.filter((row) => picked.includes(row.id))
   const ids = chosen.map((row) => row.id)
-  if (!data.withheld.length && !done) return null
-  const download = async () => {
+  if (data.unpaid && !unpaid.length && !done) return null
+  const download = async (replaces: string) => {
     setSaving(true)
     setError(null)
     setDone(null)
-    const body = new URLSearchParams({ month: data.month, employees: JSON.stringify(ids) })
-    await saveFile(WITHHELD_FILE_URL, body).catch((failure) => setError(failure as UiError))
+    const body = new URLSearchParams({ month: data.month, employees: JSON.stringify(ids), replaces })
+    await saveFile(BANK_FILE_URL, body).catch((failure) => setError(failure as UiError))
+    onChanged()
     setSaving(false)
   }
   const mark = async () => {
     setError(null)
     try {
-      await release.run({ month: data.month, employees: JSON.stringify(ids), paid_on: paidOn })
+      await record.run({ month: data.month, employees: JSON.stringify(ids), paid_on: paidOn })
       setAsking(false)
       setPicked([])
-      setDone(`Đã đánh dấu đã chuyển lương đang giữ cho ${formatNumber(ids.length)} người`)
-      onReleased()
+      setDone(`Đã ghi đã chuyển lương cho ${formatNumber(ids.length)} người`)
+      onChanged()
     } catch (failure) {
       setError(failure as UiError)
+      onChanged()
     }
   }
   return (
-    <Panel label="Lương đang giữ">
+    <Panel label="Còn phải trả">
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="m-0 text-[14px] font-semibold">Lương đang giữ</h2>
-        {data.withheld.length ? (
+        <h2 className="m-0 text-[14px] font-semibold">Còn phải trả</h2>
+        {data.unpaid === null ? <p className="m-0 text-[13.5px]">Tháng này được đánh dấu đã trả trước khi ERP ghi ai đã được chuyển, nên không liệt kê ai.</p> : null}
+        {unpaid.length ? (
           <>
-            <p className="m-0 text-[13.5px]">{`Còn ${formatNumber(data.withheld.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>
+            <p className="m-0 text-[13.5px]">{`Còn ${formatNumber(unpaid.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>
             <ul className="m-0 list-none p-0">
-              {data.withheld.map((row) => (
+              {unpaid.map((row) => (
                 <li key={row.id}>
                   <label className="flex min-h-9 items-center gap-2.5 text-[13.5px] mobile:min-h-11">
                     <Checkbox
                       checked={picked.includes(row.id)}
                       onCheckedChange={(on) => setPicked(on === true ? [...picked, row.id] : picked.filter((id) => id !== row.id))}
                     />
-                    {`${row.name} (${row.id})`}
+                    {`${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}`}
                   </label>
                 </li>
               ))}
             </ul>
+            {data.file ? <FileNote file={data.file} /> : null}
             {ids.length ? null : <p className="m-0 text-[13px] text-muted">Chưa chọn ai. Tích vào tên để dùng nút bên dưới.</p>}
             <div className="flex flex-wrap items-center gap-3">
-              <Button size="touch" loading={saving} disabled={!ids.length} onClick={() => void download()}>
-                Tải tệp lương đang giữ
-              </Button>
+              <DownloadFile month={data.month} label="Tải tệp cho người đã chọn" file={data.file} saving={saving} disabled={!ids.length} onConfirm={(replaces) => void download(replaces)} />
               {data.can_run ? (
                 <Button
                   size="touch"
-                  disabled={!ids.length || release.busy}
+                  disabled={!ids.length || record.busy}
                   onClick={() => {
                     setError(null)
                     setDone(null)
@@ -597,52 +704,18 @@ function WithheldPay({ data, onReleased }: { data: PayrunMonth; onReleased: () =
         open={asking}
         title={`Đánh dấu đã chuyển: ${monthInText(data.month)}?`}
         confirmLabel="Đánh dấu đã chuyển"
-        busy={release.busy}
+        busy={record.busy}
         error={error}
         onConfirm={() => void mark()}
         onClose={() => setAsking(false)}
       >
-        <p className="m-0">Lương đang giữ của những người dưới đây được ghi là đã trả, không chuyển lại được. ERP không tự chuyển tiền: chỉ bấm khi đã chuyển khoản.</p>
+        <p className="m-0">Những người dưới đây được ghi là đã trả, không hoàn tác được: chỉ bấm khi đã chuyển khoản.</p>
         <Rows rows={chosen} />
         <Field label="Ngày chuyển khoản">
           <Input type="date" max={todayInVietnam()} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
         </Field>
       </ConfirmDialog>
     </Panel>
-  )
-}
-
-/** Asks for the file without the people who have no row in it, by the names the question shows. */
-function LeaveOut({ month, check, saving, onConfirm }: { month: string; check: BankFileCheck; saving: boolean; onConfirm: (leftOut: string[]) => void }) {
-  const [asking, setAsking] = useState(false)
-  const absent = notInFile(check)
-  const leftOut = peopleIn(absent)
-  const label = `Tải tệp, bỏ qua ${formatNumber(leftOut.length)} người`
-  return (
-    <>
-      <Button size="touch" loading={saving} onClick={() => setAsking(true)}>
-        {label}
-      </Button>
-      <ConfirmDialog
-        open={asking}
-        title={`${label}: ${monthInText(month)}?`}
-        confirmLabel={label}
-        busy={false}
-        onConfirm={() => {
-          setAsking(false)
-          onConfirm(leftOut)
-        }}
-        onClose={() => setAsking(false)}
-      >
-        <p className="m-0">Những người dưới đây không có trong tệp.</p>
-        {absent.map((problem) => (
-          <div key={problem.code}>
-            <p className="m-0 font-medium">{bankFileLabel(problem.code, check.change_percent)}</p>
-            <Rows rows={problem.rows} />
-          </div>
-        ))}
-      </ConfirmDialog>
-    </>
   )
 }
 

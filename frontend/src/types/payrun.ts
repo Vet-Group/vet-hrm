@@ -46,16 +46,12 @@ export interface PayrunMonth {
   can_run: boolean
   /** The steps of `vet_hrm.payroll.run` HR Manager may start in this status. */
   actions: string[]
-  /** Whether the month is confirmed or paid and the person may have its payment file (HR Manager, the payroll payer). */
+  /** Whether the month is confirmed, paid or closed and the person may have a payment file (HR Manager, the payroll payer). */
   can_download_bank_file: boolean
-  /** Whose pay is withheld, to confirm as not transferred when a confirmed month is marked as paid; for who may do that. */
-  not_transferred: PayrunRow[]
-  /** Whose Salary Withholding of the month was cancelled, to check their transfer first; same month and reader. */
-  holds_cancelled: PayrunRow[]
-  /** Who of a paid or closed month still waits for a withheld pay; empty in any other month. */
-  withheld: PayrunRow[]
-  /** Whether the month is paid or closed and the person may have the file of withheld pay (the same roles). */
-  can_download_withheld_file: boolean
+  /** Who of a confirmed, paid or closed month is still to be paid; null for a paid month that did not record who was. */
+  unpaid: (PayrunRow & { reason: string })[] | null
+  /** The bank file downloaded and not yet decided. `changed`: whose slip was cancelled or amended since. */
+  file: { id: string; on: string; by: string; employees: string[]; changed: string[] } | null
 }
 
 /** The answer of `vet_hrm.payroll.run.bank_file_check`: people by name, never an account or the pay of one of them. */

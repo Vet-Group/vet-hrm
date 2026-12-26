@@ -186,10 +186,6 @@ msgstr "Hãy chọn cách tính được hỗ trợ khi đi trễ, về sớm, q
 msgid "Slips drafted"
 msgstr "Đã lập phiếu lương"
 
-#, python-brace-format
-msgid "The bank file needs the month in {0} or {1}."
-msgstr "Tệp ngân hàng cần tháng ở trạng thái {0} hoặc {1}."
-
 msgid "The company of a payroll month cannot change after its first step."
 msgstr "Không đổi được công ty của tháng lương sau bước đầu tiên."
 
@@ -517,29 +513,14 @@ msgstr "Nhân viên {0} có trong danh sách bỏ qua nhưng nay không còn thu
 msgid "Look at the list again, then download the file."
 msgstr "Xem lại danh sách rồi tải lại tệp."
 
-msgid "The bank file of {0} has nothing to transfer yet. Complete the bank accounts or release the withheld pay, then try again."
-msgstr "Tệp chuyển khoản tháng {0} chưa có khoản nào để chuyển. Bổ sung tài khoản ngân hàng hoặc ngừng giữ lương rồi thử lại."
-
 msgid "Choose at least one employee."
 msgstr "Chọn ít nhất một nhân viên."
-
-msgid "Employees {0} have no withheld pay of {1} left to pay. Reload the page and choose again."
-msgstr "Nhân viên {0} không còn lương đang giữ của tháng {1} để trả. Tải lại trang rồi chọn lại."
 
 msgid "Employees {0} would have no row in the bank file. Check their bank account and their submitted slip, or leave them out."
 msgstr "Nhân viên {0} sẽ không có trong tệp chuyển khoản. Kiểm tra tài khoản ngân hàng và phiếu lương đã chốt, hoặc bỏ chọn họ."
 
 msgid "Withheld pay of {0} transferred on {1}, marked by {2}."
 msgstr "Lương đang giữ tháng {0} đã chuyển ngày {1}, {2} đánh dấu."
-
-msgid "Employees {0} have their pay withheld now and are not confirmed as not transferred."
-msgstr "Nhân viên {0} đang bị giữ lương mà chưa được xác nhận là chưa chuyển."
-
-msgid "Employees {0} are confirmed as not transferred, but their pay is not withheld now."
-msgstr "Nhân viên {0} được xác nhận là chưa chuyển nhưng nay không còn bị giữ lương."
-
-msgid "Check the transfer and the list, then mark the month again."
-msgstr "Kiểm tra giao dịch chuyển khoản và danh sách rồi đánh dấu lại."
 
 msgid "Send the employees as a list of their ids."
 msgstr "Gửi danh sách mã nhân viên."
@@ -553,11 +534,29 @@ msgstr "Lệnh giữ lương của nhân viên {0} có cả ngày ngoài tháng 
 msgid "Enter the day of the transfer: from the first day of {0} to today."
 msgstr "Nhập ngày chuyển khoản: từ ngày đầu tháng {0} đến hôm nay."
 
-msgid "The salary withholding of employees {0} was cancelled and their transfer is not confirmed as checked."
-msgstr "Lệnh giữ lương của nhân viên {0} đã huỷ mà chưa được xác nhận là đã kiểm tra chuyển khoản."
-
-msgid "Employees {0} are confirmed as checked for a cancelled salary withholding, but are not on that list now."
-msgstr "Nhân viên {0} được xác nhận đã kiểm tra lệnh giữ lương đã huỷ nhưng nay không còn trong danh sách đó."
-
 msgid "Employees {0} have no submitted salary slip of {1}. Submit the slip, then try again."
 msgstr "Nhân viên {0} không có phiếu lương tháng {1} đã chốt. Chốt phiếu rồi thử lại."
+
+msgid "Employees {0} have no pay of {1} left to pay. Reload the page and choose again."
+msgstr "Nhân viên {0} không còn khoản lương nào của {1} phải trả. Tải lại trang rồi chọn lại."
+
+msgid "Salary slip {0} is the only one of its employee in a confirmed or paid payroll month, so it is kept: who is still to be paid is read from it."
+msgstr "Phiếu lương {0} là phiếu duy nhất của nhân viên này trong kỳ lương đã chốt hoặc đã trả nên phải giữ lại: danh sách còn phải trả được đọc từ phiếu này."
+
+msgid "Say whether the bank file was sent to the bank."
+msgstr "Cho biết tệp chuyển khoản đã gửi ngân hàng hay chưa."
+
+msgid "The bank file made on {0} by {1} is not decided yet. If it was sent to the bank, record that first. If it was not, reload the page and replace it."
+msgstr "Tệp chuyển khoản tải lúc {0} ({1}) chưa được ghi nhận. Nếu đã gửi ngân hàng, hãy ghi nhận trước. Nếu chưa gửi, tải lại trang rồi tải tệp mới thay tệp đó."
+
+msgid "The bank file needs the month in {0}."
+msgstr "Tệp chuyển khoản cần kỳ lương ở trạng thái {0}."
+
+msgid "The bank file of {0} changed since this page was read. Reload the page and look again."
+msgstr "Tệp chuyển khoản của {0} đã đổi từ lúc mở trang này. Tải lại trang và kiểm tra lại."
+
+msgid "The bank file of {0} has nothing to transfer yet. Complete the bank accounts or lift the salary withholding, then try again."
+msgstr "Tệp chuyển khoản của {0} chưa có gì để chuyển. Bổ sung tài khoản ngân hàng hoặc bỏ lệnh giữ lương rồi thử lại."
+
+msgid "{0} was marked as paid before ERP recorded who was paid, so nobody can be paid from here. Ask the administrator."
+msgstr "{0} được đánh dấu đã trả trước khi ERP ghi ai đã được chuyển, nên không trả được cho ai từ đây. Báo người quản trị."

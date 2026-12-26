@@ -35,6 +35,7 @@ SAVE_GUARDS = {
 			"vet_hrm.guards.refuse_confirmed_slip_change",
 		),
 		"before_submit": ("vet_hrm.guards.refuse_dong_posted_as_company_currency",),
+		"on_trash": ("vet_hrm.guards.refuse_deleting_the_only_slip",),
 	},
 	# The rows of a promotion or transfer keep the old and new value of an Employee field at level 0.
 	"Employee Promotion": {"validate": ("vet_hrm.guards.refuse_restricted_property",)},
