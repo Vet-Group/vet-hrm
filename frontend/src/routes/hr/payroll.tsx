@@ -285,6 +285,7 @@ function Problems({ month, steps, warnings }: { month: string; steps: PayrunStep
 
 function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth> }) {
   const [done, setDone] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
   // The status a queued step started from: the wait ends when the month leaves it.
   const [waitingFor, setWaitingFor] = useState<string | null>(null)
   const waiting = waitingFor === data.status
@@ -318,7 +319,8 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
           slips={data.slips}
           pay={key === 'mark_paid' ? data : undefined}
           onRefused={query.reload}
-          onDone={(message, queued) => {
+          onDone={(message, queued, warned) => {
+            setWarning(warned ?? null)
             setStalledAt(null)
             setDone(queued ? `${message}, đang chạy nền` : message)
             setWaitingFor(queued ? data.status : null)
@@ -338,6 +340,7 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
       ) : done ? (
         <Notice tone="success" title={done} />
       ) : null}
+      {warning ? <Notice tone="warn" title={warning} /> : null}
     </section>
   )
 }
@@ -357,14 +360,16 @@ function ActionButton({
   /** Marking as paid only: the file not yet decided and who is still to be paid. */
   pay?: Pick<PayrunMonth, 'file' | 'unpaid'>
   primary: boolean
-  onDone: (message: string, queued: boolean) => void
+  onDone: (message: string, queued: boolean, warning?: string) => void
   onRefused: () => void
 }) {
   const step = RUN_ACTION[action]
-  const call = useMutation<{ month: string; reason?: string; file?: string; sent?: number }, { queued?: number } | null>(step?.method ?? '')
+  const call = useMutation<{ month: string; reason?: string; file?: string; sent?: number }, { queued?: number; wider?: string[] } | null>(step?.method ?? '')
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
-  const [sent, setSent] = useState<boolean | null>(null)
+  // Whether the file was sent is said of one file: another one may be there once the page reads the month again.
+  const [answer, setAnswer] = useState<{ file: string; sent: boolean } | null>(null)
+  const sent = answer && answer.file === pay?.file?.id ? answer.sent : null
   if (!step) return null
   const consequence = runConsequence(action, month)
   const label = monthLabel(month)
@@ -373,11 +378,13 @@ function ActionButton({
     try {
       const result = await call.run(pay?.file ? { month, file: pay.file.id, sent: sent ? 1 : 0 } : { month })
       setAsking(false)
-      onDone(`Đã chạy: ${step.label}`, Boolean(result?.queued))
+      const held = (result?.wider ?? []).map((id) => pay?.unpaid?.find((row) => row.id === id)?.name ?? id)
+      const warning = held.length ? `Khoản giữ lương của ${held.join(', ')} vẫn còn mở dù lương tháng này đã chuyển: huỷ nó rồi tạo khoản giữ mới cho tháng còn lại.` : undefined
+      onDone(`Đã chạy: ${step.label}`, Boolean(result?.queued), warning)
     } catch (failure) {
       setError(failure as UiError)
       // The file and the people may be others by now.
-      setSent(null)
+      setAnswer(null)
       if (pay) onRefused()
     }
   }
@@ -385,7 +392,7 @@ function ActionButton({
     <span className="flex flex-col gap-1">
       <Button size="touch" variant={primary && !step.reason ? 'primary' : 'secondary'} disabled={call.busy} onClick={() => {
           setError(null)
-          setSent(null)
+          setAnswer(null)
           if (step.reason || consequence) setAsking(true)
           else void run()
         }}
@@ -406,7 +413,7 @@ function ActionButton({
         >
           <p className="m-0 font-medium">{`${label} · ${formatNumber(slips)} phiếu lương`}</p>
           <p className="m-0">{consequence}</p>
-          {pay ? <PaidQuestion pay={pay} sent={sent} onSent={setSent} /> : null}
+          {pay ? <PaidQuestion pay={pay} sent={sent} onSent={(value) => pay.file && setAnswer({ file: pay.file.id, sent: value })} /> : null}
         </ConfirmDialog>
       ) : null}
       {step.reason ? (
@@ -540,22 +547,24 @@ function DownloadFile({
   /** `replaces`: the id of the file the reader says was not sent to the bank, or empty. */
   onConfirm: (replaces: string) => void
 }) {
-  const [asking, setAsking] = useState(false)
+  // The id of the file the question is about: it closes when another file has taken its place.
+  const [askedAbout, setAskedAbout] = useState<string | null>(null)
+  const current = file?.id ?? ''
   return (
     <>
-      <Button size="touch" loading={saving} disabled={disabled} onClick={() => (file || absent.length ? setAsking(true) : onConfirm(''))}>
+      <Button size="touch" loading={saving} disabled={disabled} onClick={() => (file || absent.length ? setAskedAbout(current) : onConfirm(''))}>
         {label}
       </Button>
       <ConfirmDialog
-        open={asking}
+        open={askedAbout === current}
         title={`${label}: ${monthInText(month)}?`}
         confirmLabel={file ? 'Chưa gửi, tải tệp mới' : label}
         busy={false}
         onConfirm={() => {
-          setAsking(false)
-          onConfirm(file?.id ?? '')
+          setAskedAbout(null)
+          onConfirm(current)
         }}
-        onClose={() => setAsking(false)}
+        onClose={() => setAskedAbout(null)}
       >
         {file ? <p className="m-0 font-medium">{`Tệp tải lúc ${formatServerDayTime(file.on)} (${file.by}) đã gửi ngân hàng chưa? Chỉ tải tệp mới khi chắc chắn chưa gửi.`}</p> : null}
         {absent.length ? <p className="m-0">Những người dưới đây không có trong tệp.</p> : null}
@@ -574,6 +583,16 @@ const SENT_CHOICES = [
   [true, 'Đã gửi tệp này cho ngân hàng'],
   [false, 'Chưa gửi, không ghi ai đã được trả'],
 ] as const
+
+/** Who of the undecided file no longer has the slip it was made from. */
+function ChangedSlips({ file, unpaid }: { file: PayrunMonth['file']; unpaid: PayrunRow[] }) {
+  return file?.changed.length ? (
+    <>
+      <p className="m-0 font-medium">Phiếu lương đã đổi sau khi tải tệp, kiểm tra số tiền đã chuyển.</p>
+      <Rows rows={file.changed.map((id) => unpaid.find((row) => row.id === id) ?? { id, name: id })} />
+    </>
+  ) : null
+}
 
 /** What marking as paid records: whether the file was sent, and who stays listed as still to be paid. */
 function PaidQuestion({ pay, sent, onSent }: { pay: Pick<PayrunMonth, 'file' | 'unpaid'>; sent: boolean | null; onSent: (sent: boolean) => void }) {
@@ -597,12 +616,7 @@ function PaidQuestion({ pay, sent, onSent }: { pay: Pick<PayrunMonth, 'file' | '
       ) : (
         <p className="m-0">Chưa tải tệp chuyển khoản nào nên chưa ghi ai đã được trả.</p>
       )}
-      {file?.changed.length ? (
-        <>
-          <p className="m-0 font-medium">Phiếu lương đã đổi sau khi tải tệp, kiểm tra số tiền đã chuyển.</p>
-          <Rows rows={file.changed.map((id) => unpaid.find((row) => row.id === id) ?? { id, name: id })} />
-        </>
-      ) : null}
+      <ChangedSlips file={file} unpaid={unpaid} />
       {(!file || sent !== null) && left.length ? (
         <>
           <p className="m-0 font-medium">{`Còn phải trả sau khi đánh dấu: ${formatNumber(left.length)} người.`}</p>
@@ -633,7 +647,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
   const unpaid = data.unpaid ?? []
   const chosen = unpaid.filter((row) => picked.includes(row.id))
   const ids = chosen.map((row) => row.id)
-  if (data.unpaid && !unpaid.length && !done) return null
+  if (data.unpaid && !unpaid.length && !done && !data.file?.changed.length) return null
   const download = async (replaces: string) => {
     setSaving(true)
     setError(null)
@@ -661,6 +675,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
       <div className="flex flex-col gap-3 p-4">
         <h2 className="m-0 text-[14px] font-semibold">Còn phải trả</h2>
         {data.unpaid === null ? <p className="m-0 text-[13.5px]">Tháng này được đánh dấu đã trả trước khi ERP ghi ai đã được chuyển, nên không liệt kê ai.</p> : null}
+        <ChangedSlips file={data.file} unpaid={unpaid} />
         {unpaid.length ? (
           <>
             <p className="m-0 text-[13.5px]">{`Còn ${formatNumber(unpaid.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>

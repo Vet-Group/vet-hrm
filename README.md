@@ -129,7 +129,12 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   month. In a paid or closed month the payroll screen makes a file for chosen people who are still to be paid, and
   `record_transfer` of HR Manager records the transfer (day, user), releases their cycles of the month and takes their
   slips off "Withheld". Both refuse a live cycle that also covers another month and a slip that a Full and Final Statement
-  holds. From `Confirmed` on the only slip of an employee in the month cannot be deleted. When the bank rejects one person
+  holds. From `Confirmed` on the only draft slip
+  of an employee in the month cannot be deleted. A cancelled one can: cancelling and then deleting a slip says there is
+  no pay for that month, and the person is no longer listed. The payroll payer cannot make a file that pays somebody
+  whose pay is withheld now; HR Manager can. `mark_paid` leaves a hold that also covers another month as it is and names
+  the people: HR cancels it and makes one for the other month. A raise made by amending a slip after the transfer is not
+  named, as the person is recorded as paid. When the bank rejects one person
   of a file that was recorded, the record keeps them as paid: HR sends that transfer again outside ERP and notes it on the
   month. A month marked as paid before this record lists nobody. No ledger entry is made: the amount stays in payroll
   payable (334) until accounting books the bank transfer.

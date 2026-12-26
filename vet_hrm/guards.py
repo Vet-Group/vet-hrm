@@ -176,11 +176,12 @@ def refuse_confirmed_slip_change(doc, method=None):
 
 @save_guard
 def refuse_deleting_the_only_slip(doc, method=None):
-	"""Delete guard of a Salary Slip: from `Confirmed` on, a month keeps the only slip an employee has in it, draft or
-	cancelled. Who is still to be paid is computed from the slips of the month, so without it the person would drop off
-	that list."""
+	"""Delete guard of a Salary Slip: from `Confirmed` on, a month keeps the only draft slip an employee has in it. Who is
+	still to be paid is computed from the slips of the month, so without it the person would drop off that list. A
+	cancelled slip may be deleted: HR says so that there is no pay for the month, and Frappe's Deleted Document keeps who
+	deleted it and when."""
 	month = doc.get("custom_vn_payroll_month")
-	if not month:
+	if not month or doc.docstatus == 2:
 		return
 	if frappe.db.get_value("VET Payroll Month", month, "status") not in (
 		rules.CONFIRMED,

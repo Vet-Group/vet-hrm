@@ -519,11 +519,14 @@ msgstr "Chọn ít nhất một nhân viên."
 msgid "Employees {0} would have no row in the bank file. Check their bank account and their submitted slip, or leave them out."
 msgstr "Nhân viên {0} sẽ không có trong tệp chuyển khoản. Kiểm tra tài khoản ngân hàng và phiếu lương đã chốt, hoặc bỏ chọn họ."
 
-msgid "Withheld pay of {0} transferred on {1}, marked by {2}."
-msgstr "Lương đang giữ tháng {0} đã chuyển ngày {1}, {2} đánh dấu."
-
 msgid "Send the employees as a list of their ids."
 msgstr "Gửi danh sách mã nhân viên."
+
+msgid "Full and Final Statement {0} is submitted with a salary slip of {1} of a chosen employee, so the statement pays it. Choose again without them."
+msgstr "Bảng quyết toán nghỉ việc {0} đã xác nhận và có phiếu lương tháng {1} của người được chọn, nên bảng đó trả phiếu này. Chọn lại và bỏ người đó ra."
+
+msgid "Employees {0} have their pay withheld. Only HR Manager can make a bank file that pays them."
+msgstr "Nhân viên {0} đang bị giữ lương. Chỉ HR Manager mới tạo được tệp chuyển khoản trả cho họ."
 
 msgid "Full and Final Statement {0} holds a salary slip of {1} of a chosen employee. Take the slip out of it or cancel it, then try again."
 msgstr "Bảng quyết toán nghỉ việc {0} đã có phiếu lương tháng {1} của người được chọn. Bỏ phiếu lương khỏi bảng đó hoặc huỷ bảng rồi thử lại."
