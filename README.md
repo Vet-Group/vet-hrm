@@ -134,8 +134,12 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   Final Statement holds is in no file and in no transfer, and `mark_paid` refuses a sent file with one: the person stays
   listed as on a leaver's statement, also when hrms calls the statement "Paid", as any journal entry that names it does
   that and the entry hrms drafts leaves salary slips out. `file_not_sent` of HR Manager drops the undecided file of a paid
-  or closed month. When an Employee is renamed or merged, a job puts the new id into every payment record
-  (`rename_in_payments`). From `Confirmed` on the only draft slip
+  or closed month. When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
+  run, a month that names the old id refuses every file, `mark_paid` and `record_transfer`. If the refusal stays, the job
+  failed: run it again with
+  `bench --site <site> execute vet_hrm.payroll.run.rename_in_payments --kwargs "{'old': '<old id>', 'new': '<new id>', 'merge': 0}"`
+  (`'merge': 1` after a merge). A merge of two employees who both have a slip in a month, only one of them paid, leaves a
+  comment on that month: the record is by person, so HR checks the other slip by hand. From `Confirmed` on the only draft slip
   of an employee in the month cannot be deleted. A cancelled one can: cancelling and then deleting a slip says there is
   no pay for that month, and the person is no longer listed. Unless the payment record holds them: who was recorded as
   paid, or is in the file not yet decided, keeps their only slip, to be amended (a file that was not sent is first

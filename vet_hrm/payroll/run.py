@@ -126,20 +126,54 @@ def employee_renamed(doc, method, old, new, merge) -> None:
 		enqueue_after_commit=True,
 		old=old,
 		new=new,
+		merge=merge,
 	)
 
 
-def rename_in_payments(old: str, new: str) -> None:
+def rename_in_payments(old: str, new: str, merge: bool = False) -> None:
 	"""Name the employee `old` as `new` in the payment record of every month, once in each payment after a merge. The slips
-	follow a rename by their link; without this the person would be listed as still to be paid again."""
-	for month in frappe.get_all(DOCTYPE, {"payment_record": ["is", "set"]}, pluck="name", order_by="name"):
+	follow a rename by their link; until this has run `_refuse_while_renamed` stops every payment of a month that names
+	`old`. Every month is locked before it is read, also one without a record: a first file may be on its way into it. In
+	the order of their names, and no other step locks two months. Safe to run again after a failure.
+
+	The record is by person: after a merge a payment of one of the two hides an unpaid slip of the other. That month gets a
+	note, as nothing can tell the two slips apart any more."""
+	for month in frappe.get_all(DOCTYPE, pluck="name", order_by="name"):
 		doc = frappe.get_doc(DOCTYPE, month, for_update=True)
 		payments = _payments(doc)
-		entries = [*payments.get("transfers", []), payments.get("file") or {}]
-		if named := [entry for entry in entries if old in entry.get("employees", [])]:
+		file = payments.get("file") or {"employees": []}
+		paid = {employee for transfer in payments.get("transfers", []) for employee in transfer["employees"]}
+		one_only = any(len({old, new} & people) == 1 for people in (paid, set(file["employees"])))
+		if named := [e for e in [*payments.get("transfers", []), file] if old in e["employees"]]:
 			for entry in named:
 				entry["employees"] = sorted({*entry["employees"], new} - {old})
 			_keep(doc, payments)
+		slips = {**rules.month_slips(doc.company, doc.month), "employee": new, "docstatus": ["<", 2]}
+		if merge and one_only and frappe.db.count(SLIP, slips) > 1:
+			doc.add_comment(
+				"Info",
+				_(
+					"Employees {0} and {1} were merged and both have a salary slip of this month, but only one of them was in a payment or in the bank file. Check by hand that the other slip is paid."
+				).format(old, new),
+			)
+
+
+def _refuse_while_renamed(doc) -> None:
+	"""For every step that pays, once the row of the month is locked: refuses while its payment record, or a slip as this
+	request reads it, names somebody who is no longer an Employee, as the job of a rename has still to run. The employees
+	are read as they are now and stay locked, so a rename waits for the payment and its job then finds what was written."""
+	entries = [*_payments(doc).get("transfers", []), _payments(doc).get("file") or {}]
+	named = {employee for entry in entries for employee in entry.get("employees", [])}
+	named |= set(frappe.get_all(SLIP, rules.month_slips(doc.company, doc.month), pluck="employee"))
+	where = {"name": ["in", [*named] or [""]]}
+	known = frappe.db.get_values("Employee", where, "name", order_by="name", for_update=True, pluck=True)
+	if gone := named - set(known):
+		frappe.throw(
+			_(
+				"The id of employee {0} was changed, and the payments of {1} do not follow yet, so nobody can be paid. Try again in a minute. If this message stays, call support."
+			).format(", ".join(sorted(gone)), _month_text(doc.name)),
+			VetHrmError,
+		)
 
 
 def _move(doc, status: str, report: dict | None = None, **fields) -> None:
@@ -1056,6 +1090,7 @@ def mark_paid(month: str, file: str = "", sent: int | None = None) -> dict:
 	of one of them, as it would pay them again. Everybody else stays listed as still to be paid.
 	`wider` in the answer: who was recorded while a hold that also covers another month stays on them."""
 	doc = _open(month, rules.CONFIRMED)
+	_refuse_while_renamed(doc)
 	stray_slips.refuse(doc.company, doc.month)
 	counts = _slip_counts(doc)
 	if counts["draft"] or not counts["submitted"]:
@@ -1434,6 +1469,7 @@ def download_bank_file(month: str, left_out: str = "[]", employees: str = "[]", 
 	for key in ("employees", "left_out"):
 		frappe.form_dict.pop(key, None)
 	doc = _payment_month(month, FILE_STATUSES, for_update=True)
+	_refuse_while_renamed(doc)
 	named = _ids(left_out)
 	chosen = _chosen(employees) if doc.status in RECORD_STATUSES else None
 	payments = _payments(doc)
@@ -1561,11 +1597,12 @@ def _holds(doc, people: set[str], for_update: bool = False) -> tuple[list[tuple]
 	return holds, wider
 
 
-def _check_payable(doc, chosen: set[str], for_update: bool = False) -> list[tuple]:
+def _check_payable(doc, chosen: set[str], sent: bool = False) -> list[tuple]:
 	"""The holds to release once the `chosen` employees of a paid or closed month are paid. Refused: a month that does not
 	say who was paid, an employee who is not still to be paid or has no submitted slip, a slip a Full and Final Statement
 	pays, and a hold that reaches into another month, as hrms releases a cycle whole and so would release that month's pay
-	too. Asked before the file as well, so nobody is sent money that cannot be recorded."""
+	too. Asked before the file as well, so nobody is sent money that cannot be recorded. `sent`: the money has gone out and
+	is being recorded, so the holds are locked."""
 	if (people := unpaid(doc)) is None:
 		frappe.throw(
 			_(
@@ -1590,8 +1627,8 @@ def _check_payable(doc, chosen: set[str], for_update: bool = False) -> list[tupl
 			),
 			VetHrmError,
 		)
-	_refuse_in_statement(doc, [slip.name for slip in slips])
-	holds, wider = _holds(doc, chosen, for_update)
+	_refuse_in_statement(doc, [slip.name for slip in slips], sent)
+	holds, wider = _holds(doc, chosen, for_update=sent)
 	if wider:
 		frappe.throw(
 			_(
@@ -1626,6 +1663,7 @@ def record_transfer(month: str, employees: str, paid_on: str) -> dict:
 	call finds nothing left to pay."""
 	frappe.form_dict.pop("employees", None)  # as in `download_bank_file`: not into an Error Log
 	doc = _open(month, *RECORD_STATUSES)
+	_refuse_while_renamed(doc)
 	chosen = _chosen(employees)
 	try:
 		day = date.fromisoformat(paid_on)
@@ -1638,7 +1676,7 @@ def record_transfer(month: str, employees: str, paid_on: str) -> dict:
 			),
 			VetHrmError,
 		)
-	holds = _check_payable(doc, chosen, for_update=True)
+	holds = _check_payable(doc, chosen, sent=True)
 	payments = _payments(doc)
 	_record(doc, payments, chosen, day.isoformat(), holds)
 	_keep(doc, payments)

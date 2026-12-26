@@ -196,7 +196,7 @@ def refuse_deleting_the_only_slip(doc, method=None):
 		if any(doc.employee in payment.get("employees", []) for payment in payments):
 			frappe.throw(
 				_(
-					"Salary slip {0} is kept: its employee was paid for this month, or is in a bank file not yet decided. Amend the slip instead of deleting it. If that file was not sent, first replace it, or say in the payroll month that it was not sent."
+					"Salary slip {0} is kept: its employee was paid for this month, or is in a bank file not yet decided. Amend the slip instead of deleting it. If that file was not sent, first replace it, or say that it was not sent: in a confirmed month when you mark it as paid, in a paid month beside the file."
 				).format(doc.name),
 				VetHrmError,
 			)
