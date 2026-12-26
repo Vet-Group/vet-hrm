@@ -101,8 +101,9 @@ def _target_employee(employee: str | None) -> str:
 	return own
 
 
-def _annual_period(employee: str, day=None) -> tuple | None:
-	"""(first day, last day) of the annual leave allocation of the employee that covers `day`, today by default."""
+def _annual_period(employee: str, day=None, *more: str) -> tuple | None:
+	"""(first day, last day) of the annual leave allocation of the employee that covers `day`, today by default, then the
+	fields of it named in `more`."""
 	day = day or nowdate()
 	return frappe.db.get_value(
 		"Leave Allocation",
@@ -113,7 +114,7 @@ def _annual_period(employee: str, day=None) -> tuple | None:
 			"from_date": ["<=", day],
 			"to_date": [">=", day],
 		},
-		["from_date", "to_date"],
+		["from_date", "to_date", *more],
 	)
 
 
@@ -734,7 +735,8 @@ def _annual_leave(doc) -> dict | None:
 	the days asked, and whether they are more than is left (the Base warns the approver and does not block). A balance of
 	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years also has "years"
 	(year, balance and days asked of each): it is over when either year is short, and its balance is the one of the first
-	year, None when either is not opened. None for any other request."""
+	year, None when either is not opened. The first of them is "closed" once its days may be in the second year too
+	(`_years_for_decider`): the two balances are not to be compared then. None for any other request."""
 	asked = _annual_days(doc) if doc.status == R.PENDING else None
 	if asked is None:
 		return None
@@ -765,10 +767,16 @@ def _annual_days(doc) -> float | None:
 
 def _years_for_decider(doc, asked: float) -> list[dict]:
 	"""{"year", "balance", "asked"} of each leave year a request takes days of, for who decides it. A leave past the end of
-	the allocation it starts in is split there, as the ledger will post it, and each part has the balance of its own year."""
+	the allocation it starts in is split there, as the ledger will post it, and each part has the balance of its own year.
+	The first year is "closed" once hrms has closed its allocation or days of it are carried on: the balance hrms still
+	gives for its last days then holds days that the second year has too."""
 	first = getdate(doc.start_at)
 	parts = [(first, asked)]
-	period = _annual_period(doc.employee, str(first)) if doc.leave_application else None
+	period = (
+		_annual_period(doc.employee, str(first), "expired", "carry_forwarded_leaves_count")
+		if doc.leave_application
+		else None
+	)
 	if period and getdate(doc.end_at) > getdate(period[1]):
 		after = getdate(add_days(period[1], 1))
 		with _as_system():  # hrms counts the days of a part only for who may read the leave
@@ -779,9 +787,12 @@ def _years_for_decider(doc, asked: float) -> list[dict]:
 			)
 		# a holiday alone takes nothing of its year
 		parts = [(day, days) for day, days in split if days] or parts
-	return [
+	years = [
 		{"year": day.year, "balance": _balance_for_decider(doc, day), "asked": days} for day, days in parts
 	]
+	if len(years) > 1 and (period[2] or flt(period[3])):
+		years[0]["closed"] = True
+	return years
 
 
 def _balance_for_decider(doc, day=None) -> float | None:
@@ -995,8 +1006,13 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 			return None, _("Cần mở đơn để duyệt riêng.")
 		if days is not None:
 			years = _years_for_decider(doc, days)
-			if any(year["balance"] is None for year in years):
-				return None, _("ERP chưa mở phép năm của người này.")
+			missing = next((year["year"] for year in years if year["balance"] is None), None)
+			if missing:
+				return None, _not_opened(missing)
+			if years[0].get("closed"):
+				return None, _("The annual leave of {0} is closed: open the request to approve it.").format(
+					years[0]["year"]
+				)
 			if _short(years):
 				return None, _("Vượt phép năm còn lại.")
 		return approval.approve(REQUEST, name), None
@@ -1005,6 +1021,14 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 		frappe.db.rollback(save_point=BULK_SAVEPOINT)
 		frappe.clear_messages()
 		return None, _("Chưa duyệt được, mở đơn để xem.")
+
+
+def _not_opened(year: int) -> str:
+	if year > getdate(nowdate()).year:
+		return _(
+			"The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
+		).format(year)
+	return _("The annual leave of {0} of this person is not opened in ERP yet.").format(year)
 
 
 # ---------------------------------------------------------------- HR: leave to submit

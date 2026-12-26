@@ -510,10 +510,23 @@ describe('one request', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  const on = (day: string) => vi.setSystemTime(new Date(`${day}T03:00:00Z`))
+
   it('says no annual leave is opened, never that 0 days are left or that the balance is exceeded', () => {
+    on('2027-01-04')
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 2, over: true } })
-    expect(screen.getByRole('alert').textContent).toContain('Đơn xin 2 ngày phép năm, nhưng ERP chưa mở phép năm của người này')
+    expect(screen.getByRole('alert').textContent).toContain('Đơn xin 2 ngày phép năm, nhưng ERP chưa mở phép năm 2027 của người này')
+    expect(screen.getByRole('alert').textContent).toContain('Báo HR mở phép năm 2027')
     expect(screen.queryByText(/Vượt phép/)).toBeNull()
+    vi.useRealTimers()
+  })
+
+  it('says when a year that has not started opens, not to ask HR for it', () => {
+    on('2026-12-28')
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 2, over: true } })
+    expect(screen.getByRole('alert').textContent).toContain('Phép năm 2027 mở từ ngày 01/01/2027')
+    expect(screen.queryByText(/Báo HR/)).toBeNull()
+    vi.useRealTimers()
   })
 
   const years = (next: number | null) => [
@@ -532,9 +545,19 @@ describe('one request', () => {
     expect(screen.getByRole('alert').textContent).toContain('Vượt phép năm: xin 1,5 ngày qua hai năm')
     expect(screen.getByRole('alert').textContent).toContain('Năm 2027: xin 0,5 ngày, còn 0,25 ngày.')
     cleanup()
+    on('2026-12-28')
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 1.5, over: true, years: years(null) } })
-    expect(screen.getByRole('alert').textContent).toContain('ERP chưa mở đủ phép hai năm của người này')
+    expect(screen.getByRole('alert').textContent).toContain('ERP chưa mở phép năm 2027 của người này')
     expect(screen.getByRole('alert').textContent).toContain('Năm 2027: xin 0,5 ngày, chưa mở phép.')
+    expect(screen.getByRole('alert').textContent).toContain('Phép năm 2027 mở từ ngày 01/01/2027')
+    vi.useRealTimers()
+  })
+
+  it('warns that a closed year cannot be compared, without the two balances that may hold the same day', () => {
+    const [first, second] = years(1)
+    open({ ...pending, uses_annual_leave: true, annual_leave: { balance: 1, asked: 1.5, over: false, years: [{ ...first!, closed: true }, second!] } })
+    expect(screen.getByRole('alert').textContent).toContain('phép năm 2026 đã đóng')
+    expect(screen.queryByText(/còn 1 ngày/)).toBeNull()
   })
 
   it('says the workdays follow tonight only when the server says so', () => {

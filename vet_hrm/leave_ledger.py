@@ -196,11 +196,11 @@ def days_taken(leave, first=None, last=None) -> float:
 		start, end = getdate(leave.from_date), getdate(leave.to_date)
 		if start < getdate(first) or end > getdate(last):
 			start, end = max(start, getdate(first)), min(end, getdate(last))
-			days = flt(
-				hrms_leave.get_number_of_leave_days(
-					leave.employee, leave.leave_type, start, end, leave.half_day, leave.half_day_date
-				)
+			part = hrms_leave.get_number_of_leave_days(
+				leave.employee, leave.leave_type, start, end, leave.half_day, leave.half_day_date
 			)
+			# hrms answers -0.5 for a holiday alone beside a half day named elsewhere
+			days = max(flt(part), 0.0)
 	return days - leave_credit(leave, first, last) if leave.leave_type == R.ANNUAL_LEAVE else days
 
 
