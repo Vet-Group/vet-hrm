@@ -154,7 +154,10 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
   // The server refuses the payment file while a slip is a draft.
   const fileReady = data.can_download_bank_file && !data.steps.some((step) => step.blockers.some((problem) => problem.code === 'slips_not_submitted'))
   // The check of the file is read anew once a withheld pay is released: it says who the file leaves out.
-  const bankFile = data.can_download_bank_file ? <BankFile key={data.withheld.length} month={data.month} ready={fileReady} /> : null
+  // Who still waits for a withheld pay is named in the block of that pay, not a second time as left out of the file.
+  const bankFile = data.can_download_bank_file ? (
+    <BankFile key={data.withheld.length} month={data.month} ready={fileReady} namedBelow={data.can_download_withheld_file && data.withheld.length ? 'withheld' : null} />
+  ) : null
   const withheldPay = data.can_download_withheld_file ? <WithheldPay data={data} onReleased={query.reload} /> : null
   // The panels of the payment files name who has no account, no pay or a pay withheld, as of now: the page counts them once.
   const counted = [...(fileReady ? ['no_bank_account', 'no_net_pay', 'withheld'] : []), ...(withheldPay && data.withheld.length ? ['withheld'] : [])]
@@ -315,6 +318,8 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
           primary={index === 0}
           month={data.month}
           slips={data.slips}
+          pay={key === 'mark_paid' ? data : undefined}
+          onRefused={query.reload}
           onDone={(message, queued) => {
             setStalledAt(null)
             setDone(queued ? `${message}, đang chạy nền` : message)
@@ -339,9 +344,26 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
   )
 }
 
-function ActionButton({ action, month, slips, primary, onDone }: { action: string; month: string; slips: number; primary: boolean; onDone: (message: string, queued: boolean) => void }) {
+function ActionButton({
+  action,
+  month,
+  slips,
+  pay,
+  primary,
+  onDone,
+  onRefused,
+}: {
+  action: string
+  month: string
+  slips: number
+  /** Marking as paid only: who to confirm as not transferred. */
+  pay?: Pick<PayrunMonth, 'not_transferred' | 'holds_cancelled'>
+  primary: boolean
+  onDone: (message: string, queued: boolean) => void
+  onRefused: () => void
+}) {
   const step = RUN_ACTION[action]
-  const call = useMutation<{ month: string; reason?: string }, { queued?: number } | null>(step?.method ?? '')
+  const call = useMutation<{ month: string; reason?: string; not_transferred?: string }, { queued?: number } | null>(step?.method ?? '')
   const [error, setError] = useState<UiError | null>(null)
   const [asking, setAsking] = useState(false)
   if (!step) return null
@@ -350,11 +372,13 @@ function ActionButton({ action, month, slips, primary, onDone }: { action: strin
   const run = async () => {
     setError(null)
     try {
-      const result = await call.run({ month })
+      const result = await call.run(pay ? { month, not_transferred: JSON.stringify(pay.not_transferred.map((row) => row.id)) } : { month })
       setAsking(false)
       onDone(`Đã chạy: ${step.label}`, Boolean(result?.queued))
     } catch (failure) {
       setError(failure as UiError)
+      // The people to confirm may be others by now.
+      if (pay) onRefused()
     }
   }
   return (
@@ -380,6 +404,18 @@ function ActionButton({ action, month, slips, primary, onDone }: { action: strin
         >
           <p className="m-0 font-medium">{`${label} · ${formatNumber(slips)} phiếu lương`}</p>
           <p className="m-0">{consequence}</p>
+          {pay?.not_transferred.length ? (
+            <>
+              <p className="m-0 font-medium">Đang giữ lương. Bấm nút là xác nhận những người này chưa được chuyển khoản; ai đã được chuyển thì huỷ lệnh giữ lương của họ trước.</p>
+              <Rows rows={pay.not_transferred} />
+            </>
+          ) : null}
+          {pay?.holds_cancelled.length ? (
+            <>
+              <p className="m-0 font-medium">Lệnh giữ lương tháng này của những người dưới đây đã huỷ. Kiểm tra đã chuyển khoản cho họ trước khi bấm.</p>
+              <Rows rows={pay.holds_cancelled} />
+            </>
+          ) : null}
         </ConfirmDialog>
       ) : null}
       {step.reason ? (
@@ -402,18 +438,18 @@ function ActionButton({ action, month, slips, primary, onDone }: { action: strin
 }
 
 /** The payment file of a confirmed or paid month, and what to look at before it: money sent cannot be taken back. */
-function BankFile({ month, ready }: { month: string; ready: boolean }) {
+function BankFile({ month, ready, namedBelow }: { month: string; ready: boolean; namedBelow: string | null }) {
   return (
     <Panel label="Tệp chuyển khoản lương">
       <div className="flex flex-col gap-3 p-4">
         <h2 className="m-0 text-[14px] font-semibold">Tệp chuyển khoản lương</h2>
-        {ready ? <BankFileBody month={month} /> : <p className="m-0 text-[13.5px]">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
+        {ready ? <BankFileBody month={month} namedBelow={namedBelow} /> : <p className="m-0 text-[13.5px]">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
       </div>
     </Panel>
   )
 }
 
-function BankFileBody({ month }: { month: string }) {
+function BankFileBody({ month, namedBelow }: { month: string; namedBelow: string | null }) {
   const query = useBankFileCheck(month)
   const [reading, setReading] = useState(false)
   const [readAt, setReadAt] = useState('')
@@ -453,7 +489,7 @@ function BankFileBody({ month }: { month: string }) {
               ? 'Không có số tháng trước để so.'
               : `Tháng trước ${formatVnd(check.previous_total)} (tính theo hồ sơ hôm nay), ${netChangeText({ net_change: check.change })?.toLowerCase()}.`}
           </p>
-          {reasons('Không có trong tệp', notInFile(check), check.change_percent)}
+          {reasons('Không có trong tệp', notInFile(check).filter((problem) => problem.code !== namedBelow), check.change_percent)}
           {reasons('Nên xem lại', toLookAt(check), check.change_percent)}
           {check.blockers.length || check.warnings.length ? null : <p className="m-0 text-[13.5px]">Không có điểm nào cần xem lại.</p>}
           {error ? <ErrorNotice error={error} /> : null}
@@ -531,6 +567,7 @@ function WithheldPay({ data, onReleased }: { data: PayrunMonth; onReleased: () =
                 </li>
               ))}
             </ul>
+            {ids.length ? null : <p className="m-0 text-[13px] text-muted">Chưa chọn ai. Tích vào tên để dùng nút bên dưới.</p>}
             <div className="flex flex-wrap items-center gap-3">
               <Button size="touch" loading={saving} disabled={!ids.length} onClick={() => void download()}>
                 Tải tệp lương đang giữ

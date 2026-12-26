@@ -10,10 +10,7 @@ const STEPS = {
 	],
 	"Slips drafted": [["Publish", "publish"]],
 	Published: [["Confirm", "confirm"]],
-	Confirmed: [
-		["Submit slips", "submit_slips"],
-		["Mark paid", "mark_paid"],
-	],
+	Confirmed: [["Submit slips", "submit_slips"]],
 	Paid: [["Close", "close"]],
 };
 
@@ -42,13 +39,12 @@ frappe.ui.form.on("VET Payroll Month", {
 				__("Run")
 			);
 		}
+		const screen = () => window.open(`/workspace/hr/payroll?month=${encodeURIComponent(frm.doc.name)}`);
+		// The screen names who was not transferred before the month is marked.
+		if (frm.doc.status === "Confirmed") frm.add_custom_button(__("Mark paid"), screen, __("Run"));
 		if (["Confirmed", "Paid"].includes(frm.doc.status)) {
-			frm.add_custom_button(
-				__("Bank transfer file"),
-				// The screen that checks the file before it is downloaded.
-				() => window.open(`/workspace/hr/payroll?month=${encodeURIComponent(frm.doc.name)}`),
-				__("Run")
-			);
+			// The screen that checks the file before it is downloaded.
+			frm.add_custom_button(__("Bank transfer file"), screen, __("Run"));
 		}
 	},
 });

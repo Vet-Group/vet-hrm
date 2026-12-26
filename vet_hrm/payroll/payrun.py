@@ -168,8 +168,9 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 def month_steps(month: str) -> dict:
 	"""The stepper of one month: the eight steps, the blockers of the open one, the warnings of the last step, the four
 	milestone dates, the number of slips, the run steps HR Manager may start now, whether the reader may have the payment
-	file (`run.bank_file_check`, `run.download_bank_file`), and in a paid or closed month the people whose withheld pay is
-	still to be transferred (`run.download_withheld_bank_file`, `run.release_withheld`)."""
+	file (`run.bank_file_check`, `run.download_bank_file`), for HR Manager in a confirmed month who `run.mark_paid` is to
+	be told was not transferred and whose hold of the month was cancelled, and in a paid or closed month the people whose
+	withheld pay is still to be transferred (`run.download_withheld_bank_file`, `run.release_withheld`)."""
 	frappe.only_for(PAY_ROLES)
 	doc = _month(month)
 	try:
@@ -183,6 +184,7 @@ def month_steps(month: str) -> dict:
 	roles = frappe.get_roles()
 	can_run = run.HR_MANAGER in roles
 	can_pay = any(role in roles for role in run.PAYMENT_ROLES)
+	marking = can_run and doc.status == rules.CONFIRMED
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
 		"month": doc.month,
@@ -200,6 +202,8 @@ def month_steps(month: str) -> dict:
 		"can_run": can_run,
 		"actions": list(stepper.ACTIONS.get(doc.status, ())) if can_run else [],
 		"can_download_bank_file": doc.status in run.PAYMENT_STATUSES and can_pay,
+		"not_transferred": _people(run._withheld(doc)) if marking else [],
+		"holds_cancelled": _people(run.cancelled_holds(doc)) if marking else [],
 		"withheld": _people(run.held_back(doc)) if doc.status in run.RELEASE_STATUSES else [],
 		"can_download_withheld_file": doc.status in run.RELEASE_STATUSES and can_pay,
 	}

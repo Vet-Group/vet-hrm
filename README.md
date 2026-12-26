@@ -120,11 +120,14 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
-- Pay that HR withholds (`Salary Withholding`) has no row in the bank file of the month. Once the month is paid or
-  closed, the payroll screen offers a file for the chosen withheld people only, then a step of HR Manager that marks their
-  cycles of the month as released (day of the transfer and user, in a comment on the Salary Withholding). Do not cancel the
-  withholding to pay it: use these two steps. Its cycles must lie within one month, else both steps refuse. No ledger entry
-  is made: the amount stays in payroll payable (334) until accounting books the bank transfer.
+- Pay that HR withholds (`Salary Withholding`) has no row in the bank file of the month. `mark_paid` is told who was not
+  transferred, refuses a list that differs from the holds of that moment, and records them: that record, not the hold,
+  says who is still to be paid, so cancelling the withholding afterwards neither loses them nor puts them back in the file
+  of the month. A hold cancelled before `mark_paid` is only named in the question: check that person's transfer. Once the month is paid or closed, the payroll
+  screen offers a file for the chosen ones only, then a step of HR Manager that records the transfer (day, user) in the
+  month's report and releases their cycles of the month. Both steps refuse a live cycle that also covers another month and
+  a slip that a Full and Final Statement holds. No ledger entry is made: the amount stays in payroll payable (334) until
+  accounting books the bank transfer.
 - A slip in the month that the run did not make (duplicated in Desk, or made by a Payroll Entry) has no payroll month. It
   stops drafting, submitting, the bank file, the MISA file and `mark_paid`, with its name. Correct a cancelled slip with
   Amend, which keeps the month, not with Duplicate. The `base_*` amounts of a slip are the VND figures: do not read them
@@ -752,7 +755,7 @@ confirmation; a recompute that changes the total voids it too. `my_file_complain
 (types "Chấm công" and "Phiếu lương", made on first use) that names the record, only before confirming and once per
 record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). No slip of a payroll month is submitted with other amounts than its draft, or with an Additional Salary cancelled since, confirmed or not. `payroll.run.confirm` answers the employees who have not confirmed, and the
 bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides). An employee with a submitted, unreleased
-Salary Withholding that touches the month has no transfer row; the sheet "Đang giữ lương" and the report of `mark_paid` name them.
+Salary Withholding that touches the month has no transfer row (from `mark_paid` on, who it recorded); the sheet "Đang giữ lương" and the report of `mark_paid` name them.
 
 Each slip comes with how its figures were reached (`payslip_why.py`, "Vì sao ra số này" on the screen): ordered steps of
 codes and numbers from the amounts stored on the slip and the salary row it was made from, with every rate, cap and

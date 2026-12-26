@@ -17,11 +17,12 @@ Reports and errors carry counts, DocTypes and record ids only, never an amount.
 """
 
 import json
+from datetime import date
 
 import frappe
 from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
-from frappe.utils import getdate, nowdate
+from frappe.utils import getdate, now, nowdate
 
 from vet_hrm import vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
@@ -972,10 +973,12 @@ def submit_slips(month: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def mark_paid(month: str) -> dict:
-	"""HR has paid the bank file: every slip must be submitted. The report keeps who had no transfer because HR withholds
-	the pay."""
+def mark_paid(month: str, not_transferred: str = "[]") -> dict:
+	"""HR has paid the bank file: every slip must be submitted. `not_transferred` is the JSON list of the employee ids HR
+	confirms had no transfer because the pay is withheld: refused, with the ids, unless it names exactly who is withheld
+	now. The report keeps them: from here on that record says who is still to be paid, not the Salary Withholding."""
 	doc = _open(month, rules.CONFIRMED)
+	named = _ids(not_transferred)
 	stray_slips.refuse(doc.company, doc.month)
 	counts = _slip_counts(doc)
 	if counts["draft"] or not counts["submitted"]:
@@ -984,8 +987,17 @@ def mark_paid(month: str) -> dict:
 				"{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
 			).format(counts["draft"], _month_text(doc.name))
 		)
+	withheld = _withheld(doc)
+	new, gone = set(withheld) - named, named - set(withheld)
+	if new or gone:
+		unnamed = _("Employees {0} have their pay withheld now and are not confirmed as not transferred.")
+		listed = _("Employees {0} are confirmed as not transferred, but their pay is not withheld now.")
+		told = [text.format(", ".join(sorted(ids))) for text, ids in ((unnamed, new), (listed, gone)) if ids]
+		frappe.throw(
+			" ".join([*told, _("Check the transfer and the list, then mark the month again.")]), VetHrmError
+		)
 	problems = _input_problems(doc)
-	if withheld := _withheld(doc):
+	if withheld:
 		problems["withheld"] = withheld
 	_move(doc, rules.PAID, {"slips": counts, **({"problems": problems} if problems else {})})
 	return counts
@@ -1021,6 +1033,19 @@ def _withheld(doc) -> list[str]:
 		pluck="employee",
 	)
 	return sorted(set(held))
+
+
+def cancelled_holds(doc) -> list[str]:
+	"""The employees of the month's slips whose Salary Withholding of the month was cancelled and whose pay is not withheld
+	now: the bank file may have been made while it was, so HR checks their transfer before `mark_paid`."""
+	start, end = calendar.month_bounds(doc.month)
+	slipped = frappe.get_all(SLIP, rules.month_slips(doc.company, doc.month), pluck="employee")
+	cancelled = frappe.get_all(
+		WITHHOLDING,
+		{"employee": ["in", slipped], "docstatus": 2, "from_date": ["<=", end], "to_date": [">=", start]},
+		pluck="employee",
+	)
+	return sorted(set(cancelled).difference(_withheld(doc)))
 
 
 def _payment_month(month: str, statuses: tuple = PAYMENT_STATUSES):
@@ -1092,13 +1117,15 @@ def _bank_transfers(slips: list[dict]) -> tuple[list[dict], dict[str, list[str]]
 def _released(doc) -> set[str]:
 	"""Whose withheld pay of the month was transferred by a file of its own (`release_withheld`): never again in the file
 	of the month. A month given only as company and month (the one before, to compare with) keeps them."""
-	return set(json.loads(doc.get("report") or "{}").get("released", []))
+	entries = json.loads(doc.get("report") or "{}").get("released", [])
+	return {employee for entry in entries for employee in entry["employees"]}
 
 
 def _transfers(doc, slips: list[dict]) -> tuple[list[dict], dict[str, list[str]]]:
-	"""The rows of the payment file and the problems of the submitted slips of a month, with the bank records of today."""
-	withheld = _withheld(doc)
-	released = sorted(_released(doc).intersection(slip.employee for slip in slips).difference(withheld))
+	"""The rows of the payment file and the problems of the submitted slips of a month, with the bank records of today. A
+	withheld pay has no row: by the live holds until the month is paid, then by what `mark_paid` recorded."""
+	withheld = sorted(held_back(doc)) if doc.get("status") in RELEASE_STATUSES else _withheld(doc)
+	released = sorted(_released(doc).intersection(slip.employee for slip in slips))
 	rows, problems = _bank_transfers(
 		[slip for slip in slips if slip.employee not in withheld and slip.employee not in released]
 	)
@@ -1282,37 +1309,67 @@ def _send(content: bytes, filename: str) -> None:
 # ---------------------------------------------------------------- withheld pay of a paid month
 
 
-def _recorded_withheld(doc) -> set[str]:
-	"""Who had no transfer when the month was marked as paid because HR withholds the pay (`mark_paid`), and was not paid
-	since. A pay withheld only after that was paid with the month."""
-	return set(json.loads(doc.report or "{}").get("problems", {}).get("withheld", []))
+def held_back(doc) -> set[str]:
+	"""Who was recorded as withheld when the month was marked as paid (`mark_paid`) and has not been released since: the
+	ones still to be paid, whatever became of the Salary Withholding. A pay withheld only after that was paid with the
+	month."""
+	return set(json.loads(doc.get("report") or "{}").get("problems", {}).get("withheld", []))
 
 
-def held_back(doc) -> list[str]:
-	"""The employees of a paid month whose withheld pay is still to be transferred."""
-	return sorted(_recorded_withheld(doc).intersection(_withheld(doc)))
+def _ids(text: str) -> set[str]:
+	"""The employee ids of a JSON list of strings; anything else is refused."""
+	try:
+		ids = json.loads(text)
+	except ValueError:
+		ids = None
+	if not isinstance(ids, list) or not all(isinstance(one, str) for one in ids):
+		frappe.throw(_("Send the employees as a list of their ids."), VetHrmError)
+	return set(ids)
 
 
 def _chosen(employees: str) -> set[str]:
-	chosen = {str(employee) for employee in json.loads(employees)}
-	if not chosen:
+	if not (chosen := _ids(employees)):
 		frappe.throw(_("Choose at least one employee."), VetHrmError)
 	return chosen
 
 
+def _refuse_in_statement(doc, chosen: set[str]) -> None:
+	"""hrms puts a withheld slip into the Full and Final Statement of a leaver at its net pay: it is paid there."""
+	where = {**rules.month_slips(doc.company, doc.month), "employee": ["in", [*chosen]]}
+	statements = frappe.get_all(
+		"Full and Final Outstanding Statement",
+		{
+			"parenttype": "Full and Final Statement",
+			"reference_document_type": SLIP,
+			"reference_document": ["in", frappe.get_all(SLIP, where, pluck="name") or [""]],
+			"docstatus": ["<", 2],
+		},
+		pluck="parent",
+	)
+	if statements:
+		raise VetHrmError(
+			_(
+				"Full and Final Statement {0} holds a salary slip of {1} of a chosen employee. Take the slip out of it or cancel it, then try again."
+			).format(", ".join(sorted(set(statements))), _month_text(doc.name))
+		)
+
+
 def _holds(doc, chosen: set[str], for_update: bool = False) -> list[tuple]:
-	"""(Salary Withholding, cycle) of every hold on the pay of the `chosen` employees in a paid month. Refused: an employee
-	whose pay of the month is not held, and a cycle that reaches into another month, as hrms releases a cycle whole and so
+	"""(Salary Withholding, cycle) of every hold still on the pay of the `chosen` employees in a paid month; none for one
+	whose Salary Withholding was cancelled since `mark_paid`. Refused: an employee not recorded as still to be paid, a slip
+	a Full and Final Statement pays, and a cycle that reaches into another month, as hrms releases a cycle whole and so
 	would release that month's pay too, paid or not."""
+	if not_held := chosen - held_back(doc):
+		raise VetHrmError(
+			_(
+				"Employees {0} have no withheld pay of {1} left to pay. Reload the page and choose again."
+			).format(", ".join(sorted(not_held)), _month_text(doc.name))
+		)
+	_refuse_in_statement(doc, chosen)
 	start, end = calendar.month_bounds(doc.month)
 	names = frappe.get_all(
 		WITHHOLDING,
-		{
-			"employee": ["in", [*chosen.intersection(_recorded_withheld(doc))] or [""]],
-			"docstatus": 1,
-			"from_date": ["<=", end],
-			"to_date": [">=", start],
-		},
+		{"employee": ["in", [*chosen]], "docstatus": 1, "from_date": ["<=", end], "to_date": [">=", start]},
 		pluck="name",
 		order_by="name",
 	)
@@ -1325,16 +1382,10 @@ def _holds(doc, chosen: set[str], for_update: bool = False) -> list[tuple]:
 		if outside:
 			wider.add(withholding.employee)
 		holds += [(withholding, cycle) for cycle in cycles]
-	if not_held := chosen - {withholding.employee for withholding, _cycle in holds}:
-		raise VetHrmError(
-			_(
-				"Employees {0} have no withheld pay of {1} left to pay. Reload the page and choose again."
-			).format(", ".join(sorted(not_held)), _month_text(doc.name))
-		)
 	if wider:
 		raise VetHrmError(
 			_(
-				"The salary withholding of employees {0} also covers days outside {1}. Cancel it, make one whose cycles are whole months, then try again."
+				"The salary withholding of employees {0} also covers days outside {1}. Cancel it, then try again. If pay of another month is still to be held, make a new withholding for that month."
 			).format(", ".join(sorted(wider)), _month_text(doc.name))
 		)
 	return holds
@@ -1359,8 +1410,8 @@ def _withheld_workbook(doc, chosen: set[str]) -> bytes:
 		doctype=DOCTYPE,
 		document=doc.name,
 		file_type="xlsx",
+		# No ids: who reads the Access Log need not be someone who may know whose pay was held.
 		method="Export bank file, withheld pay" + (", with unconfirmed slips" if waiting else ""),
-		filters={"employees": sorted(chosen)},
 	)
 	return content
 
@@ -1380,14 +1431,23 @@ def download_withheld_bank_file(month: str, employees: str) -> None:
 
 @frappe.whitelist(methods=["POST"])
 def release_withheld(month: str, employees: str, paid_on: str) -> dict:
-	"""HR has transferred, on `paid_on`, the withheld pay of the month to the employees of the JSON list `employees`: mark
-	their cycles as released as the bank entry of hrms would (the cycle, the status of the Salary Withholding and of a slip
-	that carries the cycle). No ledger entry. The month's record is locked, so a second call finds nothing held."""
+	"""HR has transferred, on `paid_on` (YYYY-MM-DD), the withheld pay of the month to the employees of the JSON list
+	`employees`: keep that in the month's report and mark their cycles as released as the bank entry of hrms would (the
+	cycle, the status of the Salary Withholding and of the slip). No ledger entry. The month's record
+	is locked, so a second call finds nothing left to pay."""
 	doc = _open(month, *RELEASE_STATUSES)
 	chosen = _chosen(employees)
-	if not paid_on or getdate(paid_on) > getdate(nowdate()):
-		frappe.throw(_("Enter the day of the transfer, today or earlier."), VetHrmError)
-	day = getdate(paid_on).strftime("%d/%m/%Y")
+	try:
+		day = date.fromisoformat(paid_on)
+	except ValueError:
+		day = None
+	if not day or not calendar.month_bounds(doc.month)[0] <= day <= getdate(nowdate()):
+		frappe.throw(
+			_("Enter the day of the transfer: from the first day of {0} to today.").format(
+				_month_text(doc.name)
+			),
+			VetHrmError,
+		)
 	holds = _holds(doc, chosen, for_update=True)
 	for withholding, cycle in holds:
 		cycle.db_set("is_salary_released", 1)
@@ -1395,20 +1455,19 @@ def release_withheld(month: str, employees: str, paid_on: str) -> dict:
 		withholding.add_comment(
 			"Info",
 			_("Withheld pay of {0} transferred on {1}, marked by {2}.").format(
-				_month_text(doc.name), day, frappe.session.user
+				_month_text(doc.name), day.strftime("%d/%m/%Y"), frappe.session.user
 			),
 		)
-	frappe.db.set_value(
-		SLIP,
-		{"salary_withholding_cycle": ["in", [cycle.name for _withholding, cycle in holds]], "docstatus": 1},
-		"status",
-		"Submitted",
-	)
+	# By month and person, not by cycle: the slip of a hold cancelled since must not stay "Withheld", or a Full and Final
+	# Statement would pay it again.
+	where = {**rules.month_slips(doc.company, doc.month), "employee": ["in", [*chosen]]}
+	frappe.db.set_value(SLIP, {**where, "docstatus": 1, "status": "Withheld"}, "status", "Submitted")
 	report = json.loads(doc.report)
-	problems = report.pop("problems") | {"withheld": sorted(_recorded_withheld(doc) - chosen)}
+	problems = report.pop("problems") | {"withheld": sorted(held_back(doc) - chosen)}
 	if problems := {reason: ids for reason, ids in problems.items() if ids}:  # as `mark_paid` leaves it
 		report["problems"] = problems
-	report["released"] = sorted(_released(doc) | chosen)
+	entry = {"employees": sorted(chosen), "paid_on": day.isoformat(), "by": frappe.session.user, "on": now()}
+	report["released"] = [*report.get("released", []), entry]
 	# Not a save: a closed month refuses one.
 	doc.db_set("report", json.dumps(report, ensure_ascii=False, sort_keys=True))
 	return {"released": len(chosen)}

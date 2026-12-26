@@ -526,14 +526,29 @@ msgstr "Chọn ít nhất một nhân viên."
 msgid "Employees {0} have no withheld pay of {1} left to pay. Reload the page and choose again."
 msgstr "Nhân viên {0} không còn lương đang giữ của tháng {1} để trả. Tải lại trang rồi chọn lại."
 
-msgid "The salary withholding of employees {0} also covers days outside {1}. Cancel it, make one whose cycles are whole months, then try again."
-msgstr "Lệnh giữ lương của nhân viên {0} có cả ngày ngoài tháng {1}. Huỷ lệnh đó, lập lệnh có kỳ giữ đúng trọn tháng rồi thử lại."
-
 msgid "Employees {0} would have no row in the bank file. Check their bank account and their submitted slip, or leave them out."
 msgstr "Nhân viên {0} sẽ không có trong tệp chuyển khoản. Kiểm tra tài khoản ngân hàng và phiếu lương đã chốt, hoặc bỏ chọn họ."
 
-msgid "Enter the day of the transfer, today or earlier."
-msgstr "Nhập ngày chuyển khoản, là hôm nay hoặc trước đó."
-
 msgid "Withheld pay of {0} transferred on {1}, marked by {2}."
 msgstr "Lương đang giữ tháng {0} đã chuyển ngày {1}, {2} đánh dấu."
+
+msgid "Employees {0} have their pay withheld now and are not confirmed as not transferred."
+msgstr "Nhân viên {0} đang bị giữ lương mà chưa được xác nhận là chưa chuyển."
+
+msgid "Employees {0} are confirmed as not transferred, but their pay is not withheld now."
+msgstr "Nhân viên {0} được xác nhận là chưa chuyển nhưng nay không còn bị giữ lương."
+
+msgid "Check the transfer and the list, then mark the month again."
+msgstr "Kiểm tra giao dịch chuyển khoản và danh sách rồi đánh dấu lại."
+
+msgid "Send the employees as a list of their ids."
+msgstr "Gửi danh sách mã nhân viên."
+
+msgid "Full and Final Statement {0} holds a salary slip of {1} of a chosen employee. Take the slip out of it or cancel it, then try again."
+msgstr "Bảng quyết toán nghỉ việc {0} đã có phiếu lương tháng {1} của người được chọn. Bỏ phiếu lương khỏi bảng đó hoặc huỷ bảng rồi thử lại."
+
+msgid "The salary withholding of employees {0} also covers days outside {1}. Cancel it, then try again. If pay of another month is still to be held, make a new withholding for that month."
+msgstr "Lệnh giữ lương của nhân viên {0} có cả ngày ngoài tháng {1}. Huỷ lệnh đó rồi thử lại. Nếu còn phải giữ lương tháng khác, lập lệnh mới cho tháng đó."
+
+msgid "Enter the day of the transfer: from the first day of {0} to today."
+msgstr "Nhập ngày chuyển khoản: từ ngày đầu tháng {0} đến hôm nay."

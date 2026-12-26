@@ -48,6 +48,10 @@ export interface PayrunMonth {
   actions: string[]
   /** Whether the month is confirmed or paid and the person may have its payment file (HR Manager, the payroll payer). */
   can_download_bank_file: boolean
+  /** Whose pay is withheld, to confirm as not transferred when a confirmed month is marked as paid; for who may do that. */
+  not_transferred: PayrunRow[]
+  /** Whose Salary Withholding of the month was cancelled, to check their transfer first; same month and reader. */
+  holds_cancelled: PayrunRow[]
   /** Who of a paid or closed month still waits for a withheld pay; empty in any other month. */
   withheld: PayrunRow[]
   /** Whether the month is paid or closed and the person may have the file of withheld pay (the same roles). */
