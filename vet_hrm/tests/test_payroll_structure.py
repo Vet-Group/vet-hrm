@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import frappe
 from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
+from frappe.handler import run_doc_method
 from frappe.tests import IntegrationTestCase
 from hrms.payroll.doctype.payroll_entry import payroll_entry as hrms_payroll_entry
 
@@ -16,6 +17,7 @@ from vet_hrm.patches import payroll_structure
 from vet_hrm.payroll.fields import CUSTOM_FIELDS, PAY
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
+from vet_hrm.tests.fake_requests import make_user
 
 COMPANY = "VET HRM Payroll Test Company"
 START, END = date(2027, 1, 1), date(2027, 1, 31)
@@ -482,6 +484,50 @@ class TestPayrollStructure(IntegrationTestCase):
 				"Salary Slip", {"payroll_entry": entry.name, "journal_entry": ["is", "set"]}, pluck="name"
 			)
 		)
+
+	def test_get_employees_tells_only_hr_manager_whose_pay_is_held_back(self):
+		"""The call of the Get Employees button on an entry nobody saved: hrms ticks the people there and sends them back."""
+		rng = random.Random(2028)
+		held, other = (self._person(i, rng).employee for i in (0, 2))
+		frappe.get_doc(
+			{
+				"doctype": "Salary Withholding",
+				"employee": held,
+				"company": COMPANY,
+				"posting_date": END,
+				"from_date": START,
+				"to_date": END,
+				"number_of_withholding_cycles": 1,
+				"cycles": [{"from_date": START, "to_date": END}],
+				"docstatus": 1,
+			}
+		).insert(ignore_permissions=True)
+		# As the browser sends it: the defaults of the form, a name and the mark of an unsaved document.
+		entry = frappe.new_doc("Payroll Entry").as_dict() | {
+			"name": "new-payroll-entry-1",
+			"__islocal": 1,
+			"company": COMPANY,
+			"start_date": START,
+			"end_date": END,
+			"posting_date": END,
+			"payroll_frequency": "Monthly",
+			"payroll_payable_account": self.payable,
+			"currency": "VND",
+			"exchange_rate": 1,
+		}
+		self.addCleanup(frappe.set_user, "Administrator")
+		# HR User reads 0 for everyone; a slip finds the withholding itself, not through this tick.
+		for role, ticks in (("HR Manager", {held: 1, other: 0}), ("HR User", {held: 0, other: 0})):
+			frappe.set_user(make_user(f"payroll-get-employees-{frappe.scrub(role)}@example.test", role))
+			with (
+				patch.object(frappe.local, "request", frappe._dict(method="POST"), create=True),
+				patch.object(frappe.local, "response", frappe._dict(docs=[])),
+			):
+				run_doc_method("fill_employee_details", docs=frappe.as_json(entry))
+				rows = frappe.parse_json(frappe.as_json(frappe.response.docs[-1]))["employees"]
+			got = {row["employee"]: row.get("is_salary_withheld") for row in rows}
+			self.assertEqual({name: got[name] for name in ticks}, ticks, role)
+			frappe.set_user("Administrator")
 
 	def _person(self, i: int, rng: random.Random) -> frappe._dict:
 		regime = "flat10" if i % 4 == 3 else "progressive"
