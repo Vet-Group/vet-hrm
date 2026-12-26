@@ -168,17 +168,23 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.assertEqual(len(self.late_rows()), 3)
 		self.assertAlmostEqual(self.balance(), 0.25, places=3)
 
+	def negative_rows(self) -> list[float]:
+		name = f"VETHRM:NEG:{self.employee}:2027"
+		return frappe.get_all(
+			"Leave Ledger Entry", {"transaction_name": name, "docstatus": 1}, pluck="leaves"
+		)
+
 	def test_a_negative_balance_carried_in_stays_and_lets_no_quarter_day_through(self):
 		self.allocate(1)
 		leave_ledger.set_negative(self.employee, 2027, 3)
 		leave_ledger.set_negative(self.employee, 2027, 3)  # the same again writes nothing new
-		self.assertEqual(leave_ledger.negative_year(self.employee, 2027), 3.0)
+		self.assertEqual(self.negative_rows(), [-3.0])
 		self.assertAlmostEqual(self.balance(), -2.0, places=3)
 		request = self.request("2027-02-01")
 		self.assertEqual(self.late_rows(), [])
 		self.assertEqual(leave_ledger.sync(self.employee), [request])
 		leave_ledger.set_negative(self.employee, 2027, 0)  # no longer below zero: the row goes
-		self.assertEqual(leave_ledger.negative_year(self.employee, 2027), 0.0)
+		self.assertEqual(self.negative_rows(), [])
 		self.assertAlmostEqual(self.balance(), 1.0, places=3)
 
 	def test_every_saturday_of_a_range_but_the_half_day_gives_half_a_day_back(self):

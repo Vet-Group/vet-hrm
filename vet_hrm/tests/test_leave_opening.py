@@ -313,10 +313,11 @@ class TestLeaveOpening(IntegrationTestCase):
 		self.assertIsNone(self.allocation(self.negative))
 		# Its two negative days are a ledger row of the year, which hrms counts: the balance starts at -2, and a second
 		# apply writes nothing new.
-		self.assertEqual(leave_ledger.negative_year(self.negative, YEAR), 2.0)
+		row = {"transaction_name": f"VETHRM:NEG:{self.negative}:{YEAR}", "docstatus": 1}
+		self.assertEqual(frappe.get_all("Leave Ledger Entry", row, pluck="leaves"), [-2.0])
 		self.assertEqual(flt(get_leave_balance_on(self.negative, ANNUAL_LEAVE, "2027-02-01")), -2.0)
 		self.run_opening(self.dump(), apply=True)
-		self.assertEqual(leave_ledger.negative_year(self.negative, YEAR), 2.0)
+		self.assertEqual(frappe.get_all("Leave Ledger Entry", row, pluck="leaves"), [-2.0])
 		self.assertIsNone(self.allocation(self.leaver))
 		# HR's own allocation of the year is left as it is.
 		self.assertIn(self.by_hr, report["skipped"]["allocation_of_hr"])
@@ -342,7 +343,7 @@ class TestLeaveOpening(IntegrationTestCase):
 	def test_the_opening_marks_whose_year_it_opened(self):
 		self.hr_allocation()
 		dump = self.dump()
-		self.run_opening(dump)
+		preview = self.run_opening(dump)
 		self.assertEqual(self.marks(), {})  # a dry-run
 		report = self.run_opening(dump, apply=True)
 		# With days carried, and with nothing to open. Not the one with no row of the year before nor the one whose
@@ -350,12 +351,20 @@ class TestLeaveOpening(IntegrationTestCase):
 		opened = {self.senior: 1, self.joiner: 1, self.negative: 1}
 		self.assertIn(self.negative, report["skipped"]["nothing_to_open"])
 		self.assertEqual(self.marks(), opened)
-		self.run_opening(dump, apply=True)
+		for answer in (preview, report):
+			self.assertEqual(self.mine & set(answer["marked"]), set(opened))
+			self.assertEqual(answer["counts"]["marked"], len(answer["marked"]))
+		again = self.run_opening(dump, apply=True)
 		self.assertEqual(self.marks(), opened)
+		self.assertEqual(again["marked"], [])
 
 	def test_an_apply_marks_who_was_opened_before_there_were_marks(self):
 		self.run_opening(self.dump(), apply=True)
 		frappe.db.delete("Leave Ledger Entry", {"transaction_name": f"VETHRM:OPEN:{YEAR}"})
+		# The dry-run says that a second apply is needed although nothing else is left to write.
+		preview = self.run_opening(self.dump())
+		self.assertEqual(self.mine & {*preview["create"], *preview["update_carry"]}, set())
+		self.assertEqual(self.mine & set(preview["marked"]), self.mine - {self.veteran, self.leaver})
 		report = self.run_opening(self.dump(), apply=True)
 		self.assertIn(self.senior, report["unchanged"])
 		self.assertEqual(self.marks(), {self.senior: 1, self.joiner: 1, self.negative: 1, self.by_hr: 1})
@@ -400,6 +409,7 @@ class TestLeaveOpening(IntegrationTestCase):
 		failed = [row["employee"] for row in report["errors"] if row["employee"] in self.mine]
 		self.assertEqual(sorted(failed), sorted([self.senior, self.negative]))
 		self.assertNotIn(self.senior, report["create"])
+		self.assertEqual(self.mine & set(report["marked"]), {self.joiner, self.by_hr})
 		self.assertIsNone(self.allocation(self.senior))
 		self.assertNotIn(self.negative, leave_ledger.negative_employees(YEAR))
 		self.assertEqual(self.marks(), {self.joiner: 1, self.by_hr: 1})
