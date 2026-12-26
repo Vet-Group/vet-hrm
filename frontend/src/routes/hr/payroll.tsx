@@ -526,6 +526,52 @@ function FileNote({ file }: { file: NonNullable<PayrunMonth['file']> }) {
   return <p className="m-0 text-[13.5px]">{`Đã tải tệp lúc ${formatServerDayTime(file.on)} (${file.by}) cho ${formatNumber(file.employees.length)} người, chưa ghi nhận.`}</p>
 }
 
+/** HR says that the file not yet decided was not sent to the bank, when no other file takes its place. */
+function FileNotSent({ month, file, onDone, onRefused }: { month: string; file: NonNullable<PayrunMonth['file']>; onDone: () => void; onRefused: () => void }) {
+  const drop = useMutation<{ month: string; file: string }, null>(PAYRUN_METHOD.fileNotSent)
+  // The id of the file the question is about, as in `DownloadFile`.
+  const [askedAbout, setAskedAbout] = useState<string | null>(null)
+  const [error, setError] = useState<UiError | null>(null)
+  const open = askedAbout === file.id
+  const run = async () => {
+    setError(null)
+    try {
+      await drop.run({ month, file: file.id })
+      setAskedAbout(null)
+      onDone()
+    } catch (failure) {
+      setError(failure as UiError)
+      onRefused()
+    }
+  }
+  return (
+    <>
+      <Button
+        size="touch"
+        onClick={() => {
+          setError(null)
+          setAskedAbout(file.id)
+        }}
+      >
+        Tệp chưa gửi
+      </Button>
+      {error && !open ? <ErrorNotice error={error} /> : null}
+      <ConfirmDialog
+        open={open}
+        title={`Tệp chưa gửi: ${monthInText(month)}?`}
+        confirmLabel="Ghi là chưa gửi"
+        busy={drop.busy}
+        error={error}
+        onConfirm={() => void run()}
+        onClose={() => setAskedAbout(null)}
+      >
+        <p className="m-0 font-medium">{`Tệp tải lúc ${formatServerDayTime(file.on)} (${file.by}) đã gửi ngân hàng chưa? Chỉ ghi khi chắc chắn chưa gửi.`}</p>
+        <p className="m-0">ERP bỏ tệp này, không ghi ai đã được trả.</p>
+      </ConfirmDialog>
+    </>
+  )
+}
+
 /** Downloads a bank file. It asks first when people are left out of it, or when it replaces one not yet decided. */
 function DownloadFile({
   month,
@@ -647,7 +693,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
   const unpaid = data.unpaid ?? []
   const chosen = unpaid.filter((row) => picked.includes(row.id))
   const ids = chosen.map((row) => row.id)
-  if (data.unpaid && !unpaid.length && !done && !data.file?.changed.length) return null
+  if (data.unpaid && !unpaid.length && !done && !data.file) return null
   const download = async (replaces: string) => {
     setSaving(true)
     setError(null)
@@ -676,6 +722,23 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
         <h2 className="m-0 text-[14px] font-semibold">Còn phải trả</h2>
         {data.unpaid === null ? <p className="m-0 text-[13.5px]">Tháng này được đánh dấu đã trả trước khi ERP ghi ai đã được chuyển, nên không liệt kê ai.</p> : null}
         <ChangedSlips file={data.file} unpaid={unpaid} />
+        {data.file ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <FileNote file={data.file} />
+            {data.can_run ? (
+              <FileNotSent
+                month={data.month}
+                file={data.file}
+                onDone={() => {
+                  setError(null)
+                  setDone('Đã ghi tệp chưa gửi ngân hàng')
+                  onChanged()
+                }}
+                onRefused={onChanged}
+              />
+            ) : null}
+          </div>
+        ) : null}
         {unpaid.length ? (
           <>
             <p className="m-0 text-[13.5px]">{`Còn ${formatNumber(unpaid.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>
@@ -692,7 +755,6 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
                 </li>
               ))}
             </ul>
-            {data.file ? <FileNote file={data.file} /> : null}
             {ids.length ? null : <p className="m-0 text-[13px] text-muted">Chưa chọn ai. Tích vào tên để dùng nút bên dưới.</p>}
             <div className="flex flex-wrap items-center gap-3">
               <DownloadFile month={data.month} label="Tải tệp cho người đã chọn" file={data.file} saving={saving} disabled={!ids.length} onConfirm={(replaces) => void download(replaces)} />

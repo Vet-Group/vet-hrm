@@ -130,12 +130,16 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   recorded, or HR confirms it was not sent. Pay that HR withholds (`Salary Withholding`) is left out of the file of the
   month. In a paid or closed month the payroll screen makes a file for chosen people who are still to be paid, and
   `record_transfer` of HR Manager records the transfer (day, user), releases their cycles of the month and takes their
-  slips off "Withheld". Both refuse a live cycle that also covers another month and a slip that a Full and Final Statement
-  holds. From `Confirmed` on the only draft slip
+  slips off "Withheld". Both refuse a live cycle that also covers another month. A slip that a draft or submitted Full and
+  Final Statement holds is in no file and in no transfer, and `mark_paid` refuses a sent file with one: the person stays
+  listed as on a leaver's statement, also when hrms calls the statement "Paid", as any journal entry that names it does
+  that and the entry hrms drafts leaves salary slips out. `file_not_sent` of HR Manager drops the undecided file of a paid
+  or closed month. When an Employee is renamed or merged, a job puts the new id into every payment record
+  (`rename_in_payments`). From `Confirmed` on the only draft slip
   of an employee in the month cannot be deleted. A cancelled one can: cancelling and then deleting a slip says there is
   no pay for that month, and the person is no longer listed. Unless the payment record holds them: who was recorded as
   paid, or is in the file not yet decided, keeps their only slip, to be amended (a file that was not sent is first
-  replaced, or the month marked as paid without it). The payroll payer cannot make a file that pays somebody
+  replaced, or HR says that it was not sent). The payroll payer cannot make a file that pays somebody
   whose pay is withheld now; HR Manager can. `mark_paid` leaves a hold that also covers another month as it is and names
   the people: HR cancels it and makes one for the other month. A raise made by amending a slip after the transfer is not
   named, as the person is recorded as paid. When the bank rejects one person
@@ -1044,7 +1048,7 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   months as `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
   out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
   who has no row (no complete account, two records, nothing to pay, a leave without pay over the whole month, a pay HR
-  withholds, who works in the month and has no submitted slip), and what only deserves a look: an account number given for
+  withholds, a slip on a leaver's Full and Final Statement, who works in the month and has no submitted slip), and what only deserves a look: an account number given for
   several people (the digits are compared; one entry per account), an account number with anything but digits, spaces, dots
   and dashes, a net pay the pay sheet flags as
   moved, a first pay (or no slip the month before), a slip not confirmed. Each reason lists employee ids and names, never an
