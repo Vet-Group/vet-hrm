@@ -77,7 +77,8 @@ function describe(work: TodayWork): { label: string; fact?: string; to?: string;
         href: `#${groupId(work.key)}`,
       }
     case 'no_contract':
-      return { label: UPCOMING_TITLE.no_contract, href: `#${groupId(work.key)}` }
+    case 'leave_check':
+      return { label: UPCOMING_TITLE[work.key], href: `#${groupId(work.key)}` }
     case 'probation':
       return { label: UPCOMING_TITLE.probation, fact: nextIn(work.days), href: `#${groupId(work.key)}` }
     case 'no_bank':
@@ -102,6 +103,7 @@ const PART_LABEL: Record<string, string> = {
   left_active: 'nghỉ việc',
   contract: 'hợp đồng',
   no_contract: 'người chưa có hợp đồng',
+  leave_check: 'phép năm cần xem lại',
   probation: 'thử việc',
   pay: 'bảng lương',
   holiday_list: 'lịch nghỉ lễ',
@@ -209,6 +211,7 @@ const UPCOMING_TITLE: Record<keyof Upcoming, string> = {
   probation: 'Hết thử việc',
   contract: 'Hết hợp đồng',
   no_contract: 'Đang làm nhưng chưa có hợp đồng',
+  leave_check: 'Phép năm cần xem lại',
   dependants: 'Hết giảm trừ người phụ thuộc',
   joiners: 'Người mới',
 }
@@ -217,9 +220,18 @@ const UPCOMING_GROUPS: { key: keyof Upcoming; note?: string; past?: string }[] =
   { key: 'probation' },
   { key: 'contract', past: 'đã hết' },
   { key: 'no_contract', past: 'đã vào làm' },
+  { key: 'leave_check' },
   { key: 'dependants', past: 'đã hết' },
   { key: 'joiners', note: 'sắp vào' },
 ]
+
+/** Why the nightly run left a person's annual leave to HR, and what to do. */
+const LEAVE_REASON: Record<NonNullable<UpcomingRow['reason']>, string> = {
+  errors: 'chưa ghi được phép, hệ thống thử lại mỗi đêm; còn sau vài ngày thì báo kỹ thuật',
+  year_closed: 'phép năm trước còn thiếu ngày: lập phiếu điều chỉnh trên phép năm nay',
+  open_again: 'phép năm trước chưa chuyển sang năm nay: báo kỹ thuật chạy lại bước mở phép năm',
+  more_than_earned: 'phép năm trước nhiều hơn số tính theo công: hệ thống giữ nguyên',
+}
 
 /** The groups of "Hạn sắp tới" that have rows, or one line when there is none; what the person may not read is named. */
 function UpcomingGroups({ data }: { data: Upcoming }) {
@@ -253,7 +265,7 @@ function UpcomingGroups({ data }: { data: Upcoming }) {
 
 function UpcomingItem({ row, note, past }: { row: UpcomingRow; note?: string; past?: string }) {
   const people = row.count && row.count > 1 ? `${row.count} người` : undefined
-  const when = row.date === null || row.days === null ? 'thiếu ngày kết thúc' : [people, formatDate(row.date), note, daysLabel(row.days, past)].filter(Boolean).join(' · ')
+  const when = row.reason ? [LEAVE_REASON[row.reason], row.adjusted ? 'năm nay đã có phiếu điều chỉnh phép' : null].filter(Boolean).join(' · ') : row.date === null || row.days === null ? 'thiếu ngày kết thúc' : [people, formatDate(row.date), note, daysLabel(row.days, past)].filter(Boolean).join(' · ')
   return (
     <li className="flex flex-wrap justify-between gap-x-3 border-t border-divider px-4 py-2">
       <span>
