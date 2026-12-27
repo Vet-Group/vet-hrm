@@ -227,6 +227,49 @@ describe('the request form', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('brings the first wrong field into view at every press, and the answer when the server refuses', async () => {
+    const seen: Element[] = []
+    Object.assign(Element.prototype, { scrollIntoView(this: Element) { seen.push(this) } }) // jsdom has no layout
+    try {
+      run.mockRejectedValue({ kind: 'server', status: 500, title: 'Lỗi máy chủ.' })
+      page(<HrRequestForm />)
+      choose('type:Tăng ca')
+      expect(seen).toEqual([])
+      const start = screen.getByLabelText('Bắt đầu')
+      const end = screen.getByLabelText('Kết thúc')
+      const send = screen.getByRole('button', { name: 'Gửi đơn' })
+      fireEvent.click(send)
+      expect(seen).toEqual([start])
+      expect(document.activeElement).toBe(start)
+      fireEvent.click(send)
+      expect(seen).toEqual([start, start])
+      fireEvent.change(start, { target: { value: '2027-01-04T18:00' } })
+      fireEvent.change(end, { target: { value: '2027-01-04T20:00' } })
+      expect(seen).toHaveLength(2)
+      fireEvent.click(send)
+      await screen.findByText('Lỗi máy chủ.')
+      expect(seen).toHaveLength(3)
+      expect(seen[2]?.textContent).toContain('Lỗi máy chủ.')
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+  })
+
+  it.each([
+    ['offline', 0, false],
+    ['server', 504, false],
+    ['server', 500, true],
+  ] as const)('says that nothing was written only when the server answered: %s %i', async (kind, status, certain) => {
+    run.mockRejectedValue({ kind, status, title: 'Lỗi mẫu', detail: null })
+    page(<HrRequestForm />)
+    choose('type:Tăng ca')
+    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    await screen.findByText('Lỗi mẫu')
+    expect(Boolean(screen.queryByText(/Chưa có gì được ghi/))).toBe(certain)
+    expect(Boolean(screen.queryByText(/Chưa rõ thao tác đã được ghi hay chưa/))).toBe(!certain)
+  })
+
   it('shows an overtime request its times, its reason and its two steps, and sends them', async () => {
     run.mockResolvedValue({ name: 'VHR-00009' })
     page(<HrRequestForm />, '/', '/')

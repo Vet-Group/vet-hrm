@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Button, Dialog, DialogBody, DialogContent, DialogFooter, ErrorNotice, type UiError } from '@vet/ui'
+import { Button, Dialog, DialogBody, DialogContent, DialogFooter, type UiError } from '@vet/ui'
+import { ErrorNotice } from './error-notice'
 
 /** A question before a step that cannot be taken back; the button names the step. A failure stays in this window. */
 export function ConfirmDialog({

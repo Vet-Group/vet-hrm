@@ -1,9 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Box,
   Button,
-  ErrorNotice,
   Field,
   FieldRow,
   Input,
@@ -13,6 +12,7 @@ import {
   Textarea,
   formatNumber,
   fromDatetimeLocal,
+  scrollBehavior,
   todayInVietnam,
   useMutation,
   type UiError,
@@ -20,6 +20,7 @@ import {
 import { REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestPreview, useRequestTypes } from '../../lib/hr-api'
 import type { RequestType, RequestTypes } from '../../types/hr'
 import { DayPicker } from './day-picker'
+import { ErrorNotice } from './error-notice'
 import { useLeaveGuard } from './leave-guard'
 import { dayOf } from './period-filter'
 import { Panel } from './table'
@@ -143,7 +144,20 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const [opened] = useState<Values>(() => askedFor(data, params))
   const [values, setValues] = useState<Values>(opened)
   const [error, setError] = useState<UiError | null>(null)
-  const [tried, setTried] = useState(false)
+  const [attempts, setAttempts] = useState(0)
+  const tried = attempts > 0
+  const form = useRef<HTMLFormElement>(null)
+  const refused = useRef<HTMLDivElement>(null)
+  // On a phone the button stands far below the first field and the menu bar covers the end of the page, so what is
+  // wrong is brought to the middle of the screen: the first wrong field at each press, or the answer to the request.
+  useEffect(() => {
+    const field = attempts ? form.current?.querySelector<HTMLElement>('[aria-invalid="true"]') : null
+    field?.focus({ preventScroll: true })
+    field?.scrollIntoView?.({ block: 'center', behavior: scrollBehavior() })
+  }, [attempts])
+  useEffect(() => {
+    if (error) refused.current?.scrollIntoView?.({ block: 'center', behavior: scrollBehavior() })
+  }, [error])
   const fileRequest = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.file)
   const fileAdvance = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.fileAdvance)
   const set = (patch: Partial<Values>) => setValues((old) => ({ ...old, ...patch }))
@@ -175,7 +189,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   function choose(choice: string) {
     const date = advance || leave ? values.from : atOneTime || hasItems ? values.day : values.start.slice(0, 10)
     set({ choice, session: '', annual: null, from: date || values.from, day: date || values.day })
-    setTried(false)
+    setAttempts(0)
   }
   // What the request would count, asked of the server once its dates are chosen: only for the person's own requests.
   const preview = (() => {
@@ -218,7 +232,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    setTried(true)
+    setAttempts((count) => count + 1)
     setError(null)
     if (Object.keys(problems()).length) return
     const who = onBehalf ? { employee: data.employee } : {}
@@ -284,7 +298,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const chain = advance ? ['HR hoặc Ban giám đốc'] : kind ? (usesAnnualLeave && kind.steps_with_annual_leave ? kind.steps_with_annual_leave : kind.steps).map(stepLabel) : []
   const manager = kind?.steps[0] === 'Quản lý trực tiếp' ? (data.manager_name ?? 'HR (chưa có quản lý trực tiếp)') : null
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
       <Field label="Loại đơn" error={wrong.choice}>
         <Select value={values.choice} onChange={(event) => choose(event.target.value)}>
           <option value="">Chọn loại đơn</option>
@@ -416,7 +430,11 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         </Panel>
       ) : null}
 
-      {error ? <ErrorNotice error={error} /> : null}
+      {error ? (
+        <div ref={refused}>
+          <ErrorNotice error={error} />
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" size="touch" disabled={busy}>
           {busy ? 'Đang gửi…' : 'Gửi đơn'}

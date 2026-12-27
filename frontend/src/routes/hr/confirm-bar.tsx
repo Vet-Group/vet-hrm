@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Badge, Button, ErrorNotice, ReasonDialog, formatServerDayTime, useMutation, type UiError } from '@vet/ui'
+import { Badge, Button, ReasonDialog, formatServerDayTime, useMutation, type UiError } from '@vet/ui'
 import { CONFIRM_METHOD, monthInText } from '../../lib/hr-api'
 import type { ConfirmState } from '../../types/hr'
 import { ConfirmDialog } from './confirm-dialog'
+import { ErrorNotice } from './error-notice'
 
 const KIND = {
   workday: { method: CONFIRM_METHOD.confirmWorkday, noun: 'công', after: 'trừ khi tổng công thay đổi và bạn được xác nhận lại' },
