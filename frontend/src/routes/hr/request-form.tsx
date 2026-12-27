@@ -151,7 +151,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   // On a phone the button stands far below the first field and the menu bar covers the end of the page, so what is
   // wrong is brought to the middle of the screen: the first wrong field at each press, or the answer to the request.
   useEffect(() => {
-    const field = attempts ? form.current?.querySelector<HTMLElement>('[aria-invalid="true"]') : null
+    const field = attempts ? form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]') : null
     field?.focus({ preventScroll: true })
     field?.scrollIntoView?.({ block: 'center', behavior: scrollBehavior() })
   }, [attempts])
