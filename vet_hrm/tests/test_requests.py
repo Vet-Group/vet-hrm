@@ -37,6 +37,7 @@ class RequestsCase(IntegrationTestCase):
 		fake.make_user(HR_MANAGER, "HR Manager", "Employee")
 		fake.make_user(BOARD, rules.VIEWER)
 		fake.make_user(LEVEL_0, fake.ensure_role(LEVEL_0_ROLE))
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the users of the many classes on this one are made once
 		cls.manager = fake.make_employee("Test Manager", MANAGER)
 		cls.requester = fake.make_employee("Test Requester", REQUESTER, leave_approver=MANAGER)
 		cls.other = fake.make_employee("Test Other", OTHER)

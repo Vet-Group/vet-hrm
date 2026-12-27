@@ -103,7 +103,10 @@ def ensure_role(role: str) -> str:
 
 
 def make_user(email: str, *roles: str) -> str:
-	if not frappe.db.exists("User", email):
+	if frappe.db.exists("User", email):
+		# kept from an earlier class, whose rolled back tests can have left other roles in the caches
+		frappe.clear_cache(user=email)
+	else:
 		frappe.get_doc(
 			{
 				"doctype": "User",
