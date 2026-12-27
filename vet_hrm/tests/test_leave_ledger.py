@@ -363,7 +363,9 @@ class TestLeaveLedger(IntegrationTestCase):
 		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
 			self.request("2027-04-01")  # a quarter day: used, not an adjustment
 		leave_ledger._insert(self.employee, "test:ADJ:1", -1.25, "2027-01-01", YEAR_END)
-		answer = portal._leave(self.employee, 2027)
+		# The page shows the present year as of today, any other year as of its last day.
+		with patch("vet_hrm.portal.nowdate", return_value=YEAR_END):
+			answer = portal._leave(self.employee, 2027)
 		balance = answer["balance"]  # as of 31 December
 		kinds = [entry["kind"] for entry in answer["ledger"]]
 		self.assertEqual((kinds.count("used"), kinds.count("adjustment")), (1, 1))
