@@ -241,6 +241,66 @@ class TestAnnualLeaveSwitch(ScreensCase):
 		return {row["name"]: row["days"] for row in self.as_user(HR_POSTER, screens.leave_to_submit)}[leave]
 
 
+class TestFilingTraps(ScreensCase):
+	def test_one_day_of_a_type_that_counts_part_of_a_day_names_its_session(self):
+		part_day = ("Ra ngoài trong giờ làm việc", "Làm việc theo phân công của cấp trên")
+		types = self.as_user(REQUESTER, screens.request_types)["types"]
+		self.assertEqual(
+			{row.name: row.part_day_cong for row in types if row.part_day_cong},
+			dict.fromkeys(part_day, 0.5),
+		)
+		before = frappe.db.count(REQUEST)
+		for kind in part_day:
+			for blank in (None, ""):
+				with self.assertRaisesRegex(frappe.ValidationError, "Sáng hoặc Chiều"):
+					self.file(kind=kind, session=blank)
+		self.assertEqual(frappe.db.count(REQUEST), before)
+		for day, session in enumerate((rules.MORNING, rules.AFTERNOON, rules.FULL_DAY), start=4):
+			times = {"start_at": f"2027-01-0{day} 07:30:00", "end_at": f"2027-01-0{day} 16:30:00"}
+			name = self.file(kind=part_day[0], session=session, **times)
+			self.assertEqual(frappe.db.get_value(REQUEST, name, "session"), session)
+		# Several days need no session.
+		self.file(kind=part_day[1], session=None, end_at="2027-01-05 16:30:00")
+
+	def test_no_overtime_is_filed_over_a_pending_or_approved_one(self):
+		def overtime(start: str, end: str, user: str = REQUESTER, **values) -> str:
+			times = {"start_at": f"2027-01-04 {start}:00", "end_at": f"2027-01-04 {end}:00"}
+			return self.file(user, "Tăng ca", session=None, **times, **values)
+
+		first = overtime("18:00", "20:00")
+		employee = frappe.db.get_value(REQUEST, first, "employee")
+		refused = "18:00 04/01/2027.*20:00 04/01/2027"
+		for start, end in (("18:00", "20:00"), ("19:00", "21:00"), ("17:00", "18:30"), ("17:00", "22:00")):
+			with self.assertRaisesRegex(frappe.ValidationError, refused):
+				overtime(start, end)
+		with self.assertRaisesRegex(frappe.ValidationError, refused):
+			overtime("19:00", "21:00", HR, employee=employee)
+		overtime("20:00", "21:00")  # touching ends are no overlap
+		overtime("17:00", "18:00")
+		overtime("18:00", "20:00", OTHER)
+		self.as_user(MANAGER, screens.decide, first, "approve")
+		self.as_user(HR, screens.decide, first, "approve")
+		with self.assertRaisesRegex(frappe.ValidationError, refused):
+			overtime("19:00", "19:45")
+		# A cancelled one holds its hours no more.
+		self.as_user(HR, approval.cancel, REQUEST, first)
+		overtime("19:00", "19:45")
+
+	def test_hr_is_sent_to_the_submitted_leave_that_keeps_an_approval_from_being_cancelled(self):
+		name = self.file(kind=rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY)
+		self.as_user(MANAGER, screens.decide, name, "approve")
+		detail = self.as_user(HR, screens.request_detail, name)
+		self.assertEqual((detail["can_cancel"], detail["leave_submitted"]), (True, False))
+		fake.make_user(HR_POSTER, "HR User")
+		self.as_user(HR_POSTER, screens.submit_leave, detail["leave_application"])
+		detail = self.as_user(HR, screens.request_detail, name)
+		self.assertEqual((detail["can_cancel"], detail["leave_submitted"]), (False, True))
+		own = self.as_user(REQUESTER, screens.request_detail, name)
+		self.assertEqual(
+			(own["can_cancel"], own["leave_submitted"], own["leave_application"]), (False, False, None)
+		)
+
+
 class TestDecisions(ScreensCase):
 	def test_only_the_decider_of_the_current_step_decides_and_my_work_follows(self):
 		name = self.file(

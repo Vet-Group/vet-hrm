@@ -221,7 +221,7 @@ describe('an opened day', () => {
 })
 
 describe('the request form opened from a day', () => {
-  const type = (name: string, over: Partial<RequestTypes['types'][number]>) => ({ name, request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: null, has_items: false, ...over }) as RequestTypes['types'][number]
+  const type = (name: string, over: Partial<RequestTypes['types'][number]>) => ({ name, request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: null, part_day_cong: null, has_items: false, ...over }) as RequestTypes['types'][number]
   const TYPES: RequestTypes = {
     employee: 'HR-EMP-00001',
     employee_name: 'Nguyen Van Thu',

@@ -201,6 +201,8 @@ export interface RequestType {
   at_one_time: boolean
   /** The most leave days the type takes, where it has a limit (0.5: one day, one session). */
   max_days: number | null
+  /** The công of a type that counts less than a full day per request: one day of it names its session. Else null. */
+  part_day_cong: number | null
   /** Designer overtime: the request lists items and quantities. */
   has_items: boolean
 }
@@ -330,6 +332,8 @@ export interface RequestDetail {
   /** Approved today: its công reaches the board with tonight's recompute. */
   workday_tonight?: boolean
   leave_application?: string | null
+  /** HR only: that leave is submitted, so it is cancelled in the Desk before its approval can be. */
+  leave_submitted?: boolean
   /** Minutes of an overtime request, by day and night. */
   overtime?: { day: number; night: number } | null
   /** Designer overtime only. */

@@ -138,7 +138,7 @@ export const dayRequestPath = (day: string, { type, session, annual }: DayOffer)
 export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
 
 /** A record in the Desk, which the Workspace does not replace: its form, or a list of a DocType. */
-export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee', name: string): string =>
+export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee' | 'leave-application', name: string): string =>
   `/desk/${doctype}/${encodeURIComponent(name)}`
 export const deskList = (doctype: 'vet-salary-advance', filters: Record<string, string>): string =>
   `/desk/${doctype}?${new URLSearchParams(filters).toString()}`

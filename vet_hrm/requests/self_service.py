@@ -59,6 +59,7 @@ TYPE_FIELDS = (
 	"may_use_annual_leave",
 	"is_health",
 	"is_overtime",
+	"cong_per_shift",
 )
 PRIVATE = None  # the type of a health request, for a reader who may not know it
 
@@ -235,6 +236,8 @@ def request_types(employee: str | None = None) -> dict:
 		# The most leave days a type takes, where it has a limit (half a day: one day, one session).
 		row["max_days"] = R.MAX_LEAVE_DAYS.get(row["name"])
 		row["has_items"] = row["name"] == R.DESIGN_OVERTIME
+		cong = row.pop("cong_per_shift")
+		row["part_day_cong"] = cong if R.counts_part_day(cong) else None
 	manager = approval.first_approver(employee)
 	return {
 		"employee": employee,
@@ -295,6 +298,13 @@ def file_request(
 			frappe.throw(_("Chọn buổi Sáng hoặc Chiều."))
 		session = session or R.FULL_DAY
 		end_at = start_at
+	elif R.counts_part_day(kind.cong_per_shift) and not session and getdate(start_at) == getdate(end_at):
+		# A blank session covers both halves: a fully punched day would fall to the công of the type.
+		frappe.throw(
+			_(
+				"Chọn buổi Sáng hoặc Chiều. Chọn Cả ngày thì cả ngày chỉ tính {0} công và thay cho chấm công."
+			).format(f"{kind.cong_per_shift:g}".replace(".", ","))
+		)
 	if kind.is_health and reason:
 		frappe.throw(_("A health request carries no reason: leave the reason empty."))
 	if get_datetime(end_at) < get_datetime(start_at):
@@ -311,6 +321,8 @@ def file_request(
 	# The day the request starts sets the coefficient of the pay: the screen files one day, never a range.
 	if kind.name == R.DESIGN_OVERTIME and getdate(start_at) != getdate(end_at):
 		frappe.throw(_("Designer overtime is filed for one day."))
+	if kind.is_overtime:
+		_refuse_overtime_overlap(employee, get_datetime(start_at), get_datetime(end_at))
 	doc = frappe.get_doc(
 		{
 			"doctype": REQUEST,
@@ -326,6 +338,30 @@ def file_request(
 	).insert()
 	approval.send(REQUEST, doc.name)
 	return {"name": doc.name}
+
+
+def _refuse_overtime_overlap(employee: str, start, end) -> None:
+	"""Every approved overtime request is paid (`api.month_overtime`), so none is filed over a pending or approved one."""
+	# One filing per employee at a time. The read below locks too: a plain one would miss what the other one just
+	# committed (REPEATABLE READ).
+	frappe.db.get_value("Employee", employee, "name", for_update=True)
+	other = frappe.db.get_value(
+		REQUEST,
+		{
+			"employee": employee,
+			"status": ["in", (R.PENDING, R.APPROVED)],
+			"request_type": ["in", frappe.get_all("VET Request Type", {"is_overtime": 1}, pluck="name")],
+			"start_at": ["<", end],
+			"end_at": [">", start],
+		},
+		["start_at", "end_at"],
+		order_by="start_at asc",
+		as_dict=True,
+		for_update=True,
+	)
+	if other:
+		times = [get_datetime(at).strftime("%H:%M %d/%m/%Y") for at in (other.start_at, other.end_at)]
+		frappe.throw(_("Trùng giờ với đơn tăng ca đã gửi, từ {0} đến {1}. Chọn giờ khác.").format(*times))
 
 
 def _item_rows(items: list | str | None) -> list[dict]:
@@ -530,6 +566,13 @@ def request_detail(name: str) -> dict:
 	hr = approval.is_hr(user)
 	own = approval.is_requester(doc, user)
 	may_decide = approval.may_decide(doc, user)
+	# HR cancels no approval whose Leave Application is submitted (`approval.cancel`): the screen links to it instead.
+	leave_submitted = bool(
+		hr
+		and doctype == REQUEST
+		and doc.leave_application
+		and frappe.db.get_value(LEAVE, doc.leave_application, "docstatus") == 1
+	)
 	answer = {
 		"doctype": doctype,
 		"name": doc.name,
@@ -542,7 +585,11 @@ def request_detail(name: str) -> dict:
 		"can_decide": may_decide and doctype == REQUEST,
 		"decide_in_desk": may_decide and doctype == ADVANCE,
 		"can_withdraw": own and doc.status in R.OPEN,
-		"can_cancel": hr and doc.status != R.CANCELLED and not (own and doc.status in R.OPEN),
+		"can_cancel": hr
+		and doc.status != R.CANCELLED
+		and not (own and doc.status in R.OPEN)
+		and not leave_submitted,
+		"leave_submitted": leave_submitted,
 		"decision_note": doc.decision_note,
 		"queue": None,
 		"team": None,

@@ -724,7 +724,10 @@ Request Type**): a late arrival or an early leave on annual leave goes manager, 
 (half day, short, over 3 days) carry the switch "Dùng phép năm" on the form: off, the leave is filed as leave without
 pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
-a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than is left is flagged to who decides it
+a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. One day of a type that counts
+less than a day per request (`cong_per_shift`) must name its session when filed from the screens (the whole day only by
+choosing it), and no overtime request is filed over a pending or approved one of the same person; Desk, carried Lark and
+existing records are not checked. A request that takes more annual leave than is left is flagged to who decides it
 ("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
 balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it

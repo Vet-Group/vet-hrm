@@ -319,9 +319,26 @@ function DecisionBox(props: ActionProps) {
         ) : null}
         {doc.team && doc.start ? <TeamStrip team={doc.team} from={doc.start.slice(0, 10)} to={(doc.end ?? doc.start).slice(0, 10)} /> : null}
         <Actions {...props} />
+        <AfterApproval doc={doc} />
       </div>
     </Panel>
   )
+}
+
+/** How an approved request is still changed, where no button here does it: its owner asks HR, and HR cancels a submitted
+ *  leave in the Desk first. */
+function AfterApproval({ doc }: { doc: RequestDetail }) {
+  if (doc.leave_submitted && doc.leave_application && doc.status !== 'Cancelled')
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p className="m-0 text-[13px] text-muted">Đơn nghỉ đã ghi sổ nên chưa huỷ được ở đây. Huỷ đơn nghỉ trong Desk trước, rồi quay lại huỷ đơn này.</p>
+        <Button size="touch" asChild>
+          <a href={deskForm('leave-application', doc.leave_application)}>Mở đơn nghỉ trong Desk</a>
+        </Button>
+      </div>
+    )
+  if (!doc.mine || doc.status !== 'Approved' || doc.can_cancel || doc.is_advance || (doc.end ?? '').slice(0, 10) < todayInVietnam()) return null
+  return <p className="m-0 text-[13px] text-muted">Muốn đổi hoặc huỷ đơn đã duyệt? Báo HR để HR huỷ, rồi gửi đơn mới.</p>
 }
 
 /** The note and the buttons: decide, withdraw, cancel, or open an advance in the Desk where its deciders read it. */
