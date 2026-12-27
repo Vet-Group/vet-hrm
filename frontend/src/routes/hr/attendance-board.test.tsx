@@ -71,6 +71,8 @@ const typeInto = (input: HTMLInputElement, value: string) => {
 }
 
 beforeEach(() => {
+  // Only the date is fixed, the timers stay real: the head of the grid names today, and the month of the rows comes.
+  vi.setSystemTime('2026-12-20T09:00:00+07:00')
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
   run.mockReset().mockResolvedValue(2)
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
@@ -79,6 +81,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -148,6 +151,15 @@ describe('the grid', () => {
     // A holiday of one person's own list is no holiday of the company: it stays a mark in the row.
     expect(screen.getByRole('columnheader', { name: 'Ngày 4, Thứ hai' })).toBeTruthy()
     expect(within(screen.getByRole('row', { name: /Người C/ })).getByLabelText('Ngày lễ')).toBeTruthy()
+  })
+
+  it('names today in the head by the day in Vietnam, on a holiday too', () => {
+    // 00:30 on 1 January in Vietnam is still 31 December in UTC.
+    vi.setSystemTime('2027-01-01T00:30:00+07:00')
+    vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board({ people: [person('HR-EMP-1', 'Người A', { days: { '1': ['holiday'] } })], queue: [] })))
+    page()
+    expect(screen.getByRole('columnheader', { name: 'Ngày 1, Thứ sáu, ngày lễ, hôm nay' }).getAttribute('aria-current')).toBe('date')
+    expect(screen.getByRole('columnheader', { name: 'Ngày 2, Thứ bảy' }).getAttribute('aria-current')).toBeNull()
   })
 
   it('opens a person at the day of the cell, and the cells are no tab stops', () => {
