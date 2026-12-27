@@ -646,7 +646,8 @@ Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) 
 step uses the Employee's leave approver, else the login of the Employee they report to (`reports_to`), else the
 nearest Department's first enabled leave approver, then falls back to HR. When HR saves the Employee with another
 approver, the requests that wait on the old one move to the new one, or to HR when none is left
-(`move_to_new_approver`); a change of the Department's approvers alone moves nothing until the Employee is saved. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
+(`move_to_new_approver`), as do those of the people who report to a saved Employee; saving a Department moves the
+waiting requests of everyone in it and below it. When HR cancels another person's request, the requester gets a bell notice. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
 as approved by them with the note "Same approver as the previous step" (a Version row per step); a later step that is
 not next to it still waits. Nobody approves their own request:
 a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.

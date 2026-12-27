@@ -55,8 +55,8 @@ function linesOf(doc: RequestDetail): Line[] {
         dot: 'current',
         title: `Đang chờ ${stepLabel(step)}`,
         detail: doc.approver_name ?? null,
-        // Only HR may cancel another's request, and only HR can give it to another manager.
-        note: doc.approver_name && doc.can_cancel ? 'Người duyệt vắng? Đổi "Người phê duyệt nghỉ phép" trên hồ sơ nhân viên, đơn sẽ chuyển theo.' : null,
+        // Only HR may cancel another's request, and only HR can give it to another manager. Not for who decides it.
+        note: doc.approver_name && doc.can_cancel && !doc.can_decide ? 'Người duyệt vắng? Đổi "Người phê duyệt nghỉ phép" trên hồ sơ nhân viên, đơn sẽ chuyển theo.' : null,
       })
     // A request carried over from Lark may have a step decided that its history does not name.
     else if (named.has(step)) continue
