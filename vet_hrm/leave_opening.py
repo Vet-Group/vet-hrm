@@ -268,6 +268,11 @@ def _erp_rows(employees: list, year: int) -> dict[str, list[dict]]:
 	"""Per Employee, the closing balance on 31/12 of `year` that hrms holds for the annual leave, as the plan's rows; an
 	employee with no submitted allocation on that day has none."""
 	end = f"{year}-12-31"
+
+	def balance(employee: str) -> float:
+		# Up to `end`: until today, hrms may take the expiry of the next year's carried days for that of this year.
+		return round(flt(get_leave_balance_on(employee, ANNUAL_LEAVE, end, to_date=end)), L.P)
+
 	holders = set(
 		frappe.get_all(
 			ALLOCATION,
@@ -280,13 +285,7 @@ def _erp_rows(employees: list, year: int) -> dict[str, list[dict]]:
 			pluck="employee",
 		)
 	)
-	return {
-		e.name: [
-			{"record": e.name, "balance": round(flt(get_leave_balance_on(e.name, ANNUAL_LEAVE, end)), L.P)}
-		]
-		for e in employees
-		if e.name in holders
-	}
+	return {e.name: [{"record": e.name, "balance": balance(e.name)}] for e in employees if e.name in holders}
 
 
 def compare(year: int = 2027, dump_dir: str | None = None) -> dict:

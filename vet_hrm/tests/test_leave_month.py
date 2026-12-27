@@ -456,10 +456,10 @@ class TestLeaveMonth(IntegrationTestCase):
 		logged.assert_called_once()
 		self.assertEqual(frappe.db.get_value("Employee", self.by_hr, "first_name"), "Month HR")
 
-	def adjust_2027(self, kind: str, days: float) -> None:
-		"""A Leave Adjustment HR submits on 2 January 2028 on the 2027 allocation of `long_official`."""
+	def adjust_2027(self, kind: str, days: float, on: str = "2028-01-02") -> None:
+		"""A Leave Adjustment HR submits on the day `on` on the 2027 allocation of `long_official`."""
 		allocation = self.allocation(self.long_official)
-		with self.freeze_time("2028-01-02 08:00:00"):
+		with self.freeze_time(f"{on} 08:00:00"):
 			frappe.get_doc(
 				{
 					"doctype": "Leave Adjustment",
@@ -499,6 +499,23 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.assertEqual(self.given(self.long_official), [11.0])
 		self.assertEqual(self.to_check(), {"added_by_hand": {self.long_official}})
 
+	def test_days_added_earlier_in_the_year_do_not_hold_the_december_day_back(self):
+		self.night("2027-06-09")
+		self.adjust_2027("Allocate", 2, on="2027-06-10")
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-03")
+		self.assertEqual(self.given(self.long_official), [12.0])
+		self.assertEqual(self.closing_balance(self.long_official), 14.0)
+		self.assertEqual(self.to_check(), {})
+
+	def test_the_last_night_that_reads_the_old_year_lists_nobody_whose_days_were_carried(self):
+		"""On 31 March the carried days of both years have expired by the day the balance is read."""
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2027-12-31")
+		self.open_2028()
+		self.night("2028-03-31")
+		self.assertEqual(self.to_check(), {})
+
 	def test_a_late_december_day_of_a_marked_person_who_ended_at_zero_is_left_to_hr(self):
 		self.workdays(self.long_official, "2027-12", 13)
 		self.night("2027-12-31")
@@ -527,6 +544,22 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
 		self.night("2028-01-22")
 		self.assertEqual(self.to_check(), {})
+
+	def test_cancelling_every_carried_allocation_does_not_empty_the_list(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2027-12-31")
+		self.open_2028()
+		carried = frappe.get_all(
+			"Leave Allocation",
+			{"description": leave_opening.note(2028), "carry_forward": 1, "docstatus": 1},
+			["name", "employee", "unused_leaves"],
+		)
+		for row in carried:
+			frappe.get_doc("Leave Allocation", row.name).cancel()
+		self.night("2028-01-03")
+		lost = {row.employee for row in carried if row.unused_leaves} & self.mine
+		self.assertIn(self.long_official, lost)
+		self.assertEqual(self.to_check(), {"open_again": lost})
 
 	def test_after_the_new_year_no_day_of_the_old_one_is_taken_back(self):
 		self.workdays(self.long_official, "2027-12", 14)

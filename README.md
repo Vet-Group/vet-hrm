@@ -848,8 +848,9 @@ Apply the opening after the workdays of December are right; when they change lat
   only reads and lists them under `year_closed`; HR gives the day with a Leave Adjustment on the allocation of the new year;
 - a first allocation of the old year that comes after the opening (made official in December), whoever the opening listed
   under `errors`, or whose allocation of the new year was cancelled and made again without the carried days: listed under
-  `open_again`; apply the opening once more and it carries their days;
-- days added to the old year's allocation with a Leave Adjustment (Allocate): the night adds nothing on top and lists them
+  `open_again`; apply the opening once more and it carries their days (first cancel a Leave Adjustment that already gave
+  them back on the new year, or they count twice);
+- days added to the old year's allocation since 1 December with a Leave Adjustment (Allocate): the night adds nothing on top and lists them
   under `added_by_hand`; HR checks the days;
 - fewer workdays than before: a day given stays, listed under `more_than_earned`.
 

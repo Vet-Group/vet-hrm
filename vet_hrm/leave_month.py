@@ -16,8 +16,8 @@ The daily job (`nightly`) queues one run a day on the queue of `infra/worker-que
 the workdays the workday engine recomputes the same night, so a month's day appears the day after its 14th workday.
 Until 31 March it first runs the year before again as of its 31 December (`close_year`): the day whose 14th workday is
 31 December is only known in January, and so is a December corrected late. That run only gives days. It lists, and leaves
-to HR, who already has more than was earned (`more_than_earned`), whose allocation HR added days to with an "Allocate"
-Leave Adjustment, which leaves `new_leaves_allocated` as it was, so the day would be given twice (`added_by_hand`), and
+to HR, who already has more than was earned (`more_than_earned`), whose allocation HR added days to since December with an
+"Allocate" Leave Adjustment, which leaves `new_leaves_allocated` as it was, so the day would be given twice (`added_by_hand`), and
 whose year the opening of the next one has closed (`year_closed`): the balance was carried on, so a day given there would
 reach nobody. Whose days of that year the next one does not carry is listed under `open_again` until the opening is applied
 once more: they came after the opening, which had nothing to carry then or left them out for an error, or the allocation
@@ -166,7 +166,13 @@ def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict
 				counts["more_than_earned"].append(e.name)
 			elif closing and frappe.db.exists(
 				"Leave Adjustment",
-				{"leave_allocation": allocation.name, "adjustment_type": "Allocate", "docstatus": 1},
+				{
+					"leave_allocation": allocation.name,
+					"adjustment_type": "Allocate",
+					"docstatus": 1,
+					# One made earlier in the year stands for other days than the one of December.
+					"creation": [">=", f"{end[:4]}-12-01"],
+				},
 			):
 				counts["added_by_hand"].append(e.name)
 			elif closing and _closed(e.name, end):
