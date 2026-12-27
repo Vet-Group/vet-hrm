@@ -258,30 +258,83 @@ def first_approver(employee: str) -> str | None:
 
 
 def employee_saved(doc, method=None) -> None:
-	"""`on_update` of an Employee, another app's record: their waiting requests follow in a job of their own."""
+	"""`on_update` of an Employee, another app's record: the waiting requests follow in a job of their own."""
+	# Every save queues it: erp's hook gate (`child_app_hooks.py`) allows here a bare enqueue, no condition or `try`.
 	frappe.enqueue(
 		"vet_hrm.requests.approval.move_to_new_approver",
 		queue="resolve",
 		enqueue_after_commit=True,
 		employee=doc.name,
+		commit=True,
 	)
 
 
-def move_to_new_approver(employee: str) -> None:
-	"""The requests of `employee` that wait on their direct manager go to the one the Employee names now, or to HR when
-	there is none: otherwise a manager who is away holds a request that nobody else may decide. A request that its own
-	rules refuse to save (its leave was edited since) stays where it is and holds back no other. Safe to run again."""
-	# Locked: of two quick saves, the job that ends last must have read the last approver.
+def department_saved(doc, method=None) -> None:
+	"""`on_update` of a Department: the requests that wait on its approvers follow in a job of their own."""
+	frappe.enqueue(
+		"vet_hrm.requests.approval.move_department_to_new_approver",
+		queue="resolve",
+		enqueue_after_commit=True,
+		department=doc.name,
+		commit=True,
+	)
+
+
+def move_to_new_approver(employee: str, commit: bool = False) -> None:
+	"""The requests of `employee`, and of those who report to them, that wait on the direct manager go to the one named
+	now, or to HR when there is none: otherwise a manager who is away holds a request that nobody else may decide. Safe
+	to run again. `commit` is for the job (`_move_each`)."""
+	_move(employee)
+	_move_each(_waiting_employees(reports_to=employee), commit)
+
+
+def move_department_to_new_approver(department: str, commit: bool = False) -> None:
+	"""The same for everyone in `department` and the departments under it, which take its approvers when they have none."""
+	if bounds := frappe.db.get_value("Department", department, ["lft", "rgt"]):
+		subtree = frappe.get_all(
+			"Department", filters={"lft": [">=", bounds[0]], "rgt": ["<=", bounds[1]]}, pluck="name"
+		)
+		_move_each(_waiting_employees(department=["in", subtree]), commit)
+
+
+def _waiting_employees(**filters) -> list[str]:
+	"""The employees matching `filters` with a request that waits on their direct manager."""
+	waiting = frappe.get_all(REQUEST, filters={"status": R.PENDING, "waiting_on": R.QLTT}, pluck="employee")
+	return frappe.get_all(
+		"Employee", filters={"name": ["in", waiting or [""]], **filters}, pluck="name", order_by="name"
+	)
+
+
+def _move_each(employees: list[str], commit: bool) -> None:
+	for employee in employees:
+		if commit:
+			# One transaction per employee: no lock outlives its employee, and no read is older than its locks.
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the job's own, each move is complete
+		_move(employee)
+
+
+def _move(employee: str) -> None:
+	"""A request that its own rules refuse to save (its leave was edited since) stays where it is and holds back no
+	other."""
+	# The request rows, then the Employee: the order of an approval that moves the annual-leave balance
+	# (`leave_ledger.sync_request`). All the rows of the Employee, so that a `send` not yet committed is waited for.
+	# Both reads lock: of two quick saves, the job that ends last has read the last approver.
+	rows = frappe.db.get_values(
+		REQUEST,
+		{"employee": employee},
+		["name", "status", "waiting_on"],
+		order_by="name",
+		for_update=True,
+		as_dict=True,
+	)
+	waiting = [row.name for row in rows if row.status == R.PENDING and row.waiting_on == R.QLTT]
+	if not waiting:
+		return
 	frappe.db.get_value("Employee", employee, "name", for_update=True)
 	approver = first_approver(employee)
-	for name in frappe.get_all(
-		REQUEST,
-		filters={"employee": employee, "status": R.PENDING, "waiting_on": R.QLTT},
-		pluck="name",
-		order_by="name",
-	):
-		doc = _load(REQUEST, name)  # locked: the manager may have decided it meanwhile
-		if doc.status != R.PENDING or doc.waiting_on != R.QLTT or doc.current_approver == approver:
+	for name in waiting:
+		doc = _load(REQUEST, name)
+		if doc.current_approver == approver:
 			continue
 		frappe.db.savepoint("vet_hrm_new_approver")
 		try:
@@ -440,7 +493,8 @@ def send(doctype: str, name: str) -> str:
 	doc.check_permission("write")
 	if doc.status != R.DRAFT:
 		frappe.throw(_("Only a draft is sent."))
-	if frappe.db.get_value("Employee", doc.employee, "status") != "Active":
+	# Locked after the request, as `_move` does, so that the approver is not named while the Employee is being saved.
+	if frappe.db.get_value("Employee", doc.employee, "status", for_update=True) != "Active":
 		frappe.throw(_("Only an active employee can send a request."))
 	values = {"status": R.PENDING}
 	if doctype == REQUEST:
@@ -557,6 +611,7 @@ def cancel(doctype: str, name: str) -> str:
 		values |= _enter(doc, None)
 	_save(doc, **values)
 	_close_leave(doc, "Cancelled")
+	bell(doc, [requester_user(doc)], subject(doc, _("đã bị huỷ")))  # HR's cancel: `bell` never rings oneself
 	return doc.status
 
 

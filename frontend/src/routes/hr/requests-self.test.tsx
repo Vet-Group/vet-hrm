@@ -612,13 +612,16 @@ describe('one request', () => {
   })
 
   it('tells HR alone how to give a waiting request to another manager', () => {
-    open({ ...pending, can_cancel: true })
+    open({ ...pending, can_decide: false, can_cancel: true })
     expect(screen.getByText(/Người duyệt vắng\?/).closest('li')?.getAttribute('aria-current')).toBe('step')
     cleanup()
-    open({ ...pending, can_cancel: true, approver_name: null })
+    open({ ...pending, can_decide: false, can_cancel: true, approver_name: null })
     expect(screen.queryByText(/Người duyệt vắng\?/)).toBeNull()
     cleanup()
-    open({ ...pending, can_cancel: false })
+    open({ ...pending, can_decide: false, can_cancel: false })
+    expect(screen.queryByText(/Người duyệt vắng\?/)).toBeNull()
+    cleanup()
+    open({ ...pending, can_cancel: true }) // the reader decides it themselves
     expect(screen.queryByText(/Người duyệt vắng\?/)).toBeNull()
   })
 
