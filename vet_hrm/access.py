@@ -221,20 +221,29 @@ def properties_that_differ() -> list[str]:
 
 def _properties() -> set[str]:
 	"""Write the Property Setters that differ; the DocTypes whose global-search flags changed."""
-	search_changed = set()
-	for doctype, field, prop, value in wanted_properties():
-		current = _current(doctype, field, prop)
-		if current is None or current == value:
-			continue
-		where = {"field_name": field} if field else {"doctype_or_field": "DocType"}
-		access_restore.remember("Property Setter", {"doc_type": doctype, "property": prop, **where})
+	# All read before the first write: a write clears the meta of its DocType.
+	differing = [
+		(doctype, field, prop, value)
+		for doctype, field, prop, value in wanted_properties()
+		if _current(doctype, field, prop) not in (None, value)
+	]
+	access_restore.remember(
+		"Property Setter",
+		*(
+			{
+				"doc_type": doctype,
+				"property": prop,
+				**({"field_name": field} if field else {"doctype_or_field": "DocType"}),
+			}
+			for doctype, field, prop, _value in differing
+		),
+	)
+	for doctype, field, prop, value in differing:
 		kind = "Int" if prop == "permlevel" else "Check"
 		make_property_setter(
 			doctype, field, prop, value, kind, for_doctype=field is None, validate_fields_for_doctype=False
 		)
-		if prop == "in_global_search":
-			search_changed.add(doctype)
-	return search_changed
+	return {doctype for doctype, _field, prop, _value in differing if prop == "in_global_search"}
 
 
 def _report_roles() -> None:
