@@ -9,7 +9,7 @@ from frappe.utils import flt, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 from hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry import process_expired_allocation
 
-from vet_hrm import leave_month, leave_opening
+from vet_hrm import leave_ledger, leave_month, leave_opening
 from vet_hrm.requests import leave_types as masters
 from vet_hrm.requests.guards import NoAnnualLeave, annual_leave_held, refuse_annual_leave
 from vet_hrm.requests.rules import ANNUAL_LEAVE
@@ -456,9 +456,8 @@ class TestLeaveMonth(IntegrationTestCase):
 		logged.assert_called_once()
 		self.assertEqual(frappe.db.get_value("Employee", self.by_hr, "first_name"), "Month HR")
 
-	def test_a_leave_adjustment_lowers_the_old_year_and_the_night_keeps_it(self):
-		self.workdays(self.long_official, "2027-12", 14)
-		self.night("2028-01-01")
+	def adjust_2027(self, kind: str, days: float) -> None:
+		"""A Leave Adjustment HR submits on 2 January 2028 on the 2027 allocation of `long_official`."""
 		allocation = self.allocation(self.long_official)
 		with self.freeze_time("2028-01-02 08:00:00"):
 			frappe.get_doc(
@@ -471,14 +470,63 @@ class TestLeaveMonth(IntegrationTestCase):
 					"from_date": allocation.from_date,
 					"to_date": allocation.to_date,
 					"allocated_leaves": allocation.total_leaves_allocated,
-					"adjustment_type": "Reduce",
-					"leaves_to_adjust": 2,
+					"adjustment_type": kind,
+					"leaves_to_adjust": days,
 				}
 			).submit()
+
+	def test_a_leave_adjustment_lowers_the_old_year_and_the_night_keeps_it(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-01")
+		self.adjust_2027("Reduce", 2)
 		self.night("2028-01-03")
 		self.assertEqual(self.closing_balance(self.long_official), 10.0)
 		self.open_2028()
 		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [10.0])
+
+	def test_a_december_day_hr_added_by_hand_is_not_given_again(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.adjust_2027("Allocate", 1)
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-03")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.assertEqual(self.closing_balance(self.long_official), 12.0)
+		self.assertEqual(self.to_check(), {"added_by_hand": {self.long_official}})
+		self.open_2028()  # carries the day of HR, and adds none
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
+		self.night("2028-01-04")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.assertEqual(self.to_check(), {"added_by_hand": {self.long_official}})
+
+	def test_a_late_december_day_of_a_marked_person_who_ended_at_zero_is_left_to_hr(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.adjust_2027("Reduce", 11)
+		self.open_2028()  # nothing to carry: the mark alone closes the year
+		self.assertTrue(leave_ledger.opened(self.long_official, 2028))
+		self.assertEqual(self.given(self.long_official, 2028), [])
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-03")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.assertEqual(self.to_check(), {"year_closed": {self.long_official}})
+
+	def test_a_new_year_made_again_without_the_carried_days_is_listed_until_the_opening_runs_again(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.workdays(self.long_official, "2028-01", 14)
+		self.night("2027-12-31")
+		self.open_2028()
+		self.night("2028-01-03")
+		self.assertEqual(self.to_check(), {})
+		frappe.get_doc("Leave Allocation", self.given(self.long_official, 2028, "name")[0]).cancel()
+		for day in ("2028-01-20", "2028-01-21"):  # before the night makes it again, and after
+			self.night(day)
+			self.assertEqual(self.to_check(), {"open_again": {self.long_official}})
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [0.0])
+		self.open_2028()
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
+		self.night("2028-01-22")
+		self.assertEqual(self.to_check(), {})
 
 	def test_after_the_new_year_no_day_of_the_old_one_is_taken_back(self):
 		self.workdays(self.long_official, "2027-12", 14)
