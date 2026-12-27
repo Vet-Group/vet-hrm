@@ -40,11 +40,18 @@ export function PortalFrame() {
     if (!element) return
     const measure = () =>
       setFade({ start: element.scrollLeft > 1, end: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 })
-    element.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
-    measure()
+    const show = () => {
+      element.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+      measure()
+    }
+    show()
+    // The tabs get wider when their font comes after them, which would leave the active one cut at the edge.
+    const { fonts } = document as Partial<Document> // jsdom has none
+    fonts?.addEventListener('loadingdone', show)
     element.addEventListener('scroll', measure, { passive: true })
     window.addEventListener('resize', measure)
     return () => {
+      fonts?.removeEventListener('loadingdone', show)
       element.removeEventListener('scroll', measure)
       window.removeEventListener('resize', measure)
     }

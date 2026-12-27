@@ -111,6 +111,22 @@ describe('the frame of the portal', () => {
     expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['true', 'false'])
   })
 
+  it('brings the active tab into view again when the font comes after the tabs and makes them wider', () => {
+    const fonts = new EventTarget()
+    Object.assign(document, { fonts })
+    try {
+      open('/hr/my/thu-nhap')
+      scrollIntoView.mockClear()
+      fonts.dispatchEvent(new Event('loadingdone'))
+      expect(scrollIntoView.mock.contexts).toEqual([screen.getByRole('link', { name: 'Thu nhập' })])
+      cleanup()
+      fonts.dispatchEvent(new Event('loadingdone'))
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    } finally {
+      Reflect.deleteProperty(document, 'fonts')
+    }
+  })
+
   it('shows the tab strip on a phone only: the sidebar of the shell lists the same screens above it', () => {
     open('/hr/my/home')
     const classes = screen.getByRole('navigation', { name: 'Cổng nhân viên' }).className.split(' ')
