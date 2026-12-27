@@ -523,12 +523,12 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
 		self.assertAlmostEqual(self.balance(), 10.0, places=3)
 
-	def test_manual_days_are_refused_on_a_day_that_no_submitted_allocation_covers(self):
-		"""hrms never counts such a row, so the days would be lost without a word."""
+	def test_manual_days_are_refused_on_a_day_that_no_submitted_allocation_starts_on(self):
+		"""Outside an allocation hrms never counts the row; on a later day the carried days would still be paid in March."""
 		key = f"{leave_ledger.MARK}:{leave_ledger.MANUAL}:tbl:recManual"
 
 		def refused(day: str, **values) -> None:
-			with self.assertRaisesRegex(frappe.ValidationError, f"covers {day}"):
+			with self.assertRaisesRegex(frappe.ValidationError, f"starts on {day}"):
 				leave_ledger.set_manual(self.employee, "tbl:recManual", 1, day, **values)
 			self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
 
@@ -541,6 +541,7 @@ class TestLeaveLedger(IntegrationTestCase):
 		frappe.db.set_value("Leave Allocation", allocation, "docstatus", 1)
 		refused("2026-12-31")
 		refused("2028-01-01")
+		refused("2027-04-01")
 		refused("2027-01-01", leave_type="Leave Without Pay")
 		leave_ledger.set_manual(self.employee, "tbl:recManual", 1, "2027-01-01")
 		self.assertAlmostEqual(self.balance(), 9.0, places=3)
