@@ -16,6 +16,7 @@ from pathlib import Path
 import frappe
 from frappe import _
 from vet_erp.contract.notices import notify_record
+from vet_erp.contract.ops import log_error_without_locals
 
 from vet_hrm.identity import employee_of
 from vet_hrm.requests import private
@@ -268,7 +269,10 @@ def employee_saved(doc, method=None) -> None:
 
 def move_to_new_approver(employee: str) -> None:
 	"""The requests of `employee` that wait on their direct manager go to the one the Employee names now, or to HR when
-	there is none: otherwise a manager who is away holds a request that nobody else may decide. Safe to run again."""
+	there is none: otherwise a manager who is away holds a request that nobody else may decide. A request that its own
+	rules refuse to save (its leave was edited since) stays where it is and holds back no other. Safe to run again."""
+	# Locked: of two quick saves, the job that ends last must have read the last approver.
+	frappe.db.get_value("Employee", employee, "name", for_update=True)
 	approver = first_approver(employee)
 	for name in frappe.get_all(
 		REQUEST,
@@ -279,8 +283,13 @@ def move_to_new_approver(employee: str) -> None:
 		doc = _load(REQUEST, name)  # locked: the manager may have decided it meanwhile
 		if doc.status != R.PENDING or doc.waiting_on != R.QLTT or doc.current_approver == approver:
 			continue
-		_save(doc, current_approver=approver)
-		bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
+		frappe.db.savepoint("vet_hrm_new_approver")
+		try:
+			_save(doc, current_approver=approver)
+			bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
+		except frappe.ValidationError:
+			frappe.db.rollback(save_point="vet_hrm_new_approver")
+			log_error_without_locals(f"vet_hrm request {name} not moved to the new approver")
 
 
 def deciders(doc) -> list[str]:

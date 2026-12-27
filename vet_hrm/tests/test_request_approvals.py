@@ -272,6 +272,20 @@ class TestChain(ApprovalCase):
 		self.assertEqual((doc.waiting_on, doc.current_approver), (rules.QLTT, None))
 		self.assertEqual(self.act(HR, approval.approve, REQUEST, doc.name), rules.PENDING)
 
+	def test_a_request_that_cannot_be_saved_holds_back_no_other(self):
+		leave = self.leave(from_date="2027-02-08", to_date="2027-02-09").insert(ignore_permissions=True)
+		frappe.set_user(REQUESTER)
+		stale = approval.request_leave_approval(leave.name)
+		frappe.set_user("Administrator")
+		leave.to_date = "2027-02-10"
+		leave.save(ignore_permissions=True)
+		doc = self.request(kind=RESIGN, session=rules.FULL_DAY)
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		frappe.db.set_value("Employee", self.requester, "leave_approver", OTHER)
+		approval.move_to_new_approver(self.requester)
+		approvers = [frappe.db.get_value(REQUEST, name, "current_approver") for name in (stale, doc.name)]
+		self.assertEqual(approvers, [MANAGER, OTHER])
+
 	def test_saving_an_employee_queues_the_move_of_their_waiting_requests(self):
 		with mock.patch.object(frappe, "enqueue") as enqueue:
 			frappe.get_doc("Employee", self.requester).save(ignore_permissions=True)
