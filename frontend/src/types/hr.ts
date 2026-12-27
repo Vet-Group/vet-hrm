@@ -49,7 +49,7 @@ export interface UpcomingRow {
   /** Family deductions only: how many dependants of the person end on `date`. */
   count?: number
   /** Annual leave to check only: why the last night left the person to HR, and whether a Leave Adjustment of this year exists. */
-  reason?: 'errors' | 'year_closed' | 'open_again' | 'more_than_earned'
+  reason?: 'errors' | 'year_closed' | 'open_again' | 'added_by_hand' | 'more_than_earned'
   adjusted?: boolean
 }
 

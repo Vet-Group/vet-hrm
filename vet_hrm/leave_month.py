@@ -16,11 +16,13 @@ The daily job (`nightly`) queues one run a day on the queue of `infra/worker-que
 the workdays the workday engine recomputes the same night, so a month's day appears the day after its 14th workday.
 Until 31 March it first runs the year before again as of its 31 December (`close_year`): the day whose 14th workday is
 31 December is only known in January, and so is a December corrected late. That run only gives days. It lists, and leaves
-to HR, who already has more than was earned (`more_than_earned`) and whose year the opening of the next one has closed
-(`year_closed`): the balance was carried on, so a day given there would reach nobody. Whose days of that year came after the
-opening, which had nothing to carry then or left them out for an error, is listed under `open_again` until the opening is
-applied once more. The opening from ERP's own balances makes that run too before it reads them. The daily job keeps the
-ids of these lists and of `errors` for the overview of the HR space (`to_check`).
+to HR, who already has more than was earned (`more_than_earned`), whose allocation HR added days to since December with an
+"Allocate" Leave Adjustment, which leaves `new_leaves_allocated` as it was, so the day would be given twice (`added_by_hand`), and
+whose year the opening of the next one has closed (`year_closed`): the balance was carried on, so a day given there would
+reach nobody. Whose days of that year the next one does not carry is listed under `open_again` until the opening is applied
+once more: they came after the opening, which had nothing to carry then or left them out for an error, or the allocation
+of the new year was made again without them. The opening from ERP's own balances makes that run too before it reads them.
+The daily job keeps the ids of these lists and of `errors` for the overview of the HR space (`to_check`).
 
 shortcut: a December that ends under 14 workdays earns nothing, while any other month earns its day once it is over,
 because the Base counts so and closes its year on 31 December; change `leave_rules.accrued_months` if HR decides otherwise.
@@ -40,7 +42,7 @@ from vet_hrm.requests.self_service import _closed
 JOB = "vet_hrm:leave_month"
 ALLOCATION = "Leave Allocation"
 # What the last night left to HR, the most pressing first. A row of the database: it goes with a restore of the site.
-TO_CHECK = ("errors", "year_closed", "open_again", "more_than_earned")
+TO_CHECK = ("errors", "year_closed", "open_again", "added_by_hand", "more_than_earned")
 CHECK, MARKS = "to_check", "vet_hrm_leave_month"
 
 
@@ -94,6 +96,7 @@ def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict
 		"not_official": [],
 		"no_annual_leave": [],
 		"more_than_earned": [],
+		"added_by_hand": [],
 		"year_closed": [],
 		"open_again": [],
 		"errors": [],
@@ -161,6 +164,17 @@ def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict
 				counts["unchanged"].append(e.name)
 			elif closing and flt(allocation.new_leaves_allocated) > target:
 				counts["more_than_earned"].append(e.name)
+			elif closing and frappe.db.exists(
+				"Leave Adjustment",
+				{
+					"leave_allocation": allocation.name,
+					"adjustment_type": "Allocate",
+					"docstatus": 1,
+					# One made earlier in the year stands for other days than the one of December.
+					"creation": [">=", f"{end[:4]}-12-01"],
+				},
+			):
+				counts["added_by_hand"].append(e.name)
 			elif closing and _closed(e.name, end):
 				counts["year_closed"].append(e.name)
 			elif not apply or leave_opening._write(
@@ -199,23 +213,29 @@ def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict
 
 
 def _open_again(year: int) -> list[str]:
-	"""Who has a balance of `year` that the opening of the next one, already applied, has not carried; not HR's own
-	allocations of the next year, which the opening leaves alone."""
-	first_day = getdate(f"{year + 1}-01-01")
-	opening = {"description": leave_opening.note(year + 1), "carry_forward": 1, "docstatus": 1}
+	"""Who has a balance of `year` that the opening of the next one, already applied, has not carried: not opened, or
+	opened with an allocation of the next year made again without it; not HR's own allocations of the next year, which the
+	opening leaves alone."""
+	first_day, end = getdate(f"{year + 1}-01-01"), f"{year}-12-31"
+	# A cancelled one still tells that the opening was applied.
+	opening = {"description": leave_opening.note(year + 1), "carry_forward": 1, "docstatus": [">", 0]}
 	if not frappe.db.exists(ALLOCATION, opening):
 		return []
-	_, of_hr = leave_opening._existing(year + 1)
+	ours, of_hr = leave_opening._existing(year + 1)
 	waiting = [
 		e
 		for e in frappe.get_all(
 			"Employee", {"status": "Active", "custom_no_annual_leave": 0}, ["name", "relieving_date"]
 		)
-		if e.name not in of_hr
-		and not (e.relieving_date and getdate(e.relieving_date) < first_day)
-		and not _closed(e.name, f"{year}-12-31")
+		if e.name not in of_hr and not (e.relieving_date and getdate(e.relieving_date) < first_day)
 	]
-	return [name for name, [row] in leave_opening._erp_rows(waiting, year).items() if row["balance"]]
+	return [
+		name
+		for name, [row] in leave_opening._erp_rows(waiting, year).items()
+		# Who is marked has lost days only when the next year carries less than the balance.
+		if row["balance"]
+		and (not _closed(name, end) or row["balance"] > flt(ours.get(name, {}).get("unused_leaves")))
+	]
 
 
 def _set(allocation, days: float) -> None:

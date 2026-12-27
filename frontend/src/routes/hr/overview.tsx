@@ -230,6 +230,7 @@ const LEAVE_REASON: Record<NonNullable<UpcomingRow['reason']>, string> = {
   errors: 'chưa ghi được phép, hệ thống thử lại mỗi đêm; còn sau vài ngày thì báo kỹ thuật',
   year_closed: 'phép năm trước còn thiếu ngày: lập phiếu điều chỉnh trên phép năm nay',
   open_again: 'phép năm trước chưa chuyển sang năm nay: báo kỹ thuật chạy lại bước mở phép năm',
+  added_by_hand: 'phép năm trước đã được cộng tay: hệ thống không tự cộng ngày tháng 12, kiểm tra lại số ngày',
   more_than_earned: 'phép năm trước nhiều hơn số tính theo công: hệ thống giữ nguyên',
 }
 
