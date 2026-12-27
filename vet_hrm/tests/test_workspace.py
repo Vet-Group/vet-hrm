@@ -298,8 +298,30 @@ class TestToday(RequestsCase):
 		self.assertNotIn(("board_queue", "2027-03"), work)
 		self.assertNotIn(("board_queue", "2027-04"), work)
 
+	def test_the_complaints_hr_has_not_closed_are_counted(self):
+		before = self.work().get(("complaints", None), {}).get("count", 0)
+		for status in ("Open", "Investigated", "Invalid"):
+			doc = frappe.get_doc(
+				{
+					"doctype": "Employee Grievance",
+					"raised_by": self.requester,
+					"date": nowdate(),
+					"subject": "Workday 2027-01",
+					"description": "Made up",
+				}
+			)
+			doc.flags.ignore_links = doc.flags.ignore_mandatory = True
+			doc.insert(ignore_permissions=True)
+			frappe.db.set_value(doc.doctype, doc.name, "status", status)
+		entry = self.work()["complaints", None]
+		self.assertEqual(entry, {"key": "complaints", "count": before + 2, "urgent": False})
+
 	def test_the_queries_do_not_grow_with_the_open_months(self):
 		def missed(number: int) -> None:
+			# The last recompute read the month up to the 2nd: that day, with no row, is blank for both.
+			frappe.db.set_default(
+				workday.RUN_DAY.format(f"2027-{number:02d}"), f"2027-{number:02d}-03", workday.MARKS
+			)
 			for employee in (self.requester, self.other):
 				day = {"date": date(2027, number, 1), "day_cap": 1.0, "forgot_out": 1}
 				self.workday(employee, f"2027-{number:02d}", days=[day])
@@ -319,7 +341,7 @@ class TestToday(RequestsCase):
 		)
 		work = self.work()
 		for month in ("2027-02", "2027-03"):
-			self.assertEqual(work["board_queue", month]["count"], 2)
+			self.assertEqual(work["board_queue", month]["count"], 4)  # a missed punch and a blank day each
 		self.assertLessEqual(two[0], one[0])
 		self.assertLessEqual(two[1], one[1])
 
@@ -420,4 +442,4 @@ class TestToday(RequestsCase):
 			f"queries of today: {few} with 1 person and {many} with 10 from empty caches, {warm} after that"
 		)
 		self.assertLessEqual(many, few)
-		self.assertLessEqual(warm, 25)
+		self.assertLessEqual(warm, 26)  # one read per kind of work, the open complaints included

@@ -673,9 +673,9 @@ def _requests_work(_today) -> list[dict]:
 
 def _attendance_work(today) -> list[dict]:
 	"""For each open month, one with an unlocked record (a month with no records yet is not listed): the people whose
-	unverified punches keep it from being locked, and the board's queue when it holds a person-day to look at, counted as
-	the board counts it (so `unverified` of its rows are those people again). Without a person-day the queue is those
-	people and pending requests, which have entries of their own."""
+	unverified punches keep it from being locked, and the board's queue when it holds a person-day or blank days to look
+	at, counted as the board counts it (so `unverified` of its rows are those people again). Without either the queue is
+	those people and pending requests, which have entries of their own."""
 	from vet_hrm.attendance import board
 
 	rows = frappe.get_list(
@@ -694,7 +694,7 @@ def _attendance_work(today) -> list[dict]:
 		urgent = month < this_month
 		work += _work("attendance", int(row["n"]), urgent, month=month)
 		kinds = Counter(item["kind"] for item in queues[month])
-		if kinds["day"]:
+		if kinds["day"] or kinds["absent"]:
 			work += _work("board_queue", kinds.total(), urgent, month=month, unverified=kinds["blocked"])
 	return work
 
@@ -775,6 +775,13 @@ def _leave_work(_today) -> list[dict]:
 	return _work("leave_to_submit", len(rows), from_date=rows[0]["from_date"] if rows else None)
 
 
+def _complaint_work(_today) -> list[dict]:
+	"""The complaints (of workdays or a payslip, `confirm.py`) HR has not closed: the count alone."""
+	return _work(
+		"complaints", _count(access_fields.GRIEVANCE, [["status", "in", ["Open", "Investigated"]]]) or 0
+	)
+
+
 def _advances_work(_today) -> list[dict]:
 	return _work("advances", _count(ADVANCE, [["status", "=", PENDING]]) or 0)
 
@@ -791,6 +798,7 @@ HR_WORK = {
 	"pay": _pay_work,
 	"holiday_list": _holiday_work,
 	"leave_to_submit": _leave_work,
+	"complaints": _complaint_work,
 	**REQUESTS_WORK,
 	"advances": _advances_work,
 }

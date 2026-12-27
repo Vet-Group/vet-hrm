@@ -70,8 +70,11 @@ export const REASON_LABEL: Record<DayReason, string> = {
 
 export const QUEUE_KIND_LABEL: Record<Exclude<QueueRow['kind'], 'day'>, string> = {
   blocked: 'Chấm công chưa xác thực',
+  absent: 'Ngày trống công',
   pending: 'Đơn chờ duyệt',
 }
+
+export const blankDaysText = (count: number): string => `${count} ngày làm việc chưa có lượt chấm hay đơn đã duyệt`
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 

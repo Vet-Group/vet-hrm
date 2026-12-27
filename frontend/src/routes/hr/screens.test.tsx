@@ -71,6 +71,7 @@ describe('the overview, the work of today', () => {
       { key: 'no_misa_code', count: 2, urgent: false, month: '2026-11' },
       { key: 'holiday_list', count: 1, urgent: false, year: 2027 },
       { key: 'leave_to_submit', count: 2, urgent: false, from_date: '2026-12-10' },
+      { key: 'complaints', count: 2, urgent: false },
       { key: 'advances', count: 1, urgent: false },
     ])
     expect(panel.getAllByRole('link').map((link) => [link.textContent?.replace(/\s+/g, ' ').trim(), link.getAttribute('href')])).toEqual([
@@ -85,6 +86,7 @@ describe('the overview, the work of today', () => {
       ['2 Thiếu mã MISA Bảng lương tháng 11/2026→', '/hr/pay-sheet?month=2026-11&flag=no_misa_code'],
       ['1 Chưa gán lịch nghỉ lễ năm 2027 →', '/desk/holiday-list-assignment'],
       ['2 Phép chờ ghi sổ Sớm nhất nghỉ từ 10/12/2026→', '/hr/requests/to-submit'],
+      ['2 Khiếu nại chờ xử lý →', '/desk/employee-grievance?status=%5B%22in%22%2C%5B%22Open%22%2C%22Investigated%22%5D%5D'],
       ['1 Ứng lương chờ duyệt →', '/desk/vet-salary-advance?status=Pending'],
     ])
   })

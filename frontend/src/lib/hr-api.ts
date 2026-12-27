@@ -140,7 +140,7 @@ export const requestPath = (name: string, mine: boolean): string => `/hr/${mine 
 /** A record in the Desk, which the Workspace does not replace: its form, or a list of a DocType. */
 export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee', name: string): string =>
   `/desk/${doctype}/${encodeURIComponent(name)}`
-export const deskList = (doctype: 'vet-salary-advance', filters: Record<string, string>): string =>
+export const deskList = (doctype: 'vet-salary-advance' | 'employee-grievance', filters: Record<string, string>): string =>
   `/desk/${doctype}?${new URLSearchParams(filters).toString()}`
 
 export const REQUEST_STATUS_LABEL: Record<string, string> = {

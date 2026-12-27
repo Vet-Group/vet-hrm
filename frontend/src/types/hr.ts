@@ -87,7 +87,7 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'no_bank' | 'no_misa_code'; month: string }
   | { key: 'holiday_list'; year: number }
   | { key: 'leave_to_submit'; from_date: string }
-  | { key: 'advances' }
+  | { key: 'complaints' | 'advances' }
 )
 
 export interface HrToday {

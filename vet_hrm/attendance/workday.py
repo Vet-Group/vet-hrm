@@ -17,7 +17,7 @@ from frappe.utils import (
 )
 from frappe.utils.scheduler import is_scheduler_inactive
 
-from vet_hrm.attendance import base_rules, calendar, engine
+from vet_hrm.attendance import base_rules, board_rows, calendar, engine
 from vet_hrm.lark_map import CUTOVER
 from vet_hrm.requests.rules import APPROVED, MATERNITY, MOTHERS_LEAVE
 
@@ -429,6 +429,8 @@ def is_locked(month: str) -> bool:
 # shortcut: two approvals that commit out of `decided_on` order around a run's snapshot count the earlier one as read;
 # that only hides the "after tonight's run" note until the run.
 SEEN_APPROVAL, MARKS = "vet_hrm_seen_approval_{}", "vet_hrm_workday"
+# Per month, the day of the latest committed recompute (the RECOMPUTED mark is a cache key: it expires).
+RUN_DAY = "vet_hrm_run_day_{}"
 
 
 def _copied(month: str) -> set[str]:
@@ -475,6 +477,7 @@ def _recompute(month: str) -> dict:
 		doc.save(ignore_permissions=True)
 		counts["updated"] += 1
 	frappe.db.set_default(SEEN_APPROVAL.format(month), str(seen or ""), MARKS)
+	frappe.db.set_default(RUN_DAY.format(month), nowdate(), MARKS)
 	return counts
 
 
@@ -485,6 +488,34 @@ def is_recomputed(month: str, day) -> bool:
 	"""Whether `month` has been recomputed on `day` (the nightly run of that day is done), or is locked and needs no
 	run. The mark is a cache key: a lost one only delays what waits for it (the notice of the 1st goes by noon anyway)."""
 	return is_locked(month) or frappe.cache.get_value(RECOMPUTED.format(month)) == str(getdate(day))
+
+
+def covered_before(months: list[str]) -> dict:
+	"""Per month from the cutover on that a recompute has read, the day of the latest one: every earlier day of it has
+	its row if anything was on it then (a punch, an approved request or a holiday)."""
+	keys = {RUN_DAY.format(month): month for month in months if month >= calendar.month_of(CUTOVER)}
+	if not keys:
+		return {}
+	rows = frappe.get_all(
+		"DefaultValue", {"parent": MARKS, "defkey": ["in", list(keys)]}, ["defkey", "defvalue"]
+	)
+	return {keys[row.defkey]: getdate(row.defvalue) for row in rows}
+
+
+def full_cong(employees: list[str], months: list[str]) -> list[set[str]]:
+	"""Per month, those of `employees` paid its full standard days (`board_rows.full_cong`): they need not punch. One
+	read for all the months."""
+	rows = frappe.get_all(
+		"Salary Structure Assignment",
+		filters={
+			"employee": ["in", employees],
+			"docstatus": 1,
+			"from_date": ["<=", calendar.month_bounds(max(months))[1]],
+		},
+		fields=["employee", "from_date", "custom_vn_full_cong"],
+		order_by="from_date desc, creation desc",
+	)
+	return [board_rows.full_cong(rows, calendar.month_bounds(month)[1]) for month in months]
 
 
 def recompute(month: str) -> dict:
