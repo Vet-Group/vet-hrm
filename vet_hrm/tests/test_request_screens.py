@@ -286,6 +286,25 @@ class TestFilingTraps(ScreensCase):
 		self.as_user(HR, approval.cancel, REQUEST, first)
 		overtime("19:00", "19:45")
 
+	def test_of_two_overtimes_that_wait_over_the_same_hours_only_the_first_is_approved(self):
+		"""Two that already waited, or whose hours HR changed: the second approval would pay the hours twice."""
+		names = [
+			self.file(
+				REQUESTER,
+				"Tăng ca",
+				session=None,
+				start_at=f"2027-01-04 {start}:00",
+				end_at=f"2027-01-04 {end}:00",
+			)
+			for start, end in (("18:00", "19:00"), ("19:00", "20:00"))
+		]
+		frappe.db.set_value(REQUEST, names[1], "start_at", "2027-01-04 18:30:00")
+		self.as_user(MANAGER, screens.decide, names[0], "approve")
+		self.as_user(HR, screens.decide, names[0], "approve")
+		with self.assertRaisesRegex(frappe.ValidationError, "18:00 04/01/2027.*19:00 04/01/2027"):
+			self.as_user(MANAGER, screens.decide, names[1], "approve")
+		self.assertEqual(frappe.db.get_value(REQUEST, names[1], "status"), rules.PENDING)
+
 	def test_hr_is_sent_to_the_submitted_leave_that_keeps_an_approval_from_being_cancelled(self):
 		name = self.file(kind=rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY)
 		self.as_user(MANAGER, screens.decide, name, "approve")

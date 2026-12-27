@@ -321,8 +321,6 @@ def file_request(
 	# The day the request starts sets the coefficient of the pay: the screen files one day, never a range.
 	if kind.name == R.DESIGN_OVERTIME and getdate(start_at) != getdate(end_at):
 		frappe.throw(_("Designer overtime is filed for one day."))
-	if kind.is_overtime:
-		_refuse_overtime_overlap(employee, get_datetime(start_at), get_datetime(end_at))
 	doc = frappe.get_doc(
 		{
 			"doctype": REQUEST,
@@ -338,30 +336,6 @@ def file_request(
 	).insert()
 	approval.send(REQUEST, doc.name)
 	return {"name": doc.name}
-
-
-def _refuse_overtime_overlap(employee: str, start, end) -> None:
-	"""Every approved overtime request is paid (`api.month_overtime`), so none is filed over a pending or approved one."""
-	# One filing per employee at a time. The read below locks too: a plain one would miss what the other one just
-	# committed (REPEATABLE READ).
-	frappe.db.get_value("Employee", employee, "name", for_update=True)
-	other = frappe.db.get_value(
-		REQUEST,
-		{
-			"employee": employee,
-			"status": ["in", (R.PENDING, R.APPROVED)],
-			"request_type": ["in", frappe.get_all("VET Request Type", {"is_overtime": 1}, pluck="name")],
-			"start_at": ["<", end],
-			"end_at": [">", start],
-		},
-		["start_at", "end_at"],
-		order_by="start_at asc",
-		as_dict=True,
-		for_update=True,
-	)
-	if other:
-		times = [get_datetime(at).strftime("%H:%M %d/%m/%Y") for at in (other.start_at, other.end_at)]
-		frappe.throw(_("Trùng giờ với đơn tăng ca đã gửi, từ {0} đến {1}. Chọn giờ khác.").format(*times))
 
 
 def _item_rows(items: list | str | None) -> list[dict]:

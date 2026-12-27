@@ -486,6 +486,35 @@ def _enter(doc, step: str | None) -> dict:
 	}
 
 
+def _refuse_overtime_overlap(doc, statuses: tuple[str, ...]) -> None:
+	"""Every approved overtime request is paid (`api.month_overtime`), so none is sent or approved over another one of
+	the same person in `statuses`. Touching ends are no overlap."""
+	if not frappe.db.get_value("VET Request Type", doc.request_type, "is_overtime"):
+		return
+	# One at a time per employee, and a locking read below: a plain one would miss what the other just committed.
+	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
+	other = frappe.db.get_value(
+		REQUEST,
+		{
+			"name": ["!=", doc.name],
+			"employee": doc.employee,
+			"status": ["in", statuses],
+			"request_type": ["in", frappe.get_all("VET Request Type", {"is_overtime": 1}, pluck="name")],
+			"start_at": ["<", doc.end_at],
+			"end_at": [">", doc.start_at],
+		},
+		["start_at", "end_at"],
+		order_by="start_at asc",
+		as_dict=True,
+		for_update=True,
+	)
+	if other:
+		times = [
+			frappe.utils.get_datetime(at).strftime("%H:%M %d/%m/%Y") for at in (other.start_at, other.end_at)
+		]
+		frappe.throw(_("Trùng giờ với một đơn tăng ca khác, từ {0} đến {1}.").format(*times))
+
+
 @frappe.whitelist(methods=["POST"])
 def send(doctype: str, name: str) -> str:
 	"""The requester (or HR) sends a draft for approval."""
@@ -498,6 +527,7 @@ def send(doctype: str, name: str) -> str:
 		frappe.throw(_("Only an active employee can send a request."))
 	values = {"status": R.PENDING}
 	if doctype == REQUEST:
+		_refuse_overtime_overlap(doc, (R.PENDING, R.APPROVED))
 		kind = frappe.db.get_value(
 			"VET Request Type", doc.request_type, ["approval_chain", "chain_with_annual_leave"], as_dict=True
 		)
@@ -545,6 +575,7 @@ def approve(doctype: str, name: str) -> str:
 		from vet_hrm.requests.self_service import refuse_closed_year  # it reaches this module on import
 
 		refuse_closed_year(doc)
+		_refuse_overtime_overlap(doc, (R.APPROVED,))  # of two that wait, the first one approved stands
 		doc.flags[HOLD_TODO_FLAG] = True
 		try:
 			_advance(doc)
