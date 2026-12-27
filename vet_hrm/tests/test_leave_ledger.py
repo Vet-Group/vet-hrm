@@ -523,6 +523,33 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
 		self.assertAlmostEqual(self.balance(), 10.0, places=3)
 
+	def test_manual_days_are_refused_on_a_day_that_no_submitted_allocation_starts_on(self):
+		"""Outside an allocation hrms never counts the row; on a later day the carried days would still be paid in March."""
+		key = f"{leave_ledger.MARK}:{leave_ledger.MANUAL}:tbl:recManual"
+
+		def refused(day: str, **values) -> None:
+			with self.assertRaisesRegex(frappe.ValidationError, f"starts on {day}"):
+				leave_ledger.set_manual(self.employee, "tbl:recManual", 1, day, **values)
+			self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
+
+		self.allocate(10, self.failing)
+		refused("2027-01-01")
+		allocation = self.allocate(10)
+		for docstatus in (0, 2):
+			frappe.db.set_value("Leave Allocation", allocation, "docstatus", docstatus)
+			refused("2027-01-01")
+		frappe.db.set_value("Leave Allocation", allocation, "docstatus", 1)
+		refused("2026-12-31")
+		refused("2028-01-01")
+		refused("2027-04-01")
+		refused("2027-01-01", leave_type="Leave Without Pay")
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 1, "2027-01-01")
+		self.assertAlmostEqual(self.balance(), 9.0, places=3)
+		# The days are taken back also when the allocation is gone.
+		frappe.db.set_value("Leave Allocation", allocation, "docstatus", 2)
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 0, "2027-01-01")
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
+
 	def test_posted_leave_of_the_days_to_come_is_off_the_figure_of_the_person_and_of_who_decides(self):
 		self.allocate(20)
 		self.post_leave_over_two_saturdays()

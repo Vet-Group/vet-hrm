@@ -378,9 +378,16 @@ def set_opened(employee: str, year: int) -> None:
 def set_manual(employee: str, source: str, days: float, start, leave_type: str = R.ANNUAL_LEAVE) -> bool:
 	"""The days HR entered by hand as used in the Base (no request behind them), for the allocation the Lark record
 	`source` made: one Leave Encashment row dated `start`, the allocation's first day, so hrms counts them as leave taken
-	(none: no row). Written by the 2026 import when Leave Applications carry the rest of the used days."""
+	(none: no row). Written by the 2026 import when Leave Applications carry the rest of the used days. Refused when no
+	submitted allocation starts on `start`: hrms never counts a row outside one, and takes a later day off the new days
+	instead of the carried ones."""
 	key = _key(MANUAL, source)
 	start = getdate(start)
+	allocation = {"employee": employee, "leave_type": leave_type, "docstatus": 1, "from_date": start}
+	if days > 0 and not frappe.db.exists(ALLOCATION, allocation):
+		frappe.throw(
+			f"Manual days refused: no submitted {leave_type} allocation of this employee starts on {start}"
+		)
 	row = {key: (-round(days, L.P), start, start)} if days > 0 else {}
 	return _apply(employee, key, row, leave_type=leave_type)
 
