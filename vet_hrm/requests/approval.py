@@ -491,27 +491,34 @@ def _refuse_overtime_overlap(doc, statuses: tuple[str, ...]) -> None:
 	the same person in `statuses`. Touching ends are no overlap."""
 	if not frappe.db.get_value("VET Request Type", doc.request_type, "is_overtime"):
 		return
-	# One at a time per employee, and a locking read below: a plain one would miss what the other just committed.
+	# One at a time per employee, and a locking read below: a plain one would miss what the other just committed. Two at
+	# the very same moment may end in a deadlock error for one of them, which is then sent again; nothing is saved wrong.
 	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
-	other = frappe.db.get_value(
+	kinds = frappe.get_all("VET Request Type", {"is_overtime": 1}, pluck="name")
+	start, end = frappe.utils.get_datetime(doc.start_at), frappe.utils.get_datetime(doc.end_at)
+	# By employee alone, as `_move` reads them: a filter on the hours could lock the rows of other people.
+	rows = frappe.db.get_values(
 		REQUEST,
-		{
-			"name": ["!=", doc.name],
-			"employee": doc.employee,
-			"status": ["in", statuses],
-			"request_type": ["in", frappe.get_all("VET Request Type", {"is_overtime": 1}, pluck="name")],
-			"start_at": ["<", doc.end_at],
-			"end_at": [">", doc.start_at],
-		},
-		["start_at", "end_at"],
-		order_by="start_at asc",
-		as_dict=True,
+		{"employee": doc.employee},
+		["name", "status", "request_type", "start_at", "end_at"],
+		order_by="name",
 		for_update=True,
+		as_dict=True,
+	)
+	other = next(
+		(
+			row
+			for row in rows
+			if row.name != doc.name
+			and row.status in statuses
+			and row.request_type in kinds
+			and row.start_at < end
+			and row.end_at > start
+		),
+		None,
 	)
 	if other:
-		times = [
-			frappe.utils.get_datetime(at).strftime("%H:%M %d/%m/%Y") for at in (other.start_at, other.end_at)
-		]
+		times = [at.strftime("%H:%M %d/%m/%Y") for at in (other.start_at, other.end_at)]
 		frappe.throw(_("Trùng giờ với một đơn tăng ca khác, từ {0} đến {1}.").format(*times))
 
 
