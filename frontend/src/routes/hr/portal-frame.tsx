@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { cn } from '@vet/ui'
 import { HR_PATH } from '../../lib/hr-api'
 
@@ -34,21 +34,46 @@ export function PortalFrame() {
   const strip = useRef<HTMLElement>(null)
   const [fade, setFade] = useState({ start: false, end: false })
   const { pathname } = useLocation()
+  const arrived = useNavigationType()
 
   useEffect(() => {
     const element = strip.current
     if (!element) return
     const measure = () =>
       setFade({ start: element.scrollLeft > 1, end: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 })
-    element.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'center', block: 'nearest' })
-    measure()
+    // The strip alone: scrollIntoView would also move the page, up to a strip that is above the view.
+    const show = () => {
+      const active = element.querySelector('[aria-current="page"]')?.getBoundingClientRect()
+      const box = element.getBoundingClientRect()
+      if (active) element.scrollLeft += active.left + active.width / 2 - (box.left + box.width / 2)
+      measure()
+      return element.scrollLeft
+    }
+    const shown = show()
+    // The tabs get wider when their font comes after them, which would cut the active one at the edge. Not once the person
+    // has moved the strip, nor for the fonts a screen asks for later.
+    const again = () => {
+      if (element.scrollLeft === shown) show()
+    }
+    const { fonts } = document as Partial<Document> // jsdom has none
+    fonts?.addEventListener('loadingdone', again, { once: true })
     element.addEventListener('scroll', measure, { passive: true })
     window.addEventListener('resize', measure)
     return () => {
+      fonts?.removeEventListener('loadingdone', again)
       element.removeEventListener('scroll', measure)
       window.removeEventListener('resize', measure)
     }
   }, [pathname])
+
+  // On a phone, a screen opened by a link starts at its top, with the tabs in view; Back keeps the place the browser gives it.
+  // In a layout effect, so a screen that goes to a place of its own (one day of the month) has the last word.
+  const seen = useRef(pathname)
+  useLayoutEffect(() => {
+    if (seen.current === pathname) return // a filter in the address, not another screen
+    seen.current = pathname
+    if (arrived !== 'POP' && strip.current?.clientWidth) window.scrollTo(0, 0)
+  }, [pathname, arrived])
 
   return (
     <div className={cn('flex min-w-0 flex-col gap-4', TABS.some((tab) => tab.to === pathname) && 'mobile:[&_h1]:sr-only')}>
