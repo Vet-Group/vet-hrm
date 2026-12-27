@@ -3,6 +3,7 @@
 Builders only (no test case here); the bench tests of requests call them inside their class transaction.
 """
 
+import unittest
 from datetime import datetime, timedelta, timezone
 
 import frappe
@@ -102,8 +103,32 @@ def ensure_role(role: str) -> str:
 	return role
 
 
+_with_roles: set[str] = set()  # the users the module that is running gave roles to
+
+
+def _take_roles_back() -> None:
+	"""At the end of a module: an HR Manager left on the site would be an approver and a reader in the later modules."""
+	users = list(_with_roles)
+	_with_roles.clear()  # first, so that a delete that fails does not stop the cleanup of the modules after this one
+	frappe.db.delete("Has Role", {"parenttype": "User", "parent": ("in", users)})
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the classes that made them committed them
+	for user in users:
+		frappe.clear_cache(user=user)
+		frappe.clear_document_cache("User", user)
+
+
 def make_user(email: str, *roles: str) -> str:
+	"""A user holding exactly ROLES until its module ends."""
+	if not _with_roles:
+		unittest.addModuleCleanup(_take_roles_back)
+	_with_roles.add(email)
 	if frappe.db.exists("User", email):
+		held = frappe.get_all("Has Role", {"parenttype": "User", "parent": email}, pluck="role")
+		if set(held) != set(roles):
+			user = frappe.get_doc("User", email)
+			user.flags.ignore_permissions = True
+			user.set("roles", [])
+			user.add_roles(*(ensure_role(role) for role in roles))
 		# kept from an earlier class, whose rolled back tests can have left other roles in the caches
 		frappe.clear_cache(user=email)
 	else:
