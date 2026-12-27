@@ -74,7 +74,7 @@ export const QUEUE_KIND_LABEL: Record<Exclude<QueueRow['kind'], 'day'>, string> 
   pending: 'Đơn chờ duyệt',
 }
 
-export const blankDaysText = (count: number): string => `${count} ngày làm việc chưa có lượt chấm hay đơn nào`
+export const blankDaysText = (count: number): string => `${count} ngày làm việc chưa có lượt chấm hay đơn đã duyệt`
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 

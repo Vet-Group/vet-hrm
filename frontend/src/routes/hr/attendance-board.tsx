@@ -294,15 +294,19 @@ function LockDialog({ month, queued, onClose, onDone }: { month: string; queued:
 
   return (
     <ConfirmDialog open title={`Khoá công ${monthInText(month)}`} confirmLabel="Khoá tháng" busy={lock.busy} error={error} onConfirm={() => void confirm()} onClose={onClose}>
-      <p className="m-0">{queued ? `Còn ${queued} việc cần xử lý.` : 'Không còn việc cần xử lý.'}</p>
-      {unposted || leaves.error ? (
-        <p className="m-0 text-danger-strong">
-          {unposted ? `Còn ${unposted} đơn nghỉ đã duyệt trong tháng chờ ghi sổ. ` : 'Chưa đọc được đơn nghỉ chờ ghi sổ. '}
-          <Link to={HR_PATH.leaveToSubmit} className="underline underline-offset-2">
-            Mở phép chờ ghi sổ
-          </Link>
-        </p>
-      ) : null}
+      <div role="status" className="flex flex-col gap-2">
+        <p className="m-0">{queued ? `Còn ${queued} việc cần xử lý.` : 'Không còn việc cần xử lý.'}</p>
+        {unposted || leaves.error ? (
+          <p className="m-0 text-danger-strong">
+            {unposted ? `Còn ${unposted} đơn nghỉ đã duyệt trong tháng chờ ghi sổ. ` : 'Chưa đọc được đơn nghỉ chờ ghi sổ. '}
+            <Link to={HR_PATH.leaveToSubmit} className="underline underline-offset-2">
+              Mở phép chờ ghi sổ
+            </Link>
+          </p>
+        ) : unposted === undefined ? (
+          <p className="m-0 text-muted">Đang xem đơn nghỉ chờ ghi sổ…</p>
+        ) : null}
+      </div>
       <ReasonField value={reason} onChange={setReason} label="Lý do khoá" error={tried && !reason.trim() ? 'Cần ghi lý do.' : undefined} />
     </ConfirmDialog>
   )

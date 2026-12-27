@@ -294,9 +294,9 @@ describe('the lock', () => {
     vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board({ queue: [{ kind: 'absent', employee: 'HR-EMP-1', employee_name: 'Người A', date: '2027-01-05', count: 3 }] })))
     page()
     const list = within(screen.getByRole('region', { name: 'Danh sách việc cần xử lý' }))
-    expect(list.getByText('3 ngày làm việc chưa có lượt chấm hay đơn nào, sớm nhất 05/01/2027')).toBeTruthy()
+    expect(list.getByText('3 ngày làm việc chưa có lượt chấm hay đơn đã duyệt, sớm nhất 05/01/2027')).toBeTruthy()
     fireEvent.click(list.getByRole('button', { name: 'Xem' }))
-    expect(screen.getByText('3 ngày làm việc chưa có lượt chấm hay đơn nào')).toBeTruthy()
+    expect(screen.getByText('3 ngày làm việc chưa có lượt chấm hay đơn đã duyệt')).toBeTruthy()
   })
 
   it('cannot lock while a person has unverified punches, and says so next to the button', () => {

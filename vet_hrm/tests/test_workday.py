@@ -192,6 +192,7 @@ class TestWorkday(IntegrationTestCase):
 			)
 		]
 		workday.recompute(MONTH)
+		self.assertEqual(workday.covered_before([MONTH]), {MONTH: now_datetime().date()})
 		doc = self.record(self.own)
 		self.assertEqual(
 			[(str(d.date), d.day_final) for d in doc.days],

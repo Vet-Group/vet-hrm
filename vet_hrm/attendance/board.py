@@ -197,9 +197,10 @@ def _pending(months: list[str]) -> dict[str, list[dict]]:
 
 def _blank_days(records: list[dict], days: dict[str, list[dict]]) -> dict[str, list]:
 	"""By record name, the working days with no day row up to the last recompute of the month (`workday.covered_before`);
-	a request approved since is taken off by `_queued`. None of a blocked record (it has no day rows at all), a month
+	a request approved since is taken off by `_queued`. None of a blocked record (it has no day rows at all), a locked
+	one (HR has closed it), a month
 	copied from the Base or who need not punch (`workday.full_cong`)."""
-	counted = [r for r in records if r["lark"] != workday.LARK_COPY and not r["blocked"]]
+	counted = [r for r in records if r["lark"] != workday.LARK_COPY and not r["blocked"] and not r["locked"]]
 	covered = workday.covered_before(sorted({r["month"] for r in counted})) if counted else {}
 	counted = [r for r in counted if r["month"] in covered]
 	if not counted:

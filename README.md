@@ -947,7 +947,7 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
   lock is journaled as a Comment on the record, and `vet_hrm.attendance.workday.unlock(month, reason)` (HR Manager)
   reopens a month and records the reason the same way. A recompute keeps HR's extra and override and saves nothing
   that did not change. Calculation is refused unless System Settings has the time zone Asia/Ho_Chi_Minh.
-  The attendance board's queue also holds, once per person and month, the past working days with no punch, request or
+  The attendance board's queue also holds, once per person and month, the past working days with no punch, counted request or
   holiday as of the last recompute (not for who is paid the full standard days, `custom_vn_full_cong`), and its lock
   dialog warns of the approved leaves of the month not posted yet.
 - Requests come from `vet_hrm.requests.api.month_requests(employee, month)`: approved request days with `date`,
