@@ -143,6 +143,7 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
       aria-label={query.data ? `${query.data.label ?? PRIVATE_LABEL} · ${query.data.employee_name}` : name}
       className="flex min-w-0 max-w-[720px] scroll-mt-24 flex-col gap-4 outline-none"
     >
+      {query.data ? null : <PageHeader title={name} />}
       <QueryState query={query}>
         {(doc) => (
           <>

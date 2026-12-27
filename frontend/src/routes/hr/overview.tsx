@@ -21,6 +21,7 @@ export function HrOverview() {
         </Panel>
         <div className="row-span-2 min-w-0 mid:row-span-1">
           <Panel label="Vắng mặt">
+            <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Vắng mặt</h2>
             <QueryState query={absences}>
               {({ today, upcoming }) => (
                 <>
@@ -32,6 +33,7 @@ export function HrOverview() {
           </Panel>
         </div>
         <Panel label="Hạn sắp tới">
+          <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Hạn sắp tới</h2>
           <QueryState query={upcoming}>{(data) => <UpcomingGroups data={data} />}</QueryState>
         </Panel>
       </div>

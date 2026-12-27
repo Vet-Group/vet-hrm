@@ -111,6 +111,12 @@ describe('my requests', () => {
     expect(screen.getAllByRole('link', { name: 'Tạo đơn' })).toHaveLength(1)
   })
 
+  it('keeps the button in place while the list loads', () => {
+    vi.mocked(api.useMyRequests).mockReturnValue({ data: null, loading: true, error: null, offline: false, reload: () => {} })
+    page(<HrMyRequests />)
+    expect(screen.getByRole('link', { name: 'Tạo đơn' })).toBeTruthy()
+  })
+
   it('files nothing for a login without an employee', () => {
     vi.mocked(api.useMyRequests).mockReturnValue(answer({ employee: false, rows: [] }))
     page(<HrMyRequests />)
@@ -202,6 +208,15 @@ describe('the request form', () => {
     fireEvent.change(screen.getByLabelText('Tìm nhân viên'), { target: { value: 'khac' } })
     expect(picker.selectedOptions[0]?.textContent).toBe('Nguyen Van Thu')
     expect(screen.getByLabelText('Loại đơn')).toBeTruthy()
+  })
+
+  it('says that the employees could not be read, with a retry', () => {
+    const reload = vi.fn()
+    vi.mocked(api.useHrEmployees).mockReturnValue({ data: null, loading: false, error: { kind: 'server', status: 500, title: 'Lỗi máy chủ.', detail: null }, offline: false, reload })
+    page(<HrRequestForm onBehalf />)
+    expect(screen.getByText('Lỗi máy chủ.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    expect(reload).toHaveBeenCalled()
   })
 
   it('asks for the type first and says what is missing', () => {

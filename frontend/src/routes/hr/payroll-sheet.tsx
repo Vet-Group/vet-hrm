@@ -48,15 +48,31 @@ export function HrPayrollSheet() {
           ))}
         </nav>
       ) : null}
-      <QueryState query={query}>
-        {(sheet) => (
-          <>
-            <Missing people={sheet.missing} />
-            <Flags sheet={sheet} flag={flag} onFlag={setFlag} />
-            <SheetTable month={sheet.month} rows={flag ? sheet.rows.filter((row) => row.flags.includes(flag)) : sheet.rows} onClear={flag ? () => setFlag(null) : null} />
-          </>
-        )}
-      </QueryState>
+      {month ? (
+        <QueryState query={query}>
+          {(sheet) => (
+            <>
+              <Missing people={sheet.missing} />
+              <Flags sheet={sheet} flag={flag} onFlag={setFlag} />
+              <SheetTable month={sheet.month} rows={flag ? sheet.rows.filter((row) => row.flags.includes(flag)) : sheet.rows} onClear={flag ? () => setFlag(null) : null} />
+            </>
+          )}
+        </QueryState>
+      ) : (
+        // No month to ask a sheet for until the months are read: their own failure shows, or that there is none.
+        <QueryState query={months}>
+          {() => (
+            <Panel label="Bảng lương">
+              <Empty>Chưa có tháng lương nào.</Empty>
+              <div className="px-4 pb-4">
+                <Button size="touch" asChild>
+                  <Link to={PAYRUN_PATH.months}>Mở kỳ lương</Link>
+                </Button>
+              </div>
+            </Panel>
+          )}
+        </QueryState>
+      )}
     </div>
   )
 }

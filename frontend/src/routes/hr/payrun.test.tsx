@@ -670,6 +670,22 @@ describe('Tệp chuyển khoản lương', () => {
 })
 
 describe('Bảng lương', () => {
+  it('shows the failure of the month list with a retry, and that there is no month yet, instead of loading for ever', () => {
+    const reload = vi.fn()
+    // what a query that is not asked answers
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue({ data: null, loading: false, error: null, offline: false, reload: () => {} })
+    vi.mocked(api.usePayrollMonths).mockReturnValue({ data: null, loading: false, error: { kind: 'server', status: 500, title: 'Lỗi máy chủ.', detail: null }, offline: false, reload })
+    page(<HrPayrollSheet />)
+    expect(screen.getByText('Lỗi máy chủ.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    expect(reload).toHaveBeenCalled()
+    cleanup()
+    vi.mocked(api.usePayrollMonths).mockReturnValue(answer({ rows: [], by_status: {} }))
+    page(<HrPayrollSheet />)
+    expect(screen.getByText('Chưa có tháng lương nào.')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('lists the slips with the sums of their groups, the totals and the flags', () => {
     vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row({ flags: ['no_bank'] }), row({ slip: 'SAL-2', employee: 'HR-EMP-2', employee_name: 'Tran Thi Mau' })])))
     page(<HrPayrollSheet />)
