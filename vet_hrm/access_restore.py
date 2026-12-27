@@ -93,14 +93,20 @@ def _fingerprint(doctype: str, filters: dict) -> str:
 	return hashlib.sha256("\n".join(rows).encode()).hexdigest()
 
 
-def remember(doctype: str, filters: dict) -> None:
+def remember(doctype: str, *scopes: dict) -> None:
+	"""Keep the rows of each scope (its filters) not kept yet. The journal is read, checked and signed once for all of
+	them, so name every scope of a step in one call, before the step writes."""
 	if not signature_ok():
 		return
 	entries = _load()
-	if any(e["doctype"] == doctype and e["filters"] == filters for e in entries):
-		return
-	entries.append({"doctype": doctype, "filters": filters, "rows": _rows(doctype, filters)})
-	_store(entries)
+	kept = [e["filters"] for e in entries if e["doctype"] == doctype]
+	added = []
+	for filters in scopes:
+		if filters not in kept:
+			kept.append(filters)
+			added.append({"doctype": doctype, "filters": filters, "rows": _rows(doctype, filters)})
+	if added:
+		_store(entries + added)
 
 
 def seal() -> None:
