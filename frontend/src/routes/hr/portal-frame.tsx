@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { cn } from '@vet/ui'
 import { HR_PATH } from '../../lib/hr-api'
@@ -67,8 +67,9 @@ export function PortalFrame() {
   }, [pathname])
 
   // On a phone, a screen opened by a link starts at its top, with the tabs in view; Back keeps the place the browser gives it.
+  // In a layout effect, so a screen that goes to a place of its own (one day of the month) has the last word.
   const seen = useRef(pathname)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (seen.current === pathname) return // a filter in the address, not another screen
     seen.current = pathname
     if (arrived !== 'POP' && strip.current?.clientWidth) window.scrollTo(0, 0)

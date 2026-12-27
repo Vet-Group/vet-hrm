@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
@@ -161,6 +162,24 @@ describe('the frame of the portal', () => {
       fireEvent.click(screen.getByRole('link', { name: 'Thu nhập' })) // the same screen again: a REPLACE, not another screen
       expect(scrollTo).toHaveBeenCalledTimes(1)
       expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+
+    it('leaves the place alone on Back, and to a screen that goes to a place of its own', async () => {
+      function ToItsDay() {
+        useEffect(() => window.scrollTo(0, 700), [])
+        return null
+      }
+      const children = [
+        { path: 'home', element: null },
+        { path: 'cong', element: <ToItsDay /> },
+      ]
+      const router = createMemoryRouter([{ path: 'hr/my', element: <PortalFrame />, children }], { initialEntries: ['/hr/my/home'] })
+      render(<RouterProvider router={router} />)
+      await act(() => router.navigate('/hr/my/cong'))
+      expect(scrollTo.mock.calls).toEqual([[0, 0], [0, 700]])
+      await act(() => router.navigate(-1))
+      expect(router.state.location.pathname).toBe('/hr/my/home')
+      expect(scrollTo).toHaveBeenCalledTimes(2)
     })
   })
 
