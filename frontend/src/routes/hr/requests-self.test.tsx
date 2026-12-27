@@ -133,13 +133,13 @@ describe('the request form', () => {
     advance_kinds: ['Ứng lương', 'Ứng thưởng'],
     design_items: ['Banner', 'Mockup'],
     types: [
-      { name: 'Tăng ca thiết kế', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, has_items: true },
-      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, has_items: false },
-      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, has_items: false },
-      { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 0.5, has_items: false },
-      { name: 'Nghỉ phép (≤ 3 ngày)', request_group: 'IV. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 3, has_items: false },
-      { name: 'Giải trình công', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: true, max_days: null, has_items: false },
-      { name: 'Đi trễ', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: ['Quản lý trực tiếp', 'HCNS'], at_one_time: true, max_days: null, has_items: false },
+      { name: 'Tăng ca thiết kế', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, part_day_cong: null, has_items: true },
+      { name: 'Tăng ca', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 1, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, part_day_cong: null, has_items: false },
+      { name: 'Nghỉ Ốm đau (Bản thân)', request_group: 'III. BHXH', target_doctype: 'Leave Application', may_use_annual_leave: 0, is_health: 1, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: false, max_days: null, part_day_cong: null, has_items: false },
+      { name: 'Nghỉ phép nửa ngày', request_group: 'I. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 0.5, part_day_cong: null, has_items: false },
+      { name: 'Nghỉ phép (≤ 3 ngày)', request_group: 'IV. NGHỈ', target_doctype: 'Leave Application', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: 3, part_day_cong: null, has_items: false },
+      { name: 'Giải trình công', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp', 'HCNS'], steps_with_annual_leave: null, at_one_time: true, max_days: null, part_day_cong: null, has_items: false },
+      { name: 'Đi trễ', request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 1, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: ['Quản lý trực tiếp', 'HCNS'], at_one_time: true, max_days: null, part_day_cong: null, has_items: false },
     ],
   }
 
@@ -281,6 +281,41 @@ describe('the request form', () => {
     expect((screen.getByLabelText('Đến ngày') as HTMLInputElement).value).toBe('2027-01-07')
     fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ start_at: '2027-01-05 00:00:00', end_at: '2027-01-07 23:59:59' })))
+  })
+
+  it('asks one day of a type that counts half a day for its session, and warns about the whole day', async () => {
+    run.mockResolvedValue({ name: 'VHR-00012' })
+    const out: RequestTypes['types'][number] = { ...types.types[1]!, name: 'Ra ngoài trong giờ làm việc', is_overtime: 0, part_day_cong: 0.5 }
+    vi.mocked(api.useRequestTypes).mockReturnValue(answer({ ...types, types: [out] }))
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Ra ngoài trong giờ làm việc')
+    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T13:00' } })
+    const session = screen.getByRole('combobox', { name: 'Buổi' }) as HTMLSelectElement
+    expect(session.value).toBe('')
+    expect(session.getAttribute('aria-required')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    expect(screen.getByText('Chọn buổi Sáng hoặc Chiều.')).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+    expect(screen.queryByText(/thay cho giờ chấm công/)).toBeNull()
+    fireEvent.change(session, { target: { value: 'Cả ngày' } })
+    expect(screen.getByText(/tổng cộng 0,5 công và thay cho giờ chấm công/)).toBeTruthy()
+    fireEvent.change(session, { target: { value: 'Chiều' } })
+    expect(screen.queryByText(/thay cho giờ chấm công/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ session: 'Chiều' })))
+  })
+
+  it('needs no session for several days of such a type, and says what the whole days count', async () => {
+    run.mockResolvedValue({ name: 'VHR-00013' })
+    const out: RequestTypes['types'][number] = { ...types.types[1]!, name: 'Ra ngoài trong giờ làm việc', is_overtime: 0, part_day_cong: 0.5 }
+    vi.mocked(api.useRequestTypes).mockReturnValue(answer({ ...types, types: [out] }))
+    page(<HrRequestForm />, '/', '/')
+    choose('type:Ra ngoài trong giờ làm việc')
+    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T08:00' } })
+    fireEvent.change(screen.getByLabelText('Kết thúc'), { target: { value: '2027-01-05T17:00' } })
+    expect(screen.getByText(/thay cho giờ chấm công/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ session: '' })))
   })
 
   it('files a half-day type for one day and one session, the morning first', async () => {
@@ -612,13 +647,16 @@ describe('one request', () => {
   })
 
   it('tells HR alone how to give a waiting request to another manager', () => {
-    open({ ...pending, can_cancel: true })
+    open({ ...pending, can_decide: false, can_cancel: true })
     expect(screen.getByText(/Người duyệt vắng\?/).closest('li')?.getAttribute('aria-current')).toBe('step')
     cleanup()
-    open({ ...pending, can_cancel: true, approver_name: null })
+    open({ ...pending, can_decide: false, can_cancel: true, approver_name: null })
     expect(screen.queryByText(/Người duyệt vắng\?/)).toBeNull()
     cleanup()
-    open({ ...pending, can_cancel: false })
+    open({ ...pending, can_decide: false, can_cancel: false })
+    expect(screen.queryByText(/Người duyệt vắng\?/)).toBeNull()
+    cleanup()
+    open({ ...pending, can_cancel: true }) // the reader decides it themselves
     expect(screen.queryByText(/Người duyệt vắng\?/)).toBeNull()
   })
 
@@ -884,6 +922,24 @@ describe('one request', () => {
     cleanup()
     open({ ...pending, status: 'Approved', can_decide: false, can_cancel: true })
     expect(screen.getByRole('button', { name: 'Huỷ đơn' })).toBeTruthy()
+  })
+
+  it('tells the requester how to change an approved request that has not ended, and no one else', () => {
+    const line = /Báo HR để HR huỷ, rồi gửi đơn mới/
+    const approved: RequestDetail = { ...pending, mine: true, status: 'Approved', can_decide: false, end: '2999-01-01 00:00:00' }
+    open(approved)
+    expect(screen.getByText(line)).toBeTruthy()
+    for (const other of [{ end: '2000-01-01 00:00:00' }, { mine: false }, { status: 'Pending' as const }, { can_cancel: true }]) {
+      cleanup()
+      open({ ...approved, ...other })
+      expect(screen.queryByText(line)).toBeNull()
+    }
+  })
+
+  it('sends HR to the submitted leave that keeps the approval from being cancelled', () => {
+    open({ ...pending, status: 'Approved', can_decide: false, leave_application: 'HR-LAP-2027-00001', leave_submitted: true })
+    expect(screen.getByRole('link', { name: 'Mở đơn nghỉ trong Desk' }).getAttribute('href')).toBe('/desk/leave-application/HR-LAP-2027-00001')
+    expect(screen.queryByRole('button', { name: 'Huỷ đơn' })).toBeNull()
   })
 
   it('sends the decider of an advance to the Desk, where its amount is', () => {

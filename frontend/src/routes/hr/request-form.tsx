@@ -161,6 +161,12 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const usesAnnualLeave = annual && (kind?.may_use_annual_leave === 1)
   const busy = fileRequest.busy || fileAdvance.busy
   const hasItems = kind?.has_items === true
+  // A type that counts less than a day per request: one day of it names its session (the server refuses a blank one).
+  const partDayCong = kind?.part_day_cong ?? null
+  const severalDays = values.start !== '' && values.end.slice(0, 10) > values.start.slice(0, 10)
+  const needsSession = partDayCong !== null && !severalDays
+  const sessionMissing = needsSession && !values.session
+  const wholeDay = partDayCong !== null && (values.session === 'Cả ngày' || (severalDays && !values.session))
   // What the address filled in is not typed: leaving it behind loses nothing.
   const typed = (['from', 'to', 'start', 'end', 'day', 'reason', 'amount'] as const).some((field) => values[field] !== '' && values[field] !== opened[field])
   useLeaveGuard(typed || values.items.some((row) => row.item !== ''))
@@ -184,14 +190,14 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     }
     const start = fromDatetimeLocal(values.start)
     const end = fromDatetimeLocal(values.end)
-    return start && end ? { request_type: kind.name, start_at: start, end_at: end, session: values.session, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
+    return start && end && !sessionMissing ? { request_type: kind.name, start_at: start, end_at: end, session: values.session, uses_annual_leave: usesAnnualLeave ? 1 : 0 } : null
   })()
 
   // Up to December 2026 people are paid from Lark, and nothing copies a request filed here to it.
   const firstDay = !kind ? '' : leave ? values.from : atOneTime || hasItems ? values.day : values.start.slice(0, 10)
 
   /** What is missing, by field; all of it at once, so each field says its own. */
-  function problems(): Partial<Record<'choice' | 'from' | 'amount' | 'day' | 'start' | 'end' | 'items', string>> {
+  function problems(): Partial<Record<'choice' | 'from' | 'amount' | 'day' | 'start' | 'end' | 'session' | 'items', string>> {
     if (!kind && !advance) return { choice: 'Chọn loại đơn.' }
     if (advance) return { ...(values.from ? {} : { from: 'Chọn ngày ứng.' }), ...(Number(values.amount) > 0 ? {} : { amount: 'Nhập số tiền đề nghị.' }) }
     if (leave) return values.from ? {} : { from: 'Chọn ngày nghỉ.' }
@@ -202,7 +208,11 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       return { ...(values.day ? {} : { day: 'Chọn ngày tăng ca.' }), ...(rowsOk ? {} : { items: 'Kiểm tra lại các ô báo lỗi.' }) }
     }
     if (atOneTime) return values.day ? {} : { day: 'Chọn ngày.' }
-    return { ...(values.start ? {} : { start: 'Chọn giờ bắt đầu.' }), ...(values.end ? {} : { end: 'Chọn giờ kết thúc.' }) }
+    return {
+      ...(values.start ? {} : { start: 'Chọn giờ bắt đầu.' }),
+      ...(values.end ? {} : { end: 'Chọn giờ kết thúc.' }),
+      ...(sessionMissing ? { session: 'Chọn buổi Sáng hoặc Chiều.' } : {}),
+    }
   }
   const wrong = tried ? problems() : {}
 
@@ -370,7 +380,16 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
               <Input type="datetime-local" value={values.end} min={values.start || undefined} onChange={(event) => set({ end: event.target.value })} />
             </Field>
           </div>
-          {kind.is_overtime ? null : <SessionField value={values.session} onChange={(session) => set({ session })} options={['', ...SESSIONS]} />}
+          {kind.is_overtime ? null : needsSession ? (
+            <SessionField value={values.session} onChange={(session) => set({ session })} options={['', ...HALF_DAY_SESSIONS, 'Cả ngày']} blank="Chọn buổi" required error={wrong.session} />
+          ) : (
+            <SessionField value={values.session} onChange={(session) => set({ session })} options={['', ...SESSIONS]} />
+          )}
+          {wholeDay ? (
+            <p role="status" className="m-0 text-[13px] text-warn">
+              Cả ngày: mỗi ngày chỉ tính tổng cộng {formatNumber(partDayCong)} công và thay cho giờ chấm công. Chỉ cần một buổi thì chọn Sáng hoặc Chiều.
+            </p>
+          ) : null}
           {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} /> : null}
         </>
       ) : null}
@@ -498,13 +517,13 @@ function AnnualLeaveSwitch({ checked, onChange, note }: { checked: boolean; onCh
   )
 }
 
-function SessionField({ value, onChange, options }: { value: string; onChange: (value: string) => void; options: readonly string[] }) {
+function SessionField({ value, onChange, options, blank = 'Không chọn', required, error }: { value: string; onChange: (value: string) => void; options: readonly string[]; blank?: string; required?: boolean; error?: string }) {
   return (
-    <Field label="Buổi">
+    <Field label="Buổi" required={required} error={error}>
       <Select value={value} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => (
           <option key={option} value={option}>
-            {option || 'Không chọn'}
+            {option || blank}
           </option>
         ))}
       </Select>

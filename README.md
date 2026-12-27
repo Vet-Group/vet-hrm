@@ -646,7 +646,8 @@ Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) 
 step uses the Employee's leave approver, else the login of the Employee they report to (`reports_to`), else the
 nearest Department's first enabled leave approver, then falls back to HR. When HR saves the Employee with another
 approver, the requests that wait on the old one move to the new one, or to HR when none is left
-(`move_to_new_approver`); a change of the Department's approvers alone moves nothing until the Employee is saved. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
+(`move_to_new_approver`), as do those of the people who report to a saved Employee; saving a Department moves the
+waiting requests of everyone in it and below it. When HR cancels another person's request, the requester gets a bell notice. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
 as approved by them with the note "Same approver as the previous step" (a Version row per step); a later step that is
 not next to it still waits. Nobody approves their own request:
 a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.
@@ -724,7 +725,10 @@ Request Type**): a late arrival or an early leave on annual leave goes manager, 
 (half day, short, over 3 days) carry the switch "Dùng phép năm" on the form: off, the leave is filed as leave without
 pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
-a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than is left is flagged to who decides it
+a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. One day of a type that counts
+less than a day per request (`cong_per_shift`) must name its session when filed from the screens (the whole day only by
+choosing it), and no overtime request is filed over a pending or approved one of the same person; Desk, carried Lark and
+existing records are not checked. A request that takes more annual leave than is left is flagged to who decides it
 ("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
 balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it
