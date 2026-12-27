@@ -27,7 +27,8 @@ export function HrMyLeave() {
       <PageHeader
         title="Phép năm"
         actions={
-          query.data?.employee ? (
+          // it stands while the balance loads, so the balance does not move down when it comes
+          (query.data?.employee ?? true) ? (
             <Button variant="primary" size="touch" asChild>
               <Link to={newLeavePath}>Xin nghỉ phép</Link>
             </Button>

@@ -1,7 +1,7 @@
 import { MOBILE_QUERY, PageHeader, QueryState, formatDate, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
 import { AREA_LABEL, ruleLabel, useStatutoryRules } from '../../lib/payrun'
 import type { StatutoryRow } from '../../types/payrun'
-import { Panel, TABLE, TD, TH } from './table'
+import { Empty, Panel, TABLE, TD, TH } from './table'
 
 const UNIT_SUFFIX: Record<string, string> = { rate: '%', multiple: ' lần', hours: ' giờ' }
 
@@ -63,6 +63,11 @@ export function HrPayrollRules() {
       <QueryState query={query}>
         {(rows) => (
           <>
+            {rows.length ? null : (
+              <Panel label="Thuế và bảo hiểm luật định">
+                <Empty>Chưa có mức thuế hay bảo hiểm nào trong ERP.</Empty>
+              </Panel>
+            )}
             {Object.entries(AREA_LABEL).map(([area, label]) => {
               const own = rows.filter((row) => row.area === area)
               if (!own.length) return null

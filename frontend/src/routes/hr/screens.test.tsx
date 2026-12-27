@@ -242,7 +242,16 @@ describe('the overview, upcoming dates', () => {
   it('says in one sentence that the person may read none of the dates', () => {
     vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ probation: null, contract: null, no_contract: null, left_active: null, leave_check: null, dependants: null, joiners: null }))
     page(<HrOverview />)
-    expect(screen.getByRole('region', { name: 'Hạn sắp tới' }).textContent).toBe('Bạn không có quyền xem hồ sơ nhân viên.')
+    expect(screen.getByRole('region', { name: 'Hạn sắp tới' }).textContent).toBe('Hạn sắp tớiBạn không có quyền xem hồ sơ nhân viên.')
+  })
+
+  it('keeps the name of each part while it could not be read', () => {
+    const failed = { ...answer(null), data: null, error: { kind: 'server' as const, status: 500, title: 'Lỗi máy chủ.', detail: null } }
+    vi.mocked(api.useHrUpcoming).mockReturnValue(failed)
+    vi.mocked(api.useHrAbsences).mockReturnValue(failed)
+    page(<HrOverview />)
+    expect(screen.getByRole('heading', { name: 'Hạn sắp tới' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Vắng mặt' })).toBeTruthy()
   })
 
   it('says whose family deductions end and how many, on each day they do', () => {

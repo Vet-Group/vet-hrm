@@ -14,7 +14,8 @@ export function HrMyRequests() {
   const { year, month } = periodOf(params)
   const setPeriod = (nextYear: string, nextMonth: string) => setParams((previous) => withPeriod(previous, nextYear, nextMonth), { replace: true })
   const query = useMyRequests(status)
-  const mayFile = query.data?.employee ?? false
+  // The button stands while the list loads, so the list does not move down when it comes.
+  const mayFile = query.data?.employee ?? true
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader

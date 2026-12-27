@@ -102,6 +102,7 @@ function EmployeePicker({ value, name, onChange }: { value: string | null; name:
           ))}
         </Select>
       </Field>
+      {employees.error || employees.offline ? <QueryState query={employees}>{() => null}</QueryState> : null}
     </div>
   )
 }

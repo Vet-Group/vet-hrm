@@ -189,13 +189,13 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
   )
 }
 
-const STATE_LABEL = { done: 'Đã xong', current: 'Đang ở bước này', todo: 'Chưa tới' } as const
+const STATE_LABEL = { done: 'Đã xong', current: 'Đang ở đây', todo: 'Chưa tới' } as const
 const STATE_TONE = { done: 'success', current: 'info', todo: 'neutral' } as const
 
 function Stepper({ steps, lark }: { steps: PayrunStep[]; lark: boolean }) {
   return (
     <Panel label="Các bước kỳ lương">
-      <ol aria-label="Các bước kỳ lương" className="m-0 grid list-none grid-cols-8 gap-2 p-3 mobile:grid-cols-1">
+      <ol aria-label="Các bước kỳ lương" className="m-0 grid list-none grid-cols-8 gap-2 p-3 mid:grid-cols-4 mobile:grid-cols-1">
         {steps.map((step, index) => (
           <li
             key={step.status}
