@@ -947,6 +947,9 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
   lock is journaled as a Comment on the record, and `vet_hrm.attendance.workday.unlock(month, reason)` (HR Manager)
   reopens a month and records the reason the same way. A recompute keeps HR's extra and override and saves nothing
   that did not change. Calculation is refused unless System Settings has the time zone Asia/Ho_Chi_Minh.
+  The attendance board's queue also holds, once per person and month, the past working days with no punch, request or
+  holiday as of the last recompute (not for who is paid the full standard days, `custom_vn_full_cong`), and its lock
+  dialog warns of the approved leaves of the month not posted yet.
 - Requests come from `vet_hrm.requests.api.month_requests(employee, month)`: approved request days with `date`,
   `session` (Sáng, Chiều, Cả ngày), `type`, `counts_as_workday`, `voids_punch`, `uses_annual_leave` and `cong`. The
   types "Đi trễ" and "Về sớm" excuse lateness and early leave and carry no công of their own (with annual leave too:
@@ -1037,7 +1040,8 @@ sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, 
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
 The overview starts with the work of today (`today`): one row per kind of work, late requests and what stops the pay first,
 and each count is the number of rows of the screen or panel the row opens. A reader gets only the kinds they may act on;
-a kind that fails is named on the screen and does not take the others away. Two parts go one step further than the lists,
+a kind that fails is named on the screen and does not take the others away. HR also gets the count of open
+complaints of workdays and payslips, which opens the Desk list of them. Two parts go one step further than the lists,
 for the readers of those fields only: how many slips of the month have no bank account or MISA code (the count, for who
 may open the pay sheet), and who loses a family deduction this month or the next (`upcoming`, for who reads permission
 level 7: the employee, the date and how many dependants, never the dependant).

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, DetailPanel, ErrorNotice, Field, FieldRow, Input, QueryState, ReasonField, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
-import { ATTENDANCE_METHOD, CHIP, REASON_LABEL, WEEKDAY, usePersonMonth } from '../../lib/attendance-api'
+import { ATTENDANCE_METHOD, CHIP, REASON_LABEL, WEEKDAY, blankDaysText, usePersonMonth } from '../../lib/attendance-api'
 import { monthInText, requestPath, spanText } from '../../lib/hr-api'
 import type { PersonDay, PersonMonth, QueueRow } from '../../types/attendance'
 import { LEAVE_QUESTION, useLeaveGuard } from './leave-guard'
@@ -106,7 +106,7 @@ function PersonBody({
                     {`${row.request_type ?? 'Đơn riêng tư'} · ${spanText(row.start_at, row.end_at)}`}
                   </Link>
                 ) : (
-                  <span>{row.kind === 'blocked' ? `${row.count} lần chấm công chưa xác thực` : ''}</span>
+                  <span>{row.kind === 'blocked' ? `${row.count} lần chấm công chưa xác thực` : row.kind === 'absent' ? blankDaysText(row.count) : ''}</span>
                 )}
               </li>
             ))}

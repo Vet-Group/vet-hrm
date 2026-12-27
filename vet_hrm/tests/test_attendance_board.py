@@ -135,6 +135,47 @@ class TestAttendanceBoard(RequestsCase):
 			["2027-01-05", "2027-01-06"],
 		)
 
+	def ran_on(self, day_of_run: str) -> None:
+		frappe.db.set_default(workday.RUN_DAY.format(MONTH), day_of_run, workday.MARKS)
+
+	def absent(self, employee: str) -> list[tuple]:
+		queue = self.as_user(HR_USER, board.board, MONTH)["queue"]
+		counted = [
+			row
+			for row in board.queues_of([MONTH])[MONTH]
+			if (row["kind"], row["employee"]) == ("absent", employee)
+		]
+		shown = [row for row in queue if (row["kind"], row["employee"]) == ("absent", employee)]
+		self.assertEqual(counted, shown)
+		return [(row["date"], row["count"]) for row in shown]
+
+	def test_the_blank_working_days_of_a_person_are_one_item(self):
+		self.assertEqual(self.absent(self.clean), [])  # no recompute has read the month
+		self.ran_on("2027-01-09")
+		# Friday the 1st to Friday the 8th, without Sunday the 3rd and the 4th, which has a row.
+		self.assertEqual(self.absent(self.clean), [("2027-01-01", 6)])
+		# A request approved after that recompute has no row yet: its day is not blank.
+		self.by_date[self.clean] = [
+			{
+				"date": date(2027, 1, 1),
+				"session": rules.FULL_DAY,
+				"type": "Giải trình công",
+				"uses_annual_leave": 0,
+				"cong": 1,
+			}
+		]
+		with patch.object(board, "requests_of_months", lambda employees, months: [self.by_date]):
+			self.assertEqual(self.absent(self.clean), [("2027-01-02", 5)])
+
+	def test_nobody_blocked_or_paid_the_full_standard_days_has_blank_days(self):
+		self.ran_on("2027-01-09")
+		name = frappe.db.get_value(workday.DOCTYPE, {"employee": self.late, "month": MONTH})
+		frappe.db.set_value(workday.DOCTYPE, name, "blocked", 1)
+		self.assertEqual(self.absent(self.late), [])
+		with patch.object(workday, "full_cong", lambda employees, months: [{self.clean} for _ in months]):
+			self.assertEqual(self.absent(self.clean), [])
+			self.assertNotEqual(self.absent(self.missing), [])
+
 	def test_a_request_outside_the_employment_dates_shows_no_credit_and_explains_nothing(self):
 		def asked(number: int) -> dict:
 			return {

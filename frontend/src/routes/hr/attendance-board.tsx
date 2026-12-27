@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, Input, Notice, PageHeader, QueryState, ReasonDialog, Select, formatDate, formatNumber, useMutation } from '@vet/ui'
-import { ATTENDANCE_METHOD, QUEUE_KIND_LABEL, REASON_LABEL, askedMonth, filterBoard, monthOptions, useAttendanceBoard, type BoardFilter } from '../../lib/attendance-api'
-import { monthInText, monthLabel, requestPath, spanText } from '../../lib/hr-api'
+import { Badge, Button, Field, Input, Notice, PageHeader, QueryState, ReasonDialog, ReasonField, Select, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
+import { ATTENDANCE_METHOD, QUEUE_KIND_LABEL, REASON_LABEL, askedMonth, blankDaysText, filterBoard, monthOptions, useAttendanceBoard, type BoardFilter } from '../../lib/attendance-api'
+import { HR_PATH, monthInText, monthLabel, requestPath, spanText, useLeaveToSubmit } from '../../lib/hr-api'
 import type { AttendanceBoard, QueueRow } from '../../types/attendance'
 import { BoardCards, BoardGrid, Legend } from './attendance-grid'
 import { PersonPanel } from './attendance-panel'
+import { ConfirmDialog } from './confirm-dialog'
 import { LEAVE_QUESTION } from './leave-guard'
 import { Empty, Panel } from './table'
 
-const QUEUE_TONE = { blocked: 'danger', pending: 'info' } as const
+const QUEUE_TONE = { blocked: 'danger', absent: 'danger', pending: 'info' } as const
 
 /** "Bảng công": every person's month as a grid of days, what HR must look at, and the lock of the month. */
 export function HrAttendanceBoard() {
@@ -253,20 +254,10 @@ function LockDialogs({
   onClose: () => void
   onDone: (message: string) => void
 }) {
-  const lock = useMutation<{ month: string; reason: string }, number>(ATTENDANCE_METHOD.lock)
   const unlock = useMutation<{ month: string; reason: string }, number>(ATTENDANCE_METHOD.unlock)
   return (
     <>
-      <ReasonDialog
-        open={dialog === 'lock'}
-        title={`Khoá công ${monthInText(month)}`}
-        description={board.queue.length ? `Còn ${board.queue.length} việc cần xử lý.` : 'Không còn việc cần xử lý.'}
-        reasonLabel="Lý do khoá"
-        confirmLabel="Khoá tháng"
-        run={async (reason) => `Đã khoá ${await lock.run({ month, reason })} bản ghi công của ${monthInText(month)}.`}
-        onClose={onClose}
-        onDone={onDone}
-      />
+      {dialog === 'lock' ? <LockDialog month={month} queued={board.queue.length} onClose={onClose} onDone={onDone} /> : null}
       <ReasonDialog
         open={dialog === 'unlock'}
         title={`Mở khoá công ${monthInText(month)}`}
@@ -278,6 +269,42 @@ function LockDialogs({
         onDone={onDone}
       />
     </>
+  )
+}
+
+/** The lock of the month, with the approved leaves of it HR has still to post: a warning, never a block. */
+function LockDialog({ month, queued, onClose, onDone }: { month: string; queued: number; onClose: () => void; onDone: (message: string) => void }) {
+  const lock = useMutation<{ month: string; reason: string }, number>(ATTENDANCE_METHOD.lock)
+  const leaves = useLeaveToSubmit()
+  const [reason, setReason] = useState('')
+  const [tried, setTried] = useState(false)
+  const [error, setError] = useState<UiError | null>(null)
+  const unposted = leaves.data?.filter((leave) => leave.from_date <= `${month}-31` && leave.to_date >= `${month}-01`).length
+
+  async function confirm() {
+    setTried(true)
+    if (!reason.trim()) return document.querySelector<HTMLElement>('[role="dialog"] textarea')?.focus()
+    setError(null)
+    try {
+      onDone(`Đã khoá ${await lock.run({ month, reason: reason.trim() })} bản ghi công của ${monthInText(month)}.`)
+    } catch (failure) {
+      setError(failure as UiError)
+    }
+  }
+
+  return (
+    <ConfirmDialog open title={`Khoá công ${monthInText(month)}`} confirmLabel="Khoá tháng" busy={lock.busy} error={error} onConfirm={() => void confirm()} onClose={onClose}>
+      <p className="m-0">{queued ? `Còn ${queued} việc cần xử lý.` : 'Không còn việc cần xử lý.'}</p>
+      {unposted || leaves.error ? (
+        <p className="m-0 text-danger-strong">
+          {unposted ? `Còn ${unposted} đơn nghỉ đã duyệt trong tháng chờ ghi sổ. ` : 'Chưa đọc được đơn nghỉ chờ ghi sổ. '}
+          <Link to={HR_PATH.leaveToSubmit} className="underline underline-offset-2">
+            Mở phép chờ ghi sổ
+          </Link>
+        </p>
+      ) : null}
+      <ReasonField value={reason} onChange={setReason} label="Lý do khoá" error={tried && !reason.trim() ? 'Cần ghi lý do.' : undefined} />
+    </ConfirmDialog>
   )
 }
 
@@ -337,5 +364,6 @@ function Reasons({ row }: { row: QueueRow }) {
 function detail(row: QueueRow): string {
   if (row.kind === 'day') return formatDate(row.date)
   if (row.kind === 'pending') return `${row.request_type ?? 'Đơn riêng tư'} · ${spanText(row.start_at, row.end_at)}`
+  if (row.kind === 'absent') return `${blankDaysText(row.count)}, sớm nhất ${formatDate(row.date)}`
   return `${row.count} lần`
 }

@@ -3,7 +3,9 @@ source (no site needed): GET reads, POST writes, typed parameters, a role gate f
 and no pay or personal field in what it lists."""
 
 import ast
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 from vet_hrm import access_fields
 from vet_hrm.attendance import board_rows as B
@@ -136,3 +138,31 @@ def test_no_pay_or_personal_field_is_listed():
 	listed = _listed()
 	assert set(listed) == {"RECORD_FIELDS", "DAY_FIELDS", "PENDING_FIELDS"}
 	assert {name for names in listed.values() for name in names}.isdisjoint(secret)
+
+
+def test_a_blank_day_is_a_past_working_day_of_an_employed_person_with_nothing_on_it():
+	# January 2027: the 3rd and the 10th are Sundays.
+	blank = B.blank_days(
+		date(2027, 1, 1), date(2027, 1, 31), date(2027, 1, 12), {date(2027, 1, 4)}, (date(2027, 1, 2), None)
+	)
+	assert [day.day for day in blank] == [2, 5, 6, 7, 8, 9, 11]
+	left = (None, date(2027, 1, 5))
+	assert [
+		d.day for d in B.blank_days(date(2027, 1, 1), date(2027, 1, 31), date(2027, 2, 2), set(), left)
+	] == [
+		1,
+		2,
+		4,
+		5,
+	]
+	# A run of an earlier day covers nothing of the month.
+	assert B.blank_days(date(2027, 2, 1), date(2027, 2, 28), date(2027, 1, 31), set(), (None, None)) == []
+
+
+def test_who_is_paid_the_full_standard_days_is_read_from_the_latest_assignment_of_the_month():
+	def assignment(employee: str, month: int, full: int):
+		return SimpleNamespace(employee=employee, from_date=date(2027, month, 1), custom_vn_full_cong=full)
+
+	newest_first = [assignment("a", 2, 0), assignment("b", 2, 1), assignment("a", 1, 1)]
+	assert B.full_cong(newest_first, date(2027, 1, 31)) == {"a"}
+	assert B.full_cong(newest_first, date(2027, 2, 28)) == {"b"}

@@ -90,6 +90,9 @@ function describe(work: TodayWork): { label: string; fact?: string; to?: string;
       return { label: `Chưa gán lịch nghỉ lễ năm ${work.year}`, href: '/desk/holiday-list-assignment' }
     case 'leave_to_submit':
       return { label: 'Phép chờ ghi sổ', fact: `sớm nhất nghỉ từ ${formatDate(work.from_date)}`, to: HR_PATH.leaveToSubmit }
+    case 'complaints':
+      // The complaints have no screen of their own here: the Desk list, narrowed to the open ones.
+      return { label: 'Khiếu nại công, lương chờ xử lý', href: deskList('employee-grievance', { status: JSON.stringify(['in', ['Open', 'Investigated']]) }) }
     case 'advances':
       // The advances have no screen of their own here: the Desk list is the one that opens them.
       return { label: 'Ứng lương chờ duyệt', href: deskList('vet-salary-advance', { status: 'Pending' }) }
@@ -110,6 +113,7 @@ const PART_LABEL: Record<string, string> = {
   pay: 'bảng lương',
   holiday_list: 'lịch nghỉ lễ',
   leave_to_submit: 'phép chờ ghi sổ',
+  complaints: 'khiếu nại',
   advances: 'ứng lương',
 }
 

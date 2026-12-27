@@ -2,7 +2,9 @@
 Pure: no Frappe. The board adds no rule: it names the flags of a day and picks the people-days HR must look at.
 """
 
-from vet_hrm.attendance.engine import PLACES
+from datetime import date, timedelta
+
+from vet_hrm.attendance.engine import PLACES, SUNDAY, employed_on
 
 # The flags of `VET Workday Day`, as the chips of the board. "missing" is a punch the person forgot (`forgot_out`).
 FLAG_CHIPS = {
@@ -57,6 +59,23 @@ def exception_reasons(day: dict, requests: list[dict]) -> list[str]:
 	if day.get("wrong_location"):
 		reasons.append(WRONG_LOCATION)
 	return reasons
+
+
+def blank_days(first: date, last: date, before: date, known: set, employed: tuple) -> list[date]:
+	"""The working days (not a Sunday) of `first`..`last` earlier than `before`, inside the employment dates `employed`,
+	that are not in `known`. Holidays need no list: the engine stores a day row for each."""
+	days = (first + timedelta(n) for n in range((min(last + timedelta(1), before) - first).days))
+	return [d for d in days if d.weekday() != SUNDAY and employed_on(d, *employed) and d not in known]
+
+
+def full_cong(assignments: list, until: date) -> set[str]:
+	"""Who is paid the full standard days: the latest salary assignment from `until` or before says so. `assignments`
+	newest first."""
+	latest = {}
+	for row in assignments:
+		if row.from_date <= until:
+			latest.setdefault(row.employee, bool(row.custom_vn_full_cong))
+	return {employee for employee, full in latest.items() if full}
 
 
 def request_total(days: list[dict]) -> float:
