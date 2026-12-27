@@ -14,19 +14,10 @@ from frappe.utils import cint, flt
 
 from vet_hrm import workspace
 from vet_hrm.attendance import board_rows, calendar, engine, workday
-from vet_hrm.requests import rules
 from vet_hrm.requests.api import month_requests_of, requests_of_months
 
 DOCTYPE, DAY, REQUEST = workday.DOCTYPE, "VET Workday Day", workspace.REQUEST
 LEAVE_TYPES = frozenset(workspace.ABSENCE_TYPES)
-# Who is on sick or maternity leave is health data: only HR sees the type, as on the overview.
-HEALTH_TYPES = frozenset(
-	name
-	for t in rules.REQUEST_TYPES
-	if t["is_health"]
-	for name in (t["request_type"], t["leave_type"])
-	if name
-)
 RECORD_FIELDS = (
 	"name",
 	"employee",
@@ -104,11 +95,18 @@ def _by_date(asked: dict[str, list[dict]], employed: dict[str, tuple]) -> dict[s
 	return by_person
 
 
-def _type(name: str, hr: bool) -> str | None:
-	return None if name in HEALTH_TYPES and not hr else name
+def _hide_types(rows: list[dict]) -> list[dict]:
+	"""`rows` (`_day_rows`) without the type of a health request, for who is not HR."""
+	health = workspace._health_types()
+	for row in rows:
+		for request in row["requests"]:
+			if request["type"] in health:
+				request["type"] = None
+	return rows
 
 
-def _day_rows(days: list[dict], by_date: dict, hr: bool) -> list[dict]:
+def _day_rows(days: list[dict], by_date: dict) -> list[dict]:
+	"""A row per day, with the type of every request: `_hide_types` before they leave for who is not HR."""
 	rows = []
 	for day in days:
 		requests = by_date.get(day["date"], [])
@@ -125,7 +123,7 @@ def _day_rows(days: list[dict], by_date: dict, hr: bool) -> list[dict]:
 				"reasons": board_rows.exception_reasons(day, counted),
 				"requests": [
 					{
-						"type": _type(r["type"], hr),
+						"type": r["type"],
 						"session": r["session"],
 						"cong": 0.0 if uncounted else flt(r["cong"]),
 						"outside_employment": uncounted,
@@ -230,11 +228,10 @@ def queues_of(months: list[str]) -> dict[str, list[dict]]:
 	asked = requests_of_months(missed, months)
 	employed = workday.employment_dates_of(missed) if any(asked) else {}
 	requests = {month: _by_date(rows, employed) for month, rows in zip(months, asked, strict=True)}
-	hr = workspace._is_hr()
 	queues = {month: [] for month in months}
 	for record in records:
 		by_date = requests[record["month"]].get(record["employee"], {})
-		queues[record["month"]] += _queued(record, _day_rows(days.get(record["name"], []), by_date, hr))
+		queues[record["month"]] += _queued(record, _day_rows(days.get(record["name"], []), by_date))
 	pending = _pending(months)
 	return {month: queue + pending[month] for month, queue in queues.items()}
 
@@ -245,7 +242,6 @@ def board(month: str) -> dict:
 	and requests HR must look at (as many rows as `queue`), and the lock of the month."""
 	frappe.only_for(workspace.SPACE_ROLES)
 	workday._month(month)
-	hr = workspace._is_hr()
 	records = _records(month)
 	days = _days_by_record([r["name"] for r in records]) if records else {}
 	requests = _requests_of(records, month)
@@ -253,7 +249,7 @@ def board(month: str) -> dict:
 	people, queue = [], []
 	for record in records:
 		own_days = days.get(record["name"], [])
-		rows = _day_rows(own_days, requests.get(record["employee"], {}), hr)
+		rows = _day_rows(own_days, requests.get(record["employee"], {}))
 		queue += _queued(record, rows)
 		people.append(
 			{
@@ -297,6 +293,7 @@ def person_month(employee: str, month: str) -> dict:
 	record = records[0]
 	days = _days_by_record([record["name"]]).get(record["name"], [])
 	hr = workspace._is_hr()
+	rows = _day_rows(days, _requests_of([record], month).get(record["employee"], {}))
 	return {
 		"employee": employee,
 		"employee_name": record["employee_name"] or employee,
@@ -306,7 +303,7 @@ def person_month(employee: str, month: str) -> dict:
 		"totals": _totals(record, days) | {"day_total": flt(record["day_total"])},
 		"override": bool(record["override"]),
 		"adjustment_reason": _reason(record) if hr else None,
-		"days": _day_rows(days, _requests_of([record], month).get(record["employee"], {}), hr),
+		"days": rows if hr else _hide_types(rows),
 	}
 
 

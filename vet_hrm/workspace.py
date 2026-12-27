@@ -132,6 +132,16 @@ def _latest_requests(filters: list, fields: list[str], limit: int) -> list[dict]
 	return sorted(rows, key=by_day, reverse=True)[:limit]
 
 
+def _health_types() -> set[str]:
+	"""The names of the health request types and of their Leave Types, for rows that carry no flag of their own: those the
+	app comes with, whatever their record says today, and those HR added."""
+	kinds = [
+		*(kind for kind in rules.REQUEST_TYPES if kind["is_health"]),
+		*frappe.get_all(REQUEST_TYPE, filters={"is_health": 1}, fields=["request_type", "leave_type"]),
+	]
+	return {name for kind in kinds for name in (kind["request_type"], kind["leave_type"]) if name}
+
+
 def _hide_health_types(rows: list[dict]) -> list[dict]:
 	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request, and the hours
 	that only a health check has.

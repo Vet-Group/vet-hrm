@@ -247,6 +247,23 @@ class TestAttendanceBoard(RequestsCase):
 		self.assertEqual(seen[HR_USER]["days"][0]["requests"][0]["type"], "Nghỉ Ốm đau (Bản thân)")
 		self.assertIsNone(seen[BOARD]["days"][0]["requests"][0]["type"])
 
+	def test_the_viewer_does_not_see_a_health_type_that_hr_added(self):
+		kind = frappe.copy_doc(frappe.get_doc("VET Request Type", "Nghỉ khám sức khoẻ định kỳ"))
+		kind.request_type = "Test health type of HR"
+		kind.insert(ignore_permissions=True)
+		self.by_date[self.late] = [
+			{
+				"date": date(2027, 1, 4),
+				"session": rules.FULL_DAY,
+				"type": kind.name,
+				"uses_annual_leave": 0,
+				"cong": 1,
+			}
+		]
+		seen = {user: self.as_user(user, board.person_month, self.late, MONTH) for user in (HR_USER, BOARD)}
+		self.assertEqual(seen[HR_USER]["days"][0]["requests"][0]["type"], kind.name)
+		self.assertIsNone(seen[BOARD]["days"][0]["requests"][0]["type"])
+
 	def test_the_viewer_reads_neither_the_type_nor_the_hours_of_a_private_request_that_waits(self):
 		kind = "Nghỉ khám sức khoẻ định kỳ"
 		name = self.request(
