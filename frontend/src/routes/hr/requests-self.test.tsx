@@ -611,6 +611,17 @@ describe('one request', () => {
     expect(screen.getByText('Đang chờ Quản lý trực tiếp').closest('li')?.getAttribute('aria-current')).toBe('step')
   })
 
+  it('tells HR alone how to give a waiting request to another manager', () => {
+    open({ ...pending, can_cancel: true })
+    expect(screen.getByText(/Người duyệt vắng\?/).closest('li')?.getAttribute('aria-current')).toBe('step')
+    cleanup()
+    open({ ...pending, can_cancel: true, approver_name: null })
+    expect(screen.queryByText(/Người duyệt vắng\?/)).toBeNull()
+    cleanup()
+    open({ ...pending, can_cancel: false })
+    expect(screen.queryByText(/Người duyệt vắng\?/)).toBeNull()
+  })
+
   it('keeps filing and sending apart when another person or another minute did it', () => {
     open({ ...pending, steps: [], history: [pending.history[0]!, { action: 'sent', by: 'Pham Thi Nhan Su', at: '2027-01-04 09:00:30' }] })
     expect(lines()).toEqual(['Tạo đơnNguyen Van Thu04/01/2027 09:00', 'Gửi duyệtPham Thi Nhan Su04/01/2027 09:00'])
