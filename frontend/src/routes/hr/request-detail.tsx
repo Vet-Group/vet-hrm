@@ -12,7 +12,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  ErrorNotice,
   FieldRow,
   Notice,
   PageHeader,
@@ -29,6 +28,7 @@ import {
 } from '@vet/ui'
 import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, requestPath, spanText, useHrPage, useRequestDetail } from '../../lib/hr-api'
 import type { RequestDecision, RequestDetail, RequestQueue } from '../../types/hr'
+import { ErrorNotice } from './error-notice'
 import { useLeaveGuard } from './leave-guard'
 import { RequestTimeline } from './request-timeline'
 import { Panel, RequestStatus } from './table'

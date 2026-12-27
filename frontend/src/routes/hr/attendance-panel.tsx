@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Badge, Button, DetailPanel, ErrorNotice, Field, FieldRow, Input, QueryState, ReasonField, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
+import { Badge, Button, DetailPanel, Field, FieldRow, Input, QueryState, ReasonField, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
 import { ATTENDANCE_METHOD, CHIP, REASON_LABEL, WEEKDAY, blankDaysText, usePersonMonth } from '../../lib/attendance-api'
 import { monthInText, requestPath, spanText } from '../../lib/hr-api'
 import type { PersonDay, PersonMonth, QueueRow } from '../../types/attendance'
+import { ErrorNotice } from './error-notice'
 import { LEAVE_QUESTION, useLeaveGuard } from './leave-guard'
 import { Empty } from './table'
 

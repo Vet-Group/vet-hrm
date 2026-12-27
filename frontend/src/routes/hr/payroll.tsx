@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   Checkbox,
-  ErrorNotice,
   Field,
   Input,
   MOBILE_QUERY,
@@ -47,6 +46,7 @@ import {
 import { saveFile } from '../../lib/save-file'
 import type { PayrunMilestone, PayrunMonth, PayrunProblem, PayrunRow, PayrunStep } from '../../types/payrun'
 import { ConfirmDialog } from './confirm-dialog'
+import { ErrorNotice } from './error-notice'
 import { Empty, Panel, StatusBadge } from './table'
 
 /** "Kỳ lương": a month at a time, the eight steps it goes through, what blocks the open one and the steps HR Manager starts. */
@@ -195,7 +195,7 @@ const STATE_TONE = { done: 'success', current: 'info', todo: 'neutral' } as cons
 function Stepper({ steps, lark }: { steps: PayrunStep[]; lark: boolean }) {
   return (
     <Panel label="Các bước kỳ lương">
-      <ol aria-label="Các bước kỳ lương" className="m-0 grid list-none grid-cols-8 gap-2 p-3 mid:grid-cols-4 mobile:grid-cols-1">
+      <ol aria-label="Các bước kỳ lương" className="m-0 grid list-none grid-cols-4 gap-2 p-3 wide:grid-cols-8 mobile:grid-cols-1">
         {steps.map((step, index) => (
           <li
             key={step.status}

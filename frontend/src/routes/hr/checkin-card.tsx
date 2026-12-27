@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Box, Button, ErrorNotice, Notice, cn, useMutation, type UiError } from '@vet/ui'
+import { Box, Button, Notice, cn, useMutation, type UiError } from '@vet/ui'
 import { LOG_LABEL, VERDICT_LABEL, clockText, dayStanding, dayText, dayTrack, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
 import type { DayShift, NoCreditWindow, PortalHome, PortalPunch, PunchAnswer } from '../../types/hr'
+import { ErrorNotice } from './error-notice'
 
 /** A position read this recently is the one a punch sends; an older one is read again first. */
 const FRESH_MS = 90_000
