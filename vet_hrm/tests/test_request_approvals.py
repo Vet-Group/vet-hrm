@@ -233,6 +233,55 @@ class TestChain(ApprovalCase):
 			approval.first_approver(self.requester), MANAGER
 		)  # a disabled login is never named
 
+	def test_a_waiting_request_follows_a_new_approver_of_the_employee(self):
+		waiting, passed, draft = (self.request(kind=RESIGN, session=rules.FULL_DAY) for _ in range(3))
+		for doc in (waiting, passed):
+			self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		self.act(MANAGER, approval.approve, REQUEST, passed.name)
+
+		def todos(name):
+			return set(
+				frappe.get_all("ToDo", {"reference_name": name, "status": "Open"}, pluck="allocated_to")
+			)
+
+		self.assertEqual(todos(waiting.name), {MANAGER})
+		frappe.db.set_value("Employee", self.requester, "leave_approver", OTHER)
+		approval.move_to_new_approver(self.requester)
+		waiting.reload()
+		self.assertEqual((waiting.waiting_on, waiting.current_approver), (rules.QLTT, OTHER))
+		self.assertEqual(todos(waiting.name), {OTHER})
+		self.assertEqual(len(self.bells(OTHER, waiting.name)), 1)
+		approval.move_to_new_approver(self.requester)  # nothing changed since: nobody is told twice
+		self.assertEqual(len(self.bells(OTHER, waiting.name)), 1)
+		with self.assertRaises(frappe.PermissionError):
+			self.act(MANAGER, approval.approve, REQUEST, waiting.name)
+		passed.reload()
+		draft.reload()
+		self.assertEqual((passed.waiting_on, passed.current_approver), (rules.HCNS, None))
+		self.assertEqual((draft.status, draft.current_approver), (rules.DRAFT, None))
+		self.act(OTHER, approval.approve, REQUEST, waiting.name)
+		waiting.reload()
+		self.assertEqual(waiting.waiting_on, rules.HCNS)
+
+	def test_a_waiting_request_goes_to_hr_when_the_employee_has_no_approver_left(self):
+		doc = self.request(kind=RESIGN, session=rules.FULL_DAY)
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		frappe.db.set_value("Employee", self.requester, {"leave_approver": None, "reports_to": None})
+		approval.move_to_new_approver(self.requester)
+		doc.reload()
+		self.assertEqual((doc.waiting_on, doc.current_approver), (rules.QLTT, None))
+		self.assertEqual(self.act(HR, approval.approve, REQUEST, doc.name), rules.PENDING)
+
+	def test_saving_an_employee_queues_the_move_of_their_waiting_requests(self):
+		with mock.patch.object(frappe, "enqueue") as enqueue:
+			frappe.get_doc("Employee", self.requester).save(ignore_permissions=True)
+		moves = [
+			c
+			for c in enqueue.call_args_list
+			if c.args[:1] == ("vet_hrm.requests.approval.move_to_new_approver",)
+		]
+		self.assertEqual([c.kwargs["employee"] for c in moves], [self.requester])
+
 	def test_sending_a_request_of_a_type_with_a_broken_chain_says_why(self):
 		doc = self.request(kind="Đi trễ")
 		frappe.db.set_value("VET Request Type", "Đi trễ", "approval_chain", "Nobody")

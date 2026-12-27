@@ -256,6 +256,33 @@ def first_approver(employee: str) -> str | None:
 	return next((user for user in candidates if user in enabled and user != own_user), None)
 
 
+def employee_saved(doc, method=None) -> None:
+	"""`on_update` of an Employee, another app's record: their waiting requests follow in a job of their own."""
+	frappe.enqueue(
+		"vet_hrm.requests.approval.move_to_new_approver",
+		queue="resolve",
+		enqueue_after_commit=True,
+		employee=doc.name,
+	)
+
+
+def move_to_new_approver(employee: str) -> None:
+	"""The requests of `employee` that wait on their direct manager go to the one the Employee names now, or to HR when
+	there is none: otherwise a manager who is away holds a request that nobody else may decide. Safe to run again."""
+	approver = first_approver(employee)
+	for name in frappe.get_all(
+		REQUEST,
+		filters={"employee": employee, "status": R.PENDING, "waiting_on": R.QLTT},
+		pluck="name",
+		order_by="name",
+	):
+		doc = _load(REQUEST, name)  # locked: the manager may have decided it meanwhile
+		if doc.status != R.PENDING or doc.waiting_on != R.QLTT or doc.current_approver == approver:
+			continue
+		_save(doc, current_approver=approver)
+		bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))
+
+
 def deciders(doc) -> list[str]:
 	"""Who decides what `doc` waits on now. Nobody decides their own request: when the requester is the only one a
 	step names (the only holder of the board role at the CEO step, the only HR user at the HR step), the other enabled
