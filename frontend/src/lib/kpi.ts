@@ -19,7 +19,7 @@ export const KPI_PATH = '/hr/kpi'
 export const KPI_STATUS: Record<KpiStatus, { label: string; tone: 'neutral' | 'warn' | 'info' | 'success' }> = {
   Draft: { label: 'Đang nhập', tone: 'neutral' },
   Pending: { label: 'Chờ duyệt', tone: 'warn' },
-  Approved: { label: 'Đã duyệt, chờ trả', tone: 'info' },
+  Approved: { label: 'Chờ trả', tone: 'info' },
   Paid: { label: 'Đã trả', tone: 'success' },
   Cancelled: { label: 'Đã huỷ', tone: 'neutral' },
 }
