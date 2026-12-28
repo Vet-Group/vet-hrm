@@ -1261,8 +1261,8 @@ answers (GET, 92 days at most): the public holidays of the person's own list, th
 or are approved.
 
 The form starts with a list of types to search: "Hay dùng" holds what the person filed last (`recent` of
-`request_types`), filled up with what the company files most (`common`, never a health type), and the rest keep the groups
-of the catalogue. A person files annual leave as one choice, "Nghỉ phép" (`rules.ANNUAL_CHOICE`): `file_request` stores the
+`request_types`), filled up with what the company files most (`common`: at least five requests of three people in a year,
+never a health type, a resignation or a suspended contract), and the rest keep the groups of the catalogue. A person files annual leave as one choice, "Nghỉ phép" (`rules.ANNUAL_CHOICE`): `file_request` stores the
 first of the three types `guards.leave_kind` takes for those days, the leave beside them included. The choice is never
 stored, and a call that names an exact type works as before; HR filing for someone else still names one.
 
