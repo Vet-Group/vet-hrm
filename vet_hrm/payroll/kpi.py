@@ -383,6 +383,11 @@ def save_payment(month: str, pay_date: str, lines: str, name: str = "") -> dict:
 			for when in sorted({day, frappe.db.get_value(DOCTYPE, name, "pay_date") or day}):
 				_lock_pay_month(when)
 			doc = _open(name, K.DRAFT)
+			if doc.month != month:  # its number names the month, and the ledger reads it there
+				frappe.throw(
+					_("A KPI payment keeps its month. Cancel this one and make another for the other month."),
+					VetHrmError,
+				)
 		else:
 			_lock_pay_month(day)
 			doc = frappe.new_doc(DOCTYPE)

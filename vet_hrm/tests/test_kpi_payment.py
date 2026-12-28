@@ -300,6 +300,9 @@ class TestKpiPayment(base.TestPayrollRun):
 	def test_payments_are_numbered_within_their_month(self):
 		self._paid()
 		names = [self._save(self.official)["name"], self._save(self.part_time)["name"]]
+		other_month = self._typed(self.official)
+		with self.assertRaises(VetHrmError):
+			self._as(self.typist, kpi.save_payment, "2027-02", "2027-03-10", other_month, names[0])
 		first, second = (int(name.removeprefix(f"KPI-{MONTH}-")) for name in names)
 		self.assertEqual(second, first + 1)
 

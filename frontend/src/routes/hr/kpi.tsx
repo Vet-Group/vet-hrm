@@ -158,7 +158,7 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
     >
       <div className="flex flex-wrap gap-3">
         <Field label="KPI của tháng" className="w-44">
-          <Select value={month} onChange={(event) => setMonth(event.target.value)}>
+          <Select value={month} disabled={Boolean(draft)} onChange={(event) => setMonth(event.target.value)}>
             {(months.includes(month) ? months : [month, ...months]).map((value) => (
               <option key={value} value={value}>
                 {monthLabel(value)}

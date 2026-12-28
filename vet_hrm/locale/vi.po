@@ -721,3 +721,6 @@ msgstr "Đợt trả KPI {0} đã thay đổi từ lúc bạn mở. Tải lại 
 
 msgid "The tax was worked out for a payment in {0}. Take the people left off this payment, or send it back when nobody was paid, and pay them with a new pay date."
 msgstr "Thuế đã tính cho lần trả trong tháng {0}. Bỏ những người chưa trả khỏi đợt này, hoặc trả lại đợt nếu chưa ai được trả, rồi trả với ngày mới."
+
+msgid "A KPI payment keeps its month. Cancel this one and make another for the other month."
+msgstr "Đợt trả KPI giữ nguyên tháng đã chọn. Huỷ đợt này rồi lập đợt khác cho tháng kia."
