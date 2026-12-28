@@ -1,0 +1,166 @@
+{
+ "actions": [],
+ "autoname": "format:KPI-{month}-{##}",
+ "creation": "2026-12-28 10:00:00.000000",
+ "description": "Đợt trả lương KPI riêng, sau ngày trả lương của tháng. Chỉ các bước trên màn hình Lương KPI ghi được chứng từ này.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "month",
+  "company",
+  "pay_date",
+  "status",
+  "column_break_people",
+  "typed_by",
+  "approved_by",
+  "approved_on",
+  "note",
+  "section_lines",
+  "lines",
+  "section_file",
+  "file",
+  "file_on",
+  "file_by"
+ ],
+ "fields": [
+  {
+   "fieldname": "month",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Tháng KPI",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Công ty",
+   "options": "Company",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "pay_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Ngày trả",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Trạng thái",
+   "options": "Draft\nPending\nApproved\nPaid\nCancelled",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_people",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "typed_by",
+   "fieldtype": "Small Text",
+   "label": "Người nhập",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Người duyệt",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Duyệt lúc",
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Lý do trả lại",
+   "permlevel": 8,
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_lines",
+   "fieldtype": "Section Break",
+   "label": "Nhân viên"
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Nhân viên",
+   "options": "VET KPI Payment Line",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "section_file",
+   "fieldtype": "Section Break",
+   "label": "File ngân hàng chưa chốt"
+  },
+  {
+   "fieldname": "file",
+   "fieldtype": "Data",
+   "label": "Mã file",
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "file_on",
+   "fieldtype": "Datetime",
+   "label": "Tải lúc",
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "file_by",
+   "fieldtype": "Link",
+   "label": "Người tải",
+   "options": "User",
+   "permlevel": 9,
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-28 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET KPI Payment",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  },
+  {
+   "permlevel": 8,
+   "read": 1,
+   "role": "HR Manager"
+  },
+  {
+   "permlevel": 9,
+   "read": 1,
+   "role": "HR Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "track_views": 1
+}

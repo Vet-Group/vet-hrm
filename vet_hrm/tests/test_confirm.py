@@ -233,7 +233,9 @@ class TestPayslips(ConfirmCase):
 			self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "Wrong")
 
 	def test_an_account_without_an_employee_reads_nothing(self):
-		self.assertEqual(self.as_user(LEVEL_0, confirm.my_payslips), {"employee": False, "slips": []})
+		self.assertEqual(
+			self.as_user(LEVEL_0, confirm.my_payslips), {"employee": False, "slips": [], "kpi": []}
+		)
 
 	def test_a_person_confirms_their_own_slip_once_and_never_after_the_submit(self):
 		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)

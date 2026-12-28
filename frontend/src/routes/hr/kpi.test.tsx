@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as ui from '@vet/ui'
+import type { Query } from '@vet/ui'
+import * as kpi from '../../lib/kpi'
+import { readLines, writeLines } from '../../lib/kpi'
+import type { KpiLine, KpiPayment } from '../../types/kpi'
+import { HrKpi } from './kpi'
+
+vi.mock('../../lib/hr-api', async (original) => ({ ...(await original<typeof import('../../lib/hr-api')>()), useHrOps: vi.fn(() => true) }))
+vi.mock('../../lib/kpi', async (original) => ({ ...(await original<typeof import('../../lib/kpi')>()), useKpiPayments: vi.fn(), useKpiPayment: vi.fn() }))
+vi.mock('@vet/ui', async (original) => ({ ...(await original<typeof import('@vet/ui')>()), useMutation: vi.fn() }))
+
+const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, offline: false, reload: () => {} })
+const run = vi.fn()
+
+const line = (over: Partial<KpiLine> = {}): KpiLine => ({ employee: 'T-01', employee_name: 'Nguyen Van A', kpi: 3000, tax: 300, net: 2700, flat: false, reason: '', state: '', paid_on: null, no_bank: false, ...over })
+const payment = (over: Partial<KpiPayment> = {}): KpiPayment => ({
+  name: 'KPI-2027-01-01', month: '2027-01', pay_date: '2027-02-10', status: 'Draft', note: '', typed_by: ['Tran B'], approved_by: null, can_approve: false, can_pay: true, file: null,
+  lines: [line(), line({ employee: 'T-02', employee_name: 'Le C', kpi: 5000, tax: 500, net: 4500 })],
+  ...over,
+})
+const show = (data: KpiPayment | null, enabled = true) => {
+  vi.mocked(kpi.useKpiPayments).mockReturnValue(
+    answer({ enabled, months: ['2027-01'], payments: data ? [{ name: data.name, month: data.month, pay_date: data.pay_date, status: data.status, people: data.lines.length }] : [] }),
+  )
+  if (data) vi.mocked(kpi.useKpiPayment).mockReturnValue(answer(data))
+  render(
+    <MemoryRouter>
+      <HrKpi />
+    </MemoryRouter>,
+  )
+}
+const button = (name: string) => screen.queryByRole('button', { name })
+const confirm = async (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name }))
+}
+
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
+  run.mockReset()
+  run.mockResolvedValue({ name: 'KPI-2027-01-01' })
+  vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
+})
+afterEach(cleanup)
+
+describe('the typed lines', () => {
+  it('reads a paste of a sheet and what a person types, and names the lines it cannot read', () => {
+    expect(readLines('T-01\t1.500\tBù tháng trước\nT-02 2,500\n\nT-03 1.50\nT-04\nT-05 0')).toEqual({
+      lines: [
+        { employee: 'T-01', kpi: 1500, reason: 'Bù tháng trước' },
+        { employee: 'T-02', kpi: 2500, reason: '' },
+      ],
+      bad: [4, 5, 6],
+    })
+  })
+
+  it('gives the same lines back when a draft is edited again', () => {
+    const lines = [{ employee: 'T-01', kpi: 1234567 - 1000000, reason: 'Trả thêm' }, { employee: 'T-02', kpi: 900, reason: '' }]
+    expect(readLines(writeLines(lines))).toEqual({ lines, bad: [] })
+  })
+})
+
+describe('Lương KPI', () => {
+  it('says it is off and offers no step while the switch is off', () => {
+    show(payment(), false)
+    expect(screen.getByText(/Chưa bật trả lương KPI/)).toBeTruthy()
+    expect(button('Lập đợt trả KPI')).toBeNull()
+    expect(button('Gửi duyệt')).toBeNull()
+  })
+
+  it('saves the lines as typed and holds the button while one cannot be read', async () => {
+    show(null)
+    fireEvent.click(screen.getByRole('button', { name: 'Lập đợt trả KPI' }))
+    const box = screen.getByLabelText('Nhân viên và KPI trước thuế')
+    fireEvent.change(box, { target: { value: 'T-01 3.000\nT-02 x' } })
+    expect(screen.getByRole('alert').textContent).toContain('Dòng 2')
+    const save = screen.getByRole('button', { name: 'Tính thuế và lưu nháp' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.change(box, { target: { value: 'T-01 3.000' } })
+    fireEvent.change(screen.getByLabelText('Ngày trả'), { target: { value: '2027-02-10' } })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith({ month: '2027-01', pay_date: '2027-02-10', lines: JSON.stringify([{ employee: 'T-01', kpi: 3000, reason: '' }]), name: '' }),
+    )
+  })
+
+  it('adds the lines up without those taken off', () => {
+    show(payment({ status: 'Paid', lines: [line({ state: 'Paid', paid_on: '2027-02-10' }), line({ employee: 'T-02', state: 'Dropped' })] }))
+    const table = screen.getByRole('table', { name: 'Nhân viên trong đợt' })
+    const total = within(table).getAllByRole('row').at(-1)?.textContent ?? ''
+    expect(total).toContain('1 người')
+    expect(total).toContain('2.700')
+    expect(within(table).getByText('Đã trả 10/02/2027')).toBeTruthy()
+  })
+
+  it('offers the approval only to somebody who did not type it', async () => {
+    show(payment({ status: 'Pending' }))
+    expect(button('Duyệt')).toBeNull()
+    expect(screen.getByText('Bạn đã nhập đợt này nên cần người khác duyệt.')).toBeTruthy()
+    cleanup()
+    show(payment({ status: 'Pending', can_approve: true }))
+    await confirm('Duyệt')
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ name: 'KPI-2027-01-01' }))
+  })
+
+  it('leaves the bank file to who may pay', () => {
+    show(payment({ status: 'Approved', can_pay: false }))
+    expect(button('Tải file ngân hàng')).toBeNull()
+    cleanup()
+    show(payment({ status: 'Approved' }))
+    expect(button('Tải file ngân hàng')).toBeTruthy()
+    expect(button('Bỏ người chưa trả')).toBeNull()
+  })
+
+  it('asks about the open file before anything else, and names it in the answer', async () => {
+    show(payment({ status: 'Approved', file: { id: 'f1', on: '2027-02-10 10:00:00', by: 'Tran B' }, lines: [line({ state: 'In file' })] }))
+    expect(button('Tải file ngân hàng')).toBeNull()
+    await confirm('Chưa gửi, bỏ file')
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ name: 'KPI-2027-01-01', file: 'f1', sent: 0 }))
+  })
+
+  it('takes only the people still to be paid off the payment', async () => {
+    show(payment({ status: 'Approved', lines: [line({ state: 'Paid', paid_on: '2027-02-10' }), line({ employee: 'T-02', employee_name: 'Le C', no_bank: true })] }))
+    expect((button('Tải file ngân hàng') as HTMLButtonElement).disabled).toBe(true)
+    await confirm('Bỏ người chưa trả')
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ name: 'KPI-2027-01-01', employees: '["T-02"]' }))
+  })
+})

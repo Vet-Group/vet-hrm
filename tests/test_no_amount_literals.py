@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 10**5
 # The dated rules and their tests, and the fake builders of test data.
-EXEMPT = {"vn_pit.py", "vn_payroll.py", "test_vn_pit.py", "test_vn_payroll.py"}
+EXEMPT = {"vn_pit.py", "vn_payroll.py", "test_vn_pit.py", "test_vn_payroll.py", "test_kpi_rules.py"}
 # (file, value as text): numbers that are no amount.
 ALLOWED = {
 	("tests/test_lark_map.py", "1767546000000"): "a Lark date cell, epoch milliseconds",
@@ -16,6 +16,7 @@ ALLOWED = {
 		"tests/test_attendance_calendar.py",
 		"202701",
 	): "a month written as a number: the calendar must refuse it",
+	("vet_hrm/payroll/kpi_rules.py", "1000000000"): "the bound of one KPI, against a slip of the keyboard",
 	("vet_hrm/attendance/engine.py", "1000000.0"): "microseconds in a second",
 }
 

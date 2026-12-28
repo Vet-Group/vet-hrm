@@ -485,6 +485,29 @@ the staff; the slips are a trial computation to reconcile in 2027. `vet_hrm/payr
 - Not sourced: the cash lunch exemption cap of January to June 2026 (`vn_pit.RULES`, `None`): no lunch is exempt in
   those months.
 
+### KPI paid apart from the salary (`payroll.kpi`, screen `/hr/kpi`)
+
+KPI pay can go out on a day of its own after the salary, as a `VET KPI Payment`: off until HR switches on
+`kpi_payment_enabled` in VET HR Settings, from the pay month 2027-01.
+
+- Steps: `save_payment` (the KPI before tax, one line per employee) -> `send_payment` -> `approve_payment` ->
+  `download_file` -> `decide_file`. Nobody approves a payment they typed. HR Manager, `VET Payroll Payer` and
+  `VET Payroll Reader` type and approve; only the first two make and decide the bank file.
+- Tax (`payroll/kpi_rules.py`): the tax of everything paid to the person in the calendar month of the pay date, less what was
+  withheld in it (Decree 253/2026/ND-CP Article 46 clause 3 and Article 50 clause 1), so the salary and the KPI of one
+  payment month share one family deduction. Hence the salary paid in that month must be recorded as paid first, the
+  figures are worked out again at the approval, and the file is made and recorded within that calendar month. Staff on
+  the 10% rule are withheld per payment from 5 million dong. A leaver with no salary in the month is on that rule too.
+- KPI is not part of the insurance salary here. A `Thuong KPI` line on the payslip of the month, or another KPI payment for
+  it, needs a reason on the line.
+- Each line keeps its own state (in an undecided file, paid, dropped). People without a complete bank account stay on the
+  payment; `drop_lines` takes them off, so that a new payment can pay them.
+- Nobody has a right to write the DocTypes, and the controller refuses a save outside the steps. Amounts are at level 8, who was
+  paid and the file at level 9. An employee sees their own paid KPI with the payslips (`confirm.my_payslips`).
+- `payroll.ledger_totals.kpi_totals(month)` (GET, the roles of `monthly_totals`) gives the totals of each finished payment
+  per department (`bonus`, `pit_base`, `net_pay`) for a journal of its own, without names.
+- Not covered: the KPI is not in the MISA AMIS payroll export, and no notice is sent when a payment waits for approval.
+
 ### Monthly payroll totals for the ledger
 
 `vet_hrm.payroll.ledger_totals.monthly_totals(month, through=None)` (GET, `YYYY-MM` from 2026 on, `through` inclusive and

@@ -18,10 +18,12 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.rate_limiter import rate_limit
 from frappe.utils import now_datetime, nowdate
 
+from vet_hrm import access_fields as A
 from vet_hrm import confirm_rules as C
 from vet_hrm import payslip_why, self_2026
 from vet_hrm.attendance import workday
 from vet_hrm.errors import safe_error
+from vet_hrm.payroll import kpi_rules
 
 WORKDAY, SLIP, PAYROLL_MONTH = workday.DOCTYPE, self_2026.SALARY_SLIP, "VET Payroll Month"
 ASSIGNMENT = "Salary Structure Assignment"
@@ -134,7 +136,7 @@ def my_payslips() -> dict:
 	Access Log row for the read."""
 	employee = self_2026._own()
 	if not employee:
-		return {"employee": False, "slips": []}
+		return {"employee": False, "slips": [], "kpi": []}
 	return self_2026._safe(_payslips, employee)
 
 
@@ -183,7 +185,27 @@ def _payslips(employee: str) -> dict:
 		row["can_confirm"] = C.payslip_problem(month, statuses[month], slip.docstatus == 1, confirmed) is None
 		row["can_complain"] = C.complaint_problem(month, confirmed) is None
 		row["why"] = why.get(slip.name)
-	return {"employee": True, "slips": rows}
+	return {"employee": True, "slips": rows, "kpi": _kpi(employee)}
+
+
+def _kpi(employee: str) -> list[dict]:
+	"""The person's own KPI that was paid apart from the salary (`payroll.kpi`), newest first: the month it is for, the day it
+	was paid, the KPI before tax, the tax and the net."""
+	parent, line = frappe.qb.DocType(A.KPI), frappe.qb.DocType(A.KPI_LINE)
+	rows = (
+		frappe.qb.from_(line)
+		.join(parent)
+		.on(line.parent == parent.name)
+		.select(parent.month, line.paid_on, line.kpi, line.tax, line.net)
+		.where(line.employee == employee)
+		.where(line.state == kpi_rules.SENT)
+		.orderby(parent.month, line.paid_on, order=frappe.qb.desc)
+		.limit(self_2026.MAX_ROWS)
+		.run(as_dict=True)
+	)
+	if rows:
+		make_access_log(doctype=A.KPI, document=employee, file_type="json", method="Own KPI read")
+	return [{**row, "paid_on": str(row.paid_on)} for row in rows]
 
 
 def _why(employee: str, slips: list) -> dict:
