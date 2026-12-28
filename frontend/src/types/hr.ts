@@ -162,6 +162,37 @@ export interface EmployeeRow {
   date_of_joining: string | null
 }
 
+/** One person's history (`vet_hrm.staff_history.employee_history`), newest first. */
+export interface EmployeeHistory {
+  employee: string
+  employee_name: string
+  positions: PositionRow[]
+  /** null: the reader may not read pay, whether or not there is any. */
+  pay: PayRow[] | null
+  /** The last day changes are made in the Lark Base; null from the cutover on. */
+  lark_until: string | null
+}
+
+export interface PositionRow {
+  from_date: string | null
+  to_date: string | null
+  department: string | null
+  designation: string | null
+  branch: string | null
+}
+
+export type PayField =
+  | 'base'
+  | 'custom_vn_si_base'
+  | 'custom_vn_lunch'
+  | 'custom_vn_childcare'
+  | 'custom_vn_housing'
+  | 'custom_vn_other_allowance'
+  | 'custom_vn_responsibility'
+
+/** One submitted Salary Structure Assignment. */
+export type PayRow = { name: string; from_date: string } & Record<PayField, number | null>
+
 /** One row of "Đơn từ của tôi" (`vet_hrm.requests.self_service.my_requests`): a request or an advance, never an amount. */
 export interface MyRequestRow {
   doctype: 'VET HR Request' | 'VET Salary Advance'

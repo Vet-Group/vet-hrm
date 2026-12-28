@@ -2,6 +2,7 @@ import { formatDate, formatNumber, formatServerDayTime, hasFeature, useBoot, use
 import type {
   Absences,
   DayOffer,
+  EmployeeHistory,
   EmployeeList,
   HrRequestFilter,
   HrRequestFilters,
@@ -49,6 +50,7 @@ export const HR_METHOD = {
   upcoming: `${API}.upcoming`,
   payroll: `${API}.payroll_list`,
   employees: `${API}.employee_list`,
+  employeeHistory: 'vet_hrm.staff_history.employee_history',
 } as const
 
 const SELF = 'vet_hrm.requests.self_service'
@@ -140,6 +142,8 @@ export const requestPath = (name: string, mine: boolean): string => `/hr/${mine 
 /** A record in the Desk, which the Workspace does not replace: its form, or a list of a DocType. */
 export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee' | 'leave-application', name: string): string =>
   `/desk/${doctype}/${encodeURIComponent(name)}`
+/** A new salary row of an employee in the Desk: its form takes the fields of the address. */
+export const newPayRow = (employee: string): string => `/desk/salary-structure-assignment/new?${new URLSearchParams({ employee }).toString()}`
 export const deskList = (doctype: 'vet-salary-advance' | 'employee-grievance', filters: Record<string, string>): string =>
   `/desk/${doctype}?${new URLSearchParams(filters).toString()}`
 
@@ -207,6 +211,9 @@ export const usePayrollMonths = (): Query<PayrollMonths> => useQuery(HR_METHOD.p
 
 export const useHrEmployees = (status: string, search: string): Query<EmployeeList> =>
   useQuery(HR_METHOD.employees, { status, ...(search ? { search } : {}) }, true, { keepPrevious: true })
+
+export const useEmployeeHistory = (employee: string | null): Query<EmployeeHistory> =>
+  useQuery(HR_METHOD.employeeHistory, { employee: employee ?? '' }, employee !== null)
 
 /** Whether the person works HR's actions (`hr.ops`): file on behalf, post leave, the Desk masters. */
 export const useHrOps = (): boolean => hasFeature(useBoot().data, HR_OPS_FEATURE)

@@ -1,15 +1,43 @@
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, formatDate, formatNumber, useDebounced, useMediaQuery } from '@vet/ui'
-import { EMPLOYEE_STATUS_LABEL, deskForm, statusLabel, useHrEmployees } from '../../lib/hr-api'
+import { EMPLOYEE_STATUS_LABEL, statusLabel, useHrEmployees } from '../../lib/hr-api'
 import type { EmployeeList, EmployeeRow } from '../../types/hr'
+import { EmployeeHistoryPanel } from './employee-history'
 import { Empty, Panel, StatusBadge, TABLE, TD, TH } from './table'
 
-/** "Nhân viên": employees by name, the working ones first shown. A row opens the employee in the Desk. */
+const rowId = (employee: string): string => `employee-${employee}`
+
+/** "Nhân viên": employees by name, the working ones first shown. A row opens the history of the person beside the list. */
 export function HrEmployees() {
-  // Both filters are in the address: the way back from a record in the Desk shows the same list.
+  // The filters and the open person are in the address: the way back from a record in the Desk shows the same screen.
   const [params, setParams] = useSearchParams()
   const status = params.get('status') ?? 'Active'
   const search = params.get('q') ?? ''
+  const open = params.get('open')
+  const navigate = useNavigate()
+  const opened = (useLocation().state as { panel?: boolean } | null)?.panel === true
+  const show = (employee: string | null) => {
+    // Closing a panel this screen opened goes back to the list's own history entry.
+    if (employee === null && opened) return void navigate(-1)
+    setParams(
+      (previous) => {
+        const merged = new URLSearchParams(previous)
+        if (employee === null) merged.delete('open')
+        else merged.set('open', employee)
+        return merged
+      },
+      // A panel is a history entry of its own, so the Back button closes it.
+      { replace: !employee || open !== null, state: employee && (!open || opened) ? { panel: true } : null },
+    )
+  }
+  // However the panel closes, the keyboard goes on from the row it was opened from.
+  const last = useRef(open)
+  useEffect(() => {
+    if (!open && last.current) document.getElementById(rowId(last.current))?.focus()
+    last.current = open
+  }, [open])
+  // The open panel stays. Its history entry loses `panel`, so closing it no longer goes back to the older filters.
   const set = (key: string, value: string | null) =>
     setParams(
       (previous) => {
@@ -23,35 +51,48 @@ export function HrEmployees() {
   const query = useHrEmployees(status, useDebounced(search.trim()))
   const filtered = search !== '' || status !== 'Active'
   return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <PageHeader
-        title="Nhân viên"
-        actions={
-          <>
-            <Field label="Tìm theo tên">
-              <Input value={search} onChange={(event) => set('q', event.target.value || null)} />
-            </Field>
-            <Field label="Trạng thái">
-              <Select value={status} onChange={(event) => set('status', event.target.value === 'Active' ? null : event.target.value)}>
-                <option value="">Tất cả</option>
-                {Object.entries(EMPLOYEE_STATUS_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </>
-        }
-      />
-      <QueryState query={query}>
-        {(list) => <EmployeeTable list={list} onClear={filtered ? () => setParams({}, { replace: true }) : null} />}
-      </QueryState>
+    <div className="flex min-w-0 items-start gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-5">
+        <PageHeader
+          title="Nhân viên"
+          actions={
+            <>
+              <Field label="Tìm theo tên">
+                <Input value={search} onChange={(event) => set('q', event.target.value || null)} />
+              </Field>
+              <Field label="Trạng thái">
+                <Select value={status} onChange={(event) => set('status', event.target.value === 'Active' ? null : event.target.value)}>
+                  <option value="">Tất cả</option>
+                  {Object.entries(EMPLOYEE_STATUS_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </>
+          }
+        />
+        <QueryState query={query}>
+          {(list) => <EmployeeTable list={list} open={open} onOpen={show} onClear={filtered ? () => setParams({}, { replace: true }) : null} />}
+        </QueryState>
+      </div>
+      <EmployeeHistoryPanel key={open} employee={open} onClose={() => show(null)} />
     </div>
   )
 }
 
-function EmployeeTable({ list: { rows, total }, onClear }: { list: EmployeeList; onClear: (() => void) | null }) {
+function EmployeeTable({
+  list: { rows, total },
+  open,
+  onOpen,
+  onClear,
+}: {
+  list: EmployeeList
+  open: string | null
+  onOpen: (employee: string) => void
+  onClear: (() => void) | null
+}) {
   const phone = useMediaQuery(MOBILE_QUERY)
   if (!rows.length)
     return (
@@ -76,14 +117,20 @@ function EmployeeTable({ list: { rows, total }, onClear }: { list: EmployeeList;
         <ul aria-label="Nhân viên" className="m-0 flex list-none flex-col gap-3 p-0">
           {rows.map((row) => (
             <li key={row.name}>
-              <a href={deskForm('employee', row.name)} className="flex flex-col gap-1 rounded-card border border-line bg-surface p-3 text-fg no-underline">
+              <button
+                type="button"
+                id={rowId(row.name)}
+                onClick={() => onOpen(row.name)}
+                aria-current={open === row.name ? 'true' : undefined}
+                className="flex w-full flex-col gap-1 rounded-card border border-line bg-surface p-3 text-left text-fg"
+              >
                 <span className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium">{row.employee_name}</span>
                   <EmployeeStatus row={row} />
                 </span>
                 <span className="text-[13.5px]">{[row.department, row.designation].filter(Boolean).join(' · ') || '—'}</span>
                 <span className="text-[12.5px] text-muted">{`Vào làm: ${row.date_of_joining ? formatDate(row.date_of_joining) : '—'}`}</span>
-              </a>
+              </button>
             </li>
           ))}
         </ul>
@@ -101,11 +148,17 @@ function EmployeeTable({ list: { rows, total }, onClear }: { list: EmployeeList;
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.name} className="border-t border-divider">
+                // The click of the button in the name reaches the row, so the row alone opens the person.
+                <tr
+                  key={row.name}
+                  onClick={() => onOpen(row.name)}
+                  aria-current={open === row.name ? 'true' : undefined}
+                  className={`cursor-pointer border-t border-divider ${open === row.name ? 'bg-selected' : 'hover:bg-selected'}`}
+                >
                   <td className={TD}>
-                    <a href={deskForm('employee', row.name)} className="font-medium text-fg underline-offset-2 hover:underline">
+                    <button type="button" id={rowId(row.name)} className="text-left font-medium text-fg underline-offset-2 hover:underline">
                       {row.employee_name}
-                    </a>
+                    </button>
                   </td>
                   <td className={TD}>{row.department ?? '—'}</td>
                   <td className={TD}>{row.designation ?? '—'}</td>
