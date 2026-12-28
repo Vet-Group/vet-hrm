@@ -14,9 +14,13 @@ from vet_hrm.vet_hrm.doctype.vet_employment_contract.vet_employment_contract imp
 
 
 class TestContractStatus(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		fake.ensure_company()  # it commits: called for each test, it would keep the employees of the one before
+
 	def setUp(self):
 		super().setUp()
-		fake.ensure_company()
 		self.staying = fake.make_employee("Contract Stays", date_of_joining="2025-03-01")
 		self.leaver = fake.make_employee("Contract Leaves", date_of_joining="2025-03-01")
 
