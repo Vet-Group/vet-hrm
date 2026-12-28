@@ -337,12 +337,15 @@ class TestDecisions(ScreensCase):
 		self.assertIn("HR", answer["message"])
 		self.assertNotIn(MANAGER, self.todos(name))
 		self.assertIn(HR, self.todos(name))
-		with self.assertRaises(frappe.PermissionError):
-			self.as_user(MANAGER, screens.request_detail, name)  # no longer waits on the manager
+		self.assertFalse(
+			self.as_user(MANAGER, screens.request_detail, name)["can_decide"]
+		)  # decided it: reads only
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(OTHER, screens.decide, name, "reject")  # refused before any reason is asked
 		self.assertEqual(self.as_user(HR, screens.decide, name, "approve")["status"], rules.APPROVED)
 		self.assertEqual(self.todos(name), set())
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(MANAGER, screens.request_detail, name)  # HR decided last
 		history = self.as_user(REQUESTER, screens.request_detail, name)["history"]
 		self.assertEqual([event["action"] for event in history], ["created", "sent", "approved", "approved"])
 
