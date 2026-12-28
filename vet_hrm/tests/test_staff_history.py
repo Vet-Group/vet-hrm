@@ -386,6 +386,11 @@ class TestStaffHistory(RequestsCase):
 				guards.refuse_position_change_that_cannot_be_undone(doc)
 		with self.assertRaisesRegex(VetHrmError, "Lark Base"):
 			self.transfer(self.requester, "2026-12-01", cutover="2027-01-01", reports_to=self.other)
+		# A draft made before the cutover for the day itself is fine, as is a position on the day of the newest one.
+		draft = frappe.new_doc("Employee Transfer")
+		draft.update({"employee": self.requester, "company": fake.COMPANY, "transfer_date": "2027-01-01"})
+		draft.append("transfer_details", {"fieldname": "designation", "new": title})
+		guards.refuse_position_change_that_cannot_be_undone(draft)
 		joined = frappe.db.get_value("Employee", self.other, "date_of_joining")
 		frappe.db.delete("Employee Internal Work History", {"parent": self.other})
 		for doctype, table, day in (
@@ -405,7 +410,7 @@ class TestStaffHistory(RequestsCase):
 			row.fieldname = "company"
 			with self.assertRaisesRegex(VetHrmError, "keeps the employee number", msg=doctype):
 				guards.refuse_position_change_that_cannot_be_undone(doc)
-		# A new manager is no position: any day will do.
+		# A new manager is no position: any day from the cutover on will do.
 		self.transfer(self.requester, "2025-12-31", reports_to=self.other)
 		self.assertEqual(frappe.db.get_value("Employee", self.requester, "reports_to"), self.other)
 

@@ -156,7 +156,7 @@ def refuse_position_change_that_cannot_be_undone(doc, method=None):
 	):
 		raise VetHrmError(
 			_(
-				"A transfer keeps the employee number and the company. Clear the new employee number and the new company."
+				"This record keeps the employee number and the company. Clear the new employee number and the new company, and remove a company row."
 			)
 		)
 	start = doc.get("transfer_date") or doc.get("promotion_date")
@@ -165,7 +165,7 @@ def refuse_position_change_that_cannot_be_undone(doc, method=None):
 	if getdate(start) < CUTOVER:
 		raise VetHrmError(
 			_(
-				"A change that starts before {0} is made in the Lark Base. Choose {0} or a later day, or correct the employee profile."
+				"A change that starts before {0} is not made here. Correct the employee profile, or the Lark Base until {0}; else choose {0} or a later day."
 			).format(formatdate(CUTOVER))
 		)
 	if not fields & {"department", "designation", "branch"}:
