@@ -20,6 +20,7 @@ from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 
 from vet_hrm import checkin, confirm, leave_ledger, leave_rules, self_2026, vet_contract
 from vet_hrm.attendance import engine, explain, workday
+from vet_hrm.attendance.lark_attendance_map import PUNCH_FROM
 from vet_hrm.errors import safe_error
 from vet_hrm.lark_map import CUTOVER
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
@@ -38,6 +39,7 @@ from vet_hrm.requests.team_calendar import team_size
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
 ALLOCATION, LEDGER = "Leave Allocation", "Leave Ledger Entry"
+DAY_NOTE = "VET Day Note"
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 DAY = re.compile(r"2[0-9]{3}-[0-9]{2}-[0-9]{2}")
 # A second punch within this time of the last one is a double tap, not a second punch.
@@ -416,7 +418,7 @@ def _workday(employee: str, month: str) -> dict:
 			workday.DOCTYPE, {"employee": employee, "month": month}, ["lark", "lark_total"], as_dict=True
 		)
 		answer["lark_total"] = flt(values.lark_total) if values and values.lark else None
-	# A month before the cutover was worked by the rules of the Base: its rows stay as they are stored, and no day is judged.
+	# A month before the cutover was worked by the rules of the Base: its rows stay as they are stored, and none is marked short.
 	if answer["found"] and month >= str(CUTOVER)[:7] and not answer["totals"]["blocked"]:
 		answer["days"] = _marked_days(employee, month, answer["days"])
 	return answer
@@ -426,11 +428,15 @@ def _workday(employee: str, month: str) -> dict:
 UNEXPLAINED = (ValueError, KeyError)
 
 
+class UnreviewedPunch(ValueError):
+	"""The month holds a check-in HR has to review."""
+
+
 def _inputs(employee: str, month: str) -> dict:
 	try:
 		return workday.month_inputs(employee, month, *workday.employment_dates(employee))
 	except workday.BlockedMonth as blocked:
-		raise ValueError("unverified check-ins") from blocked
+		raise UnreviewedPunch from blocked
 
 
 def _marked_days(employee: str, month: str, rows: list) -> list:
@@ -466,8 +472,9 @@ def my_day(date: str) -> dict:
 	"""One day ("YYYY-MM-DD") of the session user, explained from today's data: the punches with what the engine made of
 	each, the requests on the day, and, for a past day that counts less than it can, why each short session is short and
 	the requests that would raise it. `closed`: the month is locked, so nothing is offered. `explained` is false where the
-	engine has nothing to say (a day before the cutover, which is Lark's, no rule in force, a check-in HR has to review).
-	Writes nothing."""
+	engine has nothing to say (a month before `PUNCH_FROM`, no rule in force); `review` when that is a check-in of the
+	month HR has to review. `lark`: the day is before the cutover, so Lark's credit is the one paid and no request is
+	offered. `note` is what HR wrote on the day for everyone. Writes nothing."""
 	employee = _own()
 	try:
 		day = datetime.strptime(date, "%Y-%m-%d").date() if DAY.fullmatch(date) else None
@@ -504,13 +511,16 @@ def _explained_day(employee: str, day) -> dict:
 		"date": str(day),
 		"closed": workday.is_locked(month),
 		"explained": False,
+		"review": False,
+		"lark": day < CUTOVER,
+		"note": frappe.db.get_value(DAY_NOTE, {"parent": workday.SETTINGS, "date": day}, "note"),
 		"final": None,
 		"off": None,
 		"punches": [],
 		"sessions": [],
 		"requests": requests,
 	}
-	if day < CUTOVER:
+	if month < PUNCH_FROM:
 		return answer
 	waiting = [
 		(row["type"], row["session"])
@@ -519,7 +529,7 @@ def _explained_day(employee: str, day) -> dict:
 	]
 
 	def leave_days(offer: dict) -> float | None:
-		if answer["closed"]:
+		if answer["closed"] or answer["lark"]:
 			return None
 		return leave_days_if_filed(kinds[offer["type"]], employee, day, offer["session"], offer["annual"])
 
@@ -527,6 +537,8 @@ def _explained_day(employee: str, day) -> dict:
 		inputs = _inputs(employee, month)
 		past = day < getdate(nowdate())
 		answer |= explain.explain(inputs, workday.settings(), day, past, kinds, waiting, leave_days)
+	except UnreviewedPunch:
+		return answer | {"review": True}
 	except UNEXPLAINED:
 		return answer
 	answer["explained"] = True

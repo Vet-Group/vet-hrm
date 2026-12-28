@@ -49,8 +49,8 @@ function reasonText({ code, at, limit, out_from, type }: DayReason): string {
   }
 }
 
-/** One day of "Công của tôi" opened under its row: its punches, why a session is short with the request that repairs it,
- *  and its requests. `counted` is what the row shows, from the last run; null when there was none yet. */
+/** One day of "Công của tôi" opened under its row: HR's note, its punches, why a session is short with the request that
+ *  repairs it, and its requests. `counted` is what the row shows, from the last run; null when there was none yet. */
 export function DayDetail({ date, counted }: { date: string; counted: number | null }) {
   const query = useMyDay(date)
   return <QueryState query={query}>{(day) => <Explained day={day} counted={counted} />}</QueryState>
@@ -63,14 +63,26 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
   const missing = day.sessions.length > 0
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {day.explained ? null : <p className={LINE}>ERP chưa giải thích được ngày này. Báo HR nếu bạn thấy số công chưa đúng.</p>}
+      {day.note ? (
+        <section className="flex flex-col gap-1">
+          <h3 className={HEADING}>Ghi chú của HR</h3>
+          <p className={`${LINE} whitespace-pre-line break-words`}>{day.note}</p>
+        </section>
+      ) : null}
+      {day.explained ? null : (
+        <p className={LINE}>
+          {day.review
+            ? 'Tháng này có lần chấm công chưa xác thực, đang chờ HR xem lại. Số công đang hiện là của lần tính trước.'
+            : 'ERP chưa giải thích được ngày này. Báo HR nếu bạn thấy số công chưa đúng.'}
+        </p>
+      )}
       {day.off ? <p className={LINE}>{OFF_TEXT[day.off]}</p> : null}
-      {day.closed && missing ? <p className={LINE}>Tháng này đã chốt công nên không gửi đơn được nữa. Báo HR nếu bạn thấy số công chưa đúng.</p> : null}
+      {day.closed && missing && !day.lark ? <p className={LINE}>Tháng này đã chốt công nên không gửi đơn được nữa. Báo HR nếu bạn thấy số công chưa đúng.</p> : null}
       {!day.closed && day.final !== null && day.final !== counted ? (
         <p className={LINE}>{`Lần tính công tới sẽ ghi ngày này ${formatNumber(day.final)} công.`}</p>
       ) : null}
       {day.sessions.map((session) => (
-        <ShortSession key={session.session} date={day.date} session={session} closed={day.closed} />
+        <ShortSession key={session.session} date={day.date} session={session} closed={day.closed || Boolean(day.lark)} />
       ))}
       {day.punches.length ? (
         <section className="flex flex-col gap-1">
@@ -106,6 +118,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
           </ul>
         </section>
       ) : null}
+      {day.lark && day.explained ? <p className={`${LINE} text-muted`}>Công và lương đến hết tháng 12/2026 tính theo Lark. Báo HR nếu bạn thấy số công chưa đúng.</p> : null}
     </div>
   )
 }

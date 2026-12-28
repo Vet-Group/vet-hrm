@@ -176,7 +176,7 @@ def portal(monkeypatch):
 	checkin.on_office_network = lambda: fake.at_office
 	checkin.refuse_past_last_day = lambda: fake.throw("past the last day", fake.PermissionError)
 	workday = types.ModuleType("vet_hrm.attendance.workday")
-	workday.DOCTYPE = "VET Monthly Workday"
+	workday.DOCTYPE, workday.SETTINGS = "VET Monthly Workday", "VET HR Settings"
 	workday.settings = lambda: (_ for _ in ()).throw(ValueError("no rule in force"))
 	workday.LARK_COPY = "copy"
 	workday.BlockedMonth = type("BlockedMonth", (Exception,), {})
@@ -449,6 +449,9 @@ def test_every_read_of_a_person_is_filtered_on_the_own_employee(portal):
 			assert filters["employee"] == OWN, doctype
 	# What is read by name or by a pair of keys: the own consent and status, the own month.
 	for doctype, key in fake.lookups:
+		if doctype == "VET Day Note":  # what HR writes on a day for everyone: no person is in it
+			assert set(key) == {"parent", "date"}
+			continue
 		assert key == OWN or (isinstance(key, dict) and key["employee"] == OWN), (doctype, key)
 
 
@@ -1014,24 +1017,28 @@ def test_a_leave_of_several_days_is_a_half_day_only_on_the_day_it_names(portal, 
 		assert (short["waiting"], short["offers"]) == (["Nghỉ phép (≤ 3 ngày)"], [])
 
 
-def test_a_day_before_the_cutover_is_larks_and_is_not_explained(portal):
+def test_a_day_before_the_cutover_is_explained_and_offers_nothing(portal):
 	module, fake = portal
 	_rules(fake)
 	fake.rows = {"VET Request Type": KINDS}
 	answer = module.my_day("2026-12-30")
-	assert (answer["explained"], answer["sessions"]) == (False, [])
+	assert (answer["explained"], answer["lark"]) == (True, True)
+	assert [(s["reasons"], s["offers"]) for s in answer["sessions"]] == [([{"code": "no_punch"}], [])]
+	assert module.my_day("2026-08-14")["explained"] is False  # a month Lark kept no punch of
 
 
 def test_what_the_engine_cannot_read_is_not_explained(portal, monkeypatch):
 	module, fake = portal
-	assert module.my_day("2027-01-02")["explained"] is False  # no rule in force
+	answer = module.my_day("2027-01-02")
+	assert (answer["explained"], answer["review"]) == (False, False)  # no rule in force
 	_rules(fake)
 
 	def blocked(*args):
 		raise sys.modules["vet_hrm.attendance.workday"].BlockedMonth(1)
 
 	monkeypatch.setattr(sys.modules["vet_hrm.attendance.workday"], "month_inputs", blocked)
-	assert module.my_day("2027-01-02")["explained"] is False
+	answer = module.my_day("2027-01-02")
+	assert (answer["explained"], answer["review"]) == (False, True)
 
 
 # ---------------------------------------------------------------- the hours of today and what a calendar marks

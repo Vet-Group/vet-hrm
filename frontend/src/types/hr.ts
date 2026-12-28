@@ -690,6 +690,12 @@ export interface MyDay {
   closed: boolean
   /** false: the engine has nothing to say of the day. */
   explained: boolean
+  /** It has nothing to say because HR has to review a check-in of the month. */
+  review?: boolean
+  /** A day before the cutover: Lark's credit is the one paid, so no request is offered. */
+  lark?: boolean
+  /** What HR wrote on the day for everyone. */
+  note?: string | null
   final: number | null
   off: 'sunday' | 'holiday' | 'not_employed' | null
   punches: { time: string; way: 'IN' | 'OUT'; verdict: DayVerdict }[]

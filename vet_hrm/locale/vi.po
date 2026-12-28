@@ -183,6 +183,9 @@ msgstr "Công tối đa ngày thứ 7 phải từ 0 đến 1."
 msgid "Select a supported missed-time policy."
 msgstr "Hãy chọn cách tính được hỗ trợ khi đi trễ, về sớm, quên chấm."
 
+msgid "Write one note per day."
+msgstr "Mỗi ngày chỉ ghi một ghi chú."
+
 msgid "Slips drafted"
 msgstr "Đã lập phiếu lương"
 
