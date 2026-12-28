@@ -459,11 +459,20 @@ class TestMyDay(RequestsCase):
 		self.assertEqual(frappe.get_message_log(), [])
 
 	def test_a_day_the_engine_cannot_read_says_why(self):
-		answer = self.day("2026-12-15")
-		self.assertEqual((answer["explained"], answer["why"], answer["note"]), (False, "lark", None))
+		answer = self.day("2026-08-14")  # Lark kept no punch of that month
+		self.assertEqual((answer["explained"], answer["review"], answer["note"]), (False, False, None))
 		punch(self.requester, "2027-01-05 07:25:00", source=None)
 		answer = self.day("2027-01-04")
-		self.assertEqual((answer["explained"], answer["why"]), (False, "review"))
+		self.assertEqual((answer["explained"], answer["review"]), (False, True))
+
+	def test_a_day_before_the_cutover_is_explained_without_an_offer(self):
+		for clock in ("07:45:00", "11:35:00", "12:55:00", "16:35:00"):
+			punch(self.requester, f"2026-12-15 {clock}", source="lark")
+		answer = self.day("2026-12-15")
+		self.assertEqual((answer["explained"], answer["lark"], answer["final"]), (True, True, 0.75))
+		[session] = answer["sessions"]
+		self.assertEqual([r["code"] for r in session["reasons"]], ["late"])
+		self.assertEqual(session["offers"], [])
 
 	def test_the_note_hr_wrote_is_on_its_day_alone(self):
 		settings = frappe.get_doc(workday.SETTINGS)

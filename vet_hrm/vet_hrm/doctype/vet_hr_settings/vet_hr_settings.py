@@ -14,7 +14,7 @@ class VETHRSettings(Document):
 			frappe.throw(_("Saturday credit cap must be between zero and one."))
 		if self.missed_time_rule not in (engine.PROPORTIONAL, engine.BASE_MATRIX):
 			frappe.throw(_("Select a supported missed-time policy."))
-		dates = [getdate(row.date) for row in self.day_notes]
+		dates = [getdate(row.date) for row in self.day_notes if row.date]
 		if len(dates) != len(set(dates)):
 			frappe.throw(_("Write one note per day."))
 		try:

@@ -76,7 +76,7 @@ function DayRow({ day, open, onOpen }: { day: WorkdayDay; open: boolean; onOpen:
       {open && day.date ? (
         <tr>
           <td colSpan={5} className="px-4 pb-4 pt-1 mobile:px-2">
-            <DayDetail date={day.date} row={day} />
+            <DayDetail date={day.date} counted={day.uncounted ? null : day.day_final} />
           </td>
         </tr>
       ) : null}

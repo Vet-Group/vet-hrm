@@ -655,8 +655,10 @@ export interface MyDay {
   closed: boolean
   /** false: the engine has nothing to say of the day. */
   explained: boolean
-  /** Why it has nothing to say: the day is Lark's, or HR has to review a check-in of the month. */
-  why?: 'lark' | 'review' | null
+  /** It has nothing to say because HR has to review a check-in of the month. */
+  review?: boolean
+  /** A day before the cutover: its requests are filed on Lark, none is offered here. */
+  lark?: boolean
   /** What HR wrote on the day for everyone. */
   note?: string | null
   final: number | null

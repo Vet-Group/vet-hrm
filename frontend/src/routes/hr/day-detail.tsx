@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { Button, QueryState, formatDate, formatNumber } from '@vet/ui'
 import { LOG_LABEL, VERDICT_LABEL } from '../../lib/checkin'
 import { dayRequestPath, requestPath, useMyDay } from '../../lib/hr-api'
-import type { DayReason, DaySession, DayVerdict, MyDay, WorkdayDay } from '../../types/hr'
+import type { DayReason, DaySession, DayVerdict, MyDay } from '../../types/hr'
 import { StatusBadge } from './table'
 
 const PUNCH_LABEL: Record<DayVerdict, string> = {
@@ -49,42 +49,41 @@ function reasonText({ code, at, limit, out_from, type }: DayReason): string {
   }
 }
 
-/** Where the công of a day comes from when the engine has nothing to say of it. */
-function unexplainedText(why: MyDay['why'], row: WorkdayDay): string {
-  switch (why) {
-    case 'lark':
-      return `Số công ngày này được chép từ Lark: sáng ${formatNumber(row.morning)}, chiều ${formatNumber(row.afternoon)}, đơn từ ${formatNumber(row.request_cong)}. Nếu thấy chưa đúng, bạn báo HR.`
-    case 'review':
-      return 'Tháng này có lần chấm công đang chờ HR xem lại nên ERP chưa tính được công.'
-    default:
-      return 'ERP chưa tính được công cho ngày này. Bạn báo HR để kiểm tra.'
-  }
-}
-
 /** One day of "Công của tôi" opened under its row: HR's note, its punches, why a session is short with the request that
- *  repairs it, and its requests. `row` is what the month shows of the day, from the last run. */
-export function DayDetail({ date, row }: { date: string; row: WorkdayDay }) {
+ *  repairs it, and its requests. `counted` is what the row shows, from the last run; null when there was none yet. */
+export function DayDetail({ date, counted }: { date: string; counted: number | null }) {
   const query = useMyDay(date)
-  return <QueryState query={query}>{(day) => <Explained day={day} row={row} />}</QueryState>
+  return <QueryState query={query}>{(day) => <Explained day={day} counted={counted} />}</QueryState>
 }
 
 const HEADING = 'm-0 text-[13px] font-medium'
 const LINE = 'm-0 text-[13px]'
 
-function Explained({ day, row }: { day: MyDay; row: WorkdayDay }) {
-  const counted = row.uncounted ? null : row.day_final
+function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
   const missing = day.sessions.length > 0
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {day.note ? <p className={`${LINE} whitespace-pre-line break-words font-medium`}>{day.note}</p> : null}
-      {day.explained ? null : <p className={LINE}>{unexplainedText(day.why, row)}</p>}
+      {day.note ? (
+        <section className="flex flex-col gap-1">
+          <h3 className={HEADING}>Ghi chú của HR</h3>
+          <p className={`${LINE} whitespace-pre-line break-words`}>{day.note}</p>
+        </section>
+      ) : null}
+      {day.explained ? null : (
+        <p className={LINE}>
+          {day.review
+            ? 'Tháng này có lần chấm công chưa xác thực, đang chờ HR xem lại. Số công đang hiện là của lần tính trước.'
+            : 'ERP chưa giải thích được ngày này. Báo HR nếu bạn thấy số công chưa đúng.'}
+        </p>
+      )}
       {day.off ? <p className={LINE}>{OFF_TEXT[day.off]}</p> : null}
       {day.closed && missing ? <p className={LINE}>Tháng này đã chốt công nên không gửi đơn được nữa. Báo HR nếu bạn thấy số công chưa đúng.</p> : null}
+      {day.lark && !day.closed && missing ? <p className={LINE}>Công đến hết tháng 12/2026 tính theo Lark. Thấy chưa đúng thì nộp đơn trên Lark hoặc báo HR.</p> : null}
       {!day.closed && day.final !== null && day.final !== counted ? (
         <p className={LINE}>{`Lần tính công tới sẽ ghi ngày này ${formatNumber(day.final)} công.`}</p>
       ) : null}
       {day.sessions.map((session) => (
-        <ShortSession key={session.session} date={day.date} session={session} closed={day.closed} />
+        <ShortSession key={session.session} date={day.date} session={session} closed={day.closed || Boolean(day.lark)} />
       ))}
       {day.punches.length ? (
         <section className="flex flex-col gap-1">

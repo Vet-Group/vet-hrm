@@ -21,7 +21,7 @@
    "fieldname": "note",
    "fieldtype": "Small Text",
    "in_list_view": 1,
-   "label": "Ghi chú cho nhân viên",
+   "label": "Ghi chú cho mọi nhân viên",
    "reqd": 1,
    "columns": 8
   }

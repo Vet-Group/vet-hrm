@@ -1017,18 +1017,20 @@ def test_a_leave_of_several_days_is_a_half_day_only_on_the_day_it_names(portal, 
 		assert (short["waiting"], short["offers"]) == (["Nghỉ phép (≤ 3 ngày)"], [])
 
 
-def test_a_day_before_the_cutover_is_larks_and_is_not_explained(portal):
+def test_a_day_before_the_cutover_is_explained_and_offers_nothing(portal):
 	module, fake = portal
 	_rules(fake)
 	fake.rows = {"VET Request Type": KINDS}
 	answer = module.my_day("2026-12-30")
-	assert (answer["explained"], answer["why"], answer["sessions"]) == (False, "lark", [])
+	assert (answer["explained"], answer["lark"]) == (True, True)
+	assert [(s["reasons"], s["offers"]) for s in answer["sessions"]] == [([{"code": "no_punch"}], [])]
+	assert module.my_day("2026-08-14")["explained"] is False  # a month Lark kept no punch of
 
 
 def test_what_the_engine_cannot_read_is_not_explained(portal, monkeypatch):
 	module, fake = portal
 	answer = module.my_day("2027-01-02")
-	assert (answer["explained"], answer["why"]) == (False, None)  # no rule in force
+	assert (answer["explained"], answer["review"]) == (False, False)  # no rule in force
 	_rules(fake)
 
 	def blocked(*args):
@@ -1036,7 +1038,7 @@ def test_what_the_engine_cannot_read_is_not_explained(portal, monkeypatch):
 
 	monkeypatch.setattr(sys.modules["vet_hrm.attendance.workday"], "month_inputs", blocked)
 	answer = module.my_day("2027-01-02")
-	assert (answer["explained"], answer["why"]) == (False, "review")
+	assert (answer["explained"], answer["review"]) == (False, True)
 
 
 # ---------------------------------------------------------------- the hours of today and what a calendar marks

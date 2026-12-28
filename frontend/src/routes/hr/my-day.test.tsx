@@ -209,13 +209,16 @@ describe('an opened day', () => {
     expect(screen.getByText('Lần tính công tới sẽ ghi ngày này 0,9 công.')).toBeTruthy()
   })
 
-  it('says where the công of a day comes from when the engine has nothing to say of it', () => {
-    const unread = { explained: false, final: null, sessions: [], punches: [] }
-    day({ ...unread, why: 'lark' })
+  it('explains a day before the cutover and sends its requests to Lark', () => {
+    day({ lark: true, sessions: [{ ...LATE, offers: [] }] })
     open('?day=2027-01-05')
-    expect(screen.getByText(/được chép từ Lark: sáng 0,25, chiều 0,5, đơn từ 0\./)).toBeTruthy()
-    cleanup()
-    day({ ...unread, why: 'review' })
+    expect(screen.getByText('Vào lúc 07:45, giờ vào muộn nhất là 07:31.')).toBeTruthy()
+    expect(screen.getByText(/nộp đơn trên Lark hoặc báo HR/)).toBeTruthy()
+    expect(screen.queryByText('Không có loại đơn nào làm tăng công của buổi này.')).toBeNull()
+  })
+
+  it('says so when a check-in of the month waits for HR', () => {
+    day({ explained: false, review: true, final: null, sessions: [], punches: [] })
     open('?day=2027-01-05')
     expect(screen.getByText(/đang chờ HR xem lại/)).toBeTruthy()
   })
@@ -223,6 +226,7 @@ describe('an opened day', () => {
   it('shows what HR wrote on the day', () => {
     day({ note: 'Văn phòng đóng cửa buổi sáng.' })
     open('?day=2027-01-05')
+    expect(screen.getByRole('heading', { name: 'Ghi chú của HR' })).toBeTruthy()
     expect(screen.getByText('Văn phòng đóng cửa buổi sáng.')).toBeTruthy()
   })
 
@@ -233,7 +237,7 @@ describe('an opened day', () => {
     cleanup()
     day({ explained: false, final: null, sessions: [], punches: [] })
     open('?day=2027-01-05')
-    expect(screen.getByText(/ERP chưa tính được công cho ngày này/)).toBeTruthy()
+    expect(screen.getByText(/ERP chưa giải thích được ngày này/)).toBeTruthy()
   })
 })
 

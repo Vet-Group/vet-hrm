@@ -79,7 +79,7 @@
    "options": "VET Score Rule"
   },
   {
-   "description": "Nhân viên thấy ghi chú khi mở ngày đó trong \"Công của tôi\". Ghi chú chỉ để giải thích, không đổi số công.",
+   "description": "Mọi nhân viên đều đọc được ghi chú khi mở ngày đó trong \"Công của tôi\", nên không ghi tên hay chuyện riêng của ai. Ghi chú không đổi số công.",
    "fieldname": "day_notes_section",
    "fieldtype": "Section Break",
    "label": "Ghi chú ngày công"

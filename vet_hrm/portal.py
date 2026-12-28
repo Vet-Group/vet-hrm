@@ -20,6 +20,7 @@ from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 
 from vet_hrm import checkin, confirm, leave_ledger, leave_rules, self_2026, vet_contract
 from vet_hrm.attendance import engine, explain, workday
+from vet_hrm.attendance.lark_attendance_map import PUNCH_FROM
 from vet_hrm.errors import safe_error
 from vet_hrm.lark_map import CUTOVER
 from vet_hrm.late_early_leave import DAY as LATE_EARLY_LEAVE_DAY
@@ -471,8 +472,9 @@ def my_day(date: str) -> dict:
 	"""One day ("YYYY-MM-DD") of the session user, explained from today's data: the punches with what the engine made of
 	each, the requests on the day, and, for a past day that counts less than it can, why each short session is short and
 	the requests that would raise it. `closed`: the month is locked, so nothing is offered. `explained` is false where the
-	engine has nothing to say; `why` then names a day before the cutover, which is Lark's ("lark"), and a month with a
-	check-in HR has to review ("review"). `note` is what HR wrote on the day for everyone. Writes nothing."""
+	engine has nothing to say (no punches or no rule in force); `review` when that is a check-in of the month HR has to
+	review. `lark`: the day is before the cutover, so its requests are filed on Lark and none is offered. `note` is what HR
+	wrote on the day for everyone. Writes nothing."""
 	employee = _own()
 	try:
 		day = datetime.strptime(date, "%Y-%m-%d").date() if DAY.fullmatch(date) else None
@@ -509,7 +511,8 @@ def _explained_day(employee: str, day) -> dict:
 		"date": str(day),
 		"closed": workday.is_locked(month),
 		"explained": False,
-		"why": None,
+		"review": False,
+		"lark": day < CUTOVER,
 		"note": frappe.db.get_value(DAY_NOTE, {"parent": workday.SETTINGS, "date": day}, "note"),
 		"final": None,
 		"off": None,
@@ -517,8 +520,8 @@ def _explained_day(employee: str, day) -> dict:
 		"sessions": [],
 		"requests": requests,
 	}
-	if day < CUTOVER:
-		return answer | {"why": "lark"}
+	if month < PUNCH_FROM:
+		return answer
 	waiting = [
 		(row["type"], row["session"])
 		for row in requests
@@ -526,7 +529,7 @@ def _explained_day(employee: str, day) -> dict:
 	]
 
 	def leave_days(offer: dict) -> float | None:
-		if answer["closed"]:
+		if answer["closed"] or answer["lark"]:
 			return None
 		return leave_days_if_filed(kinds[offer["type"]], employee, day, offer["session"], offer["annual"])
 
@@ -535,7 +538,7 @@ def _explained_day(employee: str, day) -> dict:
 		past = day < getdate(nowdate())
 		answer |= explain.explain(inputs, workday.settings(), day, past, kinds, waiting, leave_days)
 	except UnreviewedPunch:
-		return answer | {"why": "review"}
+		return answer | {"review": True}
 	except UNEXPLAINED:
 		return answer
 	answer["explained"] = True
