@@ -18,11 +18,16 @@ def expire_ended() -> int:
 	day = today()
 	active = {"status": CONTRACT_ACTIVE}
 	left = frappe.get_all(
-		"Employee", filters={"status": "Left", "relieving_date": ["<", day]}, pluck="name", limit_page_length=0
+		"Employee",
+		filters={"status": "Left", "relieving_date": ["<", day]},
+		pluck="name",
+		limit_page_length=0,
 	)
 	names = set(frappe.get_all("VET Employment Contract", {**active, "end_date": ["<", day]}, pluck="name"))
 	if left:
-		names |= set(frappe.get_all("VET Employment Contract", {**active, "employee": ["in", left]}, pluck="name"))
+		names |= set(
+			frappe.get_all("VET Employment Contract", {**active, "employee": ["in", left]}, pluck="name")
+		)
 	for name in sorted(names):
 		frappe.db.set_value("VET Employment Contract", name, "status", CONTRACT_EXPIRED)
 	return len(names)

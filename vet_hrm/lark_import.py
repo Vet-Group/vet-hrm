@@ -601,7 +601,9 @@ def contracts(ctx: frappe._dict) -> None:
 			if name := known.get(values["lark_legacy_key"]):
 				doc = frappe.get_doc(CONTRACT, name)
 				# Lark does not say that a contract ended with its person's last day; the daily job of the ERP does.
-				if doc.status == lark_map.CONTRACT_EXPIRED and _norm(doc.end_date) == _norm(values["end_date"]):
+				if doc.status == lark_map.CONTRACT_EXPIRED and _norm(doc.end_date) == _norm(
+					values["end_date"]
+				):
 					values = {**values, "status": doc.status}
 				if not (changed := _set(doc, values)):
 					return "unchanged"
