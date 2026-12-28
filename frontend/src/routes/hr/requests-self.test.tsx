@@ -633,7 +633,7 @@ describe('one request', () => {
   const on = (day: string) => vi.setSystemTime(new Date(`${day}T03:00:00Z`))
 
   it('says no annual leave is opened, never that 0 days are left or that the balance is exceeded', () => {
-    on('2027-01-04')
+    on('2027-02-04')
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 2, over: true } })
     expect(screen.getByRole('alert').textContent).toContain('Đơn xin 2 ngày phép năm, nhưng người này chưa có phép năm 2027')
     expect(screen.getByRole('alert').textContent).toContain('Phép được cộng tự động theo tháng')
@@ -641,10 +641,10 @@ describe('one request', () => {
     vi.useRealTimers()
   })
 
-  it('says when a year that has not started opens, not to ask HR for it', () => {
-    on('2026-12-28')
+  it.each(['2026-12-28', '2027-01-04'])('on %s says when the new year opens, not to ask HR for it', (day) => {
+    on(day)
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 2, over: true } })
-    expect(screen.getByRole('alert').textContent).toContain('Phép năm 2027 mở từ ngày 01/01/2027')
+    expect(screen.getByRole('alert').textContent).toContain('Phép năm 2027 mở sau khi trả xong lương tháng 12/2026')
     expect(screen.queryByText(/Báo HR/)).toBeNull()
     vi.useRealTimers()
   })
@@ -669,7 +669,7 @@ describe('one request', () => {
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 1.5, over: true, years: years(null) } })
     expect(screen.getByRole('alert').textContent).toContain('người này chưa có phép năm 2027')
     expect(screen.getByRole('alert').textContent).toContain('Năm 2027: xin 0,5 ngày, chưa có phép.')
-    expect(screen.getByRole('alert').textContent).toContain('Phép năm 2027 mở từ ngày 01/01/2027')
+    expect(screen.getByRole('alert').textContent).toContain('Phép năm 2027 mở sau khi trả xong lương tháng 12/2026')
     vi.useRealTimers()
   })
 
