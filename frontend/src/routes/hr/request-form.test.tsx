@@ -312,6 +312,9 @@ describe('several days of overtime in one sending', () => {
     send('Gửi 3 đơn')
     const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Đang gửi 1/3…' })
     expect(button.disabled).toBe(true)
+    // What the days share stays as it was sent with the first one.
+    expect((screen.getByLabelText('Lý do') as HTMLTextAreaElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Đổi loại đơn' }).matches(':disabled')).toBe(true)
     answerFirst({ name: 'VHR-1' })
     await screen.findByText('danh sách')
     expect(run).toHaveBeenCalledTimes(3)

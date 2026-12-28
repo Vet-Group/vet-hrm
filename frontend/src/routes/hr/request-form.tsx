@@ -385,7 +385,9 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const manager = kind?.steps[0] === 'Quản lý trực tiếp' ? (data.manager_name ?? 'HR (chưa có quản lý trực tiếp)') : null
   return (
     <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
-      <TypePicker value={values.choice} groups={pickerGroups(data, types, onBehalf)} error={wrong.choice} onChoose={choose} />
+      <fieldset disabled={sending !== null} className="contents">
+        <TypePicker value={values.choice} groups={pickerGroups(data, types, onBehalf)} error={wrong.choice} onChoose={choose} />
+      </fieldset>
 
       {advance ? (
         <>
@@ -476,7 +478,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
 
       {kind && !kind.is_health ? (
         <Field label="Lý do">
-          <Textarea value={values.reason} onChange={(event) => set({ reason: event.target.value })} rows={3} maxLength={500} />
+          <Textarea disabled={sending !== null} value={values.reason} onChange={(event) => set({ reason: event.target.value })} rows={3} maxLength={500} />
         </Field>
       ) : null}
 
