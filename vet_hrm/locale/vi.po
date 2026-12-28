@@ -713,6 +713,16 @@ msgstr "Thay đổi có hiệu lực trước ngày {0} không làm ở phiếu 
 msgid "This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."
 msgstr "Người này đã có vị trí tính từ ngày {0}. Hãy chọn ngày đó hoặc ngày sau đó, hoặc sửa bảng lịch sử công việc trong hồ sơ nhân viên."
 
+msgid "The draft slips of employees {0} no longer match their workdays, so no slip was submitted. Cancel the submitted slips of the month in the Desk, lock the workdays, then go back to the inputs and draft the slips again."
+msgstr "Phiếu lương nháp của nhân viên {0} không còn khớp bảng công nên chưa chốt phiếu nào. Huỷ các phiếu đã chốt của tháng trong Desk, khoá công, rồi quay lại đầu vào và lập lại phiếu."
+
+msgid "The draft slips of employees {0} no longer match their workdays, so no slip was submitted. Lock the workdays of the month, then go back to the inputs and draft the slips again."
+msgstr "Phiếu lương nháp của nhân viên {0} không còn khớp bảng công nên chưa chốt phiếu nào. Khoá công của tháng, rồi quay lại đầu vào và lập lại phiếu."
+
+msgid "Payslip {0} was deleted or cancelled, so its link was removed."
+msgstr "Phiếu lương {0} đã bị xoá hoặc huỷ nên liên kết đã được gỡ."
+||||||| 63f349a
+
 msgid "Nothing is left to pay after the tax on everything paid in the month of the pay date: {0}. Take these people off, or choose a pay date in a later month."
 msgstr "Không còn gì để trả sau khi trừ thuế của mọi khoản đã trả trong tháng của ngày trả: {0}. Bỏ những người này khỏi đợt, hoặc chọn ngày trả ở tháng sau."
 

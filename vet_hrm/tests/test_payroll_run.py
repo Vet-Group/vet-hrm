@@ -8,6 +8,7 @@ import json
 import random
 import re
 import sys
+import traceback
 from collections import defaultdict
 from datetime import date
 from types import SimpleNamespace
@@ -18,12 +19,12 @@ import frappe.client
 from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from frappe.desk.form.load import getdoc
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, add_months
+from frappe.utils import add_days, add_months, add_to_date
 from frappe.utils.error import get_error_metadata
 from hrms.payroll.doctype.payroll_entry.payroll_entry import submit_salary_slips_for_employees
 from openpyxl import load_workbook
 
-from vet_hrm import access, guards, vn_payroll
+from vet_hrm import access, guards, notices, vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
@@ -42,11 +43,18 @@ from vet_hrm.payroll import (
 )
 from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.payroll import month as rules
-from vet_hrm.requests.rules import ANNUAL_LEAVE, MATERNITY, MOTHERS_LEAVE
+from vet_hrm.requests.rules import (
+	ANNUAL_LEAVE,
+	BUSINESS_TRIP,
+	DESIGN_OVERTIME,
+	MATERNITY,
+	MOTHERS_LEAVE,
+)
 from vet_hrm.setup import SALARY_COMPONENTS
 from vet_hrm.tests import fake_payroll as fake
 from vet_hrm.tests import fake_run
 from vet_hrm.tests.fake_requests import ensure_role, give_holiday_lists, make_user
+from vet_hrm.tests.test_access import raw_insert
 from vet_hrm.tests.test_payroll_structure import END, START
 from vet_hrm.tests.test_workday import ensure_checkin_fields
 
@@ -512,6 +520,290 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertFalse(frappe.db.count("Salary Slip", self._filters()))
 		run.draft_slips(MONTH)
 		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+
+	def _listed(self, code: str) -> list[str]:
+		"""Who the month page names under `code`, as a blocker or as a warning."""
+		got = payrun.month_steps(MONTH)
+		found = [*got["warnings"], *(b for step in got["steps"] for b in step["blockers"])]
+		return [row["id"] for problem in found if problem["code"] == code for row in problem["rows"]]
+
+	def test_workdays_corrected_after_the_draft_are_named_and_stop_the_submit(self):
+		official = {"employee": self.official.employee}
+		frappe.db.set_value("Salary Structure Assignment", official, "custom_vn_full_cong", 0)
+		self._month()
+		run.lock_workdays(MONTH)
+		record = official | {"month": MONTH}
+		frappe.db.set_value(run.WORKDAY, record, "month_total", 20)
+		for step in (run.prepare_inputs, run.draft_slips):
+			step(MONTH)
+		# A position changed since the draft, with the workdays untouched, is not a correction of the workdays.
+		frappe.db.set_value("Employee", self.official.employee, "employment_type", PART_TIME)
+		self.assertEqual(self._listed("workday_changed"), [])
+		frappe.db.set_value("Employee", self.official.employee, "employment_type", OFFICIAL)
+
+		workday.unlock(MONTH, "A made-up punch was missing.")
+		everyone = sorted((self.official.employee, self.part_time.employee))
+		self.assertEqual(self._listed("workday_changed"), everyone)
+		frappe.db.set_value(run.WORKDAY, record, "month_total", 21)
+		frappe.db.set_value(run.WORKDAY, {"month": MONTH}, "locked", 1)
+		self.assertEqual(self._listed("workday_changed"), [self.official.employee])
+
+		run.publish(MONTH)
+		run.confirm(MONTH)
+		self.assertEqual(self._listed("workday_changed"), [self.official.employee])
+		with self.assertRaises(VetHrmError) as caught:
+			run.submit_slips(MONTH)
+		self.assertEqual(frappe.get_message_log()[-1]["message"], str(caught.exception))
+		self.assertIn(self.official.employee, str(caught.exception))
+		self.assertNotIn(self.part_time.employee, str(caught.exception))
+		self.assertEqual(self._counts(), {"draft": 2, "submitted": 0})
+
+		run.back_to_inputs(MONTH, "The workdays were corrected.")
+		for step in (run.draft_slips, run.publish, run.confirm):
+			step(MONTH)
+		self.assertEqual(self._listed("workday_changed"), [])
+		self.assertEqual(run.submit_slips(MONTH), {"draft": 0, "submitted": 2})
+
+	def test_the_lock_is_warned_of_leave_not_submitted_and_requests_still_waiting(self):
+		self._month()
+		leave = raw_insert(
+			{
+				"doctype": "Leave Application",
+				"employee": self.official.employee,
+				"company": COMPANY,
+				"from_date": START,
+				"to_date": START,
+			}
+		)
+		raw_insert(
+			{
+				"doctype": "VET HR Request",
+				"employee": self.part_time.employee,
+				"request_type": "Giải trình công",
+				"status": "Pending",
+				"start_at": f"{START} 08:00:00",
+				"end_at": f"{START} 17:00:00",
+			}
+		)
+		rows = [{"name": leave, "from_date": START, "to_date": START}]
+		with patch.object(payrun.approval, "leave_awaiting_submit", lambda: rows):
+			self.assertEqual(self._listed("leave_not_submitted"), [self.official.employee])
+			self.assertEqual(self._listed("requests_waiting"), [self.part_time.employee])
+		# A leave of another month is not this month's.
+		later = [{"name": leave, "from_date": date(2027, 3, 1), "to_date": date(2027, 3, 1)}]
+		with patch.object(payrun.approval, "leave_awaiting_submit", lambda: later):
+			self.assertEqual(self._listed("leave_not_submitted"), [])
+		# The payroll readers may not read HR's lists, and see the page all the same.
+		self._as("payroll-run-waiting-reader@example.test", "VET Payroll Reader")
+		self.assertEqual(self._listed("requests_waiting"), [])
+
+	def test_the_mark_of_the_inputs_does_not_tell_who_took_the_same_advance(self):
+		self._month()
+		amount = fake.amount(self.rng)
+		for person in (self.official, self.part_time):
+			self.advances.append(frappe._dict(employee=person.employee, kind="Ứng lương", amount=amount))
+		digests = run._paid_requests(MONTH)["advance"]
+		self.assertEqual(len(digests), 2)
+		self.assertEqual(len(set(digests.values())), 2)
+
+	def test_what_is_approved_or_withdrawn_after_the_inputs_is_listed_until_they_run_again(self):
+		self._month()
+		self._go(rules.INPUTS)
+		codes = (
+			"overtime_after_inputs",
+			"design_overtime_after_inputs",
+			"sunday_trip_after_inputs",
+			"advance_after_inputs",
+		)
+
+		def approved(employee, kind, day, **more) -> str:
+			return raw_insert(
+				{
+					"doctype": "VET HR Request",
+					"employee": employee,
+					"request_type": kind,
+					"status": "Approved",
+					"start_at": f"{day} 18:00:00",
+					"end_at": f"{day} 20:00:00",
+					# Saved before the inputs ran and committed after their read: no time of the record tells.
+					"creation": "2000-01-01 00:00:00",
+					"modified": "2000-01-01 00:00:00",
+					**more,
+				}
+			)
+
+		self.assertEqual([self._listed(code) for code in codes], [[], [], [], []])
+		official, part_time = [self.official.employee], [self.part_time.employee]
+		overtime = approved(self.official.employee, "Tăng ca", "2027-01-05")
+		design = approved(self.official.employee, DESIGN_OVERTIME, "2027-01-06")
+		trip = approved(self.official.employee, BUSINESS_TRIP, "2027-01-10", sunday_cong=1)
+		advance = frappe._dict(
+			employee=self.part_time.employee, kind="Ứng lương", amount=fake.amount(self.rng)
+		)
+		self.advances.append(advance)
+		self.assertEqual([self._listed(code) for code in codes], [official, official, official, part_time])
+		run.draft_slips(MONTH)
+		self.assertEqual(self._listed("overtime_after_inputs"), official)
+		run.back_to_inputs(MONTH, "A made-up input changed.")
+		run.prepare_inputs(MONTH)
+		self.assertEqual([self._listed(code) for code in codes], [[], [], [], []])
+
+		# As long, but at night: other pay.
+		hours = {"start_at": "2027-01-05 22:00:00", "end_at": "2027-01-06 00:00:00"}
+		frappe.db.set_value("VET HR Request", overtime, hours)
+		self.assertEqual(self._listed("overtime_after_inputs"), official)
+
+		# A trip without Sunday credit pays nothing, so it is not listed.
+		approved(self.part_time.employee, BUSINESS_TRIP, "2027-01-17")
+		for name in (overtime, design):
+			frappe.db.set_value("VET HR Request", name, "status", "Cancelled")
+		frappe.db.set_value("VET HR Request", trip, "sunday_cong", 0)
+		self.advances.clear()
+		self.assertEqual([self._listed(code) for code in codes], [official, official, official, part_time])
+		run.prepare_inputs(MONTH)
+		self.assertEqual([self._listed(code) for code in codes], [[], [], [], []])
+
+	def _drafted_by_days(self, through: str = rules.DRAFTED) -> dict:
+		"""A month whose official is paid by the days of their record (20); returns that record's filters."""
+		official = {"employee": self.official.employee}
+		frappe.db.set_value("Salary Structure Assignment", official, "custom_vn_full_cong", 0)
+		self._month()
+		run.lock_workdays(MONTH)
+		record = official | {"month": MONTH}
+		frappe.db.set_value(run.WORKDAY, record, "month_total", 20)
+		steps = (run.prepare_inputs, run.draft_slips, run.publish, run.confirm)
+		for step in steps if through == rules.CONFIRMED else steps[:2]:
+			step(MONTH)
+		return record
+
+	def test_a_relock_without_a_correction_leaves_the_drafts_alone(self):
+		self._month()
+		self._go(rules.DRAFTED)
+		where = {"month": MONTH}
+		saved = frappe.get_all(run.WORKDAY, where, pluck="modified", order_by="name")
+		workday.unlock(MONTH, "A made-up check.")
+		workday.lock(MONTH)
+		self.assertEqual(frappe.get_all(run.WORKDAY, where, pluck="modified", order_by="name"), saved)
+		self.assertEqual(self._listed("workday_changed"), [])
+
+	def test_a_person_out_of_the_run_is_named_only_once_their_workdays_change(self):
+		record = self._drafted_by_days()
+		# Without a salary row the run does not return them any more.
+		frappe.db.set_value(
+			"Salary Structure Assignment", {"employee": self.official.employee}, "docstatus", 2
+		)
+		self.assertEqual(self._listed("workday_changed"), [])
+		frappe.db.set_value(run.WORKDAY, record, "month_total", 21)
+		self.assertEqual(self._listed("workday_changed"), [self.official.employee])
+
+	def test_a_correction_saved_while_the_slips_are_drafted_is_caught(self):
+		record = self._drafted_by_days()
+		# Not what the drafting read, though saved before the slip was made.
+		before = add_to_date(self._slip(self.official).creation, seconds=-1)
+		frappe.db.set_value(
+			run.WORKDAY, record, {"month_total": 21, "modified": before}, update_modified=False
+		)
+		self.assertEqual(self._listed("workday_changed"), [self.official.employee])
+
+	def test_an_amended_draft_is_compared_and_the_submit_says_what_works(self):
+		record = self._drafted_by_days(rules.CONFIRMED)
+		run.submit_slips(MONTH)
+		slip = self._slip(self.official)
+		slip.cancel()
+		# Corrected before the amendment is made, which copies the old days.
+		frappe.db.set_value(run.WORKDAY, record, "month_total", 21)
+		self._amendment(slip).insert(ignore_permissions=True)
+		self.assertEqual(self._listed("workday_changed"), [self.official.employee])
+		self.assertIn("Cancel the submitted slips", self._refused(run.submit_slips, MONTH))
+		# And that is what works.
+		self._slip(self.part_time).cancel()
+		run.back_to_inputs(MONTH, "The workdays were corrected.")
+		for step in (run.draft_slips, run.publish, run.confirm):
+			step(MONTH)
+		self.assertEqual(run.submit_slips(MONTH), {"draft": 0, "submitted": 2})
+
+	def test_an_amended_draft_whose_workdays_were_not_corrected_is_submitted(self):
+		self._drafted_by_days(rules.CONFIRMED)
+		run.submit_slips(MONTH)
+		slip = self._slip(self.official)
+		slip.cancel()
+		self._amendment(slip).insert(ignore_permissions=True)
+		# The days drafting would write now are others, as after a change of position from the next month on.
+		other = {field: 1 for field in run.WORKDAY_FIELDS}
+		with patch.object(run, "_slip_fields", return_value=other):
+			self.assertEqual(self._listed("workday_changed"), [])
+			self.assertEqual(run.submit_slips(MONTH), {"draft": 0, "submitted": 2})
+
+	def test_a_refusal_of_the_month_page_keeps_no_frame_that_read_pay(self):
+		self._month()
+
+		def refuse(doc):
+			raise VetHrmError("A made-up refusal.")
+
+		frames = []
+		with patch.object(payrun, "_blockers", refuse):
+			try:
+				payrun.month_steps(MONTH)
+			except VetHrmError as error:
+				frames = [frame.name for frame in traceback.extract_tb(error.__traceback__)]
+		self.assertIn("month_steps", frames)
+		self.assertNotIn("refuse", frames)
+
+	def test_going_back_forgets_the_payslip_notices_so_a_republished_slip_is_told_again(self):
+		self._month()
+		self._go(rules.PUBLISHED)
+		claims = [notices.payslip_claim(MONTH, kind) for kind in ("published", "day5", "day6", "all")]
+		self.addCleanup(notices.forget_payslip_notices, MONTH)  # Redis, which the rollback does not reach
+		for claim in claims:
+			notices._claim(claim, 60)
+		run.back_to_inputs(MONTH, "A made-up input changed.")
+		self.assertEqual([notices._claim(claim, 60) for claim in claims], [True] * 4)
+
+	def test_a_slip_amended_after_the_payment_is_named_to_who_pays(self):
+		self._submitted_month()
+		self._download("Administrator")
+		self._mark_paid()
+		self.assertEqual(self._listed("slip_after_transfer"), [])
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		self._amendment(slip).insert(ignore_permissions=True).submit()
+		self.assertEqual(self._listed("slip_after_transfer"), [self.part_time.employee])
+		self._as("payroll-run-raised-reader@example.test", "VET Payroll Reader")
+		self.assertEqual(self._listed("slip_after_transfer"), [])
+
+	def test_a_slip_amended_between_the_file_and_the_payment_is_named(self):
+		self._submitted_month()
+		self._download("Administrator")
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		self._amendment(slip).insert(ignore_permissions=True).submit()
+		self._mark_paid()  # the bank got the figures of the file
+		self.assertEqual(self._listed("slip_after_transfer"), [self.part_time.employee])
+
+	def test_a_transfer_of_some_from_the_file_and_some_not_keeps_the_time_of_the_file(self):
+		self._submitted_month()
+		self._mark_paid()  # no file: nobody is recorded
+		self._file_for(self.official)
+		slip = self._slip(self.official)
+		slip.cancel()
+		self._amendment(slip).insert(ignore_permissions=True).submit()
+		self._record(self.official, self.part_time)
+		self.assertEqual(self._listed("slip_after_transfer"), [self.official.employee])
+
+	def test_a_slip_amended_after_the_day_of_a_transfer_recorded_later_is_named(self):
+		self._submitted_month()
+		self._mark_paid()
+		self._record(self.official, self.part_time)
+		# HR typed an earlier day of payment, and recorded it after the slip was amended.
+		frappe.db.set_value("Salary Slip", self._filters(), "creation", "2000-01-01", update_modified=False)
+		payments = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "payment_record"))
+		for transfer in payments["transfers"]:
+			transfer.update(paid_on="2000-01-02", on="2099-01-01 00:00:00.000000")
+		frappe.db.set_value(run.DOCTYPE, MONTH, "payment_record", json.dumps(payments))
+		slip = self._slip(self.part_time)
+		slip.cancel()
+		self._amendment(slip).insert(ignore_permissions=True).submit()
+		self.assertEqual(self._listed("slip_after_transfer"), [self.part_time.employee])
 
 	def _problems(self) -> dict:
 		return json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))["problems"]

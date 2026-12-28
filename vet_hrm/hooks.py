@@ -131,3 +131,7 @@ doc_events = {
 	"Shift Location": {"validate": "vet_hrm.checkin.refuse_moving_the_office"},  # check-in
 }
 # --- save guards (end) ---
+
+# --- payslip complaints: the Desk form of one whose slip is gone (begin) ---
+doctype_js = {"Employee Grievance": "public/js/employee_grievance.js"}
+# --- payslip complaints (end) ---

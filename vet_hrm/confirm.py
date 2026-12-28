@@ -35,6 +35,7 @@ SLIP_COLUMNS = [
 	*self_2026.SLIP_FIELDS,
 	"custom_vn_payroll_month",
 	"custom_vn_confirmed_on",
+	"creation",
 	"docstatus",
 	*payslip_why.SLIP_FIELDS,
 ]
@@ -179,7 +180,8 @@ def _payslips(employee: str) -> dict:
 		make_access_log(doctype=SLIP, document=employee, file_type="json", method="Own payslips read")
 	rows, why = self_2026._slip_rows(shown), _why(employee, shown)
 	for row, slip in zip(rows, shown, strict=True):
-		month, confirmed = slip.custom_vn_payroll_month, bool(slip.custom_vn_confirmed_on)
+		month = slip.custom_vn_payroll_month
+		confirmed = C.confirmed(slip.custom_vn_confirmed_on, slip.creation)
 		row["month"] = month
 		row["confirmed_on"] = str(slip.custom_vn_confirmed_on) if confirmed else None
 		row["can_confirm"] = C.payslip_problem(month, statuses[month], slip.docstatus == 1, confirmed) is None
@@ -268,13 +270,13 @@ def _confirm_payslip(month: str) -> dict:
 	slips = frappe.db.get_values(
 		SLIP,
 		{"employee": employee, "custom_vn_payroll_month": month, "docstatus": ["<", 2]},
-		["name", "docstatus", "custom_vn_confirmed_on"],
+		["name", "docstatus", "custom_vn_confirmed_on", "creation"],
 		as_dict=True,
 		for_update=True,
 	)
 	if not slips:
 		_refuse("not_published")
-	waiting = [slip for slip in slips if not slip.custom_vn_confirmed_on]
+	waiting = [slip for slip in slips if not C.confirmed(slip.custom_vn_confirmed_on, slip.creation)]
 	if problem := C.payslip_problem(month, status, any(slip.docstatus == 1 for slip in waiting), not waiting):
 		_refuse(problem)
 	now = now_datetime()
@@ -307,12 +309,13 @@ def _target(employee: str, kind: str, month: str) -> tuple[str, str, bool]:
 	slips = frappe.get_all(
 		SLIP,
 		filters={"employee": employee, "custom_vn_payroll_month": month, "docstatus": ["<", 2]},
-		fields=["name", "custom_vn_confirmed_on"],
+		fields=["name", "custom_vn_confirmed_on", "creation"],
 		order_by="name asc",
 	)
 	if not slips or not C.visible(month, frappe.db.get_value(PAYROLL_MONTH, month, "status")):
 		_refuse("not_published")
-	return SLIP, slips[0].name, all(slip.custom_vn_confirmed_on for slip in slips)
+	confirmed = all(C.confirmed(slip.custom_vn_confirmed_on, slip.creation) for slip in slips)
+	return SLIP, slips[0].name, confirmed
 
 
 @frappe.whitelist(methods=["POST"])

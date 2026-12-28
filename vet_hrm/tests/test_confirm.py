@@ -9,9 +9,10 @@ from datetime import date, datetime
 from unittest import mock
 
 import frappe
+from frappe.permissions import add_user_permission
 
 from vet_hrm import access_fields as A
-from vet_hrm import confirm, guards, notices, portal, vn_payroll
+from vet_hrm import complaints, confirm, guards, notices, portal, vn_payroll
 from vet_hrm.attendance import workday
 from vet_hrm.payroll import run
 from vet_hrm.requests import self_service
@@ -204,6 +205,26 @@ class TestConfirmedSlipIsNotEdited(ConfirmCase):
 		slip.net_pay = fake_amount()
 		with self.assertRaises(frappe.ValidationError):
 			guards.refuse_confirmed_slip_change(slip)
+
+	def test_a_confirmation_copied_to_an_amended_slip_does_not_count(self):
+		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
+		old = self.slips[self.requester]
+		copied = frappe.db.get_value("Salary Slip", old, "custom_vn_confirmed_on")
+		frappe.db.set_value("Salary Slip", old, "docstatus", 2)
+		amended = self.slip(self.requester, fake_amount())
+		frappe.db.set_value("Salary Slip", amended, "custom_vn_confirmed_on", copied)  # as Desk's Amend does
+		month = frappe.get_doc(confirm.PAYROLL_MONTH, MONTH)
+		self.assertEqual(run.unconfirmed(month), sorted([self.requester, self.other]))
+		self.assertEqual(notices._unconfirmed(MONTH), {self.requester, self.other})
+		[row] = self.as_user(REQUESTER, confirm.my_payslips)["slips"]
+		self.assertEqual((row["confirmed_on"], row["can_confirm"], row["can_complain"]), (None, True, True))
+		self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "The amended line is wrong")
+		slip = frappe.get_doc("Salary Slip", amended)
+		slip.load_doc_before_save()
+		slip.net_pay = fake_amount()
+		guards.refuse_confirmed_slip_change(slip)  # nobody confirmed this one
+		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
+		self.assertEqual(run.unconfirmed(month), [self.other])
 
 
 class TestPayslips(ConfirmCase):
@@ -412,6 +433,39 @@ class TestComplaint(ConfirmCase):
 		self.as_user(OTHER, confirm.my_confirm_workday, MONTH)
 		with self.assertRaises(frappe.ValidationError):
 			self.as_user(OTHER, confirm.my_file_complaint, "workday", MONTH, "Too late")
+
+	def close_complaint(self, name: str) -> None:
+		grievance = frappe.get_doc(confirm.GRIEVANCE, name)
+		grievance.status = "Invalid"
+		grievance.save()
+		grievance.submit()
+
+	def test_a_user_permission_keeps_hr_from_the_complaint_of_another(self):
+		self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "Wrong line")
+		[row] = self.grievances(self.requester)
+		clerk = fake.make_user("req-hruser@example.test", "HR User")
+		self.addCleanup(
+			frappe.cache.hdel, "user_permissions", clerk
+		)  # Redis, which the rollback does not reach
+		add_user_permission("Employee", self.other, clerk, ignore_permissions=True)
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(clerk, complaints.unlink_gone_slip, row.name)
+
+	def test_hr_closes_a_complaint_whose_slip_was_deleted_or_cancelled(self):
+		self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "Wrong line")
+		self.as_user(OTHER, confirm.my_file_complaint, "payslip", MONTH, "Wrong line")
+		[deleted], [cancelled] = self.grievances(self.requester), self.grievances(self.other)
+		self.assertFalse(complaints.unlink_gone_slip(deleted.name))  # the slip is there
+		# As `back_to_inputs` deletes a draft.
+		frappe.delete_doc("Salary Slip", self.slips[self.requester], force=True, ignore_permissions=True)
+		frappe.db.set_value("Salary Slip", self.slips[self.other], "docstatus", 2)
+		for row in (deleted, cancelled):
+			with self.assertRaises(frappe.LinkValidationError):
+				self.close_complaint(row.name)
+			with self.assertRaises(frappe.PermissionError):
+				self.as_user(REQUESTER, complaints.unlink_gone_slip, row.name)
+			self.assertTrue(complaints.unlink_gone_slip(row.name))
+			self.close_complaint(row.name)
 
 	def test_an_empty_or_unknown_complaint_is_refused(self):
 		for kind, text in (("workday", "  "), ("workday", "x" * (confirm.MAX_TEXT + 1)), ("bank", "Wrong")):

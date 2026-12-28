@@ -17,12 +17,13 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.utils import getdate, nowdate
 
 from vet_hrm import leave_payout, vn_payroll
-from vet_hrm.attendance import calendar, workday
+from vet_hrm.attendance import board, calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error, without_values
 from vet_hrm.notice_rules import previous_month
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll import run, sheet, statutory, stepper
+from vet_hrm.requests import approval
 from vet_hrm.workspace import PAY_ROLES
 
 DOCTYPE, SLIP, DETAIL, BANK = run.DOCTYPE, run.SLIP, "Salary Detail", run.BANK_DOCTYPE
@@ -134,6 +135,23 @@ def _leavers_with_leave(doc) -> list[dict]:
 	return [stepper.item("leaver_with_leave_left", rows)] if rows else []
 
 
+def _unfinished_requests(month: str) -> dict[str, list[str]]:
+	"""What the attendance board and the HR home warn of, asked before the workdays are locked: approved leave HR has not
+	submitted (the workdays do not count it) and requests of the month still waiting. For HR only."""
+	start, end = calendar.month_bounds(month)
+	leaves = [
+		leave["name"]
+		for leave in approval.leave_awaiting_submit()
+		if leave["from_date"] <= end and leave["to_date"] >= start
+	]
+	return {
+		"leave_not_submitted": list(
+			set(frappe.get_all("Leave Application", {"name": ["in", leaves or [""]]}, pluck="employee"))
+		),
+		"requests_waiting": list({row["employee"] for row in board._pending([month])[month]}),
+	}
+
+
 def _blockers(doc) -> tuple[list[dict], list[dict]]:
 	"""(what stops the next step of the month, what the run only lists) for the month's status."""
 	status, blockers, warnings = doc.status, [], _reported(doc)
@@ -147,6 +165,7 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 		# The profile's status is HR's to read, not the other readers' of pay.
 		if workday.HR_ROLES & set(frappe.get_roles()):
 			warnings["maternity_without_leave"] = workday.maternity_without_leave(doc.month, doc.company)
+			warnings |= _unfinished_requests(doc.month)
 	if status in (rules.LOCKED, rules.INPUTS):
 		staff, found = run._staff(doc)
 		warnings |= found
@@ -161,7 +180,12 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 			blockers += _problems({"workday_not_locked": open_days})
 	if status in (rules.DRAFTED, rules.PUBLISHED) and not run._slip_counts(doc)["draft"]:
 		blockers.append(stepper.item("no_draft_slips", [{"id": doc.name, "name": doc.month}]))
+	if status in (rules.INPUTS, rules.DRAFTED, rules.PUBLISHED, rules.CONFIRMED):
+		warnings |= run.late_approvals(doc)
+	if status in (rules.DRAFTED, rules.PUBLISHED):
+		warnings["workday_changed"] = run.changed_workdays(doc)
 	if status == rules.CONFIRMED:
+		blockers += _problems({"workday_changed": run.changed_workdays(doc)})
 		drafts = frappe.get_all(SLIP, {**slip_filters(doc), "docstatus": 0}, pluck="employee")
 		slipped = frappe.get_all(SLIP, slip_filters(doc), pluck="employee")
 		banked = set(frappe.get_all(BANK, {"employee": ["in", slipped or [""]]}, pluck="employee"))
@@ -181,8 +205,6 @@ def month_steps(month: str) -> dict:
 	doc = _month(month)
 	try:
 		blockers, warnings = _blockers(doc)
-	except VetHrmError:
-		raise
 	except Exception as error:
 		# `_blockers` reads the staff with their pay: no traceback of it, logged with its locals, may carry an amount.
 		raise safe_error(error, DOCTYPE, month) from None
@@ -192,6 +214,8 @@ def month_steps(month: str) -> dict:
 	can_pay = any(role in roles for role in run.PAYMENT_ROLES)
 	# Names of who was not paid: for those who act on them only.
 	paying = doc.status in run.FILE_STATUSES and can_pay
+	if paying and doc.status in run.RECORD_STATUSES:
+		warnings += _problems({"slip_after_transfer": run.raised_after_transfer(doc)})
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
 		"month": doc.month,

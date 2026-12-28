@@ -317,6 +317,8 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
           primary={index === 0}
           month={data.month}
           slips={data.slips}
+          status={data.status}
+          warnings={data.warnings}
           pay={key === 'mark_paid' ? data : undefined}
           onRefused={query.reload}
           onDone={(message, queued, warned) => {
@@ -349,6 +351,8 @@ function ActionButton({
   action,
   month,
   slips,
+  status,
+  warnings,
   pay,
   primary,
   onDone,
@@ -357,6 +361,8 @@ function ActionButton({
   action: string
   month: string
   slips: number
+  status: string
+  warnings: PayrunProblem[]
   /** Marking as paid only: the file not yet decided and who is still to be paid. */
   pay?: Pick<PayrunMonth, 'file' | 'unpaid'>
   primary: boolean
@@ -371,7 +377,9 @@ function ActionButton({
   const [answer, setAnswer] = useState<{ file: string; sent: boolean } | null>(null)
   const sent = answer && answer.file === pay?.file?.id ? answer.sent : null
   if (!step) return null
-  const consequence = runConsequence(action, month)
+  const consequence = runConsequence(action, month, undefined, warnings)
+  // From publishing on the staff see the drafts and may have confirmed them.
+  const shown = status === 'Published' || status === 'Confirmed'
   const label = monthLabel(month)
   const run = async () => {
     setError(null)
@@ -420,7 +428,7 @@ function ActionButton({
         <ReasonDialog
           open={asking}
           title={`${step.label}: ${monthInText(month)}`}
-          description={`Xoá ${formatNumber(slips)} phiếu lương nháp của ${monthInText(month)} và quay lại bước đầu vào.`}
+          description={`Xoá ${formatNumber(slips)} phiếu lương nháp của ${monthInText(month)} và quay lại bước đầu vào.${shown ? ' Phiếu đã công bố và các xác nhận của nhân viên bị xoá; công bố lại thì nhân viên xác nhận lại.' : ''}`}
           reasonLabel="Lý do"
           confirmLabel={step.label}
           run={async (reason) => {
