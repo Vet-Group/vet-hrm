@@ -115,20 +115,16 @@ class TestUpcoming(RequestsCase):
 		self.dependant(self.requester, 0)
 		self.assertFalse(frappe.has_permission("Employee", "read", user=BOARD))
 		frappe.set_user(BOARD)
-		self.assertEqual(
-			workspace.upcoming(),
-			dict.fromkeys(
-				(
-					"probation",
-					"contract",
-					"no_contract",
-					"left_active",
-					"leave_check",
-					"dependants",
-					"joiners",
-				)
-			),
+		parts = (
+			"probation",
+			"contract",
+			"no_contract",
+			"left_active",
+			"leave_check",
+			"dependants",
+			"joiners",
 		)
+		self.assertEqual(workspace.upcoming(), {**dict.fromkeys(parts), "no_account": []})
 
 	def test_whose_annual_leave_the_last_night_left_to_hr_is_listed_once_with_the_reason(self):
 		left = {"year_closed": [self.other], "more_than_earned": [self.requester, self.other], "errors": []}

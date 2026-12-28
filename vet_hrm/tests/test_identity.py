@@ -9,11 +9,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import frappe
+from frappe.model.meta import Meta
 from frappe.permissions import add_user_permission
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
 from frappe.utils.file_lock import LockTimeoutError
 from frappe.utils.synchronization import filelock
+from vet_erp.contract.payroll import ROLE as LEDGER_ROLE
 
 from vet_hrm import identity, lark_import, lark_map
 from vet_hrm.tests import fake_lark_dump as fake
@@ -444,6 +446,14 @@ class TestIdentity(IntegrationTestCase):
 		self.assertIsNone(frappe.db.get_value("Employee", name, "user_id"))
 
 
+def ensure_role(role: str) -> str:
+	if not frappe.db.exists("Role", role):
+		frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(
+			ignore_permissions=True
+		)
+	return role
+
+
 def account(email: str, *roles: str, **values) -> str:
 	"""A System User: without a desk role Frappe makes a website one, which HR cannot link."""
 	make_user(email, *roles)
@@ -477,31 +487,48 @@ class TestLinkAccount(IntegrationTestCase):
 		full_name = next((row["full_name"] for row in options["accounts"] if row["user"] == user), "")
 		return {**options["employee"], "user": user, "full_name": full_name}
 
-	def refused_accounts(self) -> dict[str, str]:
-		"""One account per reason an account stays with an administrator, or cannot be linked at all."""
+	def refused_accounts(self) -> dict[str, tuple[str, str]]:
+		"""One account per reason HR may not link it, and what the refusal says."""
 		left = account("id-l-left@example.test")
 		make_employee("ID-TL2", user_id=left, status="Left", relieving_date="2026-01-31")
 		elsewhere = account("id-l-elsewhere@example.test")
 		add_user_permission("Employee", make_employee("ID-TL3"), elsewhere)
-		refused = {
-			"linked": left,
-			"permission": elsewhere,
-			"disabled": account("id-l-off@example.test", enabled=0),
-			"website": account("id-l-web@example.test", user_type="Website User"),
-			"system_manager": account("id-l-sm@example.test", "System Manager"),
-			"hr_user": account("id-l-hr@example.test", "HR User"),
-			"payroll": account("id-l-pay@example.test", "VET HR Viewer"),
-			"own": self.manager,
-			"administrator": "Administrator",
-			"guest": "Guest",
+		# Another Employee's company e-mail refuses even a matching name, whether that Employee works or has left.
+		joiner = self.name_of(self.joiner)
+		make_employee("ID-TL8", "id-l-theirs@example.test")
+		make_employee("ID-TL9", "id-l-gone@example.test", status="Left", relieving_date="2026-01-31")
+		closed = "đã khoá hoặc không phải tài khoản nội bộ"
+		elevated = "quyền quản trị, nhân sự, lương hoặc kế toán"
+		not_a_person = "đối tác hoặc máy tự động"
+		theirs = "email công ty của nhân viên khác"
+		return {
+			"linked": (left, "đã gắn với một hồ sơ"),
+			"permission": (elsewhere, "quyền xem hồ sơ của nhân viên khác"),
+			"disabled": (account("id-l-off@example.test", enabled=0), closed),
+			"website": (account("id-l-web@example.test", user_type="Website User"), closed),
+			"system_manager": (account("id-l-sm@example.test", "System Manager"), elevated),
+			"hr_user": (account("id-l-hr@example.test", "HR User"), elevated),
+			"payroll": (account("id-l-pay@example.test", "VET HR Viewer"), elevated),
+			"ledger": (account("id-l-ledger@example.test", ensure_role(LEDGER_ROLE)), elevated),
+			"accounting": (account("id-l-acc@example.test", ensure_role("VET Accountant")), elevated),
+			"own": (self.manager, "của chính mình"),
+			"administrator": ("Administrator", "Không có tài khoản này"),
+			"guest": ("Guest", "Không có tài khoản này"),
+			"agent": (account("id-l-agent@example.test", vet_agent_kind="catalog"), not_a_person),
+			"their_email": (account("id-l-theirs@example.test", full_name=joiner), theirs),
+			"left_email": (account("id-l-gone@example.test", full_name=joiner), theirs),
+			"unrelated": (account("id-l-unrelated@example.test"), "không khớp hồ sơ"),
 		}
-		if frappe.get_meta("User").has_field("vet_agent_kind"):
-			refused["agent"] = account("id-l-agent@example.test", vet_agent_kind="catalog")
-		return refused
 
-	def test_options_compare_each_free_account_with_the_employee(self):
+	def name_of(self, employee: str) -> str:
+		return frappe.db.get_value("Employee", employee, "employee_name")
+
+	def offered(self, employee: str) -> dict[str, dict]:
+		return {row["user"]: row for row in identity.link_options(employee)["accounts"]}
+
+	def test_options_list_only_accounts_that_pass_and_compare_them(self):
 		refused = self.refused_accounts()
-		other = account("id-l-other@example.test", full_name="Somebody Else")
+		named = account("id-l-other@example.test", full_name=self.name_of(self.joiner))
 		frappe.set_user(self.manager)
 		options = identity.link_options(self.joiner)
 		self.assertEqual(
@@ -518,10 +545,44 @@ class TestLinkAccount(IntegrationTestCase):
 		accounts = {row["user"]: row for row in options["accounts"]}
 		self.assertTrue(accounts[self.free]["suggested"])
 		self.assertFalse(accounts[self.free]["email_differs"])
-		self.assertFalse(accounts[other]["suggested"])
-		self.assertTrue(accounts[other]["email_differs"])
-		self.assertTrue(accounts[other]["name_differs"])
-		self.assertEqual(set(refused.values()) & set(accounts), set())
+		self.assertTrue(accounts[self.free]["name_differs"])
+		self.assertFalse(accounts[named]["suggested"])
+		self.assertTrue(accounts[named]["email_differs"])
+		self.assertFalse(accounts[named]["name_differs"])
+		self.assertEqual({user for user, _reason in refused.values()} & set(accounts), set())
+
+	def test_a_name_alone_links_only_when_no_other_active_employee_has_it(self):
+		employee = make_employee("ID-TL6", first_name="Đào Thử Nghiệm")
+		named = account("id-l-named@example.test", full_name="Nghiem Thu Dao")
+		frappe.set_user(self.manager)
+		options = identity.link_options(employee)
+		self.assertEqual(options["employee"]["company_email"], "")
+		self.assertIn(named, [row["user"] for row in options["accounts"]])
+
+		# The same name once accents and word order are gone.
+		twin = make_employee("ID-TL7", first_name="Thu Nghiem Dao")
+		self.assertNotIn(named, self.offered(employee))
+		with self.assertRaisesRegex(frappe.ValidationError, "trùng họ tên"):
+			identity.link_account(employee, named, {})
+		frappe.db.set_value("Employee", twin, "status", "Left")
+		self.assertIn(named, self.offered(employee))
+
+	def test_a_partner_is_refused(self):
+		partner = account("id-l-partner@example.test", full_name=self.name_of(self.joiner))
+		frappe.set_user(self.manager)
+		with patch("vet_erp.contract.access.is_partner", side_effect=lambda user: user == partner):
+			self.assertNotIn(partner, self.offered(self.joiner))
+			with self.assertRaisesRegex(frappe.ValidationError, "đối tác hoặc máy tự động"):
+				identity.link_account(self.joiner, partner, {})
+
+	def test_nothing_is_linked_when_agents_cannot_be_told_apart(self):
+		frappe.set_user(self.manager)
+		original = Meta.has_field
+		with patch.object(
+			Meta, "has_field", lambda meta, field: field != "vet_agent_kind" and original(meta, field)
+		):
+			with self.assertRaisesRegex(frappe.ValidationError, "Không kiểm tra được"):
+				identity.link_account(self.joiner, self.free, {})
 
 	def test_only_hr_manager_reads_or_links(self):
 		shown = {"user": self.free}
@@ -539,6 +600,21 @@ class TestLinkAccount(IntegrationTestCase):
 	def test_linking_binds_confirms_permits_and_leaves_a_trace(self):
 		frappe.set_user(self.manager)
 		identity.link_account(self.joiner, self.free, self.shown(self.joiner, self.free))
+		log = frappe.get_all(
+			"VET Sensitive Action Log",
+			{"target": f"Employee/{self.joiner}"},
+			["action", "reason", "owner"],
+		)
+		self.assertEqual(
+			[(row.action, row.reason, row.owner) for row in log],
+			[
+				(
+					"Link employee account",
+					f"account {self.free}, former full name Lark Import Test",
+					self.manager,
+				)
+			],
+		)
 		self.assertEqual(identity.employee_of(self.free), self.joiner)
 		self.assertTrue(identity._permitted(self.joiner, self.free))
 		comment = frappe.get_all(
@@ -576,8 +652,9 @@ class TestLinkAccount(IntegrationTestCase):
 		refused = self.refused_accounts()
 		frappe.set_user(self.manager)
 		shown = self.shown(self.joiner, self.free)
-		for reason, user in {**refused, "other_case": self.free.upper()}.items():
-			with self.subTest(reason), self.assertRaises(frappe.ValidationError):
+		refused["other_case"] = (self.free.upper(), "Không có tài khoản này")
+		for reason, (user, message) in refused.items():
+			with self.subTest(reason), self.assertRaisesRegex(frappe.ValidationError, message):
 				identity.link_account(self.joiner, user, {**shown, "user": user})
 		frappe.db.set_value("Employee", self.joiner, "date_of_joining", "2020-02-02")
 		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi"):
@@ -588,5 +665,7 @@ class TestLinkAccount(IntegrationTestCase):
 	def test_linking_waits_for_provisioning(self):
 		frappe.set_user(self.manager)
 		shown = self.shown(self.joiner, self.free)
-		with filelock(identity.LOCK), self.assertRaises(LockTimeoutError):
-			identity.link_account(self.joiner, self.free, shown)
+		with filelock(identity.LOCK):
+			with self.assertRaisesRegex(frappe.ValidationError, "đang cập nhật tài khoản"):
+				identity.link_account(self.joiner, self.free, shown)
+		self.assertFalse(frappe.db.get_value("Employee", self.joiner, "user_id"))

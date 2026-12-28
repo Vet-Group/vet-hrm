@@ -51,7 +51,7 @@ export interface UpcomingRow {
   /** Annual leave to check only: why the last night left the person to HR, and whether a Leave Adjustment of this year exists. */
   reason?: 'errors' | 'year_closed' | 'open_again' | 'added_by_hand' | 'more_than_earned' | 'short_by_hr'
   adjusted?: boolean
-  /** Joiners only, and only for HR Manager: no account is linked yet. */
+  /** For HR Manager, on `joiners` and `no_account`: no account is linked yet. */
   no_account?: boolean
 }
 
@@ -76,6 +76,8 @@ export interface Upcoming {
   contract: UpcomingRow[] | null
   /** Who works already without any contract on file; `date` is the joining day. */
   no_contract: UpcomingRow[] | null
+  /** Who joined before this month and still has no account; `date` is the joining day. Empty for all but HR Manager. */
+  no_account: UpcomingRow[] | null
   /** Past the last working day while the profile is still active. */
   left_active: UpcomingRow[] | null
   /** Whose annual leave the last nightly run left to HR; without a date. */

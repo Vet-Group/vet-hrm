@@ -23,8 +23,9 @@ self-service through `employee_of`.
   and a dump (when given) that is fresh and before the cutover. It takes the import's lock: the two never run at once.
 - HR provisions one joiner with the POST method `provision_employee` (HR Manager): a dry-run unless `apply=1`, with the
   same guards.
-- HR also links by hand an account that exists to a joiner without one: `link_options` (the preview) and `link_account`.
-  Never replaces a link; accounts with elevated roles and HR's own stay with an administrator.
+- HR also links by hand an account that exists to an Employee without one: `link_options` (the preview) and
+  `link_account`. Only an account with the employee's company e-mail, or with a name no other Active employee has. Never
+  replaces a link; accounts with elevated roles and HR's own stay with an administrator. Writes a sensitive action log.
 - `possible_duplicate` lists the employee ids of a planned bind where another enabled, unbound User has the same name or
   the company mailbox name inside its own: the person may already work on that account. A warning only: HR corrects
   the identity e-mail to the account in use, or goes on. A hand-set `user_id` alone ends in `drift`.
@@ -40,6 +41,7 @@ import frappe
 from frappe import _
 from frappe.permissions import add_user_permission
 from frappe.utils import cint, now_datetime
+from frappe.utils.file_lock import LockTimeoutError
 from frappe.utils.synchronization import filelock
 
 from vet_hrm import access_fields, lark_map
@@ -124,6 +126,7 @@ def link_options(employee: str) -> dict:
 	"""The preview of `link_account`: the employee, and each account HR may link compared with it."""
 	frappe.only_for("HR Manager")
 	row = _linkable(employee)
+	claims = _other_claims(row.name)
 	company, name = lark_map.email(row.company_email), _name_words(row.employee_name)
 	accounts = [
 		{
@@ -139,7 +142,7 @@ def link_options(employee: str) -> dict:
 			["name", "full_name"],
 			order_by="full_name, name",
 		)
-		if not _account_problem(user.name, row.name)
+		if not _account_problem(user.name, row, claims)
 	]
 	return {"employee": _shown(row), "accounts": accounts}
 
@@ -149,17 +152,28 @@ def link_account(employee: str, user: str, shown: dict) -> dict:
 	"""HR Manager links `user` to an Active Employee without an account. `shown` is what the preview showed (the
 	employee of `link_options`, the account's `user` and `full_name`): a change since is refused."""
 	frappe.only_for("HR Manager")
-	# The lock of `provision`, held over the commit, and locking reads: two employees never get one account.
-	with filelock(LOCK, timeout=0):
-		row = _linkable(employee, for_update=True)
-		if problem := _account_problem(user, row.name, for_update=True):
-			frappe.throw(problem)
-		full_name = frappe.db.get_value("User", user, "full_name") or ""
-		if shown != {**_shown(row), "user": user, "full_name": full_name}:
-			frappe.throw(_("Thông tin đã đổi từ lúc xem trước. Đóng cửa sổ, mở lại và kiểm tra."))
-		_bind(row.name, user, create=False)
-		frappe.get_doc("Employee", row.name).add_comment("Info", _("Gắn tài khoản {0}.").format(user))
-		_commit()
+	from vet_erp.contract.access import log_sensitive_action  # here: see `own_employee` of checkin
+
+	try:
+		# The lock of `provision`, held over the commit, and locking reads: two employees never get one account.
+		with filelock(LOCK, timeout=0):
+			row = _linkable(employee, for_update=True)
+			if problem := _account_problem(user, row, _other_claims(row.name), for_update=True):
+				frappe.throw(problem)
+			full_name = frappe.db.get_value("User", user, "full_name") or ""
+			if shown != {**_shown(row), "user": user, "full_name": full_name}:
+				frappe.throw(_("Thông tin đã đổi từ lúc xem trước. Đóng cửa sổ, mở lại và kiểm tra."))
+			_bind(row.name, user, create=False)
+			frappe.get_doc("Employee", row.name).add_comment("Info", _("Gắn tài khoản {0}.").format(user))
+			# `full_name` is the one from before the bind, which may rewrite the User's name.
+			log_sensitive_action(
+				"Link employee account",
+				f"Employee/{row.name}",
+				f"account {user}, former full name {full_name}",
+			)
+			_commit()
+	except LockTimeoutError:
+		frappe.throw(_("Hệ thống đang cập nhật tài khoản. Thử lại sau ít phút."))
 	return {"employee": row.name, "user": user}
 
 
@@ -201,13 +215,28 @@ def _shown(row: dict) -> dict:
 	}
 
 
-def _account_problem(user: str, employee: str, for_update: bool = False) -> str | None:
-	"""Why HR may not link `user` to `employee`, or None."""
+def _other_claims(employee: str) -> tuple[set[str], set[tuple[str, ...]]]:
+	"""The company e-mails of every other Employee, whatever the status, and the names of the other Active ones."""
+	rows = frappe.get_all(
+		"Employee", {"name": ["!=", employee]}, ["company_email", "employee_name", "status"]
+	)
+	return (
+		{lark_map.email(row.company_email) for row in rows} - {None},
+		{tuple(_name_words(row.employee_name)) for row in rows if row.status == "Active"},
+	)
+
+
+def _account_problem(user: str, employee: dict, claims: tuple, for_update: bool = False) -> str | None:
+	"""Why HR may not link `user` to the row `employee`, or None; `claims` of `_other_claims`."""
 	from vet_erp.contract.access import is_partner  # here: see `own_employee` of checkin
 	from vet_erp.contract.payroll import ROLE as LEDGER_ROLE
 
 	account = frappe.db.get_value(
-		"User", user, ["name", "enabled", "user_type"], as_dict=True, for_update=for_update
+		"User",
+		user,
+		["name", "email", "full_name", "enabled", "user_type"],
+		as_dict=True,
+		for_update=for_update,
 	)
 	# The exact name: the database ignores case, the role and session checks below do not.
 	if not account or account.name != user or user in ("Administrator", "Guest"):
@@ -220,13 +249,23 @@ def _account_problem(user: str, employee: str, for_update: bool = False) -> str 
 		return _("Tài khoản đã gắn với một hồ sơ nhân viên.")
 	if set(frappe.get_roles(user)) & (ELEVATED | {LEDGER_ROLE}):
 		return _("Tài khoản có quyền quản trị, nhân sự, lương hoặc kế toán. Nhờ quản trị viên gắn.")
-	agent = frappe.get_meta("User").has_field("vet_agent_kind") and frappe.db.get_value(
-		"User", user, "vet_agent_kind"
-	)
-	if agent or is_partner(user):
+	# shortcut: the field is read by name; `vet_erp.contract` should export the agent check.
+	if not frappe.get_meta("User").has_field("vet_agent_kind"):
+		return _("Không kiểm tra được tài khoản máy tự động. Nhờ quản trị viên gắn.")
+	if frappe.db.get_value("User", user, "vet_agent_kind") or is_partner(user):
 		return _("Tài khoản của đối tác hoặc máy tự động, không phải của nhân viên.")
-	if _other_employee_permission(employee, user):
+	if _other_employee_permission(employee.name, user):
 		return _("Tài khoản đang được cấp quyền xem hồ sơ của nhân viên khác. Nhờ quản trị viên.")
+	emails, names = claims
+	if {user.lower(), (account.email or "").lower()} & emails:
+		return _("Email tài khoản là email công ty của nhân viên khác. Nhờ quản trị viên gắn.")
+	if user.lower() == lark_map.email(employee.company_email):
+		return None
+	words = tuple(_name_words(employee.employee_name))
+	if not words or tuple(_name_words(account.full_name)) != words:
+		return _("Email và họ tên tài khoản không khớp hồ sơ. Nhờ quản trị viên gắn.")
+	if words in names:
+		return _("Có nhân viên khác trùng họ tên. Nhờ quản trị viên gắn.")
 	return None
 
 

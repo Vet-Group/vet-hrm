@@ -679,7 +679,9 @@ def test_who_may_not_read_contracts_gets_none_and_no_error(workspace):
 	workspace.frappe.contracts = [_contract("a", -400, 20)]
 	workspace.frappe.readable = False
 	workspace.frappe.rows = []
-	assert set(workspace.upcoming().values()) == {None}
+	answer = workspace.upcoming()
+	assert answer.pop("no_account") == []
+	assert set(answer.values()) == {None}
 	assert "VET Employment Contract" not in {doctype for doctype, _ in workspace.frappe.calls}
 
 
@@ -764,12 +766,30 @@ def test_only_hr_manager_reads_who_of_the_joiners_has_no_account(workspace):
 	assert all("user_id" not in row for row in rows)
 
 
+def test_who_has_worked_since_before_this_month_without_an_account_is_listed_for_hr_manager(workspace):
+	people = [
+		_employee("old", date_of_joining=date(2026, 11, 30)),
+		_employee("older", date_of_joining=date(2024, 3, 1)),
+		_employee("this month", date_of_joining=date(2026, 12, 1)),
+		_employee("linked", date_of_joining=date(2024, 3, 1), user_id="linked@example.test"),
+		_employee("gone", date_of_joining=date(2024, 3, 1), relieving_date=date(2026, 12, 1)),
+		_employee("left", date_of_joining=date(2024, 3, 1), status="Left"),
+	]
+	for role in ("HR User", "VET HR Viewer"):
+		workspace.frappe.roles = [role]
+		assert _upcoming(workspace, people)["no_account"] == []
+	workspace.frappe.roles = ["HR Manager"]
+	rows = _upcoming(workspace, people)["no_account"]
+	assert [(row["name"], row["no_account"]) for row in rows] == [("older", True), ("old", True)]
+
+
 def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 	workspace.frappe.rows = []
 	assert workspace.upcoming() == {
 		"probation": [],
 		"contract": [],
 		"no_contract": [],
+		"no_account": [],
 		"left_active": [],
 		"leave_check": [],
 		"dependants": [],

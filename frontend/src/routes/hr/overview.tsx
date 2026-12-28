@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Notice, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
 import { ATTENDANCE_PATH } from '../../lib/attendance-api'
 import { HR_PATH, deskForm, deskList, monthInText, monthLabel, useHrAbsences, useHrToday, useHrUpcoming, waitedLabel } from '../../lib/hr-api'
 import { FLAG_LABEL, PAYRUN_PATH } from '../../lib/payrun'
 import type { AbsenceRow, HrToday, TodayWork, Upcoming, UpcomingRow } from '../../types/hr'
-import { LinkAccountDialog } from './link-account'
+import { AFTER_LINK, LinkAccountDialog } from './link-account'
 import { Empty, Panel } from './table'
 
 /** "Tổng quan": what waits for HR, the most urgent first, then who is away and the dates coming up. */
@@ -15,10 +15,17 @@ export function HrOverview() {
   const upcoming = useHrUpcoming()
   const [linking, setLinking] = useState<UpcomingRow | null>(null)
   const [linked, setLinked] = useState<string | null>(null)
+  const notice = useRef<HTMLDivElement>(null)
+  // The notice stands beside the buttons, off screen on a phone. The window gives the focus back a tick after it closes,
+  // so the notice takes it after that.
+  useEffect(() => {
+    if (!linked) return
+    const timer = setTimeout(() => notice.current?.focus())
+    return () => clearTimeout(timer)
+  }, [linked])
   return (
     <div className="flex min-w-0 flex-col">
       <PageHeader title="Tổng quan" />
-      {linked ? <Notice tone="success" title={linked} /> : null}
       <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-4 mid:grid-cols-1">
         <Panel label="Việc hôm nay">
           <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Việc hôm nay</h2>
@@ -39,6 +46,13 @@ export function HrOverview() {
         </div>
         <Panel label="Hạn sắp tới">
           <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Hạn sắp tới</h2>
+          {linked ? (
+            <div ref={notice} tabIndex={-1} className="px-4 pb-3">
+              <Notice tone="success" title={linked}>
+                {AFTER_LINK}
+              </Notice>
+            </div>
+          ) : null}
           <QueryState query={upcoming}>
             {(data) => (
               <UpcomingGroups
@@ -246,6 +260,7 @@ const UPCOMING_TITLE: Record<keyof Upcoming, string> = {
   probation: 'Hết thử việc',
   contract: 'Hết hợp đồng',
   no_contract: 'Đang làm nhưng chưa có hợp đồng',
+  no_account: 'Đang làm nhưng chưa có tài khoản',
   leave_check: 'Phép năm cần xem lại',
   dependants: 'Hết giảm trừ người phụ thuộc',
   joiners: 'Người mới',
@@ -255,6 +270,7 @@ const UPCOMING_GROUPS: { key: keyof Upcoming; note?: string; past?: string }[] =
   { key: 'probation' },
   { key: 'contract', past: 'đã hết' },
   { key: 'no_contract', past: 'đã vào làm' },
+  { key: 'no_account', past: 'đã vào làm' },
   { key: 'leave_check' },
   { key: 'dependants', past: 'đã hết' },
   { key: 'joiners', note: 'sắp vào' },
@@ -277,7 +293,8 @@ function UpcomingGroups({ data, onLink }: { data: Upcoming; onLink: (row: Upcomi
     return rows?.length ? [{ ...group, rows }] : []
   })
   const unread = UPCOMING_GROUPS.filter(({ key }) => data[key] === null)
-  if (unread.length === UPCOMING_GROUPS.length) return <Empty>Bạn không có quyền xem hồ sơ nhân viên.</Empty>
+  // `no_account` is empty, not unread, for who may not link.
+  if (UPCOMING_GROUPS.every(({ key }) => key === 'no_account' || data[key] === null)) return <Empty>Bạn không có quyền xem hồ sơ nhân viên.</Empty>
   return (
     <>
       {groups.map(({ key, note, past, rows }) => (

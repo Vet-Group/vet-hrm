@@ -7,7 +7,11 @@ import { Empty } from './table'
 
 type Shown = LinkOptions['employee'] & { user: string; full_name: string }
 
-/** HR links an account to a joiner: pick it, read the two side by side, confirm. Mounted only while open. */
+/** What linking alone does not do; the window and the notice after it both say so. */
+export const AFTER_LINK =
+  'Gắn tài khoản chưa đủ để dùng: hãy nhờ quản trị viên thêm tài khoản vào nhóm employee, sau đó người này mới chấm công và gửi đơn được. Đổi hoặc gỡ liên kết cũng do quản trị viên làm.'
+
+/** HR links an account to an employee without one: pick it, read the two side by side, confirm. Mounted only while open. */
 export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: string; onClose: () => void; onLinked: (user: string) => void }) {
   const query = useLinkOptions(employee)
   const link = useMutation<{ employee: string; user: string; shown: Shown }, { user: string }>(LINK_METHOD.link)
@@ -64,7 +68,7 @@ export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: s
                 </Select>
               </Field>
             ) : (
-              <Empty>Không có tài khoản nào gắn được. Nhờ quản trị viên tạo tài khoản.</Empty>
+              <Empty>Không có tài khoản nào khớp email công ty hay họ tên. Nếu người này chưa có tài khoản, nhờ quản trị viên tạo.</Empty>
             )}
             {account ? (
               <>
@@ -75,11 +79,12 @@ export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: s
                     ['Email đăng nhập', account.user],
                   ]}
                 />
+                {person.company_email ? null : <Notice tone="warn" title="Hồ sơ chưa có email công ty để đối chiếu." />}
                 {account.email_differs ? <Notice tone="warn" title="Email đăng nhập khác email công ty trên hồ sơ." /> : null}
                 {account.name_differs ? <Notice tone="warn" title="Tên tài khoản khác họ tên nhân viên." /> : null}
-                <p className="m-0">Sau khi gắn, người dùng tài khoản này xem và chấm công bằng hồ sơ trên. Muốn đổi hoặc gỡ phải nhờ quản trị viên.</p>
               </>
             ) : null}
+            <p className="m-0">{AFTER_LINK}</p>
           </>
         )}
       </QueryState>

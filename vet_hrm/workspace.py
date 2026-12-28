@@ -506,6 +506,24 @@ def _no_contract(today) -> list[dict] | None:
 	return _upcoming(JOINER_FIELDS, filters, today)
 
 
+def _no_account(today) -> list[dict]:
+	"""Who joined before this month, still works and has no account, the longest at work first. For HR Manager, who can
+	link one (`identity`); nothing for anyone else."""
+	if "HR Manager" not in frappe.get_roles():
+		return []
+	filters = [
+		["date_of_joining", "is", "set"],
+		["date_of_joining", "<", today.replace(day=1)],
+		["user_id", "is", "not set"],
+	]
+	if gone := [row["name"] for row in _left_active(today) or []]:
+		filters.append(["name", "not in", gone])
+	rows = _upcoming(JOINER_FIELDS, filters, today) or []
+	for row in rows:
+		row["no_account"] = True
+	return rows
+
+
 def _leave_check(today) -> list[dict] | None:
 	"""Whose annual leave the last nightly run left to HR, the most pressing first: one row per person with why (`reason`,
 	of `leave_month.TO_CHECK`), and whether a Leave Adjustment of theirs was submitted this year (`adjusted`: the day may be
@@ -642,7 +660,8 @@ def _dependants(today) -> list[dict] | None:
 
 @frappe.whitelist(methods=["GET"])
 def upcoming() -> dict:
-	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who works without one, who
+	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who works without one or
+	without an account, who
 	is past the last working day with a profile still Active, whose annual leave the last night left to HR, the family
 	deductions that end this month or the next, and the joiners of this month and the next days; for HR Manager a joiner
 	says whether an account is still missing. A part is None for who may not read it."""
@@ -653,6 +672,7 @@ def upcoming() -> dict:
 		"probation": _probation(today),
 		"contract": _contract_ends(today),
 		"no_contract": _no_contract(today),
+		"no_account": _no_account(today),
 		"left_active": _left_active(today),
 		"leave_check": _leave_check(today),
 		"dependants": _dependants(today),

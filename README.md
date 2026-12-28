@@ -648,13 +648,25 @@ and its User Permission is not corrected. See `docs/runbooks/keycloak.md` of erp
 `vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the
 same site flag as the import.
 
-An account that already exists can also be linked on screen: "Tổng quan" shows HR Manager which joiners have no account
-("Người mới": this month and the next days), with a preview before the write (`vet_hrm.identity.link_options`,
-`link_account`). It confirms the link like `provision` does, needs no site flag and leaves a comment on the Employee. It
-never replaces or removes a link, and it creates no account. An administrator still links accounts with HR, payroll,
-accounting or System Manager roles, HR's own, and anyone outside that list. ERPNext copies the employee's name, birth
-date, gender and photo to the User and gives it the Employee role. A user who is also `reports_to` or leave approver of
-others can decide their requests once linked.
+An account that already exists can also be linked on screen (HR Manager only, with a preview): "Tổng quan" offers it on
+the joiners of "Người mới" without an account, and on "Đang làm nhưng chưa có tài khoản" (joined before this month)
+(`vet_hrm.identity.link_options`, `link_account`). It confirms the link like `provision` does, needs no site flag, leaves
+a comment on the Employee and a VET Sensitive Action Log entry. An account is offered only when its e-mail is the
+employee's company e-mail, or its full name is the employee's and no other Active employee has that name (accents and
+word order ignored); never when it is another Employee's company e-mail. It never replaces or removes a link and creates
+no account. An administrator links everything else: accounts with HR, payroll, accounting or System Manager roles, HR's
+own, partners and agents.
+
+**Linking alone does not open self-service.** An administrator must add the account to the Keycloak group `employee`
+(erp `docs/runbooks/keycloak.md`); without it `vet_erp` takes the `Employee` role back at the next SSO sync.
+
+Side effects of the save: the User gets the employee's name when its first or last name is missing, plus gender and photo;
+`vet_erp` clears the copied birth date before the User is saved; User Permissions are added for the Employee and its
+Company; the `Employee` role is added. Who is `reports_to` or leave approver of others can then decide their requests.
+
+To undo (administrator): clear `user_id` and the confirmation fields (`custom_vn_user_confirmed_on`,
+`custom_vn_confirmed_user`) on the Employee, delete the User Permission of that Employee (and the Company one if nothing else needs it), then check that the User no
+longer holds `Employee` (and remove it from group `employee`).
 ## Requests and approvals
 
 Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 2026-12-31).
