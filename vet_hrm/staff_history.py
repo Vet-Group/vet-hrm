@@ -56,11 +56,14 @@ def _positions(rows: list) -> list[dict]:
 	"""The positions held, oldest first. The Lark Base keeps position and pay in one table, so a row that only changes the
 	pay leaves cells empty or repeats the row before it: `_kept` fills the cells and equal neighbours become one position.
 	That also keeps the dates of pay from who may not read it. A row after a gap starts a position of its own: the Base
-	leaves none, so the person was away."""
+	leaves none, so the person was away. A row of ERP (from the cutover on) is one of an Employee Transfer, which names only
+	what changed: the rest is that of the position before it, in another department too."""
 	rows = sorted(rows, key=lambda row: str(row.get("from_date") or ""))
 	held = []
 	for index, row in enumerate(rows):
 		place = {field: _kept(rows[: index + 1], field) for field in PLACE}
+		if held and row.get("from_date") and row.get("from_date") >= CUTOVER:
+			place = {field: row.get(field) or held[-1][field] for field in PLACE}
 		if held and row.get("from_date") and held[-1]["from_date"] == row.get("from_date"):
 			held.pop()  # Replaced on the day it started.
 		ended, start = held[-1]["to_date"] if held else None, row.get("from_date")

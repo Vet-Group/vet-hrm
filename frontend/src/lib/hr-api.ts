@@ -140,10 +140,12 @@ export const dayRequestPath = (day: string, { type, session, annual }: DayOffer)
 export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
 
 /** A record in the Desk, which the Workspace does not replace: its form, or a list of a DocType. */
-export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee' | 'leave-application', name: string): string =>
+export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee' | 'leave-application' | 'salary-structure-assignment', name: string): string =>
   `/desk/${doctype}/${encodeURIComponent(name)}`
 /** A new salary row of an employee in the Desk: its form takes the fields of the address. */
 export const newPayRow = (employee: string): string => `/desk/salary-structure-assignment/new?${new URLSearchParams({ employee }).toString()}`
+/** A new Employee Transfer in the Desk: hrms' own document that changes the position and writes the history row. */
+export const newTransfer = (employee: string): string => `/desk/employee-transfer/new?${new URLSearchParams({ employee }).toString()}`
 export const deskList = (doctype: 'vet-salary-advance' | 'employee-grievance', filters: Record<string, string>): string =>
   `/desk/${doctype}?${new URLSearchParams(filters).toString()}`
 
