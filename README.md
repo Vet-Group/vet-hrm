@@ -1074,7 +1074,8 @@ may open the pay sheet), and who loses a family deduction this month or the next
 level 7: the employee, the date and how many dependants, never the dependant).
 `tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
-`npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
+`npm run check:versions`, `lint`, `typecheck`, `test` and `build`. After a change of `VET_ERP_DIR`, delete `node_modules/.vite` and
+`node_modules/.vitest-cache`: the cached React of the other checkout fails every test with "reading 'useRef'".
 
 The list of requests (`/hr/requests`) keeps its filters in the address: status, type, department and a text in the name. The
 server filters both the rows and the counts of the status chips (`request_list`, `request_summary`), and `request_filters` gives the
@@ -1115,7 +1116,13 @@ the position it belongs to (a new "4M_LS" rank with the same title is not in tha
 Structure Assignments with the base, the insured wage and the allowances, is for the readers of the pay screens
 (`workspace.PAY_ROLES`) as long as the site's rules let them read that DocType and its level 8; anyone else gets null, which does
 not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. The screen
-writes nothing: HR gets links to the Employee form and to a new assignment in the Desk, one new row for each change of pay. It
+writes nothing: HR gets links to the Employee form and to the newest assignment in the Desk, to duplicate for each change of pay
+(the copy keeps the structure and every allowance; a new form starts with blank ones, which count as 0). From the cutover on it
+also links to a new Employee Transfer, the hrms document that sets department, title, branch, manager and leave approver in one
+step on or after its date and writes the row of the internal work history. A submitted transfer or promotion cannot be
+cancelled (`guards.refuse_cancel_of_position_change`): hrms would delete history rows by value, those of other people too. So a transfer is
+refused when it asks for a new employee number or company, or starts before the newest position
+(`guards.refuse_transfer_that_cannot_be_undone`), and an Employee with a submitted transfer is set to Left, not deleted. It
 also says how long a change still belongs in the Lark Base. Positions: until the day before the cutover (`positions_lark_until`),
 because the nightly profile import replaces the position rows. Pay: until the last pay copy, in the evening of 30/12/2026
 (`pay_lark_until`, `lark_map.LAST_PAY_COPY`); from 31/12/2026 a pay row is added in ERP, because no later copy brings it.

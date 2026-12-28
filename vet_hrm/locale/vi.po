@@ -379,7 +379,6 @@ msgstr "Cho biết công ty của tháng này."
 msgid "The milestone dates follow the order: workday notice, payslip notice, cut-off, pay date."
 msgstr "Các ngày mốc theo thứ tự: gửi phiếu công, gửi phiếu lương, chốt, trả lương."
 
-
 msgid "The dependants of a slip cannot change in the call that submits it: save the slip first."
 msgstr "Số người phụ thuộc của phiếu lương không đổi được trong lần gửi phiếu: hãy lưu phiếu trước."
 
@@ -689,3 +688,13 @@ msgstr "Đợt trả KPI chỉ thay đổi qua các bước trên màn hình Lư
 
 msgid "Only a draft or cancelled KPI payment can be deleted."
 msgstr "Chỉ xoá được đợt trả KPI còn nháp hoặc đã huỷ."
+||||||| 836816c
+
+msgid "{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile and its work history row, or make a new transfer."
+msgstr "Không huỷ được {0}: huỷ sẽ xoá cả dòng quá trình công tác của người khác. Hãy sửa hồ sơ nhân viên và dòng lịch sử công việc trong đó, hoặc lập phiếu chuyển mới."
+
+msgid "A transfer keeps the employee number and the company. Clear the new employee number and the new company."
+msgstr "Phiếu chuyển giữ nguyên mã nhân viên và công ty. Hãy bỏ chọn tạo mã nhân viên mới và để trống công ty mới."
+
+msgid "This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."
+msgstr "Người này đã có vị trí tính từ ngày {0}. Hãy chọn ngày đó hoặc ngày sau đó, hoặc sửa bảng lịch sử công việc trong hồ sơ nhân viên."
