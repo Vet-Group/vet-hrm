@@ -1,3 +1,5 @@
+import type { AccountChange } from './payrun'
+
 /** The KPI payments of `vet_hrm.payroll.kpi`. */
 export type KpiStatus = 'Draft' | 'Pending' | 'Approved' | 'Paid' | 'Cancelled'
 
@@ -21,6 +23,8 @@ export interface KpiLine {
   state: '' | 'In file' | 'Paid' | 'Dropped'
   paid_on: string | null
   no_bank: boolean
+  /** For who reads the bank level, of an approved payment. */
+  account_changed?: AccountChange | null
 }
 
 export interface KpiPayment {

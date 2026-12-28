@@ -29,7 +29,7 @@ from vet_hrm.attendance import calendar
 from vet_hrm.errors import VetHrmError, without_values
 from vet_hrm.identity import employee_of
 from vet_hrm.notice_rules import previous_month
-from vet_hrm.payroll import bank_file, dependants_run, misa, run
+from vet_hrm.payroll import account_changes, bank_file, dependants_run, misa, run
 from vet_hrm.payroll import kpi_rules as K
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.rehearsal_rules import regime_of
@@ -542,6 +542,8 @@ def download_file(name: str) -> None:
 				VetHrmError,
 			)
 		waiting = [line for line in doc.lines if line.state == K.OPEN]
+		# Before the accounts are read: one changed meanwhile is named as changed (`account_changes`).
+		read_at = now_datetime()
 		rows, _problems = run._bank_transfers(
 			[frappe._dict(employee=line.employee, net_pay=line.net) for line in waiting]
 		)
@@ -550,6 +552,7 @@ def download_file(name: str) -> None:
 		people = {row[bank_file.COLUMNS[0]] for row in rows}
 		for line in waiting:
 			line.state = K.IN_FILE if line.employee in people else K.OPEN
+			line.filed_on = read_at if line.employee in people else None
 		doc.update(
 			{
 				"file": frappe.generate_hash(length=10),
@@ -722,6 +725,9 @@ def payment(name: str) -> dict:
 		banked = frappe.get_all(
 			run.BANK_DOCTYPE, {"employee": ["in", ids or [""]], **complete}, pluck="employee"
 		)
+		# What to look at before the bank file: only of who it would still pay.
+		waiting = [line.employee for line in doc.lines if line.state == K.OPEN]
+		moved = account_changes.since_last_pay(waiting) if bank and doc.status == K.APPROVED else {}
 		make_access_log(doctype=DOCTYPE, document=name, file_type="json", method="KPI payment read")
 		return {
 			"name": doc.name,
@@ -755,6 +761,7 @@ def payment(name: str) -> dict:
 					"state": line.state if line.state and (bank or line.state == K.DROPPED) else "",
 					"paid_on": str(line.paid_on) if bank and line.paid_on else None,
 					"no_bank": bank and line.employee not in banked,
+					"account_changed": moved.get(line.employee),
 				}
 				for line in doc.lines
 			],

@@ -30,6 +30,7 @@ from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
 from vet_hrm.patches import payroll_structure
 from vet_hrm.payroll import (
+	account_changes,
 	bank_file,
 	dependants_run,
 	design_overtime,
@@ -2845,9 +2846,66 @@ class TestPayrollRun(IntegrationTestCase):
 		found = {}
 		for problem in [*got["blockers"], *got["warnings"]]:
 			self.assertEqual(problem["count"], len(problem["rows"]))
-			self.assertTrue(all(set(row) == {"id", "name"} for row in problem["rows"]))
+			extra = {"account_changed"} if problem["code"] == "account_changed" else set()
+			self.assertTrue(all(set(row) == {"id", "name"} | extra for row in problem["rows"]))
 			found[problem["code"]] = [row["id"] for row in problem["rows"]]
 		return got, found
+
+	def _change_account(self, person) -> str:
+		"""HR types another account of the person; returns the new number."""
+		doc = frappe.get_doc("VET Employee Bank", person.employee)
+		doc.bank_account_no = f"{doc.bank_account_no}7"
+		doc.save()
+		return doc.bank_account_no
+
+	def test_a_bank_account_changed_since_the_last_pay_is_named_before_the_file(self):
+		self._submitted_month()
+		official, part_time = self.official.employee, self.part_time.employee
+		both = [official, part_time]
+		self.assertNotIn("account_changed", self._check()[1])
+		# Never paid here yet: every change on record counts, a first account does not.
+		number = self._change_account(self.official)
+		got, found = self._check()
+		self.assertEqual(found["account_changed"], [official])
+		(row,) = next(p["rows"] for p in got["warnings"] if p["code"] == "account_changed")
+		self.assertEqual(row["account_changed"]["by"], frappe.utils.get_fullname("Administrator"))
+		self.assertNotIn(number, frappe.as_json(got))
+		self._download("Administrator")
+		# The file holds the account as it was: a change between it and the mark is news for the next one.
+		self._change_account(self.part_time)
+		self._mark_paid()
+		self.assertEqual(set(account_changes.since_last_pay(both)), {part_time})
+		# A record made anew is a change too.
+		record = frappe.get_doc("VET Employee Bank", official)
+		frappe.delete_doc("VET Employee Bank", official)
+		frappe.copy_doc(record).insert()
+		self.assertEqual(set(account_changes.since_last_pay(both)), {official, part_time})
+
+	def test_a_transfer_recorded_late_hides_no_change_made_after_the_money_went(self):
+		self._paid(self.part_time)
+		employee = self.part_time.employee
+		self._change_account(self.part_time)
+		changed = frappe.utils.getdate(account_changes.since_last_pay([employee])[employee]["on"])
+		entry = {
+			"paid_on": str(frappe.utils.add_days(changed, -1)),
+			"by": "x",
+			"on": frappe.utils.now(),
+			"employees": [employee],
+		}
+		record = json.dumps({"transfers": [entry]})
+		frappe.db.set_value(run.DOCTYPE, MONTH, "payment_record", record)
+		self.assertEqual(set(account_changes.since_last_pay([employee])), {employee})
+		entry["paid_on"] = str(frappe.utils.add_days(changed, 1))
+		frappe.db.set_value(run.DOCTYPE, MONTH, "payment_record", json.dumps({"transfers": [entry]}))
+		self.assertEqual(account_changes.since_last_pay([employee]), {})
+
+	def test_who_is_still_to_be_paid_is_listed_with_the_change_of_their_account(self):
+		self._paid(self.part_time)
+		self.assertIsNone(payrun.month_steps(MONTH)["unpaid"][0]["account_changed"])
+		self._change_account(self.part_time)
+		(row,) = payrun.month_steps(MONTH)["unpaid"]
+		self.assertEqual(row["id"], self.part_time.employee)
+		self.assertEqual(set(row["account_changed"]), {"on", "by"})
 
 	def test_the_check_before_the_bank_file_names_people_and_holds_no_account_and_nobodys_pay(self):
 		gone = self._person(3, OFFICIAL, "progressive")

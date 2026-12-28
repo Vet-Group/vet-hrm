@@ -409,6 +409,13 @@ describe('Tệp chuyển khoản lương', () => {
     expect(panel().queryByRole('region', { name: 'Không có trong tệp' })).toBeNull()
   })
 
+  it('shows who changed whose bank account, open before the file is taken', () => {
+    const change = { on: '2027-02-03 14:20:00', by: 'Hanh Thi Mau' }
+    open({ warnings: [{ code: 'account_changed', count: 1, rows: [{ ...mau, account_changed: change }] }] })
+    const row = panel().getByText(/tài khoản đổi lúc .*03\/02\/2027.* \(Hanh Thi Mau\)/)
+    expect(row.closest('details')!.open).toBe(true)
+  })
+
   it('leaves people out only after a question that names them, and counts them once on the page', async () => {
     open(
       {

@@ -260,7 +260,7 @@ FIELDS = {
 	REHEARSAL_LINE: {PAY: ("lark_value", "erp_value", "difference")},
 	EMPLOYEE_BANK: {BANK: ("bank", "bank_account_no", "account_holder")},
 	KPI: {PAY: ("note",), BANK: ("file", "file_on", "file_by")},
-	KPI_LINE: {PAY: ("regime", "kpi", "tax", "net", "reason"), BANK: ("state", "paid_on")},
+	KPI_LINE: {PAY: ("regime", "kpi", "tax", "net", "reason"), BANK: ("state", "paid_on", "filed_on")},
 	# Who was and was not paid: HR Manager and the payer read it, not the other readers of the month.
 	"VET Payroll Month": {BANK: ("payment_record",)},
 }

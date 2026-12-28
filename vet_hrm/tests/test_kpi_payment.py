@@ -13,7 +13,7 @@ from vet_hrm import confirm, identity, vn_pit
 from vet_hrm.access_fields import PAYER
 from vet_hrm.errors import VetHrmError
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
-from vet_hrm.payroll import kpi, ledger_totals
+from vet_hrm.payroll import account_changes, kpi, ledger_totals
 from vet_hrm.payroll import kpi_rules as K
 from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.tests import fake_payroll as fake
@@ -388,6 +388,22 @@ class TestKpiPayment(base.TestPayrollRun):
 				self._as(self.approver, kpi.decide_file, name, self._file(name), 1, day)
 		self._as(self.approver, kpi.decide_file, name, self._file(name), 0)
 		self.assertEqual(self._lines(name)[self.official.employee]["state"], K.OPEN)
+
+	def test_an_account_changed_since_the_last_pay_is_named_before_the_kpi_file(self):
+		self._paid()
+		official = self.official.employee
+		name = self._approved(self.official)
+		self.assertIsNone(self._lines(name)[official]["account_changed"])
+		self._change_account(self.official)
+		self.assertEqual(set(self._lines(name)[official]["account_changed"]), {"on", "by"})
+		reader = make_user("kpi-account-reader@example.test", "VET Payroll Reader")
+		(line,) = self._as(reader, kpi.payment, name)["lines"]
+		self.assertIsNone(line["account_changed"])
+		self._sheet(name)
+		# Paid to the account of the file, not to the one typed after it.
+		self._change_account(self.official)
+		self._as(self.approver, kpi.decide_file, name, self._file(name), 1, PAY_DATE)
+		self.assertEqual(set(account_changes.since_last_pay([official])), {official})
 
 	def test_the_sheet_for_misa_holds_who_was_paid_by_misa_code(self):
 		self._paid()

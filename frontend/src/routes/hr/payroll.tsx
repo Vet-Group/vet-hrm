@@ -32,6 +32,7 @@ import {
   PAYRUN_PATH,
   PROBLEM_LABEL,
   RUN_ACTION,
+  accountChangeText,
   bankFileLabel,
   netChangeText,
   newMonthOptions,
@@ -243,6 +244,7 @@ const Rows = ({ rows }: { rows: PayrunRow[] }) => (
       <li key={row.id}>
         {row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}
         {row.days ? `: còn ${formatNumber(row.days)} ngày` : ''}
+        {row.account_changed ? `: ${accountChangeText(row.account_changed)}` : ''}
       </li>
     ))}
   </ul>
@@ -271,7 +273,8 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
       </p>
     )
   return (
-    <details className="rounded-control border border-line px-3 py-2">
+    // A changed account is read before the file, not found after it: it starts open.
+    <details open={problem.code === 'account_changed'} className="rounded-control border border-line px-3 py-2">
       <summary className="cursor-pointer text-[13.5px] mobile:py-3">
         {`${label}: `}
         <strong>{formatNumber(problem.count)}</strong>
@@ -859,7 +862,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
               {unpaid.map((row) => {
                 const text = `${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}${
                   row.statement_cancelled ? ' · Bảng quyết toán đã ghi trả bị huỷ, kiểm tra tiền đã chuyển chưa' : ''
-                }${blocked(row) ? `, ${waitFor(row)}` : ''}`
+                }${blocked(row) ? `, ${waitFor(row)}` : ''}${row.account_changed ? ` · ${accountChangeText(row.account_changed)}` : ''}`
                 return (
                   <li key={row.id} className="flex flex-wrap items-center gap-x-3">
                     {pays ? (

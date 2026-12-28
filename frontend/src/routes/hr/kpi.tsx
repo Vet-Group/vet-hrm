@@ -23,6 +23,7 @@ import {
 } from '@vet/ui'
 import { monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
 import { KPI_FILE_URL, KPI_METHOD, KPI_MISA_URL, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
+import { accountChangeText } from '../../lib/payrun'
 import { saveFile } from '../../lib/save-file'
 import type { KpiLine, KpiPayment, KpiPayments } from '../../types/kpi'
 import { ConfirmDialog } from './confirm-dialog'
@@ -467,6 +468,7 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
   const { file } = data
   const left = data.lines.filter((line) => line.state === '')
   const inFile = data.lines.filter((line) => line.state === 'In file')
+  const moved = left.flatMap((line) => (line.account_changed ? { line, change: line.account_changed } : []))
   const download = async () => {
     setSaving(true)
     setError(null)
@@ -499,6 +501,15 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
   }
   return (
     <div className="flex flex-col gap-3">
+      {moved.length ? (
+        <Notice tone="warn" title="Tài khoản đổi từ lần trả trước">
+          <ul className="m-0 list-none p-0">
+            {moved.map(({ line, change }) => (
+              <li key={line.employee}>{`${line.employee_name} (${line.employee}): ${accountChangeText(change)}`}</li>
+            ))}
+          </ul>
+        </Notice>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         {data.can_pay ? (
           <Button variant="primary" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
@@ -508,7 +519,7 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
         {left.length < data.lines.length ? (
           <Step label="Bỏ người chưa trả" method={KPI_METHOD.drop} args={{ name: data.name, employees: JSON.stringify(left.map((line) => line.employee)) }} onDone={onChanged}>
           <p className="m-0">{`${formatNumber(left.length)} người chưa được trả sẽ ra khỏi đợt này. Lập đợt mới để trả cho họ.`}</p>
-          <ul className="m-0 pl-5">
+          <ul className="m-0 list-none p-0">
             {left.map((line) => (
               <li key={line.employee}>{`${line.employee_name} (${line.employee})`}</li>
             ))}

@@ -164,6 +164,10 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   of a file that was recorded, the record keeps them as paid: the payer sends that transfer again outside ERP and notes it on the
   month. A month marked as paid before this record lists nobody. No ledger entry is made: the amount stays in payroll
   payable (334) until accounting books the bank transfer.
+- HR keeps the bank accounts and accounting pays, so the check before the salary file, the people still to be paid and an
+  approved KPI payment name whose account changed since ERP last recorded paying them, with who changed it and when, never
+  the account (`payroll/account_changes.py`). It blocks nothing. The changes come from the restricted history of vet_erp: a
+  value written straight to the database is not in it. For who was never paid on ERP, every change on record counts.
 - A slip in the month that the run did not make (duplicated in Desk, or made by a Payroll Entry) has no payroll month. It
   stops drafting, submitting, the bank file, the MISA file and `mark_paid`, with its name. Correct a cancelled slip with
   Amend, which keeps the month, not with Duplicate. The `base_*` amounts of a slip are the VND figures: do not read them

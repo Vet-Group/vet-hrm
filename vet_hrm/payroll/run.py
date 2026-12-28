@@ -40,6 +40,7 @@ from vet_hrm.guards import slip_changed
 from vet_hrm.notice_rules import previous_month
 from vet_hrm.patches.payroll_structure import covered_companies, make_structures
 from vet_hrm.payroll import (
+	account_changes,
 	bank_file,
 	dependants_run,
 	design_overtime,
@@ -1408,6 +1409,7 @@ def still_to_pay(doc) -> dict[str, dict] | None:
 	_paid, undone = _recorded(doc)
 	submitted = set(frappe.get_all(SLIP, where, pluck="employee"))
 	banked = set(frappe.get_all(BANK_DOCTYPE, {"employee": ["in", people or [""]]}, pluck="employee"))
+	moved = account_changes.since_last_pay(people)
 	reasons = {
 		employee: "in_statement"
 		if employee in statements
@@ -1427,6 +1429,7 @@ def still_to_pay(doc) -> dict[str, dict] | None:
 			"withheld": employee in held,
 			"statement": named.get(employee),
 			"statement_cancelled": employee in undone,
+			"account_changed": moved.get(employee),
 		}
 		for employee, reason in reasons.items()
 	}
@@ -1588,7 +1591,9 @@ def _bank_check(doc, month_before: str) -> dict:
 		paid_earlier=set(frappe.get_all(SLIP, earlier, pluck="employee")),
 	)
 	employed = {name for name, person in people.items() if sheet.employed_through(person, end)}
+	moved = account_changes.since_last_pay({row[bank_file.COLUMNS[0]] for row in rows})
 	found |= {
+		"account_changed": sorted(moved),
 		"odd_account": bank_file.odd_accounts(rows),
 		"no_slip": bank_file.without_slip(net, net_before, staff, employed),
 		"unconfirmed": unconfirmed(doc),
@@ -1600,7 +1605,14 @@ def _bank_check(doc, month_before: str) -> dict:
 	def listed(reasons: tuple) -> list[dict]:
 		# An employee with two slips is one person of a reason.
 		return [
-			stepper.item(reason, [{"id": e, "name": people[e].employee_name} for e in dict.fromkeys(ids)])
+			stepper.item(
+				reason,
+				[
+					{"id": e, "name": people[e].employee_name}
+					| ({"account_changed": moved[e]} if reason == "account_changed" else {})
+					for e in dict.fromkeys(ids)
+				],
+			)
 			for reason in reasons
 			for ids in groups.get(reason, [])
 		]

@@ -1,5 +1,5 @@
-import { formatPercent, formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
-import type { BankFileCheck, PayrollSheet, PayrunMonth, PayrunProblem, SheetRow, StatutoryRow } from '../types/payrun'
+import { formatPercent, formatServerDayTime, formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
+import type { AccountChange, BankFileCheck, PayrollSheet, PayrunMonth, PayrunProblem, SheetRow, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
 const RUN = 'vet_hrm.payroll.run'
@@ -138,6 +138,7 @@ const BANK_FILE_LABEL: Record<string, string> = {
   duplicate_bank: 'Có hai tài khoản, cần chọn một',
   no_net_pay: 'Thực lĩnh bằng 0 nhưng không có đơn nghỉ trọn tháng',
   on_leave: 'Nghỉ trọn tháng theo đơn đã duyệt, không có lương để chuyển',
+  account_changed: 'Tài khoản đổi từ lần trả trước',
   shared_account: 'Dùng chung một số tài khoản',
   odd_account: 'Số tài khoản có ký tự lạ',
   net_changed: 'Thực lĩnh đổi từ {percent} trở lên so với tháng trước',
@@ -147,6 +148,8 @@ const BANK_FILE_LABEL: Record<string, string> = {
   withheld: 'Đang giữ lương',
   in_statement: 'Phiếu lương nằm trong bảng quyết toán nghỉ việc',
 }
+
+export const accountChangeText = ({ on, by }: AccountChange): string => `tài khoản đổi lúc ${formatServerDayTime(on)} (${by})`
 
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))

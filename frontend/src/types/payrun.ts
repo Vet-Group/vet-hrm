@@ -1,11 +1,18 @@
 /** The answers of `vet_hrm/payroll/payrun.py`: the stepper of a month, its sheet and the statutory rules. */
 
 /** A row a problem opens: an employee, or the month itself. */
+/** Who last changed a bank account since the last recorded pay, and when: never the account. */
+export interface AccountChange {
+  on: string
+  by: string
+}
+
 export interface PayrunRow {
   id: string
   name: string
   /** Days of annual leave left, for `leaver_with_leave_left`. */
   days?: number
+  account_changed?: AccountChange | null
 }
 
 /** Who is still to be paid. */

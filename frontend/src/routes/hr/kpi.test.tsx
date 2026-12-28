@@ -148,6 +148,14 @@ describe('Lương KPI', () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith({ name: 'KPI-2027-01-01', file: 'f1', sent: 0 }))
   })
 
+  it('names whose bank account changed since the last pay, before the bank file', () => {
+    show(payment({ status: 'Approved', lines: [line({ account_changed: { on: '2027-02-03 14:20:00', by: 'Tran B' } })] }))
+    expect(screen.getByText(/\(T-01\): tài khoản đổi lúc .*03\/02\/2027.* \(Tran B\)/)).toBeTruthy()
+    cleanup()
+    show(payment({ status: 'Approved' }))
+    expect(screen.queryByText('Tài khoản đổi từ lần trả trước')).toBeNull()
+  })
+
   it('gives the file for MISA of a paid payment only, to whoever reads it', () => {
     show(payment({ status: 'Paid', can_pay: false, can_correct: false, lines: [line({ state: '' })] }))
     expect(button('Tải file nhập MISA')).toBeTruthy()
