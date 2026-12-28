@@ -201,7 +201,11 @@ def leave_kind(doc):
 def _run_days(doc) -> float:
 	"""The leave days of `doc` plus those of the live Leave Applications of the same Leave Type that run on from it:
 	they touch it, or only Sundays and holidays lie between. A draft counts once it has a live approval, so a forgotten
-	draft cannot push a new leave over the limit of its type."""
+	draft cannot push a new leave over the limit of its type.
+
+	Once approval was asked for `doc` as it stands, a leave whose approval was asked later no longer counts: that one was
+	checked with `doc` beside it, so it carries the chain of the whole run, and nobody can change the type of `doc` now.
+	The order is that of the requests and not of the leaves: of two drafts, the one asked last answers for both."""
 	from vet_hrm.leave_ledger import DAY_FIELDS, days_taken  # it reaches this module on import
 
 	start, end, total = getdate(doc.from_date), getdate(doc.to_date), days_taken(doc)
@@ -220,20 +224,27 @@ def _run_days(doc) -> float:
 		},
 		fields=["name", "docstatus", *DAY_FIELDS],
 	)
-	drafts = [other.name for other in others if other.docstatus == 0]
-	asked = set()
-	if drafts:
-		asked = set(
-			frappe.get_all(
-				"VET HR Request",
-				filters={
-					"leave_application": ["in", drafts],
-					"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
-				},
-				pluck="leave_application",
-			)
-		)
-	others = [other for other in others if other.docstatus == 1 or other.name in asked]
+	if not others:
+		return total
+	# When approval was asked for each: the time, and the number of the request where two share a time.
+	asked = {}
+	for row in frappe.get_all(
+		"VET HR Request",
+		filters={
+			"leave_application": ["in", [other.name for other in others] + ([doc.name] if doc.name else [])],
+			"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
+		},
+		fields=["leave_application", "leave_fingerprint", "creation", "name"],
+	):
+		if row.leave_application != doc.name or row.leave_fingerprint == leave_fingerprint(doc):
+			asked[row.leave_application] = (row.creation, row.name)
+	own = asked.get(doc.name)
+	others = [
+		other
+		for other in others
+		if (other.docstatus == 1 or other.name in asked)
+		and not (own and other.name in asked and asked[other.name] > own)
+	]
 	if not others:
 		return total
 	off = {getdate(d) for d in get_holiday_dates_between_range(doc.employee, *window)}
