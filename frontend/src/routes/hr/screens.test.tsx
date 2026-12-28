@@ -610,6 +610,17 @@ describe('the employees', () => {
     expect(screen.getByRole('status').textContent).toBe('Hiện 1 trong 1 người.')
   })
 
+  it('offers a new employee only to who does the HR work', () => {
+    vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows: [], total: 0 }))
+    page(<HrEmployees />)
+    expect(screen.queryByRole('link')).toBeNull()
+    cleanup()
+    vi.mocked(api.useHrOps).mockReturnValue(true)
+    page(<HrEmployees />)
+    expect(screen.getByRole('link', { name: 'Thêm nhân viên trong Desk' }).getAttribute('href')).toBe('/desk/employee/new')
+    vi.mocked(api.useHrOps).mockReturnValue(false)
+  })
+
   it('reads the filters of the address, says how many of how many, and clears them', () => {
     vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows: [], total: 0 }))
     page(<HrEmployees />, '/hr/employees?status=Left&q=Mau')
