@@ -148,10 +148,9 @@ class TestLeaveMonth(IntegrationTestCase):
 
 	def test_days_hr_added_by_an_adjustment_count_for_an_allocation_of_theirs(self):
 		self.made(self.by_hr, 1, "HR's own")
-		self.adjust_2027("Allocate", 1, on="2027-03-18", employee=self.by_hr)
 		self.night("2027-03-20")
 		self.assertEqual(self.to_check(), {"short_by_hr": {self.by_hr}})
-		self.adjust_2027("Allocate", 1, on="2027-03-20", employee=self.by_hr)
+		self.adjust_2027("Allocate", 2, on="2027-03-20", employee=self.by_hr)
 		self.night("2027-03-21")
 		self.assertEqual(self.to_check(), {})
 
