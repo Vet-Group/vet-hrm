@@ -22,13 +22,13 @@ const payment = (over: Partial<KpiPayment> = {}): KpiPayment => ({
   lines: [line(), line({ employee: 'T-02', employee_name: 'Le C', kpi: 5000, tax: 500, net: 4500 })],
   ...over,
 })
-const show = (data: KpiPayment | null, enabled = true) => {
+const show = (data: KpiPayment | null, enabled = true, at = '/hr/kpi') => {
   vi.mocked(kpi.useKpiPayments).mockReturnValue(
     answer({ enabled, months: ['2027-01'], payments: data ? [{ name: data.name, month: data.month, pay_date: data.pay_date, status: data.status, people: data.lines.length }] : [] }),
   )
   if (data) vi.mocked(kpi.useKpiPayment).mockReturnValue(answer(data))
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <HrKpi />
     </MemoryRouter>,
   )
@@ -70,6 +70,12 @@ describe('Lương KPI', () => {
     expect(screen.getByText(/Chưa bật trả lương KPI/)).toBeTruthy()
     expect(button('Lập đợt trả KPI')).toBeNull()
     expect(button('Gửi duyệt')).toBeNull()
+  })
+
+  it('keeps the month of the payroll tabs in the link of a payment', () => {
+    show(payment(), true, '/hr/kpi?month=2026-10')
+    const link = within(screen.getByRole('navigation', { name: 'Các đợt trả KPI' })).getByRole('link')
+    expect(link.getAttribute('href')).toBe('/hr/kpi?month=2026-10&dot=KPI-2027-01-01')
   })
 
   it('saves the lines as typed and holds the button while one cannot be read', async () => {
