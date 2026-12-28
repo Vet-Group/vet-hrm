@@ -177,8 +177,23 @@ msgstr "Hãy tính lại công của tháng trước khi khoá."
 msgid "Same approver as the previous step"
 msgstr "Cùng người duyệt với bước trước"
 
-msgid "Saturday credit cap must be between zero and one."
-msgstr "Công tối đa ngày thứ 7 phải từ 0 đến 1."
+msgid "Saturday credit cap must be above zero and at most one."
+msgstr "Công tối đa ngày thứ 7 phải lớn hơn 0 và không quá 1. Để trống thì mọi ngày thứ 7 không có công."
+
+msgid "Each schedule version needs both sessions and both checks."
+msgstr "Mỗi ngày hiệu lực của bảng giờ phải có đủ sáng, chiều, giờ vào và giờ ra."
+
+msgid "Schedule credit and factors must be between zero and one."
+msgstr "Công và hệ số trong bảng giờ phải từ 0 đến 1."
+
+msgid "The session end must follow its start."
+msgstr "Giờ kết thúc buổi phải sau giờ bắt đầu."
+
+msgid "Score credit and factors must be finite values between zero and one."
+msgstr "Công và hệ số trong bảng điểm phải từ 0 đến 1."
+
+msgid "A new score version replaces the whole table. Copy every row of the version before it, then change the ones you need."
+msgstr "Bảng điểm có ngày hiệu lực mới thay cho toàn bộ bảng cũ. Hãy chép đủ các dòng của bảng trước rồi sửa dòng cần đổi; thiếu dòng nào thì trường hợp đó không có công."
 
 msgid "Select a supported missed-time policy."
 msgstr "Hãy chọn cách tính được hỗ trợ khi đi trễ, về sớm, quên chấm."
@@ -603,7 +618,7 @@ msgid "The annual leave of {0} of this person is not opened yet: it opens on 1 J
 msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}."
 
 msgid "The annual leave of {0} of this person is not opened in ERP yet."
-msgstr "ERP chưa mở phép năm {0} của người này."
+msgstr "Người này chưa có phép năm {0}."
 
 msgid "KPI payments are switched off. HR can switch them on in the HR settings."
 msgstr "Chưa bật trả lương KPI thành đợt riêng. HR bật trong Cài đặt nhân sự."
@@ -689,8 +704,11 @@ msgstr "Chỉ xoá được đợt trả KPI còn nháp hoặc đã huỷ."
 msgid "{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile and its work history row, or make a new transfer."
 msgstr "Không huỷ được {0}: huỷ sẽ xoá cả dòng quá trình công tác của người khác. Hãy sửa hồ sơ nhân viên và dòng lịch sử công việc trong đó, hoặc lập phiếu chuyển mới."
 
-msgid "A transfer keeps the employee number and the company. Clear the new employee number and the new company."
-msgstr "Phiếu chuyển giữ nguyên mã nhân viên và công ty. Hãy bỏ chọn tạo mã nhân viên mới và để trống công ty mới."
+msgid "This record keeps the employee number and the company. Clear the new employee number and the new company, and remove a company row."
+msgstr "Phiếu này giữ nguyên mã nhân viên và công ty. Hãy bỏ chọn tạo mã nhân viên mới, để trống công ty mới và xoá dòng công ty."
+
+msgid "A change that starts before {0} is not made here. Correct the employee profile, or the Lark Base until {0}; else choose {0} or a later day."
+msgstr "Thay đổi có hiệu lực trước ngày {0} không làm ở phiếu này. Hãy sửa trong hồ sơ nhân viên (trước ngày {0} thì sửa trong Lark Base), hoặc chọn ngày {0} trở đi."
 
 msgid "This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."
 msgstr "Người này đã có vị trí tính từ ngày {0}. Hãy chọn ngày đó hoặc ngày sau đó, hoặc sửa bảng lịch sử công việc trong hồ sơ nhân viên."

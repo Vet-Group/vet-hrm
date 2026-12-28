@@ -10,8 +10,10 @@ class VETHRSettings(Document):
 	def validate(self):
 		if not 0 <= cint(self.forgot_out_tolerance) <= 2:
 			frappe.throw(_("Forgotten check-out tolerance must be between zero and two."))
-		if not 0 <= flt(self.saturday_day_cap) <= 1:
-			frappe.throw(_("Saturday credit cap must be between zero and one."))
+		if (
+			not 0 < flt(self.saturday_day_cap) <= 1
+		):  # an emptied field is 0: every Saturday would earn nothing
+			frappe.throw(_("Saturday credit cap must be above zero and at most one."))
 		if self.missed_time_rule not in (engine.PROPORTIONAL, engine.BASE_MATRIX):
 			frappe.throw(_("Select a supported missed-time policy."))
 		dates = [getdate(row.date) for row in self.day_notes if row.date]
@@ -20,4 +22,4 @@ class VETHRSettings(Document):
 		try:
 			engine.validate_settings(workday.settings(self))
 		except ValueError as exc:
-			frappe.throw(str(exc))
+			frappe.throw(_(str(exc)))

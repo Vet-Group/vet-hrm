@@ -90,6 +90,8 @@ function describe(work: TodayWork): { label: string; fact?: string; to?: string;
       return { label: `Chưa gán lịch nghỉ lễ năm ${work.year}`, href: '/desk/holiday-list-assignment' }
     case 'leave_to_submit':
       return { label: 'Phép chờ ghi sổ', fact: `sớm nhất nghỉ từ ${formatDate(work.from_date)}`, to: HR_PATH.leaveToSubmit }
+    case 'checkin_closed':
+      return { label: 'Chấm công đang đóng', fact: 'nhân viên không chấm được, báo quản trị viên' }
     case 'complaints':
       // The complaints have no screen of their own here: the Desk list, narrowed to the open ones.
       return { label: 'Khiếu nại chờ xử lý', href: deskList('employee-grievance', { status: JSON.stringify(['in', ['Open', 'Investigated']]) }) }
@@ -113,6 +115,7 @@ const PART_LABEL: Record<string, string> = {
   pay: 'bảng lương',
   holiday_list: 'lịch nghỉ lễ',
   leave_to_submit: 'phép chờ ghi sổ',
+  checkin_closed: 'trạng thái chấm công',
   complaints: 'khiếu nại',
   advances: 'ứng lương',
 }
@@ -238,6 +241,7 @@ const LEAVE_REASON: Record<NonNullable<UpcomingRow['reason']>, string> = {
   open_again: 'phép năm trước chưa chuyển sang năm nay: báo kỹ thuật chạy lại bước mở phép năm',
   added_by_hand: 'phép năm trước đã được cộng tay: hệ thống không tự cộng ngày tháng 12, kiểm tra lại số ngày',
   more_than_earned: 'phép năm trước nhiều hơn số tính theo công: hệ thống giữ nguyên',
+  short_by_hr: 'phép năm do HR tạo tay đang ít hơn số đã được hưởng: hệ thống không tự cộng cho phiếu này, HR sửa số ngày trên phiếu phép',
 }
 
 /** The groups of "Hạn sắp tới" that have rows, or one line when there is none; what the person may not read is named. */

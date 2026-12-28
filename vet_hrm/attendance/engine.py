@@ -21,6 +21,7 @@ and 39.3), with these changes decided for the move to the ERP:
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import pairwise
 from math import ceil, floor, isfinite
 
 from vet_hrm.attendance.calendar import SATURDAY, SATURDAY_HALF_FROM, SUNDAY
@@ -257,20 +258,19 @@ def way_of(moment: datetime, settings: Settings) -> str:
 	return OUT if _classify(Punch(moment, location_ok=True), settings)[3] == OUT else IN
 
 
+def _score_key(row: ScoreRule) -> tuple:
+	return (
+		row.in_factor,
+		row.out_factor,
+		row.late_early_request,
+		row.forgot_out,
+		row.annual_leave,
+		row.no_credit,
+	)
+
+
 def _matrix(day: date, settings: Settings, key: tuple) -> ScoreRule | None:
-	rows = [
-		row
-		for row in _in_force(settings.scores, day)
-		if (
-			row.in_factor,
-			row.out_factor,
-			row.late_early_request,
-			row.forgot_out,
-			row.annual_leave,
-			row.no_credit,
-		)
-		== key
-	]
+	rows = [row for row in _in_force(settings.scores, day) if _score_key(row) == key]
 	return max(rows, key=lambda row: row.cong, default=None)
 
 
@@ -292,8 +292,8 @@ def validate_settings(settings: Settings) -> None:
 		raise ValueError("Unknown missed-time policy.")
 	if not 0 <= settings.forgot_out_tolerance <= 2:
 		raise ValueError("Forgotten check-out tolerance must be between zero and two.")
-	if not 0 <= settings.saturday_day_cap <= 1:
-		raise ValueError("Saturday credit cap must be between zero and one.")
+	if not 0 < settings.saturday_day_cap <= 1:
+		raise ValueError("Saturday credit cap must be above zero and at most one.")
 	for version in {r.effective_from for r in settings.schedule}:
 		rows = schedule_on(version, settings)
 		for session in (MORNING, AFTERNOON):
@@ -315,6 +315,16 @@ def validate_settings(settings: Settings) -> None:
 	for rule in settings.scores:
 		if not all(isfinite(v) and 0 <= v <= 1 for v in (rule.in_factor, rule.out_factor, rule.cong)):
 			raise ValueError("Score credit and factors must be finite values between zero and one.")
+	# A newer version replaces the whole table, and a case it lacks earns nothing: one corrected row alone would take
+	# the credit of every other case away.
+	versions = {}
+	for rule in settings.scores:
+		versions.setdefault(rule.effective_from, set()).add(_score_key(rule))
+	for before, after in pairwise(sorted(versions)):
+		if versions[before] - versions[after]:
+			raise ValueError(
+				"A new score version replaces the whole table. Copy every row of the version before it, then change the ones you need."
+			)
 
 
 def employed_on(day: date, employed_from: date | None, employed_to: date | None) -> bool:

@@ -90,13 +90,16 @@ doc_events = {
 	},
 	"Department": {"on_update": "vet_hrm.requests.approval.department_saved"},  # requests: as on an Employee
 	"Employee Promotion": {
-		"validate": "vet_hrm.guards.refuse_restricted_property",  # access and secrecy
+		"validate": [
+			"vet_hrm.guards.refuse_restricted_property",  # access and secrecy
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
+		],
 		"before_cancel": "vet_hrm.guards.refuse_cancel_of_position_change",
 	},
 	"Employee Transfer": {
 		"validate": [
 			"vet_hrm.guards.refuse_restricted_property",  # access and secrecy
-			"vet_hrm.guards.refuse_transfer_that_cannot_be_undone",
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
 		],
 		"before_cancel": "vet_hrm.guards.refuse_cancel_of_position_change",
 	},
@@ -125,5 +128,6 @@ doc_events = {
 		"before_validate": "vet_hrm.checkin.refuse_punch_change",
 		"on_trash": "vet_hrm.checkin.refuse_punch_delete",
 	},  # check-in
+	"Shift Location": {"validate": "vet_hrm.checkin.refuse_moving_the_office"},  # check-in
 }
 # --- save guards (end) ---

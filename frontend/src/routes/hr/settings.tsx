@@ -8,7 +8,6 @@ const MASTERS = [
   ['Lịch nghỉ lễ', 'holiday-list'],
   ['Phòng ban và người duyệt', 'department'],
   ['Ca làm việc', 'shift-type'],
-  ['Vị trí chấm công', 'shift-location'],
   ['Thành phần lương', 'salary-component'],
   ['Cơ cấu lương', 'salary-structure'],
   ['Cài đặt HR', 'hr-settings'],

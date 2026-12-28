@@ -946,9 +946,8 @@ redirects there (`website_redirects`): it reads the position before the consent 
   counts as the office. The list says which network a device is on, not where its user is: a remote desktop or a VPN into
   the office also counts, so HR reviews the marked punches now and then. After setting it, open the check-in card from
   the office: it says that the office network is recognised.
-- DD01's coordinates are not in the repository yet: `CHECKIN_LOCATION` registers a placeholder (the North Pole). Until
-  the real coordinates replace it there and equal the Shift Location DD01 HR typed, `checkin.ingress_problems()` is not
-  empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
+- `CHECKIN_LOCATION` registers the position and radius of DD01. While the Shift Location DD01 differs from it,
+  `checkin.ingress_problems()` is not empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
   `assert_trusted_ingress` refuse.
 
 ## Workday (công)
@@ -965,8 +964,9 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
 - `vet_hrm/attendance/calendar.py`: `standard_days("YYYY-MM")`, Monday to Friday plus half of each Saturday
   (every Saturday whole before 2026-11), public holidays inside.
 - `VET HR Settings` (HR edits): the dated schedule (`VET Schedule Rule`) and score matrix (`VET Score Rule`), seeded
-  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap and
-  its start date, and `missed_time_rule`.
+  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap (above
+  zero) and its start date, and `missed_time_rule`. A score version of a later date replaces the whole table, so a save
+  whose newer version lacks a case of the one before it is refused.
 - `VET Monthly Workday` (one per employee and month, child `VET Workday Day`): `month_total` and `locked` are what
   payroll and leave read. HR Manager and HR User read every record; only HR Manager writes the extra công or the
   override, each between 0 and the standard days of the month and with a reason (`adjustment_reason`). An employee
@@ -1025,7 +1025,8 @@ Where the app differs from the Base on purpose:
   locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
 - Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. It refuses (fail closed) unless vet_erp's
   `assert_location_ingress()` passes with this app's registration and the registered office equals Shift Location DD01
-  (`checkin.ingress_problems()`). There is no setting bypass.
+  (`checkin.ingress_problems()`). There is no setting bypass. A save of DD01 with another position or radius is refused,
+  because it would close check-in for everybody; while check-in is closed the HR home says so first.
 - A public holiday and a paid request cannot credit the same date twice.
 
 Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.
@@ -1125,9 +1126,10 @@ writes nothing: HR gets links to the Employee form and to the newest assignment 
 (the copy keeps the structure and every allowance; a new form starts with blank ones, which count as 0). From the cutover on it
 also links to a new Employee Transfer, the hrms document that sets department, title, branch, manager and leave approver in one
 step on or after its date and writes the row of the internal work history. A submitted transfer or promotion cannot be
-cancelled (`guards.refuse_cancel_of_position_change`): hrms would delete history rows by value, those of other people too. So a transfer is
-refused when it asks for a new employee number or company, or starts before the newest position
-(`guards.refuse_transfer_that_cannot_be_undone`), and an Employee with a submitted transfer is set to Left, not deleted. It
+cancelled (`guards.refuse_cancel_of_position_change`): hrms would delete history rows by value, those of other people too. So one is refused
+when it asks for a new employee number or company, starts before the cutover (the nightly import would write over it), or gives a
+position that starts before the newest one or before the person joined (`guards.refuse_position_change_that_cannot_be_undone`).
+An Employee with a submitted transfer is set to Left, not deleted. It
 also says how long a change still belongs in the Lark Base. Positions: until the day before the cutover (`positions_lark_until`),
 because the nightly profile import replaces the position rows. Pay: until the last pay copy, in the evening of 30/12/2026
 (`pay_lark_until`, `lark_map.LAST_PAY_COPY`); from 31/12/2026 a pay row is added in ERP, because no later copy brings it.

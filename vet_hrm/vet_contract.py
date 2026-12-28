@@ -39,13 +39,16 @@ SAVE_GUARDS = {
 	},
 	# The rows of a promotion or transfer keep the old and new value of an Employee field at level 0.
 	"Employee Promotion": {
-		"validate": ("vet_hrm.guards.refuse_restricted_property",),
+		"validate": (
+			"vet_hrm.guards.refuse_restricted_property",
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
+		),
 		"before_cancel": ("vet_hrm.guards.refuse_cancel_of_position_change",),
 	},
 	"Employee Transfer": {
 		"validate": (
 			"vet_hrm.guards.refuse_restricted_property",
-			"vet_hrm.guards.refuse_transfer_that_cannot_be_undone",
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
 		),
 		"before_cancel": ("vet_hrm.guards.refuse_cancel_of_position_change",),
 	},
@@ -56,6 +59,7 @@ SAVE_GUARDS = {
 		"before_validate": ("vet_hrm.checkin.refuse_punch_change",),
 		"on_trash": ("vet_hrm.checkin.refuse_punch_delete",),
 	},  # check-in
+	"Shift Location": {"validate": ("vet_hrm.checkin.refuse_moving_the_office",)},
 }
 
 # Where a check-in may be made: vet_erp measures the position of a new check-in against these offices in the save,
