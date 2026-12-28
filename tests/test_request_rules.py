@@ -336,6 +336,12 @@ def test_a_go_out_or_assigned_work_request_pays_its_half_day_in_place_of_the_pun
 	assert (day.afternoon, day.request_cong, day.final) == (0, 0.5, 0.5)
 
 
+def test_only_a_go_out_and_assigned_work_count_less_than_a_day_per_request():
+	part_day = {k["request_type"] for k in R.REQUEST_TYPES if R.counts_part_day(k["cong_per_shift"])}
+	assert part_day == {GO_OUT, ASSIGNED}
+	assert not any(map(R.counts_part_day, (None, 0.0, 1.0)))
+
+
 def test_the_types_that_pay_nothing_or_are_paid_by_insurance_void_no_punch():
 	by_label = {k["request_type"]: k for k in R.REQUEST_TYPES}
 	for label in (R.UNPAID_LEAVE, "Nghỉ Ốm đau (Bản thân)", "Tăng ca", "Đi trễ", "Về sớm"):

@@ -20,7 +20,7 @@ from vet_hrm import checkin
 from vet_hrm import confirm_rules as C
 from vet_hrm import notice_rules as N
 from vet_hrm.access_fields import PAYER
-from vet_hrm.attendance import calendar, engine, workday
+from vet_hrm.attendance import engine, workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import approval
@@ -344,23 +344,6 @@ def remind_workday_confirm() -> None:
 		)
 
 
-def _full_cong(employees: list[str], month: str) -> set[str]:
-	"""The employees whose pay of `month` is the full standard days (their latest assignment says so): no card for them."""
-	latest: dict[str, int] = {}
-	for row in frappe.get_all(
-		"Salary Structure Assignment",
-		filters={
-			"employee": ["in", employees],
-			"docstatus": 1,
-			"from_date": ["<=", calendar.month_bounds(month)[1]],
-		},
-		fields=["employee", "custom_vn_full_cong"],
-		order_by="from_date desc, creation desc",
-	):
-		latest.setdefault(row.employee, cint(row.custom_vn_full_cong))
-	return {employee for employee, full in latest.items() if full}
-
-
 def send_workday_notice(month: str, late: bool = False) -> int:
 	"""Tell everyone whose workday record of `month` is open and not confirmed to check it and confirm or complain; returns
 	how many pushes were handed to the queue. Looks at the switch again, and sends a month once. `late`: the recompute
@@ -381,7 +364,7 @@ def send_workday_notice(month: str, late: bool = False) -> int:
 	title = _("Xác nhận công tháng {0}").format(N.month_label(month))
 	body = _("Phiếu công đã sẵn sàng. Vào xem, rồi xác nhận hoặc khiếu nại.")
 	url = f"{WORKDAY_PAGE}?month={month}"
-	skipped = _full_cong(people, month) if people else set()
+	skipped = workday.full_cong(people, [month])[0] if people else set()
 	return sum(tell(user, title, body, url) for user in _users_of(set(people) - skipped))
 
 

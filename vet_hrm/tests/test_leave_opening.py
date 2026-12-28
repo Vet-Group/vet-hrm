@@ -9,10 +9,14 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, getdate
-from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
+from hrms.hr.doctype.leave_application.leave_application import (
+	get_leave_allocation_records,
+	get_leave_balance_on,
+)
+from hrms.hr.doctype.leave_ledger_entry import leave_ledger_entry
 
 from vet_hrm import lark_fields as F
-from vet_hrm import lark_map, leave_ledger, leave_opening
+from vet_hrm import lark_map, leave_ledger, leave_opening, portal
 from vet_hrm import leave_rules as L
 from vet_hrm.lark_import import KEY
 from vet_hrm.requests import leave_types as masters
@@ -98,6 +102,15 @@ class TestLeaveOpening(IntegrationTestCase):
 			filters={"transaction_name": allocation, "is_carry_forward": 1, "docstatus": 1},
 			fields=["leaves", "to_date"],
 		)
+
+	def marks(self) -> dict[str, int]:
+		"""Employee -> the marks of the opened year, of the made-up ones."""
+		rows = frappe.get_all(
+			"Leave Ledger Entry",
+			{"employee": ["in", list(self.mine)], "transaction_name": f"VETHRM:OPEN:{YEAR}", "docstatus": 1},
+			pluck="employee",
+		)
+		return {employee: rows.count(employee) for employee in rows}
 
 	def hr_allocation(self) -> str:
 		return (
@@ -300,10 +313,11 @@ class TestLeaveOpening(IntegrationTestCase):
 		self.assertIsNone(self.allocation(self.negative))
 		# Its two negative days are a ledger row of the year, which hrms counts: the balance starts at -2, and a second
 		# apply writes nothing new.
-		self.assertEqual(leave_ledger.negative_year(self.negative, YEAR), 2.0)
+		row = {"transaction_name": f"VETHRM:NEG:{self.negative}:{YEAR}", "docstatus": 1}
+		self.assertEqual(frappe.get_all("Leave Ledger Entry", row, pluck="leaves"), [-2.0])
 		self.assertEqual(flt(get_leave_balance_on(self.negative, ANNUAL_LEAVE, "2027-02-01")), -2.0)
 		self.run_opening(self.dump(), apply=True)
-		self.assertEqual(leave_ledger.negative_year(self.negative, YEAR), 2.0)
+		self.assertEqual(frappe.get_all("Leave Ledger Entry", row, pluck="leaves"), [-2.0])
 		self.assertIsNone(self.allocation(self.leaver))
 		# HR's own allocation of the year is left as it is.
 		self.assertIn(self.by_hr, report["skipped"]["allocation_of_hr"])
@@ -325,6 +339,95 @@ class TestLeaveOpening(IntegrationTestCase):
 		self.assertTrue({self.senior, self.joiner, self.veteran} <= set(report["unchanged"]))
 		self.assertEqual(frappe.db.count("Leave Allocation"), allocations)
 		self.assertEqual(frappe.db.count("Leave Ledger Entry"), ledger)
+
+	def test_the_opening_marks_whose_year_it_opened(self):
+		self.hr_allocation()
+		dump = self.dump()
+		preview = self.run_opening(dump)
+		self.assertEqual(self.marks(), {})  # a dry-run
+		report = self.run_opening(dump, apply=True)
+		# With days carried, and with nothing to open. Not the one with no row of the year before nor the one whose
+		# allocation is HR's: both are listed for HR.
+		opened = {self.senior: 1, self.joiner: 1, self.negative: 1}
+		self.assertIn(self.negative, report["skipped"]["nothing_to_open"])
+		self.assertEqual(self.marks(), opened)
+		for answer in (preview, report):
+			self.assertEqual(self.mine & set(answer["marked"]), set(opened))
+			self.assertEqual(answer["counts"]["marked"], len(answer["marked"]))
+		again = self.run_opening(dump, apply=True)
+		self.assertEqual(self.marks(), opened)
+		self.assertEqual(again["marked"], [])
+
+	def test_an_apply_marks_who_was_opened_before_there_were_marks(self):
+		self.run_opening(self.dump(), apply=True)
+		frappe.db.delete("Leave Ledger Entry", {"transaction_name": f"VETHRM:OPEN:{YEAR}"})
+		# The dry-run says that a second apply is needed although nothing else is left to write.
+		preview = self.run_opening(self.dump())
+		self.assertEqual(self.mine & {*preview["create"], *preview["update_carry"]}, set())
+		self.assertEqual(self.mine & set(preview["marked"]), self.mine - {self.veteran, self.leaver})
+		report = self.run_opening(self.dump(), apply=True)
+		self.assertIn(self.senior, report["unchanged"])
+		self.assertEqual(self.marks(), {self.senior: 1, self.joiner: 1, self.negative: 1, self.by_hr: 1})
+
+	def test_who_hr_has_to_settle_is_not_marked(self):
+		frappe.db.set_value("Employee", self.negative, "custom_no_annual_leave", 1)
+		frappe.db.set_value("Employee", self.joiner, "relieving_date", "2026-12-31")
+		report = self.run_opening(
+			self.dump(second=_row("recOpenLvSenior2", "recOpenSenior", **{L.BALANCE: 1})), apply=True
+		)
+		self.assertIn(self.senior, report["skipped"]["several_previous_rows"])
+		self.assertEqual(self.marks(), {self.by_hr: 1})
+
+	def test_an_allocation_opened_after_31_march_without_its_days_is_not_marked(self):
+		row = {"employee": self.senior, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		leave_opening._create(
+			row | {"seniority": 1, "carry": 0}, None, leave_opening.note(YEAR)
+		)  # the accrual's
+		self.today.stop()
+		with mock.patch.object(leave_opening, "_today", return_value=date(2027, 4, 1)):
+			report = self.run_opening(self.dump(), apply=True)
+		self.today.start()
+		self.assertIn(self.senior, report["skipped"]["carry_expired"])
+		self.assertNotIn(self.senior, self.marks())
+
+	def test_who_the_opening_failed_for_keeps_nothing_and_is_not_marked(self):
+		create, negative = leave_opening._create, leave_ledger.set_negative
+
+		def refuse(real, employee):
+			def write(first, *args):
+				real(first, *args)
+				if employee in (first, first["employee"] if isinstance(first, dict) else None):
+					raise frappe.ValidationError("made up")
+
+			return write
+
+		with (
+			mock.patch.object(leave_opening, "_create", refuse(create, self.senior)),
+			mock.patch.object(leave_ledger, "set_negative", refuse(negative, self.negative)),
+		):
+			report = leave_opening.run(year=YEAR, dump_dir=self.dump(), apply=1, confirm=frappe.local.site)
+		failed = [row["employee"] for row in report["errors"] if row["employee"] in self.mine]
+		self.assertEqual(sorted(failed), sorted([self.senior, self.negative]))
+		self.assertNotIn(self.senior, report["create"])
+		self.assertEqual(self.mine & set(report["marked"]), {self.joiner, self.by_hr})
+		self.assertIsNone(self.allocation(self.senior))
+		self.assertNotIn(self.negative, leave_ledger.negative_employees(YEAR))
+		self.assertEqual(self.marks(), {self.joiner: 1, self.by_hr: 1})
+
+	def test_the_mark_is_no_leave_to_hrms_nor_to_the_employee(self):
+		frappe.db.set_value("Employee", self.senior, "date_of_joining", "2026-01-01")
+		self.run_opening(self.dump(senior_balance=0), apply=True)
+		self.assertEqual(self.marks()[self.senior], 1)
+		self.assertIsNone(self.allocation(self.senior))
+		self.assertEqual(get_leave_allocation_records(self.senior, "2027-02-01"), {})
+		self.assertEqual(flt(get_leave_balance_on(self.senior, ANNUAL_LEAVE, "2027-02-01")), 0)
+		shown = portal._leave(self.joiner, YEAR)["ledger"]
+		self.assertEqual(sorted(row["kind"] for row in shown), ["allocation", "carry"])
+		with mock.patch.object(leave_ledger_entry, "today", return_value="2028-01-05"):
+			leave_ledger_entry.process_expired_allocation()
+		self.assertEqual(self.marks(), {self.senior: 1, self.joiner: 1, self.negative: 1, self.by_hr: 1})
+		rows = {"employee": self.senior, "from_date": [">=", "2027-01-01"]}
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", rows), 1)
 
 	def test_a_changed_base_balance_sets_the_carried_days_again(self):
 		self.run_opening(self.dump(), apply=True)

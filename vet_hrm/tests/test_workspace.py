@@ -3,13 +3,14 @@ counts, who left while the profile is still active, whose family deduction ends 
 (`vet_hrm.workspace.today`), whose counts are the rows of the screens they open. Made-up people only; each test is rolled
 back to a savepoint. The windows are in `tests/test_workspace.py`."""
 
+import json
 from datetime import date
 from unittest.mock import patch
 
 import frappe
 from frappe.utils import add_days, add_months, get_last_day, getdate, now_datetime, nowdate
 
-from vet_hrm import workspace
+from vet_hrm import leave_month, workspace
 from vet_hrm.attendance import board, workday
 from vet_hrm.payroll import payrun
 from vet_hrm.requests import approval, rules
@@ -116,8 +117,44 @@ class TestUpcoming(RequestsCase):
 		frappe.set_user(BOARD)
 		self.assertEqual(
 			workspace.upcoming(),
-			dict.fromkeys(("probation", "contract", "no_contract", "left_active", "dependants", "joiners")),
+			dict.fromkeys(
+				(
+					"probation",
+					"contract",
+					"no_contract",
+					"left_active",
+					"leave_check",
+					"dependants",
+					"joiners",
+				)
+			),
 		)
+
+	def test_whose_annual_leave_the_last_night_left_to_hr_is_listed_once_with_the_reason(self):
+		left = {"year_closed": [self.other], "more_than_earned": [self.requester, self.other], "errors": []}
+		frappe.db.set_default(leave_month.CHECK, json.dumps(left), leave_month.MARKS)
+		# a rollback keeps what was cached
+		self.addCleanup(leave_month.clear_defaults_cache, leave_month.MARKS)
+		frappe.db.set_value("Employee", self.requester, "status", "Left")
+		adjustment = {
+			"doctype": "Leave Adjustment",
+			"name": "CHECK-1",
+			"employee": self.other,
+			"docstatus": 1,
+		}
+		frappe.get_doc(adjustment | {"leave_type": rules.ANNUAL_LEAVE}).db_insert()
+		rows = self.upcoming()["leave_check"]
+		self.assertEqual(
+			[(row["name"], row["reason"], row["adjusted"]) for row in rows],
+			[(self.other, "year_closed", True), (self.requester, "more_than_earned", False)],
+		)
+		self.assertEqual(
+			set(rows[0]), {"name", "employee_name", "department", "date", "days", "reason", "adjusted"}
+		)
+		frappe.set_user(HR_READER)
+		self.addCleanup(frappe.set_user, "Administrator")
+		[entry] = [row for row in workspace.today()["work"] if row["key"] == "leave_check"]
+		self.assertEqual((entry["count"], entry["urgent"]), (2, False))
 
 	def dependant(self, employee: str, months: int, count: int = 1, **values) -> None:
 		"""`count` dependants of a person whose deduction ends on the last day of the month `months` from this one."""
@@ -261,8 +298,30 @@ class TestToday(RequestsCase):
 		self.assertNotIn(("board_queue", "2027-03"), work)
 		self.assertNotIn(("board_queue", "2027-04"), work)
 
+	def test_the_complaints_hr_has_not_closed_are_counted(self):
+		before = self.work().get(("complaints", None), {}).get("count", 0)
+		for status in ("Open", "Investigated", "Invalid"):
+			doc = frappe.get_doc(
+				{
+					"doctype": "Employee Grievance",
+					"raised_by": self.requester,
+					"date": nowdate(),
+					"subject": "Workday 2027-01",
+					"description": "Made up",
+				}
+			)
+			doc.flags.ignore_links = doc.flags.ignore_mandatory = True
+			doc.insert(ignore_permissions=True)
+			frappe.db.set_value(doc.doctype, doc.name, "status", status)
+		entry = self.work()["complaints", None]
+		self.assertEqual(entry, {"key": "complaints", "count": before + 2, "urgent": False})
+
 	def test_the_queries_do_not_grow_with_the_open_months(self):
 		def missed(number: int) -> None:
+			# The last recompute read the month up to the 2nd: that day, with no row, is blank for both.
+			frappe.db.set_default(
+				workday.RUN_DAY.format(f"2027-{number:02d}"), f"2027-{number:02d}-03", workday.MARKS
+			)
 			for employee in (self.requester, self.other):
 				day = {"date": date(2027, number, 1), "day_cap": 1.0, "forgot_out": 1}
 				self.workday(employee, f"2027-{number:02d}", days=[day])
@@ -282,7 +341,7 @@ class TestToday(RequestsCase):
 		)
 		work = self.work()
 		for month in ("2027-02", "2027-03"):
-			self.assertEqual(work["board_queue", month]["count"], 2)
+			self.assertEqual(work["board_queue", month]["count"], 4)  # a missed punch and a blank day each
 		self.assertLessEqual(two[0], one[0])
 		self.assertLessEqual(two[1], one[1])
 
@@ -383,4 +442,4 @@ class TestToday(RequestsCase):
 			f"queries of today: {few} with 1 person and {many} with 10 from empty caches, {warm} after that"
 		)
 		self.assertLessEqual(many, few)
-		self.assertLessEqual(warm, 25)
+		self.assertLessEqual(warm, 26)  # one read per kind of work, the open complaints included

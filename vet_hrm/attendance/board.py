@@ -3,7 +3,8 @@ queue of what HR must look at, the totals of each person and the month lock.
 
 Reads go through `frappe.get_list`, so the permission rules of `VET Monthly Workday` apply (HR every record, the viewer
 read-only). Nothing here computes a workday: the numbers are the engine's, stored on the records, and HR's changes are
-saves of those records, which keep their history (`track_changes`). No salary, pay, bank or personal field is read.
+saves of those records, which keep their history (`track_changes`). No salary, pay, bank or personal field is read,
+but for who need not punch (`workday.full_cong`): that only takes them off the blank days.
 """
 
 from collections import defaultdict
@@ -14,19 +15,10 @@ from frappe.utils import cint, flt
 
 from vet_hrm import workspace
 from vet_hrm.attendance import board_rows, calendar, engine, workday
-from vet_hrm.requests import rules
 from vet_hrm.requests.api import month_requests_of, requests_of_months
 
 DOCTYPE, DAY, REQUEST = workday.DOCTYPE, "VET Workday Day", workspace.REQUEST
 LEAVE_TYPES = frozenset(workspace.ABSENCE_TYPES)
-# Who is on sick or maternity leave is health data: only HR sees the type, as on the overview.
-HEALTH_TYPES = frozenset(
-	name
-	for t in rules.REQUEST_TYPES
-	if t["is_health"]
-	for name in (t["request_type"], t["leave_type"])
-	if name
-)
 RECORD_FIELDS = (
 	"name",
 	"employee",
@@ -42,6 +34,7 @@ RECORD_FIELDS = (
 	"override",
 	"override_total",
 	"month_total",
+	"month",
 )
 DAY_FIELDS = ("parent", "date", "morning", "afternoon", "punch_total", "request_cong", "day_cap", "day_final")
 PENDING_FIELDS = ("name", "employee", "employee_name", "request_type", "start_at", "end_at", "is_health")
@@ -104,11 +97,18 @@ def _by_date(asked: dict[str, list[dict]], employed: dict[str, tuple]) -> dict[s
 	return by_person
 
 
-def _type(name: str, hr: bool) -> str | None:
-	return None if name in HEALTH_TYPES and not hr else name
+def _hide_types(rows: list[dict]) -> list[dict]:
+	"""`rows` (`_day_rows`) without the type of a health request, for who is not HR."""
+	health = workspace._health_types()
+	for row in rows:
+		for request in row["requests"]:
+			if request["type"] in health:
+				request["type"] = None
+	return rows
 
 
-def _day_rows(days: list[dict], by_date: dict, hr: bool) -> list[dict]:
+def _day_rows(days: list[dict], by_date: dict) -> list[dict]:
+	"""A row per day, with the type of every request: `_hide_types` before they leave for who is not HR."""
 	rows = []
 	for day in days:
 		requests = by_date.get(day["date"], [])
@@ -125,7 +125,7 @@ def _day_rows(days: list[dict], by_date: dict, hr: bool) -> list[dict]:
 				"reasons": board_rows.exception_reasons(day, counted),
 				"requests": [
 					{
-						"type": _type(r["type"], hr),
+						"type": r["type"],
 						"session": r["session"],
 						"cong": 0.0 if uncounted else flt(r["cong"]),
 						"outside_employment": uncounted,
@@ -195,15 +195,49 @@ def _pending(months: list[str]) -> dict[str, list[dict]]:
 	}
 
 
-def _queued(record: dict, rows: list[dict]) -> list[dict]:
-	"""What one person's month puts in the queue: the unverified punches, then each of `rows` (`_day_rows`) HR must look
-	at."""
+def _blank_days(records: list[dict], days: dict[str, list[dict]]) -> dict[str, list]:
+	"""By record name, the working days with no day row up to the last recompute of the month (`workday.covered_before`);
+	a request approved since is taken off by `_queued`. None of a blocked record (it has no day rows at all), a locked
+	one (HR has closed it), a month
+	copied from the Base or who need not punch (`workday.full_cong`)."""
+	counted = [r for r in records if r["lark"] != workday.LARK_COPY and not r["blocked"] and not r["locked"]]
+	covered = workday.covered_before(sorted({r["month"] for r in counted})) if counted else {}
+	counted = [r for r in counted if r["month"] in covered]
+	if not counted:
+		return {}
+	employed = workday.employment_dates_of(list({r["employee"] for r in counted}))
+	blank = {}
+	for record in counted:
+		first, last = calendar.month_bounds(record["month"])
+		known = {day["date"] for day in days.get(record["name"], [])}
+		found = board_rows.blank_days(
+			first, last, covered[record["month"]], known, employed[record["employee"]]
+		)
+		if found:
+			blank[record["name"]] = found
+	if not blank:
+		return {}
+	months = sorted(covered)
+	exempt = workday.full_cong(list({r["employee"] for r in counted}), months)
+	full = dict(zip(months, exempt, strict=True))
+	return {
+		r["name"]: blank[r["name"]]
+		for r in counted
+		if r["name"] in blank and r["employee"] not in full[r["month"]]
+	}
+
+
+def _queued(record: dict, rows: list[dict], blank: list, by_date: dict) -> list[dict]:
+	"""What one person's month puts in the queue: the unverified punches, the working days nobody did anything on (one
+	item for all of `blank` that have no request in `by_date`), then each of `rows` (`_day_rows`) HR must look at."""
 	person = {"employee": record["employee"], "employee_name": record["employee_name"] or record["employee"]}
 	queued = []
 	if record["blocked"]:
 		queued.append(
 			{"kind": "blocked", **person, "date": None, "count": cint(record["unverified_checkins"])}
 		)
+	if absent := [day for day in blank if day not in by_date]:
+		queued.append({"kind": "absent", **person, "date": absent[0].isoformat(), "count": len(absent)})
 	return queued + [
 		{"kind": "day", **person, "date": row["date"], "reasons": row["reasons"]}
 		for row in rows
@@ -213,28 +247,31 @@ def _queued(record: dict, rows: list[dict]) -> list[dict]:
 
 def queues_of(months: list[str]) -> dict[str, list[dict]]:
 	"""The `queue` of `board`, unsorted, for each of `months` (open, oldest first), for who only counts them, in as many
-	reads as for one month. The requests are read only of who missed a punch: they take nothing else off the queue."""
+	reads as for one month. The requests are read only of who missed a punch or has a blank day: they take nothing else
+	off the queue."""
 	if not months:
 		return {}
 	records = frappe.get_list(
-		DOCTYPE, filters={"month": ["in", months]}, fields=[*RECORD_FIELDS, "month"], limit_page_length=0
+		DOCTYPE, filters={"month": ["in", months]}, fields=list(RECORD_FIELDS), limit_page_length=0
 	)
 	days = _days_by_record([r["name"] for r in records]) if records else {}
-	missed = list(
+	blank = _blank_days(records, days)
+	asking = list(
 		dict.fromkeys(
 			r["employee"]
 			for r in records
-			if r["lark"] != workday.LARK_COPY and any(d["forgot_out"] for d in days.get(r["name"], []))
+			if r["lark"] != workday.LARK_COPY
+			and (r["name"] in blank or any(d["forgot_out"] for d in days.get(r["name"], [])))
 		)
 	)
-	asked = requests_of_months(missed, months)
-	employed = workday.employment_dates_of(missed) if any(asked) else {}
+	asked = requests_of_months(asking, months)
+	employed = workday.employment_dates_of(asking) if any(asked) else {}
 	requests = {month: _by_date(rows, employed) for month, rows in zip(months, asked, strict=True)}
-	hr = workspace._is_hr()
 	queues = {month: [] for month in months}
 	for record in records:
 		by_date = requests[record["month"]].get(record["employee"], {})
-		queues[record["month"]] += _queued(record, _day_rows(days.get(record["name"], []), by_date, hr))
+		rows = _day_rows(days.get(record["name"], []), by_date)
+		queues[record["month"]] += _queued(record, rows, blank.get(record["name"], []), by_date)
 	pending = _pending(months)
 	return {month: queue + pending[month] for month, queue in queues.items()}
 
@@ -245,16 +282,17 @@ def board(month: str) -> dict:
 	and requests HR must look at (as many rows as `queue`), and the lock of the month."""
 	frappe.only_for(workspace.SPACE_ROLES)
 	workday._month(month)
-	hr = workspace._is_hr()
 	records = _records(month)
 	days = _days_by_record([r["name"] for r in records]) if records else {}
 	requests = _requests_of(records, month)
 	departments = _departments([r["employee"] for r in records])
+	blank = _blank_days(records, days)
 	people, queue = [], []
 	for record in records:
 		own_days = days.get(record["name"], [])
-		rows = _day_rows(own_days, requests.get(record["employee"], {}), hr)
-		queue += _queued(record, rows)
+		by_date = requests.get(record["employee"], {})
+		rows = _day_rows(own_days, by_date)
+		queue += _queued(record, rows, blank.get(record["name"], []), by_date)
 		people.append(
 			{
 				"employee": record["employee"],
@@ -297,6 +335,7 @@ def person_month(employee: str, month: str) -> dict:
 	record = records[0]
 	days = _days_by_record([record["name"]]).get(record["name"], [])
 	hr = workspace._is_hr()
+	rows = _day_rows(days, _requests_of([record], month).get(record["employee"], {}))
 	return {
 		"employee": employee,
 		"employee_name": record["employee_name"] or employee,
@@ -306,7 +345,7 @@ def person_month(employee: str, month: str) -> dict:
 		"totals": _totals(record, days) | {"day_total": flt(record["day_total"])},
 		"override": bool(record["override"]),
 		"adjustment_reason": _reason(record) if hr else None,
-		"days": _day_rows(days, _requests_of([record], month).get(record["employee"], {}), hr),
+		"days": rows if hr else _hide_types(rows),
 	}
 
 

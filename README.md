@@ -133,9 +133,13 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   slips off "Withheld". Both refuse a live cycle that also covers another month. A slip that a draft or submitted Full and
   Final Statement holds is in no file and in no transfer, and `mark_paid` refuses a sent file with one: the person stays
   listed as on a leaver's statement, also when hrms calls the statement "Paid", as any journal entry that names it does
-  that and the entry hrms drafts leaves salary slips out. `file_not_sent` of HR Manager drops the undecided file of a paid
+  that and the entry hrms drafts leaves salary slips out. `record_statement_payment` of HR Manager records that the one
+  submitted statement that holds the slip paid it (day, user, statement), and releases the hold as `record_transfer`
+  does. The slip must be one row of the payables, at its net pay. The record counts only while that statement is
+  submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. Then only HR
+  Manager can pay them, and names them in `not_paid` to confirm that they were not paid. `file_not_sent` of HR Manager drops the undecided file of a paid
   or closed month. When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
-  run, a month that names the old id refuses every file, `mark_paid` and `record_transfer`. If the refusal stays, the job
+  run, a month that names the old id refuses every file, `mark_paid`, `record_transfer` and `record_statement_payment`. If the refusal stays, the job
   failed: run it again with
   `bench --site <site> execute vet_hrm.payroll.run.rename_in_payments --kwargs "{'old': '<old id>', 'new': '<new id>', 'merge': 0}"`
   (`'merge': 1` after a merge). A merge of two employees who both have a slip in a month, only one of them paid, leaves a
@@ -640,7 +644,10 @@ Masters are written at install and by the patch `requests_setup` (`requests/leav
 
 Approval actions in `requests.approval` (`send`, `approve`, `reject`, `cancel`) accept POST only. The direct-manager
 step uses the Employee's leave approver, else the login of the Employee they report to (`reports_to`), else the
-nearest Department's first enabled leave approver, then falls back to HR. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
+nearest Department's first enabled leave approver, then falls back to HR. When HR saves the Employee with another
+approver, the requests that wait on the old one move to the new one, or to HR when none is left
+(`move_to_new_approver`), as do those of the people who report to a saved Employee; saving a Department moves the
+waiting requests of everyone in it and below it. When HR cancels another person's request, the requester gets a bell notice. The board handles the CEO step (HR Manager if nobody holds the board role). When the same user decides two consecutive steps of a request, one approval completes both: the later step is saved
 as approved by them with the note "Same approver as the previous step" (a Version row per step); a later step that is
 not next to it still waits. Nobody approves their own request:
 a step the requester alone could decide (the only board member, the only HR user) goes to the other HR Managers.
@@ -718,35 +725,42 @@ Request Type**): a late arrival or an early leave on annual leave goes manager, 
 (half day, short, over 3 days) carry the switch "Dùng phép năm" on the form: off, the leave is filed as leave without
 pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the type "Nghỉ việc riêng không hưởng
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
-a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. A request that takes more annual leave than is left is flagged to who decides it
+a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. One day of a type that counts
+less than a day per request (`cong_per_shift`) must name its session when filed from the screens (the whole day only by
+choosing it), and no overtime request is filed over a pending or approved one of the same person; Desk, carried Lark and
+existing records are not checked. A request that takes more annual leave than is left is flagged to who decides it
 ("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
 balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it
 (`leave_ledger.days_taken`): each part is compared with the balance of its own year, the request is over when either is short, and
 `annual_leave` also carries `years`. A year that takes days and is not opened yet leaves the balance null. Once days of a
-year are carried on (a submitted allocation that carries forward starts after it, or the opening wrote the negative balance of the year as a row of the next), hrms still gives its old balance for its
+year are carried on (the opening of the next year marked the person, whatever the balance was, or a submitted allocation that carries forward starts after it), hrms still gives its old balance for its
 last days, so a request that takes days of it, also a late or early one, is not compared: `years` marks it `closed`, the page warns, and neither an approval (one by one or from the list) nor
 the posting by HR goes through (`self_service.refuse_closed_year`; what to do then is below). The Lark carry-over is not refused: the Base took its days. When it fits, who decides it and HR read the days asked and left in one line
 (`annual_leave` of `request_detail`); nobody else does, and never for a private request.
 
 A request refused because its year is closed is rejected or cancelled, and its days in the open year are filed again. When the
-days off of the closed year stand, the administrator takes them off the carried days of the next year, before the March payroll
-pays those out:
+days off of the closed year stand, the administrator takes them off the annual leave of the next year, before the March payroll
+pays the carried days out:
 
     bench --site <site> execute vet_hrm.leave_ledger.set_manual \
         --kwargs '{"employee": "<Employee id>", "source": "closed-year:<request id>", "days": 1, "start": "2027-01-01"}'
 
 - `days`: only those of the closed year (the page of the request names them before it is rejected). `start`: the first day of
-  the next year's allocation. Each request is a `source` of its own, so a second request of the same person adds to the first,
+  the person's allocation of the new year, read from the allocation: 1 January, or later when the monthly accrual made it from the
+  day of the official contract. The command refuses a day on which no submitted allocation of the person starts: with no allocation
+  yet, run it again once there is one.
+  Each request is a `source` of its own, so a second request of the same person adds to the first,
   the same command again takes nothing more, and `"days": 0` removes the row. hrms counts it as leave taken, from the carried
-  days first, so the "VET Leave Payout" report leaves it out and the new days stay. A correction of the allocation itself comes off the
+  days first (from the new days when the year ended at zero), so the "VET Leave Payout" report leaves it out and the new days stay. A correction of the allocation itself comes off the
   new days instead, and the carried day is still paid out.
 - Not for days that HR had posted before the opening and then cancelled (a leave over the year end that is shortened and filed
   again): the opening carried the balance without them, so they are off already.
 - The paid day in the attendance: HR's extra công, only in a month that is still open. A month that is locked refuses it, as
   does one copied from the Base (`lark` = "copy"): for December 2026 the Base is corrected before that month is loaded.
-- A year that ended at exactly zero is not seen as closed: nothing tells its next allocation from the one the monthly accrual
-  may make before the opening. A request on its last days can still be approved, so decide those before the opening.
+- A year is closed by the opening of the next one, also when it ended at zero or below, and never by the monthly accrual, which
+  may make the allocation of the new year before the opening. Who the opening left for HR to settle is not marked, so
+  their old year still takes requests until an apply settles them or HR makes an allocation that carries days forward.
 
 Whoever decides a health request without being HR is not told its type, nor what gives it away (`self_service._without_type`):
 no steps, no earlier approval, whole days in place of hours, and the same sentence after the decision whether it is done or goes on.
@@ -821,10 +835,37 @@ set) as its hrms carry-forward, which expires after 31 March, plus the seniority
 accrual is not part of it. A dry-run only reads; `apply=1, confirm="<site>"` on or after 1 January, with a dump at most
 48 hours old, sets the Leave Type's carry-forward expiry, creates the Leave Period per company when missing and the
 allocations. A rerun creates nothing and sets the carried days again where the Base balance changed (before 31 March).
+The apply also marks each person it settled, those with nothing to open included, in the leave ledger (a row of 0 days,
+`VETHRM:OPEN:<year>`): from then on no request takes a day of their year before. It is not written for who is listed for HR (a
+balance that cannot be read, no row of the year before, HR's own allocation, days that came after 31 March), and a rerun adds
+the missing ones. `marked` of the report lists who gets a mark (a dry-run: who would), so ids there for a year opened by an
+earlier version ask for one more apply. Restoring the table Leave Ledger Entry takes the marks back. For one person there is no way
+back: once marked, cancelling the allocation does not open the old year again, and `leave_ledger.set_manual` (above, "A request
+refused because its year is closed") is the way to correct their days, once they have a submitted allocation again.
 Someone relieved before 1 January gets nothing even with the status still Active (`relieved_before_year`); an
 allocation they already hold is not touched.
 With `"source": "erp"` the carried days are ERP's own closing balance of the year before (the hrms balance on 31/12, so
 the Leave Applications of the year count) and no dump is needed; the default `"source": "lark"` keeps the Base's.
+The year before first gets the days December still earned (`leave_month.close_year`, `year_before` in the report): a 14th
+workday on 31 December is only known in January. The nightly accrual does the same until 31 March for whose year is not closed yet.
+Apply the opening after the workdays of December are right; when they change later:
+
+- not opened yet: the next night gives the day, and the opening carries it;
+- opened already: nothing is given. `bench --site <site> execute vet_hrm.leave_month.close_year --kwargs '{"year": 2027, "apply": 0}'`
+  only reads and lists them under `year_closed`; HR gives the day with a Leave Adjustment on the allocation of the new year;
+- a first allocation of the old year that comes after the opening (made official in December), whoever the opening listed
+  under `errors`, or whose allocation of the new year was cancelled and made again without the carried days: listed under
+  `open_again`; apply the opening once more and it carries their days (first cancel a Leave Adjustment that already gave
+  them back on the new year, or they count twice);
+- days added to the old year's allocation since 1 December with a Leave Adjustment (Allocate): the night adds nothing on top and lists them
+  under `added_by_hand`; HR checks the days;
+- fewer workdays than before: a day given stays, listed under `more_than_earned`.
+
+HR sees these five lists on the overview of the HR space ("Việc hôm nay" and "Hạn sắp tới") as the last night left them:
+`errors` all year, the others until 31 March.
+To lower an old year's leave in January, submit a Leave Adjustment (Reduce) on its allocation with 31 December as the
+posting date, before the opening. Do not edit the allocation: the night raises its days again.
+
 `bench --site <site> execute vet_hrm.leave_opening.compare --kwargs '{"year": 2027, "dump_dir": "<dir>"}'` only reads
 and lists, per size class of the gap, the Employee ids whose ERP and Base closing balances differ, with the ids that
 have no Base balance or no ERP allocation and counts of equal, higher and lower; no day count, no name.
@@ -910,6 +951,9 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
   lock is journaled as a Comment on the record, and `vet_hrm.attendance.workday.unlock(month, reason)` (HR Manager)
   reopens a month and records the reason the same way. A recompute keeps HR's extra and override and saves nothing
   that did not change. Calculation is refused unless System Settings has the time zone Asia/Ho_Chi_Minh.
+  The attendance board's queue also holds, once per person and month, the past working days with no punch, counted request or
+  holiday as of the last recompute (not for who is paid the full standard days, `custom_vn_full_cong`), and its lock
+  dialog warns of the approved leaves of the month not posted yet.
 - Requests come from `vet_hrm.requests.api.month_requests(employee, month)`: approved request days with `date`,
   `session` (Sáng, Chiều, Cả ngày), `type`, `counts_as_workday`, `voids_punch`, `uses_annual_leave` and `cong`. The
   types "Đi trễ" and "Về sớm" excuse lateness and early leave and carry no công of their own (with annual leave too:
@@ -1000,7 +1044,8 @@ sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, 
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
 The overview starts with the work of today (`today`): one row per kind of work, late requests and what stops the pay first,
 and each count is the number of rows of the screen or panel the row opens. A reader gets only the kinds they may act on;
-a kind that fails is named on the screen and does not take the others away. Two parts go one step further than the lists,
+a kind that fails is named on the screen and does not take the others away. HR also gets the count of open
+complaints of workdays and payslips, which opens the Desk list of them. Two parts go one step further than the lists,
 for the readers of those fields only: how many slips of the month have no bank account or MISA code (the count, for who
 may open the pay sheet), and who loses a family deduction this month or the next (`upcoming`, for who reads permission
 level 7: the employee, the date and how many dependants, never the dependant).
@@ -1038,6 +1083,19 @@ days and waiting or approved, never the type, the reason or the request. The len
 and a long one is easy to guess; so a reader who is not HR is not told of a request that waits on steps without the direct
 manager (maternity, suspended contract) before it is approved. The rules of one absence are shared with `team` above
 (`team_calendar.absences_between`). A month tells at most 500 absences and 500 people, and says `more` when cut.
+
+A row of the employees screen opens the person's history beside the list (`/hr/employees?open=<employee>`,
+`staff_history.employee_history`, GET, `employee`), a module apart from `workspace.py` because it reads pay. Who opens the space
+and may read the Employee gets the positions, newest first: the internal work
+history of the Employee, where a row that only changes the pay in the Lark Base (empty or repeated title and branch) is merged into
+the position it belongs to (a new "4M_LS" rank with the same title is not in that table, so it does not show). `pay`, the submitted Salary
+Structure Assignments with the base, the insured wage and the allowances, is for the readers of the pay screens
+(`workspace.PAY_ROLES`) as long as the site's rules let them read that DocType and its level 8; anyone else gets null, which does
+not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. The screen
+writes nothing: HR gets links to the Employee form and to a new assignment in the Desk, one new row for each change of pay. It
+also says how long a change still belongs in the Lark Base. Positions: until the day before the cutover (`positions_lark_until`),
+because the nightly profile import replaces the position rows. Pay: until the last pay copy, in the evening of 30/12/2026
+(`pay_lark_until`, `lark_map.LAST_PAY_COPY`); from 31/12/2026 a pay row is added in ERP, because no later copy brings it.
 
 The monthly report (`/hr/report`, `hr_report.month_report`, GET, `month`, without one the last month that is over) gives everyone
 who opens the space the staff, workdays, late arrivals, leave and overtime of the company in that month and the 11 before it, the
@@ -1082,8 +1140,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   first; the step that drafts the slips lists the second kind already, while the inputs can still be corrected.
   `download_bank_file` (POST, so no URL holds an employee id) makes the file of a confirmed month only when `left_out` (a
   JSON list of employee ids) names everybody without a row and nobody who has one by now, and the file of a paid or closed
-  month only for `employees` who are still to be paid; `replaces` names the undecided file it replaces. The button "Bank transfer file" of the Desk form opens this
-  screen.
+  month only for `employees` who are still to be paid; `replaces` names the undecided file it replaces. The buttons "Bank transfer file" and, in a closed month,
+  "Pay still to be paid" of the Desk form open this screen.
 - "Bảng lương" (`sheet_of`, GET): the slips of the month with their lines in groups (income, insurance, tax, other
   deductions, and the memo lines of the taxable income and the employer's share), the totals, and a flag for a new
   joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved
@@ -1111,7 +1169,10 @@ A month the ERP computes lists every past working day in "Công của tôi", als
 no holiday, no day outside the employment dates, not today); a month before the cutover of 2027-01-01 stays as it is stored. A day that counts
 less than a full one is marked in words and the filter "Chưa đủ công (n)" (`short=1`) shows only those. A date opens the
 day (`day=YYYY-MM-DD` in the address, `my_day(date)`): its punches and what the engine made of each, why a session is short
-with the times of the rule in force, and its requests. Under a short session stand the requests that repair it.
+with the times of the rule in force, and its requests. A day of `2026-09` to `2026-12` is explained the same
+way, from the punches copied from Lark, but offers no request and says that Lark's credit is the one paid. A month with a check-in HR has to
+review says so. The day also shows the note HR wrote for it in **VET HR Settings**
+(`day_notes`, one per date, seen by everyone), for example why the office was closed; a note never changes the credit. Under a short session stand the requests that repair it.
 `attendance/explain.py` names the candidates of a reason, and `engine.compute`, run once more with the request approved,
 decides whether it is offered and what the day would count, so there is no second copy of a rule. A session with a waiting
 request, a type the person may not file and a locked month get no button. The button opens the form with

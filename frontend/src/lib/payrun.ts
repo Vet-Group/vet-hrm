@@ -13,6 +13,7 @@ export const PAYRUN_METHOD = {
   rules: `${API}.statutory_rules`,
   bankFileCheck: `${RUN}.bank_file_check`,
   recordTransfer: `${RUN}.record_transfer`,
+  recordStatementPayment: `${RUN}.record_statement_payment`,
   fileNotSent: `${RUN}.file_not_sent`,
 } as const
 

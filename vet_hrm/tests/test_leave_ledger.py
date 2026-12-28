@@ -168,17 +168,23 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.assertEqual(len(self.late_rows()), 3)
 		self.assertAlmostEqual(self.balance(), 0.25, places=3)
 
+	def negative_rows(self) -> list[float]:
+		name = f"VETHRM:NEG:{self.employee}:2027"
+		return frappe.get_all(
+			"Leave Ledger Entry", {"transaction_name": name, "docstatus": 1}, pluck="leaves"
+		)
+
 	def test_a_negative_balance_carried_in_stays_and_lets_no_quarter_day_through(self):
 		self.allocate(1)
 		leave_ledger.set_negative(self.employee, 2027, 3)
 		leave_ledger.set_negative(self.employee, 2027, 3)  # the same again writes nothing new
-		self.assertEqual(leave_ledger.negative_year(self.employee, 2027), 3.0)
+		self.assertEqual(self.negative_rows(), [-3.0])
 		self.assertAlmostEqual(self.balance(), -2.0, places=3)
 		request = self.request("2027-02-01")
 		self.assertEqual(self.late_rows(), [])
 		self.assertEqual(leave_ledger.sync(self.employee), [request])
 		leave_ledger.set_negative(self.employee, 2027, 0)  # no longer below zero: the row goes
-		self.assertEqual(leave_ledger.negative_year(self.employee, 2027), 0.0)
+		self.assertEqual(self.negative_rows(), [])
 		self.assertAlmostEqual(self.balance(), 1.0, places=3)
 
 	def test_every_saturday_of_a_range_but_the_half_day_gives_half_a_day_back(self):
@@ -357,14 +363,19 @@ class TestLeaveLedger(IntegrationTestCase):
 		with patch("vet_hrm.leave_ledger.nowdate", return_value="2027-04-10"):
 			self.request("2027-04-01")  # a quarter day: used, not an adjustment
 		leave_ledger._insert(self.employee, "test:ADJ:1", -1.25, "2027-01-01", YEAR_END)
-		answer = portal._leave(self.employee, 2027)
-		balance = answer["balance"]  # as of 31 December
-		kinds = [entry["kind"] for entry in answer["ledger"]]
-		self.assertEqual((kinds.count("used"), kinds.count("adjustment")), (1, 1))
-		self.assertEqual((balance["adjusted"], balance["used"]), (-1.25, 0.25))
-		self.assertGreater(balance["expired"], 0)
-		parts = balance["carried"] + balance["seniority"] + balance["accrued"] + balance["adjusted"]
-		self.assertAlmostEqual(parts - balance["expired"] - balance["used"], balance["left"], places=3)
+		# The page shows the present year as of today and any other year as of its last day: both are 31 December here.
+		for today in ("2026-12-20 09:00:00", "2027-12-31 09:00:00"):
+			with self.subTest(today=today), self.freeze_time(today):
+				answer = portal._leave(self.employee, 2027)
+				balance = answer["balance"]
+				kinds = [entry["kind"] for entry in answer["ledger"]]
+				self.assertEqual((kinds.count("used"), kinds.count("adjustment")), (1, 1))
+				self.assertEqual((balance["adjusted"], balance["used"]), (-1.25, 0.25))
+				self.assertGreater(balance["expired"], 0)
+				parts = balance["carried"] + balance["seniority"] + balance["accrued"] + balance["adjusted"]
+				self.assertAlmostEqual(
+					parts - balance["expired"] - balance["used"], balance["left"], places=3
+				)
 
 	def test_the_quarter_days_come_from_the_carried_days_first_and_31_march_is_still_inside(self):
 		self.carried(1, 1)
@@ -516,6 +527,33 @@ class TestLeaveLedger(IntegrationTestCase):
 		leave_ledger.set_manual(self.employee, "tbl:recManual", 0, start)
 		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
 		self.assertAlmostEqual(self.balance(), 10.0, places=3)
+
+	def test_manual_days_are_refused_on_a_day_that_no_submitted_allocation_starts_on(self):
+		"""Outside an allocation hrms never counts the row; on a later day the carried days would still be paid in March."""
+		key = f"{leave_ledger.MARK}:{leave_ledger.MANUAL}:tbl:recManual"
+
+		def refused(day: str, **values) -> None:
+			with self.assertRaisesRegex(frappe.ValidationError, f"starts on {day}"):
+				leave_ledger.set_manual(self.employee, "tbl:recManual", 1, day, **values)
+			self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
+
+		self.allocate(10, self.failing)
+		refused("2027-01-01")
+		allocation = self.allocate(10)
+		for docstatus in (0, 2):
+			frappe.db.set_value("Leave Allocation", allocation, "docstatus", docstatus)
+			refused("2027-01-01")
+		frappe.db.set_value("Leave Allocation", allocation, "docstatus", 1)
+		refused("2026-12-31")
+		refused("2028-01-01")
+		refused("2027-04-01")
+		refused("2027-01-01", leave_type="Leave Without Pay")
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 1, "2027-01-01")
+		self.assertAlmostEqual(self.balance(), 9.0, places=3)
+		# The days are taken back also when the allocation is gone.
+		frappe.db.set_value("Leave Allocation", allocation, "docstatus", 2)
+		leave_ledger.set_manual(self.employee, "tbl:recManual", 0, "2027-01-01")
+		self.assertEqual(frappe.db.count("Leave Ledger Entry", {"transaction_name": key}), 0)
 
 	def test_posted_leave_of_the_days_to_come_is_off_the_figure_of_the_person_and_of_who_decides(self):
 		self.allocate(20)

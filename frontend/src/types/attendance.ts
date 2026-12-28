@@ -36,6 +36,8 @@ interface QueueBase {
 export type QueueRow =
   | (QueueBase & { kind: 'day'; date: string; reasons: DayReason[] })
   | (QueueBase & { kind: 'blocked'; date: null; count: number })
+  /** Past working days nobody punched or asked anything on: `count` of them, `date` the first. */
+  | (QueueBase & { kind: 'absent'; date: string; count: number })
   | (QueueBase & { kind: 'pending'; date: string; request: string; request_type: string | null; start_at: string; end_at: string })
 
 export interface AttendanceBoard {

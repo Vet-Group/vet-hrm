@@ -48,6 +48,9 @@ export interface UpcomingRow {
   days: number | null
   /** Family deductions only: how many dependants of the person end on `date`. */
   count?: number
+  /** Annual leave to check only: why the last night left the person to HR, and whether a Leave Adjustment of this year exists. */
+  reason?: 'errors' | 'year_closed' | 'open_again' | 'added_by_hand' | 'more_than_earned'
+  adjusted?: boolean
 }
 
 /** The groups of "Hạn sắp tới"; null: the person may not read that part. */
@@ -60,6 +63,8 @@ export interface Upcoming {
   no_contract: UpcomingRow[] | null
   /** Past the last working day while the profile is still active. */
   left_active: UpcomingRow[] | null
+  /** Whose annual leave the last nightly run left to HR; without a date. */
+  leave_check: UpcomingRow[] | null
   /** Family deductions that end this month or the next: one row per person and day, nothing of the dependant. */
   dependants: UpcomingRow[] | null
   /** Joined this month, or joining in the next 14 days. */
@@ -75,14 +80,14 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'board_queue'; month: string; unverified: number }
   /** `days`: past the last working day, of who has waited longest. */
   | { key: 'left_active'; days: number }
-  | { key: 'no_contract' }
+  | { key: 'no_contract' | 'leave_check' }
   /** `days`: to the next one that ends; null when all have ended or lack the date. */
   | { key: 'contract'; ended: number; no_end: number; days: number | null }
   | { key: 'probation'; days: number }
   | { key: 'no_bank' | 'no_misa_code'; month: string }
   | { key: 'holiday_list'; year: number }
   | { key: 'leave_to_submit'; from_date: string }
-  | { key: 'advances' }
+  | { key: 'complaints' | 'advances' }
 )
 
 export interface HrToday {
@@ -157,6 +162,41 @@ export interface EmployeeRow {
   date_of_joining: string | null
 }
 
+/** One person's history (`vet_hrm.staff_history.employee_history`), newest first. */
+export interface EmployeeHistory {
+  employee: string
+  employee_name: string
+  positions: PositionRow[]
+  /** null: the reader may not read pay, whether or not there is any. */
+  pay: PayRow[] | null
+  /** The last day a change of position is made in the Lark Base; null after it. */
+  positions_lark_until: string | null
+  /** The same for a change of pay; null too when `pay` is. */
+  pay_lark_until: string | null
+}
+
+export interface PositionRow {
+  from_date: string | null
+  to_date: string | null
+  department: string | null
+  designation: string | null
+  branch: string | null
+  /** Starts after today. */
+  upcoming: boolean
+}
+
+export type PayField =
+  | 'base'
+  | 'custom_vn_si_base'
+  | 'custom_vn_lunch'
+  | 'custom_vn_childcare'
+  | 'custom_vn_housing'
+  | 'custom_vn_other_allowance'
+  | 'custom_vn_responsibility'
+
+/** One submitted Salary Structure Assignment. */
+export type PayRow = { name: string; from_date: string; to_date: string | null; upcoming: boolean } & Record<PayField, number | null>
+
 /** One row of "Đơn từ của tôi" (`vet_hrm.requests.self_service.my_requests`): a request or an advance, never an amount. */
 export interface MyRequestRow {
   doctype: 'VET HR Request' | 'VET Salary Advance'
@@ -196,6 +236,8 @@ export interface RequestType {
   at_one_time: boolean
   /** The most leave days the type takes, where it has a limit (0.5: one day, one session). */
   max_days: number | null
+  /** The công of a type that counts less than a full day per request: one day of it names its session. Else null. */
+  part_day_cong: number | null
   /** Designer overtime: the request lists items and quantities. */
   has_items: boolean
 }
@@ -325,6 +367,8 @@ export interface RequestDetail {
   /** Approved today: its công reaches the board with tonight's recompute. */
   workday_tonight?: boolean
   leave_application?: string | null
+  /** HR only: that leave is submitted, so it is cancelled in the Desk before its approval can be. */
+  leave_submitted?: boolean
   /** Minutes of an overtime request, by day and night. */
   overtime?: { day: number; night: number } | null
   /** Designer overtime only. */
@@ -646,6 +690,12 @@ export interface MyDay {
   closed: boolean
   /** false: the engine has nothing to say of the day. */
   explained: boolean
+  /** It has nothing to say because HR has to review a check-in of the month. */
+  review?: boolean
+  /** A day before the cutover: Lark's credit is the one paid, so no request is offered. */
+  lark?: boolean
+  /** What HR wrote on the day for everyone. */
+  note?: string | null
   final: number | null
   off: 'sunday' | 'holiday' | 'not_employed' | null
   punches: { time: string; way: 'IN' | 'OUT'; verdict: DayVerdict }[]

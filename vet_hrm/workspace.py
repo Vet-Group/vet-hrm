@@ -132,6 +132,16 @@ def _latest_requests(filters: list, fields: list[str], limit: int) -> list[dict]
 	return sorted(rows, key=by_day, reverse=True)[:limit]
 
 
+def _health_types() -> set[str]:
+	"""The names of the health request types and of their Leave Types, for rows that carry no flag of their own: those the
+	app comes with, whatever their record says today, and those HR added."""
+	kinds = [
+		*(kind for kind in rules.REQUEST_TYPES if kind["is_health"]),
+		*frappe.get_all(REQUEST_TYPE, filters={"is_health": 1}, fields=["request_type", "leave_type"]),
+	]
+	return {name for kind in kinds for name in (kind["request_type"], kind["leave_type"]) if name}
+
+
 def _hide_health_types(rows: list[dict]) -> list[dict]:
 	"""Who is on sick or maternity leave is health data: only the HR roles see the type of such a request, and the hours
 	that only a health check has.
@@ -486,6 +496,48 @@ def _no_contract(today) -> list[dict] | None:
 	return _upcoming(JOINER_FIELDS, filters, today)
 
 
+def _leave_check(today) -> list[dict] | None:
+	"""Whose annual leave the last nightly run left to HR, the most pressing first: one row per person with why (`reason`,
+	of `leave_month.TO_CHECK`), and whether a Leave Adjustment of theirs was submitted this year (`adjusted`: the day may be
+	given already). Someone who left is among them. None for who is not HR or may not read employees."""
+	from vet_hrm import leave_month
+
+	if not _is_hr() or not frappe.has_permission(EMPLOYEE, "read"):
+		return None
+	reasons = {}
+	for reason, employees in leave_month.to_check().items():
+		for employee in employees:
+			reasons.setdefault(employee, reason)
+	if not reasons:
+		return []
+	people = {
+		row["name"]: row
+		for row in frappe.get_list(
+			EMPLOYEE,
+			filters=[["name", "in", list(reasons)]],
+			fields=list(UPCOMING_BASE),
+			limit_page_length=0,
+		)
+	}
+	adjusted = set(
+		frappe.get_all(
+			"Leave Adjustment",
+			filters=[
+				["employee", "in", list(reasons)],
+				["leave_type", "=", rules.ANNUAL_LEAVE],
+				["docstatus", "=", 1],
+				["creation", ">=", today.replace(month=1, day=1)],
+			],
+			pluck="employee",
+		)
+	)
+	return [
+		{**people[employee], "date": None, "days": None, "reason": reason, "adjusted": employee in adjusted}
+		for employee, reason in reasons.items()
+		if employee in people
+	][:UPCOMING_LIMIT]
+
+
 def _holiday_year(today) -> int | None:
 	"""The year to make a Holiday List for, when the list in force for a company with active staff ends before the year does:
 	from 1 December the next one first (a gap in the last days of this year must not hide it), then this one."""
@@ -581,8 +633,9 @@ def _dependants(today) -> list[dict] | None:
 @frappe.whitelist(methods=["GET"])
 def upcoming() -> dict:
 	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who works without one, who
-	is past the last working day with a profile still Active, the family deductions that end this month or the next, and
-	the joiners of this month and the next days. A part is None for who may not read it."""
+	is past the last working day with a profile still Active, whose annual leave the last night left to HR, the family
+	deductions that end this month or the next, and the joiners of this month and the next days. A part is None for who
+	may not read it."""
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().date()
 	joined = _between("date_of_joining", today.replace(day=1), today + timedelta(days=JOINER_DAYS))
@@ -591,6 +644,7 @@ def upcoming() -> dict:
 		"contract": _contract_ends(today),
 		"no_contract": _no_contract(today),
 		"left_active": _left_active(today),
+		"leave_check": _leave_check(today),
 		"dependants": _dependants(today),
 		"joiners": _upcoming(JOINER_FIELDS, joined, today),
 	}
@@ -619,9 +673,9 @@ def _requests_work(_today) -> list[dict]:
 
 def _attendance_work(today) -> list[dict]:
 	"""For each open month, one with an unlocked record (a month with no records yet is not listed): the people whose
-	unverified punches keep it from being locked, and the board's queue when it holds a person-day to look at, counted as
-	the board counts it (so `unverified` of its rows are those people again). Without a person-day the queue is those
-	people and pending requests, which have entries of their own."""
+	unverified punches keep it from being locked, and the board's queue when it holds a person-day or blank days to look
+	at, counted as the board counts it (so `unverified` of its rows are those people again). Without either the queue is
+	those people and pending requests, which have entries of their own."""
 	from vet_hrm.attendance import board
 
 	rows = frappe.get_list(
@@ -640,7 +694,7 @@ def _attendance_work(today) -> list[dict]:
 		urgent = month < this_month
 		work += _work("attendance", int(row["n"]), urgent, month=month)
 		kinds = Counter(item["kind"] for item in queues[month])
-		if kinds["day"]:
+		if kinds["day"] or kinds["absent"]:
 			work += _work("board_queue", kinds.total(), urgent, month=month, unverified=kinds["blocked"])
 	return work
 
@@ -666,6 +720,10 @@ def _contract_work(today) -> list[dict]:
 
 def _no_contract_work(today) -> list[dict]:
 	return _work("no_contract", len(_no_contract(today) or []))
+
+
+def _leave_check_work(today) -> list[dict]:
+	return _work("leave_check", len(_leave_check(today) or []))
 
 
 def _probation_work(today) -> list[dict]:
@@ -717,6 +775,13 @@ def _leave_work(_today) -> list[dict]:
 	return _work("leave_to_submit", len(rows), from_date=rows[0]["from_date"] if rows else None)
 
 
+def _complaint_work(_today) -> list[dict]:
+	"""The complaints (of workdays or a payslip, `confirm.py`) HR has not closed: the count alone."""
+	return _work(
+		"complaints", _count(access_fields.GRIEVANCE, [["status", "in", ["Open", "Investigated"]]]) or 0
+	)
+
+
 def _advances_work(_today) -> list[dict]:
 	return _work("advances", _count(ADVANCE, [["status", "=", PENDING]]) or 0)
 
@@ -728,10 +793,12 @@ HR_WORK = {
 	"left_active": _left_active_work,
 	"contract": _contract_work,
 	"no_contract": _no_contract_work,
+	"leave_check": _leave_check_work,
 	"probation": _probation_work,
 	"pay": _pay_work,
 	"holiday_list": _holiday_work,
 	"leave_to_submit": _leave_work,
+	"complaints": _complaint_work,
 	**REQUESTS_WORK,
 	"advances": _advances_work,
 }

@@ -12,7 +12,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  ErrorNotice,
   FieldRow,
   Notice,
   PageHeader,
@@ -29,6 +28,7 @@ import {
 } from '@vet/ui'
 import { HR_PATH, PRIVATE_LABEL, REQUEST_METHOD, deskForm, itemsText, requestPath, spanText, useHrPage, useRequestDetail } from '../../lib/hr-api'
 import type { RequestDecision, RequestDetail, RequestQueue } from '../../types/hr'
+import { ErrorNotice } from './error-notice'
 import { useLeaveGuard } from './leave-guard'
 import { RequestTimeline } from './request-timeline'
 import { Panel, RequestStatus } from './table'
@@ -143,6 +143,7 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
       aria-label={query.data ? `${query.data.label ?? PRIVATE_LABEL} · ${query.data.employee_name}` : name}
       className="flex min-w-0 max-w-[720px] scroll-mt-24 flex-col gap-4 outline-none"
     >
+      {query.data ? null : <PageHeader title={name} />}
       <QueryState query={query}>
         {(doc) => (
           <>
@@ -244,7 +245,7 @@ function AnnualNotice({ doc }: { doc: RequestDetail }) {
   if (closed) {
     return (
       <Notice tone="warn" title={`Đơn xin ${formatNumber(closed.asked)} ngày của phép năm ${closed.year} đã đóng`}>
-        {`Số dư của năm ${closed.year} đã chuyển sang năm ${closed.year + 1}, nên không duyệt được đơn này nữa. Từ chối đơn; HR nhờ người quản trị trừ ${formatNumber(closed.asked)} ngày này vào phép cũ đã chuyển sang năm ${closed.year + 1}.`}
+        {`Phép năm ${closed.year + 1} đã mở nên không duyệt được đơn này nữa. Từ chối đơn; HR nhờ người quản trị trừ ${formatNumber(closed.asked)} ngày này vào phép năm ${closed.year + 1}.`}
       </Notice>
     )
   }
@@ -318,9 +319,26 @@ function DecisionBox(props: ActionProps) {
         ) : null}
         {doc.team && doc.start ? <TeamStrip team={doc.team} from={doc.start.slice(0, 10)} to={(doc.end ?? doc.start).slice(0, 10)} /> : null}
         <Actions {...props} />
+        <AfterApproval doc={doc} />
       </div>
     </Panel>
   )
+}
+
+/** How an approved request is still changed, where no button here does it: its owner asks HR, and HR cancels a submitted
+ *  leave in the Desk first. */
+function AfterApproval({ doc }: { doc: RequestDetail }) {
+  if (doc.leave_submitted && doc.leave_application && doc.status !== 'Cancelled')
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p className="m-0 text-[13px] text-muted">Đơn nghỉ đã ghi sổ nên chưa huỷ được ở đây. Huỷ đơn nghỉ trong Desk trước, rồi quay lại huỷ đơn này.</p>
+        <Button size="touch" asChild>
+          <a href={deskForm('leave-application', doc.leave_application)}>Mở đơn nghỉ trong Desk</a>
+        </Button>
+      </div>
+    )
+  if (!doc.mine || doc.status !== 'Approved' || doc.can_cancel || doc.is_advance || (doc.end ?? '').slice(0, 10) < todayInVietnam()) return null
+  return <p className="m-0 text-[13px] text-muted">Muốn đổi hoặc huỷ đơn đã duyệt? Báo HR để HR huỷ, rồi gửi đơn mới.</p>
 }
 
 /** The note and the buttons: decide, withdraw, cancel, or open an advance in the Desk where its deciders read it. */

@@ -59,6 +59,7 @@ TYPE_FIELDS = (
 	"may_use_annual_leave",
 	"is_health",
 	"is_overtime",
+	"cong_per_shift",
 )
 PRIVATE = None  # the type of a health request, for a reader who may not know it
 
@@ -235,6 +236,8 @@ def request_types(employee: str | None = None) -> dict:
 		# The most leave days a type takes, where it has a limit (half a day: one day, one session).
 		row["max_days"] = R.MAX_LEAVE_DAYS.get(row["name"])
 		row["has_items"] = row["name"] == R.DESIGN_OVERTIME
+		cong = row.pop("cong_per_shift")
+		row["part_day_cong"] = cong if R.counts_part_day(cong) else None
 	manager = approval.first_approver(employee)
 	return {
 		"employee": employee,
@@ -295,6 +298,13 @@ def file_request(
 			frappe.throw(_("Chọn buổi Sáng hoặc Chiều."))
 		session = session or R.FULL_DAY
 		end_at = start_at
+	elif R.counts_part_day(kind.cong_per_shift) and not session and getdate(start_at) == getdate(end_at):
+		# A blank session covers both halves: a fully punched day would fall to the công of the type.
+		frappe.throw(
+			_(
+				"Chọn buổi Sáng hoặc Chiều. Chọn Cả ngày thì cả ngày chỉ tính {0} công và thay cho chấm công."
+			).format(f"{kind.cong_per_shift:g}".replace(".", ","))
+		)
 	if kind.is_health and reason:
 		frappe.throw(_("A health request carries no reason: leave the reason empty."))
 	if get_datetime(end_at) < get_datetime(start_at):
@@ -530,6 +540,13 @@ def request_detail(name: str) -> dict:
 	hr = approval.is_hr(user)
 	own = approval.is_requester(doc, user)
 	may_decide = approval.may_decide(doc, user)
+	# HR cancels no approval whose Leave Application is submitted (`approval.cancel`): the screen links to it instead.
+	leave_submitted = bool(
+		hr
+		and doctype == REQUEST
+		and doc.leave_application
+		and frappe.db.get_value(LEAVE, doc.leave_application, "docstatus") == 1
+	)
 	answer = {
 		"doctype": doctype,
 		"name": doc.name,
@@ -542,7 +559,11 @@ def request_detail(name: str) -> dict:
 		"can_decide": may_decide and doctype == REQUEST,
 		"decide_in_desk": may_decide and doctype == ADVANCE,
 		"can_withdraw": own and doc.status in R.OPEN,
-		"can_cancel": hr and doc.status != R.CANCELLED and not (own and doc.status in R.OPEN),
+		"can_cancel": hr
+		and doc.status != R.CANCELLED
+		and not (own and doc.status in R.OPEN)
+		and not leave_submitted,
+		"leave_submitted": leave_submitted,
 		"decision_note": doc.decision_note,
 		"queue": None,
 		"team": None,
@@ -798,18 +819,16 @@ def _years_for_decider(doc, asked: float) -> list[dict]:
 
 
 def _closed(employee: str, day) -> bool:
-	"""Whether days of the annual leave year of `day` are carried on, as hrms's `validate_back_dated_application` asks it:
-	a submitted allocation that carries forward starts after it. The balance hrms still gives for the last days of the year
-	then holds days that the next one has too. The fields it marks on the old allocation are not asked: they stay when the
-	new one is a draft that is deleted, or is cancelled. A year that ended below zero carries no day on: the opening's
-	negative row of the next year tells it.
-
-	shortcut: a year that ended at exactly zero is not seen as closed. Its next allocation looks like the one the monthly
-	accrual may make before the opening (`leave_month`); it can be told once the opening marks who it opened."""
+	"""Whether the annual leave year of `day` is closed for the employee: the opening of the next one settled them, with days
+	left, none or below zero (`leave_ledger.opened`). The balance hrms still gives for the last days of the year is then in
+	the next one too. The opening marks nobody whose allocation HR made by hand, so days carried on by one are asked as well,
+	as hrms's `validate_back_dated_application` does: a submitted allocation that carries forward starts after the year. The
+	fields hrms marks on the old allocation are not asked: they stay when the new one is a draft that is deleted, or is
+	cancelled. An allocation without carried days tells nothing: the monthly accrual may make it before the opening."""
 	period = _annual_period(employee, str(day))
 	if not period:
 		return False
-	return leave_ledger.negative_year(employee, getdate(period[1]).year + 1) > 0 or bool(
+	return leave_ledger.opened(employee, getdate(period[1]).year + 1) or bool(
 		frappe.db.exists(
 			"Leave Allocation",
 			{
@@ -825,8 +844,8 @@ def _closed(employee: str, day) -> bool:
 
 def _closed_reason(year: int) -> str:
 	return _(
-		"The annual leave of {0} is closed and its balance was carried into the next year, so this request takes no day of "
-		"it. Reject or cancel the request; HR asks the administrator to take the days off the carried days of the next year."
+		"The annual leave of {0} is closed, so this request takes no day of it. Reject or cancel the request; HR asks the "
+		"administrator to take the days off the annual leave of the next year."
 	).format(year)
 
 

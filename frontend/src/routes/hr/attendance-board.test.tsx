@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/attendance-api'
+import * as hr from '../../lib/hr-api'
 import type { AttendanceBoard, BoardPerson, PersonMonth, QueueRow } from '../../types/attendance'
 import { HrAttendanceBoard } from './attendance-board'
 
@@ -14,6 +15,8 @@ vi.mock('../../lib/attendance-api', async (original) => ({
   useAttendanceBoard: vi.fn(),
   usePersonMonth: vi.fn(),
 }))
+
+vi.mock('../../lib/hr-api', async (original) => ({ ...(await original<typeof import('../../lib/hr-api')>()), useLeaveToSubmit: vi.fn() }))
 
 const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, offline: false, reload: () => {} })
 const MONTH = '2027-01'
@@ -71,14 +74,18 @@ const typeInto = (input: HTMLInputElement, value: string) => {
 }
 
 beforeEach(() => {
+  // Only the date is fixed, the timers stay real: the head of the grid names today, and the month of the rows comes.
+  vi.setSystemTime('2026-12-20T09:00:00+07:00')
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
   run.mockReset().mockResolvedValue(2)
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
   vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board()))
   vi.mocked(api.usePersonMonth).mockReturnValue(answer(panel()))
+  vi.mocked(hr.useLeaveToSubmit).mockReturnValue(answer([]))
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -148,6 +155,15 @@ describe('the grid', () => {
     // A holiday of one person's own list is no holiday of the company: it stays a mark in the row.
     expect(screen.getByRole('columnheader', { name: 'Ngày 4, Thứ hai' })).toBeTruthy()
     expect(within(screen.getByRole('row', { name: /Người C/ })).getByLabelText('Ngày lễ')).toBeTruthy()
+  })
+
+  it('names today in the head by the day in Vietnam, on a holiday too', () => {
+    // 00:30 on 1 January in Vietnam is still 31 December in UTC.
+    vi.setSystemTime('2027-01-01T00:30:00+07:00')
+    vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board({ people: [person('HR-EMP-1', 'Người A', { days: { '1': ['holiday'] } })], queue: [] })))
+    page()
+    expect(screen.getByRole('columnheader', { name: 'Ngày 1, Thứ sáu, ngày lễ, hôm nay' }).getAttribute('aria-current')).toBe('date')
+    expect(screen.getByRole('columnheader', { name: 'Ngày 2, Thứ bảy' }).getAttribute('aria-current')).toBeNull()
   })
 
   it('opens a person at the day of the cell, and the cells are no tab stops', () => {
@@ -269,6 +285,30 @@ describe('the lock', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Khoá tháng' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith({ month: MONTH, reason: 'Lương kỳ này chốt' }))
     expect(await screen.findByText('Đã khoá 2 bản ghi công của tháng 01/2027.')).toBeTruthy()
+  })
+
+  it('warns of the approved leaves of the month still to post, and still locks', async () => {
+    vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board({ queue: [] })))
+    const leave = (name: string, from_date: string, to_date: string) => ({ name, employee_name: 'Người A', request_type: 'Nghỉ phép', from_date, to_date, days: 1 })
+    // One ends in the month, one starts in it, one is of the month after.
+    vi.mocked(hr.useLeaveToSubmit).mockReturnValue(answer([leave('L1', '2026-12-31', '2027-01-02'), leave('L2', '2027-01-31', '2027-02-01'), leave('L3', '2027-02-02', '2027-02-02')]))
+    page()
+    fireEvent.click(screen.getByRole('button', { name: 'Khoá tháng' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('Còn 2 đơn nghỉ đã duyệt trong tháng chờ ghi sổ.', { exact: false })).toBeTruthy()
+    expect(dialog.getByRole('link', { name: 'Mở phép chờ ghi sổ' }).getAttribute('href')).toBe('/hr/requests/to-submit')
+    fireEvent.change(dialog.getByLabelText('Lý do khoá'), { target: { value: 'Chốt' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Khoá tháng' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: MONTH, reason: 'Chốt' }))
+  })
+
+  it('says one row for the blank days of a person, and opens their panel', () => {
+    vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board({ queue: [{ kind: 'absent', employee: 'HR-EMP-1', employee_name: 'Người A', date: '2027-01-05', count: 3 }] })))
+    page()
+    const list = within(screen.getByRole('region', { name: 'Danh sách việc cần xử lý' }))
+    expect(list.getByText('3 ngày làm việc chưa có lượt chấm hay đơn đã duyệt, sớm nhất 05/01/2027')).toBeTruthy()
+    fireEvent.click(list.getByRole('button', { name: 'Xem' }))
+    expect(screen.getByText('3 ngày làm việc chưa có lượt chấm hay đơn đã duyệt')).toBeTruthy()
   })
 
   it('cannot lock while a person has unverified punches, and says so next to the button', () => {

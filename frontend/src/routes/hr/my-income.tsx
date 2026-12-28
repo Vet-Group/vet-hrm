@@ -19,7 +19,9 @@ export function HrMyIncome() {
   const query = useMyIncome()
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader title="Thu nhập" />
+      <div className="mobile:sr-only">
+        <PageHeader title="Thu nhập" />
+      </div>
       <QueryState query={query}>
         {(data) => {
           if (!data.employee) return <NoEmployee />

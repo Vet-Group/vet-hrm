@@ -9,7 +9,7 @@ from frappe.utils import flt, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 from hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry import process_expired_allocation
 
-from vet_hrm import leave_month, leave_opening
+from vet_hrm import leave_ledger, leave_month, leave_opening
 from vet_hrm.requests import leave_types as masters
 from vet_hrm.requests.guards import NoAnnualLeave, annual_leave_held, refuse_annual_leave
 from vet_hrm.requests.rules import ANNUAL_LEAVE
@@ -40,6 +40,8 @@ class TestLeaveMonth(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
 		frappe.db.savepoint("leave_month_test")
+		# a rollback keeps what was cached
+		self.addCleanup(leave_month.clear_defaults_cache, leave_month.MARKS)
 		self.addCleanup(frappe.db.rollback, save_point="leave_month_test")
 		for employee, month, total in (
 			(self.long_official, "2027-03", 14),
@@ -110,6 +112,8 @@ class TestLeaveMonth(IntegrationTestCase):
 		again = self.run_month()
 		self.assertNotIn(self.long_official, again.get("create", []))
 		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), 3.0)
+		# Only the opening marks a year as opened: the accrual may run before it.
+		self.assertFalse(frappe.db.exists("Leave Ledger Entry", {"transaction_name": "VETHRM:OPEN:2027"}))
 
 	def test_a_month_under_14_workdays_does_not_earn_its_day_yet(self):
 		frappe.db.set_value("VET Monthly Workday", f"{self.long_official}-2027-03", "month_total", 13)
@@ -248,6 +252,331 @@ class TestLeaveMonth(IntegrationTestCase):
 		frappe.db.set_value("Employee", self.long_official, "relieving_date", "2026-12-30")
 		self.assertIn(self.long_official, self.run_month()["update"])
 		self.assertEqual(flt(self.allocation(self.long_official).new_leaves_allocated), 1.0)
+
+	def workdays(self, employee: str, month: str, total: float) -> None:
+		name = f"{employee}-{month}"
+		if frappe.db.exists("VET Monthly Workday", name):
+			return frappe.db.set_value("VET Monthly Workday", name, "month_total", total)
+		values = {"doctype": "VET Monthly Workday", "name": name, "employee": employee, "month": month}
+		frappe.get_doc(values | {"month_total": total}).db_insert()
+
+	def night(self, day: str) -> None:
+		"""What the scheduler queues on `day`, run at once."""
+		with (
+			self.freeze_time(f"{day} 01:00:00"),
+			mock.patch.object(frappe, "enqueue", lambda method, **_: frappe.get_attr(method)()),
+		):
+			leave_month.nightly()
+
+	def open_2028(self, failed: tuple = ()) -> dict:
+		"""An apply of the opening; `failed`: who of this test it lists under `errors`."""
+		with (
+			self.freeze_time("2028-01-02 08:00:00"),
+			mock.patch.object(leave_opening, "_today", return_value=getdate("2028-01-02")),
+		):
+			report = leave_opening.run(year=2028, source="erp", apply=1, confirm=frappe.local.site)
+		self.assertEqual({e["employee"] for e in report["errors"]} & self.mine, set(failed))
+		return report
+
+	def to_check(self) -> dict:
+		"""reason -> the people of this test the last night left to HR."""
+		return {
+			reason: mine for reason, ids in leave_month.to_check().items() if (mine := set(ids) & self.mine)
+		}
+
+	def given(self, employee: str, year: int = 2027, field: str = "new_leaves_allocated") -> list[float]:
+		"""That field of the submitted annual allocations of the year: one number, or none."""
+		filters = {"employee": employee, "leave_type": ANNUAL_LEAVE, "docstatus": 1}
+		return frappe.get_all(
+			"Leave Allocation", filters | {"to_date": f"{year}-12-31"}, pluck=field, order_by="name"
+		)
+
+	def closing_balance(self, employee: str) -> float:
+		return flt(get_leave_balance_on(employee, ANNUAL_LEAVE, getdate("2027-12-31")))
+
+	def test_the_14th_workday_on_31_december_gives_the_december_day_once(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.workdays(self.long_official, "2027-12", 14)  # the workdays of the 31st, counted the night after
+		for day in ("2028-01-01", "2028-01-02", "2028-01-20"):
+			self.night(day)
+			self.assertEqual(self.given(self.long_official), [12.0])
+		self.assertEqual(self.closing_balance(self.long_official), 12.0)
+		self.open_2028()
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
+
+	def test_a_late_run_gives_the_december_day_and_a_december_under_14_workdays_earns_none(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.workdays(self.by_opening, "2027-12", 13.5)
+		self.night("2028-02-10")
+		self.assertEqual(self.given(self.long_official), [12.0])
+		self.assertEqual(self.given(self.by_opening), [11.0])
+
+	def test_the_december_day_after_hrms_closed_the_year_is_one_day_and_not_the_whole_year_again(self):
+		"""hrms closes an allocation with a single ledger row by a row of minus its days, and counts that row as days not
+		given when the allocation is changed later."""
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		with self.freeze_time("2028-01-01 00:30:00"):
+			process_expired_allocation()
+		allocation = self.allocation(self.long_official)
+		self.assertEqual(allocation.expired, 1)
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-01")
+		self.assertEqual(self.given(self.long_official), [12.0])
+		self.assertEqual(self.closing_balance(self.long_official), 12.0)
+		with self.freeze_time("2028-01-02 00:30:00"):
+			process_expired_allocation()
+		self.open_2028()
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
+
+	def test_someone_made_official_in_december_gets_the_only_day_of_the_year_in_january(self):
+		frappe.db.set_value("Employee", self.new_official, "final_confirmation_date", "2027-12-10")
+		self.workdays(self.new_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.assertEqual(self.given(self.new_official), [])
+		self.workdays(self.new_official, "2027-12", 14)
+		self.night("2028-01-01")
+		self.night("2028-01-02")
+		self.assertEqual(self.given(self.new_official), [1.0])
+		self.open_2028()
+		self.assertEqual(self.given(self.new_official, 2028, "unused_leaves"), [1.0])
+
+	def test_a_leaver_gets_no_december_day_unless_december_was_worked(self):
+		self.workdays(self.leaver, "2027-12", 14)  # relieved in February
+		self.workdays(self.by_opening, "2027-12", 13)
+		self.night("2027-12-31")
+		frappe.db.set_value("Employee", self.by_opening, {"status": "Left", "relieving_date": "2027-12-31"})
+		self.workdays(self.by_opening, "2027-12", 14)
+		self.night("2028-01-01")
+		self.assertEqual(self.given(self.leaver), [2.0])
+		self.assertEqual(self.given(self.by_opening), [12.0])
+		self.assertEqual(self.given(self.leaver, 2028) + self.given(self.by_opening, 2028), [])
+
+	def test_a_closed_year_gets_no_day_and_the_employee_is_listed(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.open_2028()
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-03")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [11.0])
+		report = leave_month.close_year(2027, apply=0)
+		self.assertIn(self.long_official, report["year_closed"])
+		self.assertNotIn(self.long_official, report.get("errors", []))
+
+	def test_the_opening_gives_the_december_day_before_it_reads_the_balance(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.workdays(self.long_official, "2027-12", 14)
+		report = self.open_2028()
+		self.assertIn(self.long_official, report["year_before"]["update"])
+		self.open_2028()
+		self.assertEqual(self.given(self.long_official), [12.0])
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
+
+	def test_who_the_run_of_the_year_before_failed_for_is_opened_by_the_next_apply(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.workdays(self.long_official, "2027-12", 14)
+		write = leave_month._set
+
+		def refuse(allocation, days):
+			if allocation.employee == self.long_official:
+				raise frappe.ValidationError
+			write(allocation, days)
+
+		with mock.patch.object(leave_month, "_set", refuse):
+			report = self.open_2028(failed=(self.long_official,))
+			self.assertEqual(report["counts"]["errors"], len(report["errors"]))
+			self.assertNotIn(self.long_official, report["create"])
+			self.assertEqual(self.given(self.long_official, 2028), [])
+			self.night("2028-01-03")
+			self.assertEqual(self.to_check()["errors"], {self.long_official})
+		self.night("2028-01-04")
+		self.assertEqual(self.given(self.long_official), [12.0])
+		self.assertEqual(self.to_check(), {"open_again": {self.long_official}})
+		self.open_2028()
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
+		self.night("2028-01-05")
+		self.assertEqual(self.to_check(), {})
+
+	def test_a_first_allocation_made_after_the_opening_is_listed_until_the_opening_runs_again(self):
+		frappe.db.set_value("Employee", self.new_official, "final_confirmation_date", "2027-12-10")
+		self.workdays(self.new_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.open_2028()
+		self.assertEqual(self.given(self.new_official) + self.given(self.new_official, 2028), [])
+		self.workdays(self.new_official, "2027-12", 14)
+		for day in ("2028-01-03", "2028-01-04"):  # each night, not only the one that made the allocation
+			self.night(day)
+			self.assertEqual(self.given(self.new_official), [1.0])
+			self.assertEqual(self.to_check(), {"open_again": {self.new_official}})
+		self.open_2028()
+		self.assertEqual(self.given(self.new_official, 2028, "unused_leaves"), [1.0])
+		self.night("2028-01-05")
+		self.assertEqual(self.to_check(), {})
+
+	def test_nobody_is_to_be_opened_again_before_the_opening_or_without_a_day_left(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-01")
+		self.assertEqual(self.to_check(), {})
+		frappe.db.set_value("Employee", self.by_opening, "relieving_date", "2027-12-31")
+		self.open_2028()  # nothing for who left with the year
+		self.night("2028-01-03")
+		self.assertEqual(self.to_check(), {})
+
+	def test_the_night_leaves_a_closed_year_and_a_day_too_many_to_hr(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.workdays(self.by_opening, "2027-12", 14)
+		self.night("2027-12-31")
+		self.open_2028()
+		self.workdays(self.long_official, "2027-12", 14)
+		self.workdays(self.by_opening, "2027-12", 13)
+		self.night("2028-01-03")
+		self.assertEqual(
+			self.to_check(), {"year_closed": {self.long_official}, "more_than_earned": {self.by_opening}}
+		)
+		self.night("2028-04-01")
+		self.assertEqual(self.to_check(), {})
+
+	def test_a_failed_close_of_the_old_year_does_not_stop_the_month_of_the_new_one(self):
+		def failing(year):
+			frappe.db.set_value("Employee", self.by_hr, "first_name", "Half done")
+			raise frappe.ValidationError("the old year")
+
+		with (
+			mock.patch.object(leave_month, "close_year", failing),
+			mock.patch.object(leave_month, "run", return_value={"errors": []}) as month,
+			mock.patch.object(frappe, "log_error") as logged,
+		):
+			self.night("2028-01-03")
+		month.assert_called_once_with()
+		logged.assert_called_once()
+		self.assertEqual(frappe.db.get_value("Employee", self.by_hr, "first_name"), "Month HR")
+
+	def adjust_2027(self, kind: str, days: float, on: str = "2028-01-02") -> None:
+		"""A Leave Adjustment HR submits on the day `on` on the 2027 allocation of `long_official`."""
+		allocation = self.allocation(self.long_official)
+		with self.freeze_time(f"{on} 08:00:00"):
+			frappe.get_doc(
+				{
+					"doctype": "Leave Adjustment",
+					"employee": self.long_official,
+					"leave_type": ANNUAL_LEAVE,
+					"leave_allocation": allocation.name,
+					"posting_date": "2027-12-31",
+					"from_date": allocation.from_date,
+					"to_date": allocation.to_date,
+					"allocated_leaves": allocation.total_leaves_allocated,
+					"adjustment_type": kind,
+					"leaves_to_adjust": days,
+				}
+			).submit()
+
+	def test_a_leave_adjustment_lowers_the_old_year_and_the_night_keeps_it(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-01")
+		self.adjust_2027("Reduce", 2)
+		self.night("2028-01-03")
+		self.assertEqual(self.closing_balance(self.long_official), 10.0)
+		self.open_2028()
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [10.0])
+
+	def test_a_december_day_hr_added_by_hand_is_not_given_again(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.adjust_2027("Allocate", 1)
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-03")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.assertEqual(self.closing_balance(self.long_official), 12.0)
+		self.assertEqual(self.to_check(), {"added_by_hand": {self.long_official}})
+		self.open_2028()  # carries the day of HR, and adds none
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
+		self.night("2028-01-04")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.assertEqual(self.to_check(), {"added_by_hand": {self.long_official}})
+
+	def test_days_added_earlier_in_the_year_do_not_hold_the_december_day_back(self):
+		self.night("2027-06-09")
+		self.adjust_2027("Allocate", 2, on="2027-06-10")
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-03")
+		self.assertEqual(self.given(self.long_official), [12.0])
+		self.assertEqual(self.closing_balance(self.long_official), 14.0)
+		self.assertEqual(self.to_check(), {})
+
+	def test_the_last_night_that_reads_the_old_year_lists_nobody_whose_days_were_carried(self):
+		"""On 31 March the carried days of both years have expired by the day the balance is read."""
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2027-12-31")
+		self.open_2028()
+		self.night("2028-03-31")
+		self.assertEqual(self.to_check(), {})
+
+	def test_a_late_december_day_of_a_marked_person_who_ended_at_zero_is_left_to_hr(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.adjust_2027("Reduce", 11)
+		self.open_2028()  # nothing to carry: the mark alone closes the year
+		self.assertTrue(leave_ledger.opened(self.long_official, 2028))
+		self.assertEqual(self.given(self.long_official, 2028), [])
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-01-03")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.assertEqual(self.to_check(), {"year_closed": {self.long_official}})
+
+	def test_a_new_year_made_again_without_the_carried_days_is_listed_until_the_opening_runs_again(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.workdays(self.long_official, "2028-01", 14)
+		self.night("2027-12-31")
+		self.open_2028()
+		self.night("2028-01-03")
+		self.assertEqual(self.to_check(), {})
+		frappe.get_doc("Leave Allocation", self.given(self.long_official, 2028, "name")[0]).cancel()
+		for day in ("2028-01-20", "2028-01-21"):  # before the night makes it again, and after
+			self.night(day)
+			self.assertEqual(self.to_check(), {"open_again": {self.long_official}})
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [0.0])
+		self.open_2028()
+		self.assertEqual(self.given(self.long_official, 2028, "unused_leaves"), [12.0])
+		self.night("2028-01-22")
+		self.assertEqual(self.to_check(), {})
+
+	def test_cancelling_every_carried_allocation_does_not_empty_the_list(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2027-12-31")
+		self.open_2028()
+		carried = frappe.get_all(
+			"Leave Allocation",
+			{"description": leave_opening.note(2028), "carry_forward": 1, "docstatus": 1},
+			["name", "employee", "unused_leaves"],
+		)
+		for row in carried:
+			frappe.get_doc("Leave Allocation", row.name).cancel()
+		self.night("2028-01-03")
+		lost = {row.employee for row in carried if row.unused_leaves} & self.mine
+		self.assertIn(self.long_official, lost)
+		self.assertEqual(self.to_check(), {"open_again": lost})
+
+	def test_after_the_new_year_no_day_of_the_old_one_is_taken_back(self):
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2027-12-31")
+		self.workdays(self.long_official, "2027-12", 10)
+		self.night("2028-01-05")
+		self.assertEqual(self.given(self.long_official), [12.0])
+		self.assertIn(self.long_official, leave_month.close_year(2027, apply=0)["more_than_earned"])
+
+	def test_after_31_march_the_old_year_is_left_to_hr(self):
+		self.workdays(self.long_official, "2027-12", 13)
+		self.night("2027-12-31")
+		self.workdays(self.long_official, "2027-12", 14)
+		self.night("2028-04-01")
+		self.assertEqual(self.given(self.long_official), [11.0])
+		self.night("2028-03-31")
+		self.assertEqual(self.given(self.long_official), [12.0])
 
 	def test_nothing_is_made_before_the_cutover(self):
 		report = leave_month.run(as_of="2026-12-30")

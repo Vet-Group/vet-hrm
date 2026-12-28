@@ -27,7 +27,8 @@ export function HrMyLeave() {
       <PageHeader
         title="Phép năm"
         actions={
-          query.data?.employee ? (
+          // it stands while the balance loads, so the balance does not move down when it comes
+          (query.data?.employee ?? true) ? (
             <Button variant="primary" size="touch" asChild>
               <Link to={newLeavePath}>Xin nghỉ phép</Link>
             </Button>
@@ -164,8 +165,10 @@ function Balance({ balance }: { balance: MyLeaveBalance }) {
         <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
           {parts.map(({ label, value, fill }) => (
             <div key={label} className="flex items-center gap-1.5">
-              <span aria-hidden className={cn('size-2.5 rounded-[3px]', fill)} />
-              <dt className="text-fg-2">{label}</dt>
+              <dt className="flex items-center gap-1.5 text-fg-2">
+                <span aria-hidden className={cn('size-2.5 rounded-[3px]', fill)} />
+                {label}
+              </dt>
               <dd className="m-0 font-medium tabular-nums">{days(value)}</dd>
             </div>
           ))}
@@ -173,12 +176,10 @@ function Balance({ balance }: { balance: MyLeaveBalance }) {
       </div>
       <dl className="m-0 flex flex-col">
         {rows.map(([label, value, note]) => (
-          <div key={label} className="flex flex-col gap-0.5 border-t border-divider px-4 py-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-              <dt className="text-[13.5px] text-fg-2">{label}</dt>
-              <dd className="m-0 text-[13.5px] font-medium tabular-nums">{value}</dd>
-            </div>
-            {note ? <span className="text-[12.5px] text-muted">{note}</span> : null}
+          <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-divider px-4 py-3">
+            <dt className="text-[13.5px] text-fg-2">{label}</dt>
+            <dd className="m-0 text-[13.5px] font-medium tabular-nums">{value}</dd>
+            {note ? <dd className="m-0 w-full text-[12.5px] text-muted">{note}</dd> : null}
           </div>
         ))}
       </dl>

@@ -209,6 +209,28 @@ describe('an opened day', () => {
     expect(screen.getByText('Lần tính công tới sẽ ghi ngày này 0,9 công.')).toBeTruthy()
   })
 
+  it.each([false, true])('explains a day before the cutover, says that Lark counts and offers nothing (locked: %s)', (closed) => {
+    day({ lark: true, closed, sessions: [{ ...LATE, offers: [] }] })
+    open('?day=2027-01-05')
+    expect(screen.getByText('Vào lúc 07:45, giờ vào muộn nhất là 07:31.')).toBeTruthy()
+    expect(screen.getByText(/đến hết tháng 12\/2026 tính theo Lark/)).toBeTruthy()
+    expect(screen.queryByText(/đã chốt công/)).toBeNull()
+    expect(screen.queryByText('Không có loại đơn nào làm tăng công của buổi này.')).toBeNull()
+  })
+
+  it('says so when a check-in of the month waits for HR', () => {
+    day({ explained: false, review: true, final: null, sessions: [], punches: [] })
+    open('?day=2027-01-05')
+    expect(screen.getByText(/đang chờ HR xem lại/)).toBeTruthy()
+  })
+
+  it('shows what HR wrote on the day', () => {
+    day({ note: 'Văn phòng đóng cửa buổi sáng.' })
+    open('?day=2027-01-05')
+    expect(screen.getByRole('heading', { name: 'Ghi chú của HR' })).toBeTruthy()
+    expect(screen.getByText('Văn phòng đóng cửa buổi sáng.')).toBeTruthy()
+  })
+
   it('has a sentence for a day off and for a day the engine cannot read', () => {
     day({ off: 'holiday', sessions: [], punches: [] })
     open('?day=2027-01-05')
@@ -221,7 +243,7 @@ describe('an opened day', () => {
 })
 
 describe('the request form opened from a day', () => {
-  const type = (name: string, over: Partial<RequestTypes['types'][number]>) => ({ name, request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: null, has_items: false, ...over }) as RequestTypes['types'][number]
+  const type = (name: string, over: Partial<RequestTypes['types'][number]>) => ({ name, request_group: 'V. LIÊN QUAN', target_doctype: 'VET HR Request', may_use_annual_leave: 0, is_health: 0, is_overtime: 0, steps: ['Quản lý trực tiếp'], steps_with_annual_leave: null, at_one_time: false, max_days: null, part_day_cong: null, has_items: false, ...over }) as RequestTypes['types'][number]
   const TYPES: RequestTypes = {
     employee: 'HR-EMP-00001',
     employee_name: 'Nguyen Van Thu',

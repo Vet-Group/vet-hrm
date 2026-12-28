@@ -73,7 +73,8 @@ scheduler_events = {
 }
 # --- workday engine (end) ---
 # --- save guards: access, requests, payroll and check-in share the one doc_events (begin) ---
-# Every entry is declared in SAVE_GUARDS of vet_contract.py, but `after_rename`, which only queues a job.
+# Every entry is declared in SAVE_GUARDS of vet_contract.py, but `on_update` and `after_rename` of an Employee and
+# `on_update` of a Department, which only queue a job.
 doc_events = {
 	"Data Import": {
 		"before_insert": "vet_hrm.guards.refuse_pay_import",
@@ -84,8 +85,10 @@ doc_events = {
 			"vet_hrm.guards.refuse_money_on_employee",
 			"vet_hrm.guards.refuse_personal_values_from_import",
 		],  # access and secrecy
+		"on_update": "vet_hrm.requests.approval.employee_saved",  # requests: the waiting ones follow a new approver
 		"after_rename": "vet_hrm.payroll.run.employee_renamed",  # payroll: the payment records keep employee ids
 	},
+	"Department": {"on_update": "vet_hrm.requests.approval.department_saved"},  # requests: as on an Employee
 	"Employee Promotion": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
 	"Employee Transfer": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
 	"Leave Allocation": {"validate": "vet_hrm.requests.guards.no_annual_allocation"},  # requests

@@ -9,7 +9,10 @@ Base makes its own new-year rows only at 01/01 08:00). The rules are `leave_rule
 
 With `"source": "erp"` the days carried in are ERP's own closing balance of the year before (the hrms leave balance of
 the annual Leave Type on 31/12, Leave Applications and Leave Adjustments counted) instead of the Base's: no dump is
-needed, and an employee without a submitted allocation on that day is listed under `no_previous_row`. `compare` reads
+needed, and an employee without a submitted allocation on that day is listed under `no_previous_row`. The days December
+still earned are given first (`leave_month.close_year`; a dry-run only lists them): the opening closes that year. Whom that
+run fails for is not opened and is listed under `errors`; a later apply opens them.
+`compare` reads
 both closing balances and reports where they differ (Employee ids and counts only), to check the ERP ledger against
 the Base before the opening.
 
@@ -28,7 +31,7 @@ the Base before the opening.
   employees listed in `added_back` against the Base.
 - A dry-run (the default) only reads: no write, no DDL, no job. An apply needs `confirm` equal to the site name and a
   dump at most 48 hours old that holds the balance fields, on or after 1 January of the year. It sets the carry-forward expiry of the Leave Type, creates
-  the Leave Period of the year per company when missing, then the allocations, each in its own savepoint (a refusal is
+  the Leave Period of the year per company when missing, then the allocations, one savepoint for all of a person (a refusal is
   listed under `errors` by Employee id and error type). `bench execute` commits.
 - A second apply creates nothing. An opening allocation whose Base balance changed since (the final run after the
   December Base payroll) gets its carried days set again while they have not expired. An allocation of the year that
@@ -36,6 +39,11 @@ the Base before the opening.
   allocation with the old and new number.
 - Order on 1 January: the last Lark import of the year before first. A carry-forward allocation closes ERP's
   allocation of the year before, and hrms then refuses any later change to it (back-dated allocation).
+- The year before is closed for each person the opening settled: a mark of the leave ledger (`leave_ledger.set_opened`),
+  written with their allocation and negative row, also when there was nothing to open; no request takes a day of that
+  year after it. No mark for who is listed for HR: a balance that cannot be read, no row of the year before, HR's own
+  allocation, or days that came after 31 March (a mark of an earlier apply stays). `marked` lists whose mark the apply wrote, or in
+  a dry-run would write: when it names people of a year opened by a version without marks, apply once more.
 - Someone relieved before 1 January gets nothing, even with the status still Active, and is listed under
   `relieved_before_year`; an allocation they already hold is not touched. Relieved on 1 January or later is as anyone.
 - The result holds counts, Employee ids and Lark record ids, never a name.
@@ -89,15 +97,22 @@ def run(
 		fields=["name", "date_of_joining", "relieving_date", "company", "custom_no_annual_leave", KEY],
 	)
 	first_day = getdate(f"{year}-01-01")
+	year_before, failed = None, []
 	# The status may still say Active: the relieving date decides, as in the nightly run (`leave_month`).
 	relieved = {e.name for e in employees if e.relieving_date and getdate(e.relieving_date) < first_day}
 	if source == ERP:
+		from vet_hrm.leave_month import close_year  # it reaches this module on import
+
+		year_before = close_year(year - 1, apply)
+		failed = year_before.get("errors", [])
 		lark_of = {e.name: e.name for e in employees}  # the plan looks a row up by this id
 		rows_of, orphans = _erp_rows(employees, year - 1), []
 	else:
 		lark_of = {e.name: _lark_id(e.get(KEY)) for e in employees}
 		rows_of, orphans = L.closing_balances(dump["tables"][F.LEAVE], year - 1)
 	add_back = _carried_leave_days(year) if source == LARK else {}
+	# Opened now, they would lose the day that could not be written: the opening closes the year before.
+	not_now = relieved | {error["employee"] for error in failed}
 	plan = L.opening(
 		year,
 		[
@@ -107,7 +122,7 @@ def run(
 				"lark_id": lark_of[e.name],
 			}
 			for e in employees
-			if not e.custom_no_annual_leave and e.name not in relieved
+			if not e.custom_no_annual_leave and e.name not in not_now
 		],
 		rows_of,
 		add_back,
@@ -144,32 +159,39 @@ def run(
 	# An employee whose allocation is HR's keeps HR's: no carried days and no negative row from here.
 	known_open = {row["employee"] for row in plan["open"]} - set(skipped.get("allocation_of_hr", ()))
 	negative = {e: days for e, days in plan["negative"].items() if e in known_open}
+	unsettled = {*plan["no_previous_row"], *skipped.get("carry_expired", ())}
+	marked = [e for e in sorted(known_open - unsettled) if not leave_ledger.opened(e, year)]
 	start, end = f"{year}-01-01", f"{year}-12-31"
 	companies = sorted({company_of[row["employee"]] for row in create})
 	periods = {c: _period(c, start, end) for c in companies}
 	missing = [c for c in companies if not periods[c]]
 	leave_type = _leave_type_changes(year)
-	errors = []
+	errors = [*failed]
 	if apply:
 		if leave_type:
 			frappe.get_doc("Leave Type", ANNUAL_LEAVE).update(leave_type).save(ignore_permissions=True)
 		for company in companies:
 			periods[company] = periods[company] or _make_period(company, start, end)
-		for row in list(create):
-			period = periods[company_of[row["employee"]]]
-			if not _write(errors, row["employee"], lambda r=row, p=period: _create(r, p, note(year))):
-				create.remove(row)
-		for name, row in list(update):
-			if not _write(errors, row["employee"], lambda n=name, r=row: _set_carry(n, r["carry"], until)):
-				update.remove((name, row))
-		# A negative row for each employee the plan opens, and none for one who is no longer below zero or whose
-		# allocation is HR's.
-		held = set(leave_ledger.negative_employees(year))
-		hr = set(skipped.get("allocation_of_hr", ()))
-		for employee in sorted((set(negative) | held) & (known_open | hr)):
-			_write(
-				errors, employee, lambda e=employee: leave_ledger.set_negative(e, year, negative.get(e, 0.0))
-			)
+		to_create = {row["employee"]: row for row in create}
+		to_update = {row["employee"]: (name, row["carry"]) for name, row in update}
+
+		def open_year(employee: str) -> None:
+			if row := to_create.get(employee):
+				_create(row, periods[company_of[employee]], note(year))
+			elif employee in to_update:
+				_set_carry(*to_update[employee], until)
+			leave_ledger.set_negative(employee, year, negative.get(employee, 0.0))
+			if employee in marked:
+				leave_ledger.set_opened(employee, year)
+
+		# Who holds a negative row although the allocation is HR's loses it.
+		held = set(leave_ledger.negative_employees(year)) & set(skipped.get("allocation_of_hr", ()))
+		for employee in sorted(known_open | held):
+			_write(errors, employee, lambda e=employee: open_year(e))
+		failed = {error["employee"] for error in errors}
+		create = [row for row in create if row["employee"] not in failed]
+		update = [(name, row) for name, row in update if row["employee"] not in failed]
+		marked = [employee for employee in marked if employee not in failed]
 
 	opened = [row for row in plan["open"] if row["employee"] not in skipped.get("allocation_of_hr", ())]
 	return {
@@ -179,17 +201,20 @@ def run(
 		"source": source,
 		"dumped_at": dump["dumped_at"].isoformat() if dump else None,
 		"apply_problems": problems,
+		"year_before": year_before,
 		"counts": {
 			"employees": len(employees),
 			"create": len(create),
 			"update_carry": len(update),
 			"unchanged": len(unchanged),
+			"marked": len(marked),
 			"skipped": sum(len(ids) for ids in skipped.values()),
 			"errors": len(errors),
 		},
 		"create": sorted(row["employee"] for row in create),
 		"update_carry": sorted(row["employee"] for _, row in update),
 		"unchanged": sorted(unchanged),
+		"marked": marked,
 		"carry_days": {
 			"total": round(sum(row["carry"] for row in opened), L.P),
 			"buckets": L.buckets([row["carry"] for row in opened]),
@@ -243,6 +268,11 @@ def _erp_rows(employees: list, year: int) -> dict[str, list[dict]]:
 	"""Per Employee, the closing balance on 31/12 of `year` that hrms holds for the annual leave, as the plan's rows; an
 	employee with no submitted allocation on that day has none."""
 	end = f"{year}-12-31"
+
+	def balance(employee: str) -> float:
+		# Up to `end`: until today, hrms may take the expiry of the next year's carried days for that of this year.
+		return round(flt(get_leave_balance_on(employee, ANNUAL_LEAVE, end, to_date=end)), L.P)
+
 	holders = set(
 		frappe.get_all(
 			ALLOCATION,
@@ -255,13 +285,7 @@ def _erp_rows(employees: list, year: int) -> dict[str, list[dict]]:
 			pluck="employee",
 		)
 	)
-	return {
-		e.name: [
-			{"record": e.name, "balance": round(flt(get_leave_balance_on(e.name, ANNUAL_LEAVE, end)), L.P)}
-		]
-		for e in employees
-		if e.name in holders
-	}
+	return {e.name: [{"record": e.name, "balance": balance(e.name)}] for e in employees if e.name in holders}
 
 
 def compare(year: int = 2027, dump_dir: str | None = None) -> dict:

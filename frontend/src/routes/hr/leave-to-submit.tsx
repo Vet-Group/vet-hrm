@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Button, ErrorNotice, Notice, PageHeader, QueryState, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
+import { Button, Notice, PageHeader, QueryState, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
 import { REQUEST_METHOD, useLeaveToSubmit } from '../../lib/hr-api'
 import type { LeaveToSubmit } from '../../types/hr'
 import { ConfirmDialog } from './confirm-dialog'
+import { ErrorNotice } from './error-notice'
 import { RequestTabs } from './requests'
 import { Empty, Panel } from './table'
 

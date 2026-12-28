@@ -14,24 +14,78 @@ run's. An allocation of anyone else (HR's) is left alone and listed. An employee
 
 The daily job (`nightly`) queues one run a day on the queue of `infra/worker-queues.json`, deduplicated by day; it reads
 the workdays the workday engine recomputes the same night, so a month's day appears the day after its 14th workday.
+Until 31 March it first runs the year before again as of its 31 December (`close_year`): the day whose 14th workday is
+31 December is only known in January, and so is a December corrected late. That run only gives days. It lists, and leaves
+to HR, who already has more than was earned (`more_than_earned`), whose allocation HR added days to since December with an
+"Allocate" Leave Adjustment, which leaves `new_leaves_allocated` as it was, so the day would be given twice (`added_by_hand`), and
+whose year the opening of the next one has closed (`year_closed`): the balance was carried on, so a day given there would
+reach nobody. Whose days of that year the next one does not carry is listed under `open_again` until the opening is applied
+once more: they came after the opening, which had nothing to carry then or left them out for an error, or the allocation
+of the new year was made again without them. The opening from ERP's own balances makes that run too before it reads them.
+The daily job keeps the ids of these lists and of `errors` for the overview of the HR space (`to_check`).
+
+shortcut: a December that ends under 14 workdays earns nothing, while any other month earns its day once it is over,
+because the Base counts so and closes its year on 31 December; change `leave_rules.accrued_months` if HR decides otherwise.
 """
 
+import json
+
 import frappe
+from frappe.defaults import clear_defaults_cache
 from frappe.utils import cint, flt, getdate, nowdate
 
 from vet_hrm import lark_map, leave_opening
 from vet_hrm import leave_rules as L
 from vet_hrm.requests.rules import ANNUAL_LEAVE
+from vet_hrm.requests.self_service import _closed
 
 JOB = "vet_hrm:leave_month"
 ALLOCATION = "Leave Allocation"
+# What the last night left to HR, the most pressing first. A row of the database: it goes with a restore of the site.
+TO_CHECK = ("errors", "year_closed", "open_again", "added_by_hand", "more_than_earned")
+CHECK, MARKS = "to_check", "vet_hrm_leave_month"
 
 
 def nightly() -> None:
-	frappe.enqueue("vet_hrm.leave_month.run", queue="resolve", job_id=f"{JOB}:{nowdate()}", deduplicate=True)
+	frappe.enqueue(
+		"vet_hrm.leave_month.daily", queue="resolve", job_id=f"{JOB}:{nowdate()}", deduplicate=True
+	)
 
 
-def run(as_of: str | None = None, apply: int = 1) -> dict:
+def daily() -> None:
+	today = getdate(nowdate())
+	reports = [_close_last_year(today.year - 1)] if today <= L.carry_until(today.year) else []
+	reports.append(run())
+	left = {reason: [i for report in reports for i in report.get(reason, [])] for reason in TO_CHECK}
+	left["errors"] = [error["employee"] for error in left["errors"]]
+	frappe.db.set_default(CHECK, json.dumps(left), MARKS)
+	# Once more: the overview read before the commit would keep the list of the night before cached.
+	frappe.db.after_commit.add(lambda: clear_defaults_cache(MARKS))
+
+
+def _close_last_year(year: int) -> dict:
+	"""`close_year`, where a failure undoes itself only: the month of this year is still given the same night."""
+	frappe.db.savepoint("leave_close_year")
+	try:
+		return close_year(year)
+	except Exception:
+		frappe.db.rollback(save_point="leave_close_year")
+		frappe.log_error(title="Leave month: the year before was not closed")
+		return {}
+
+
+def to_check() -> dict[str, list[str]]:
+	"""reason (`TO_CHECK`) -> the Employee ids the last night left to HR, for the overview of the HR space."""
+	left = frappe.db.get_default(CHECK, MARKS)
+	return json.loads(left) if left else {}
+
+
+def close_year(year: int, apply: int = 1) -> dict:
+	"""The run of 31 December of a year that is over, with the workdays known by now."""
+	return run(f"{cint(year)}-12-31", apply, closing=True)
+
+
+def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict:
 	today, apply = getdate(as_of or nowdate()), bool(cint(apply))
 	year = today.year
 	counts = {
@@ -41,6 +95,10 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 		"allocation_of_hr": [],
 		"not_official": [],
 		"no_annual_leave": [],
+		"more_than_earned": [],
+		"added_by_hand": [],
+		"year_closed": [],
+		"open_again": [],
 		"errors": [],
 	}
 	if today < lark_map.CUTOVER:
@@ -104,6 +162,21 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 		elif allocation:
 			if flt(allocation.new_leaves_allocated) == target:
 				counts["unchanged"].append(e.name)
+			elif closing and flt(allocation.new_leaves_allocated) > target:
+				counts["more_than_earned"].append(e.name)
+			elif closing and frappe.db.exists(
+				"Leave Adjustment",
+				{
+					"leave_allocation": allocation.name,
+					"adjustment_type": "Allocate",
+					"docstatus": 1,
+					# One made earlier in the year stands for other days than the one of December.
+					"creation": [">=", f"{end[:4]}-12-01"],
+				},
+			):
+				counts["added_by_hand"].append(e.name)
+			elif closing and _closed(e.name, end):
+				counts["year_closed"].append(e.name)
 			elif not apply or leave_opening._write(
 				counts["errors"], e.name, lambda a=allocation, t=target: _set(a, t)
 			):
@@ -129,6 +202,8 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 				lambda r=row, p=period: leave_opening._create(r, p, leave_opening.note(year)),
 			):
 				counts["create"].append(e.name)
+	if closing:
+		counts["open_again"] = _open_again(year)
 	return {
 		"site": frappe.local.site,
 		"as_of": str(today),
@@ -137,9 +212,38 @@ def run(as_of: str | None = None, apply: int = 1) -> dict:
 	}
 
 
+def _open_again(year: int) -> list[str]:
+	"""Who has a balance of `year` that the opening of the next one, already applied, has not carried: not opened, or
+	opened with an allocation of the next year made again without it; not HR's own allocations of the next year, which the
+	opening leaves alone."""
+	first_day, end = getdate(f"{year + 1}-01-01"), f"{year}-12-31"
+	# A cancelled one still tells that the opening was applied.
+	opening = {"description": leave_opening.note(year + 1), "carry_forward": 1, "docstatus": [">", 0]}
+	if not frappe.db.exists(ALLOCATION, opening):
+		return []
+	ours, of_hr = leave_opening._existing(year + 1)
+	waiting = [
+		e
+		for e in frappe.get_all(
+			"Employee", {"status": "Active", "custom_no_annual_leave": 0}, ["name", "relieving_date"]
+		)
+		if e.name not in of_hr and not (e.relieving_date and getdate(e.relieving_date) < first_day)
+	]
+	return [
+		name
+		for name, [row] in leave_opening._erp_rows(waiting, year).items()
+		# Who is marked has lost days only when the next year carries less than the balance.
+		if row["balance"]
+		and (not _closed(name, end) or row["balance"] > flt(ours.get(name, {}).get("unused_leaves")))
+	]
+
+
 def _set(allocation, days: float) -> None:
 	"""The new days of a submitted allocation: hrms adds the difference to its ledger."""
 	doc = frappe.get_doc(ALLOCATION, allocation.name)
+	given = flt(doc.new_leaves_allocated)
+	# hrms sums the ledger here, the row that closed an expired year included, and would give the whole year again.
+	doc.get_existing_leave_count = lambda: given
 	doc.new_leaves_allocated = days
 	doc.save(ignore_permissions=True, ignore_version=True)
 

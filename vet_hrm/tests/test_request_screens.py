@@ -5,6 +5,7 @@ ever answered. Each test is rolled back to a savepoint."""
 
 import json
 import re
+from datetime import date
 from unittest.mock import patch
 
 import frappe
@@ -238,6 +239,85 @@ class TestAnnualLeaveSwitch(ScreensCase):
 		"""The days HR reads for a leave in the list of the leaves to post."""
 		fake.make_user(HR_POSTER, "HR User")
 		return {row["name"]: row["days"] for row in self.as_user(HR_POSTER, screens.leave_to_submit)}[leave]
+
+
+class TestFilingTraps(ScreensCase):
+	def test_one_day_of_a_type_that_counts_part_of_a_day_names_its_session(self):
+		part_day = ("Ra ngoài trong giờ làm việc", "Làm việc theo phân công của cấp trên")
+		types = self.as_user(REQUESTER, screens.request_types)["types"]
+		self.assertEqual(
+			{row.name: row.part_day_cong for row in types if row.part_day_cong},
+			dict.fromkeys(part_day, 0.5),
+		)
+		before = frappe.db.count(REQUEST)
+		for kind in part_day:
+			for blank in (None, ""):
+				with self.assertRaisesRegex(frappe.ValidationError, "Sáng hoặc Chiều"):
+					self.file(kind=kind, session=blank)
+		self.assertEqual(frappe.db.count(REQUEST), before)
+		for day, session in enumerate((rules.MORNING, rules.AFTERNOON, rules.FULL_DAY), start=4):
+			times = {"start_at": f"2027-01-0{day} 07:30:00", "end_at": f"2027-01-0{day} 16:30:00"}
+			name = self.file(kind=part_day[0], session=session, **times)
+			self.assertEqual(frappe.db.get_value(REQUEST, name, "session"), session)
+		# Several days need no session.
+		self.file(kind=part_day[1], session=None, end_at="2027-01-05 16:30:00")
+
+	def test_no_overtime_is_filed_over_a_pending_or_approved_one(self):
+		def overtime(start: str, end: str, user: str = REQUESTER, **values) -> str:
+			times = {"start_at": f"2027-01-04 {start}:00", "end_at": f"2027-01-04 {end}:00"}
+			return self.file(user, "Tăng ca", session=None, **times, **values)
+
+		first = overtime("18:00", "20:00")
+		employee = frappe.db.get_value(REQUEST, first, "employee")
+		refused = "18:00 04/01/2027.*20:00 04/01/2027"
+		for start, end in (("18:00", "20:00"), ("19:00", "21:00"), ("17:00", "18:30"), ("17:00", "22:00")):
+			with self.assertRaisesRegex(frappe.ValidationError, refused):
+				overtime(start, end)
+		with self.assertRaisesRegex(frappe.ValidationError, refused):
+			overtime("19:00", "21:00", HR, employee=employee)
+		overtime("20:00", "21:00")  # touching ends are no overlap
+		overtime("17:00", "18:00")
+		overtime("18:00", "20:00", OTHER)
+		self.as_user(MANAGER, screens.decide, first, "approve")
+		self.as_user(HR, screens.decide, first, "approve")
+		with self.assertRaisesRegex(frappe.ValidationError, refused):
+			overtime("19:00", "19:45")
+		# A cancelled one holds its hours no more.
+		self.as_user(HR, approval.cancel, REQUEST, first)
+		overtime("19:00", "19:45")
+
+	def test_of_two_overtimes_that_wait_over_the_same_hours_only_the_first_is_approved(self):
+		"""Two that already waited, or whose hours HR changed: the second approval would pay the hours twice."""
+		names = [
+			self.file(
+				REQUESTER,
+				"Tăng ca",
+				session=None,
+				start_at=f"2027-01-04 {start}:00",
+				end_at=f"2027-01-04 {end}:00",
+			)
+			for start, end in (("18:00", "19:00"), ("19:00", "20:00"))
+		]
+		frappe.db.set_value(REQUEST, names[1], "start_at", "2027-01-04 18:30:00")
+		self.as_user(MANAGER, screens.decide, names[0], "approve")
+		self.as_user(HR, screens.decide, names[0], "approve")
+		with self.assertRaisesRegex(frappe.ValidationError, "18:00 04/01/2027.*19:00 04/01/2027"):
+			self.as_user(MANAGER, screens.decide, names[1], "approve")
+		self.assertEqual(frappe.db.get_value(REQUEST, names[1], "status"), rules.PENDING)
+
+	def test_hr_is_sent_to_the_submitted_leave_that_keeps_an_approval_from_being_cancelled(self):
+		name = self.file(kind=rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY)
+		self.as_user(MANAGER, screens.decide, name, "approve")
+		detail = self.as_user(HR, screens.request_detail, name)
+		self.assertEqual((detail["can_cancel"], detail["leave_submitted"]), (True, False))
+		fake.make_user(HR_POSTER, "HR User")
+		self.as_user(HR_POSTER, screens.submit_leave, detail["leave_application"])
+		detail = self.as_user(HR, screens.request_detail, name)
+		self.assertEqual((detail["can_cancel"], detail["leave_submitted"]), (False, True))
+		own = self.as_user(REQUESTER, screens.request_detail, name)
+		self.assertEqual(
+			(own["can_cancel"], own["leave_submitted"], own["leave_application"]), (False, False, None)
+		)
 
 
 class TestDecisions(ScreensCase):
@@ -871,8 +951,8 @@ class TestApproveMany(ScreensCase):
 	MINE, OVER = "Bạn đã duyệt đơn này rồi.", "Vượt phép năm còn lại."
 	OPENS = "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
 	CLOSED = (
-		"The annual leave of {0} is closed and its balance was carried into the next year, so this request takes no day of "
-		"it. Reject or cancel the request; HR asks the administrator to take the days off the carried days of the next year."
+		"The annual leave of {0} is closed, so this request takes no day of it. Reject or cancel the request; HR asks the "
+		"administrator to take the days off the annual leave of the next year."
 	)
 
 	def setUp(self):
@@ -1225,8 +1305,10 @@ class TestApproveMany(ScreensCase):
 		self.allocate(2026, 1)
 		posted, waiting = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
 		self.decide(MANAGER, approval.approve, posted)
-		# As the opening does it: the days below zero are a row of the new year, also for who gets no allocation of it.
+		# As the opening does it: the days below zero are a row of the new year, also for who gets no allocation of it, and the
+		# mark comes with it.
 		leave_ledger.set_negative(self.requester, 2027, 2)
+		leave_ledger.set_opened(self.requester, 2027)
 		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
 		self.open_year(2027, carry=0, new=2)
 		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
@@ -1246,6 +1328,68 @@ class TestApproveMany(ScreensCase):
 		self.decide(MANAGER, approval.approve, second)
 		self.post(second)
 		self.assertEqual(self.taken(second), {"2026-12-31": -1.0})
+
+	def open_by_the_command(self) -> dict:
+		"""The real opening of 2027 from ERP's own closing balances, on 5 January."""
+		with patch.object(leave_opening, "_today", return_value=date(2027, 1, 5)):
+			report = leave_opening.run(year=2027, source="erp", apply=1, confirm=frappe.local.site)
+		self.assertNotIn(self.requester, [row["employee"] for row in report["errors"]])
+		return report
+
+	def ended_at_zero(self) -> tuple[str, str]:
+		"""The one day of 2026 is taken. Left over: a leave that is approved and not posted, and one that waits."""
+		self.allocate(2026, 1)
+		posted, approved, waiting = (self.leave(f"2026-12-{day}", f"2026-12-{day}") for day in (29, 30, 31))
+		for name in (posted, approved):
+			self.decide(MANAGER, approval.approve, name)
+		self.post(posted)
+		end = "2026-12-31"
+		self.assertEqual(get_leave_balance_on(self.requester, rules.ANNUAL_LEAVE, end, to_date=end), 0)
+		return approved, waiting
+
+	def assert_year_closed(self, approved: str, waiting: str) -> None:
+		self.assertTrue(self.annual(waiting)["years"][0].get("closed"))
+		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
+		self.assert_refused(2026, self.post, approved)
+		self.assertEqual((self.status(waiting), self.taken(approved)), (rules.PENDING, {}))
+
+	def test_a_year_that_ended_at_zero_is_closed_for_who_gets_no_allocation_of_the_next(self):
+		approved, waiting = self.ended_at_zero()
+		self.assertIn(self.requester, self.open_by_the_command()["skipped"]["nothing_to_open"])
+		self.assert_year_closed(approved, waiting)
+
+	def test_a_year_that_ended_at_zero_is_closed_for_who_gets_an_allocation_of_the_next(self):
+		frappe.db.set_value("Employee", self.requester, "date_of_joining", "2015-01-01")
+		approved, waiting = self.ended_at_zero()
+		self.assertIn(self.requester, self.open_by_the_command()["create"])
+		self.assert_year_closed(approved, waiting)
+		of_the_new_year = self.leave("2027-01-05", "2027-01-05")
+		self.decide(MANAGER, approval.approve, of_the_new_year)
+		self.post(of_the_new_year)
+		self.assertEqual(self.taken(of_the_new_year), {"2027-01-05": -1.0})
+
+	def test_a_year_that_ended_at_zero_is_closed_by_the_opening_and_not_by_the_accrual_before_it(self):
+		approved, waiting = self.ended_at_zero()
+		early = self.leave("2026-12-22", "2026-12-22")
+		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		leave_opening._create(row | {"seniority": 1, "carry": 0}, None, leave_opening.note(2027))
+		self.assertFalse(self.annual(waiting).get("years"))
+		self.decide(MANAGER, approval.approve, early)
+		self.assertIn(self.requester, self.open_by_the_command()["unchanged"])
+		self.assert_year_closed(approved, waiting)
+
+	def test_a_closed_year_is_open_again_once_the_leave_tables_are_restored(self):
+		"""The undo of an opening puts whole tables back: what closes a year has to be in them."""
+		approved, waiting = self.ended_at_zero()
+		tables = ("Leave Allocation", "Leave Ledger Entry")
+		before = {table: frappe.get_all(table, pluck="name") for table in tables}
+		self.open_by_the_command()
+		self.assert_year_closed(approved, waiting)
+		for table, names in before.items():
+			frappe.db.delete(table, {"name": ["not in", names]})
+		self.decide(MANAGER, approval.approve, waiting)
+		self.post(approved)
+		self.assertEqual(self.taken(approved), {"2026-12-30": -1.0})
 
 	def test_the_lark_carry_over_still_posts_what_lark_approved_in_a_closed_year(self):
 		number = "VHRQ-T-CLOSED"

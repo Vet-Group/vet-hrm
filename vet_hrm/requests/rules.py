@@ -275,6 +275,11 @@ def absence_shown(start: date, end: date, session: str | None, first: date, last
 	return {"from": max(start, first), "to": min(end, last), "session": session if half else None}
 
 
+def counts_part_day(cong_per_shift: float | None) -> bool:
+	"""Whether one request of a type counts less than a full day: filed for one day, it names its session."""
+	return 0 < (cong_per_shift or 0) < 1
+
+
 def session_cong(session: str | None, cong_per_shift: float | None, day: date) -> float:
 	"""Workday credit of one day of a request: the type's credit of a session, else half a day for a morning or an
 	afternoon and a whole day otherwise; a Saturday is a half day from SATURDAY_HALF_FROM and a whole one before."""

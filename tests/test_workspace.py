@@ -99,6 +99,8 @@ def workspace(monkeypatch):
 		holiday_gaps=lambda people, start, end: [who for who in people if fake.list_ends.get(who, end) < end]
 	)
 	monkeypatch.setattr(importlib.import_module("vet_hrm.attendance"), "workday", workday, raising=False)
+	leave_month = types.SimpleNamespace(to_check=lambda: {"errors": [], "year_closed": []})
+	monkeypatch.setattr(importlib.import_module("vet_hrm"), "leave_month", leave_month, raising=False)
 	module.frappe = fake
 	yield module
 	sys.modules.pop("vet_hrm.workspace", None)
@@ -757,6 +759,7 @@ def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 		"contract": [],
 		"no_contract": [],
 		"left_active": [],
+		"leave_check": [],
 		"dependants": [],
 		"joiners": [],
 	}
@@ -948,6 +951,8 @@ def test_the_work_of_today_puts_late_requests_then_the_urgent_then_the_rest_in_t
 		(["blocked", "pending"], None),
 		(["day", "day", "pending"], 0),
 		(["blocked", "blocked", "day"], 2),
+		(["absent"], 0),  # blank days have no entry of their own
+		(["blocked", "absent"], 1),
 	],
 )
 def test_the_queue_of_an_open_month_is_counted_as_the_board_counts_it(workspace, monkeypatch, kinds, queued):
@@ -976,6 +981,15 @@ def test_the_queue_of_an_open_month_is_counted_as_the_board_counts_it(workspace,
 			assert entry is None
 		else:
 			assert (entry["count"], entry["unverified"], entry["urgent"]) == (len(kinds), queued, urgent)
+
+
+def test_the_complaints_hr_has_not_closed_are_counted_alone(workspace):
+	workspace.frappe.rows = [{"n": 3}]
+	assert workspace._complaint_work(NOW.date()) == [{"key": "complaints", "count": 3, "urgent": False}]
+	[(doctype, asked)] = workspace.frappe.calls
+	assert doctype == "Employee Grievance"
+	assert asked["filters"] == [["status", "in", ["Open", "Investigated"]]]
+	assert asked["fields"] == [{"COUNT": "*", "as": "n"}]
 
 
 def test_a_refused_part_is_left_out_and_a_broken_one_is_named_and_logged_without_its_message(

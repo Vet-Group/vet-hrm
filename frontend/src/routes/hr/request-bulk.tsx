@@ -4,6 +4,7 @@ import { BULK_BAR_ROOM, BulkBar, Button, Notice, formatNumber, useMutation, type
 import { PRIVATE_LABEL, REQUEST_METHOD, requestPath, spanText } from '../../lib/hr-api'
 import type { HrRequestRow, RequestsApproval } from '../../types/hr'
 import { ConfirmDialog } from './confirm-dialog'
+import { isUnknown } from './error-notice'
 
 /** The most requests approved at once (`BULK_LIMIT` of `vet_hrm/requests/rules.py`). */
 export const BULK_LIMIT = 20
@@ -22,9 +23,6 @@ export const rowText = (row: HrRequestRow): string => `${row.employee_name} · $
 
 /** "Dùng phép năm · Lý do: …": what else the page of the request tells who decides it; '' when there is nothing. */
 const moreText = (row: HrRequestRow): string => [row.uses_annual_leave ? 'Dùng phép năm' : '', row.reason ? `Lý do: ${row.reason}` : ''].filter(Boolean).join(' · ')
-
-/** Whether a failure leaves open what the server did: no answer came, or the proxy gave up on it. */
-const isUnknown = ({ kind, status }: UiError): boolean => kind === 'offline' || [502, 503, 504].includes(status ?? 0)
 
 /** The rows of a list that are ticked: only ones the server marks, so a row decided meanwhile falls out by itself. */
 export function usePicked(rows: HrRequestRow[]) {

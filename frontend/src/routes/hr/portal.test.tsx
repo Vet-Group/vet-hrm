@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ui from '@vet/ui'
 import type { Query } from '@vet/ui'
@@ -98,17 +99,88 @@ describe('the frame of the portal', () => {
     expect(tabs.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([tab])
   })
 
-  it('brings the active tab into view and fades the edge that has more tabs beyond it', () => {
-    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(600)
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
-    open('/hr/my/thu-nhap')
-    expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'center', block: 'nearest' })
-    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('link', { name: 'Thu nhập' }))
-    const strip = screen.getByRole('navigation', { name: 'Cổng nhân viên' })
-    expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['false', 'true'])
-    Object.defineProperty(strip, 'scrollLeft', { configurable: true, value: 210 })
-    fireEvent.scroll(strip)
-    expect([strip.dataset.fadeStart, strip.dataset.fadeEnd]).toEqual(['true', 'false'])
+  describe('on a phone', () => {
+    const strip = () => screen.getByRole('navigation', { name: 'Cổng nhân viên' })
+    const scrollTo = vi.fn()
+    let fonts: EventTarget
+    let left = 0 // of the active tab inside a strip of 390 px; the tab is 80 px wide
+    beforeEach(() => {
+      left = 500
+      fonts = new EventTarget()
+      Object.assign(document, { fonts })
+      scrollTo.mockReset()
+      vi.spyOn(window, 'scrollTo').mockImplementation(scrollTo)
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(600)
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        return this.getAttribute('aria-current') === 'page' ? new DOMRect(left - strip().scrollLeft, 0, 80, 40) : new DOMRect(0, 0, 390, 40)
+      })
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'fonts')
+    })
+
+    it('brings the active tab to the middle of the strip and fades the edge that has more tabs beyond it', () => {
+      left = 155
+      open('/hr/my/thu-nhap')
+      expect(strip().scrollLeft).toBe(0)
+      expect([strip().dataset.fadeStart, strip().dataset.fadeEnd]).toEqual(['false', 'true'])
+      strip().scrollLeft = 210
+      fireEvent.scroll(strip())
+      expect([strip().dataset.fadeStart, strip().dataset.fadeEnd]).toEqual(['true', 'false'])
+      cleanup()
+      left = 500
+      open('/hr/my/thu-nhap')
+      expect(strip().scrollLeft).toBe(345)
+    })
+
+    it('does so again when the font comes after the tabs, once, and never moves the page', () => {
+      open('/hr/my/thu-nhap')
+      left = 560
+      fonts.dispatchEvent(new Event('loadingdone'))
+      expect(strip().scrollLeft).toBe(405)
+      left = 600
+      fonts.dispatchEvent(new Event('loadingdone'))
+      expect(strip().scrollLeft).toBe(405)
+      expect(scrollTo).not.toHaveBeenCalled()
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+
+    it('leaves the strip where the person moved it when the font comes', () => {
+      open('/hr/my/thu-nhap')
+      strip().scrollLeft = 100
+      left = 560
+      fonts.dispatchEvent(new Event('loadingdone'))
+      expect(strip().scrollLeft).toBe(100)
+    })
+
+    it('starts a screen opened by a link at its top', () => {
+      open('/hr/my/home')
+      expect(scrollTo).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('link', { name: 'Thu nhập' }))
+      expect(scrollTo.mock.calls).toEqual([[0, 0]])
+      fireEvent.click(screen.getByRole('link', { name: 'Thu nhập' })) // the same screen again: a REPLACE, not another screen
+      expect(scrollTo).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+
+    it('leaves the place alone on Back, and to a screen that goes to a place of its own', async () => {
+      function ToItsDay() {
+        useEffect(() => window.scrollTo(0, 700), [])
+        return null
+      }
+      const children = [
+        { path: 'home', element: null },
+        { path: 'cong', element: <ToItsDay /> },
+      ]
+      const router = createMemoryRouter([{ path: 'hr/my', element: <PortalFrame />, children }], { initialEntries: ['/hr/my/home'] })
+      render(<RouterProvider router={router} />)
+      await act(() => router.navigate('/hr/my/cong'))
+      expect(scrollTo.mock.calls).toEqual([[0, 0], [0, 700]])
+      await act(() => router.navigate(-1))
+      expect(router.state.location.pathname).toBe('/hr/my/home')
+      expect(scrollTo).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('shows the tab strip on a phone only: the sidebar of the shell lists the same screens above it', () => {
