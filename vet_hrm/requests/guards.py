@@ -32,6 +32,10 @@ def range_half_day(employee: str, leave_type: str, start, end):
 	return L.named_saturday(saturdays, start, end)
 
 
+class WrongSession(frappe.ValidationError):
+	"""The morning, afternoon or whole day named is what is wrong: the form says it beside that field."""
+
+
 @save_guard
 def saturday_half_day(doc, method=None):
 	"""From 2026-11-01 a Saturday is a half workday and its afternoon is off. A paid leave may span Saturdays, but it must not be a
@@ -53,6 +57,7 @@ def saturday_half_day(doc, method=None):
 	if half in saturdays and doc.custom_session == R.AFTERNOON:
 		frappe.throw(
 			_("Chiều thứ Bảy không phải giờ làm: nghỉ nửa ngày thứ Bảy là buổi sáng."),
+			WrongSession,
 			title=_("Nghỉ chiều thứ Bảy"),
 		)
 
@@ -196,6 +201,17 @@ def leave_kind(doc):
 			title=_("Leave type too short"),
 		)
 	return kind
+
+
+def annual_type(doc) -> str:
+	"""The annual leave type `doc` is filed as when its filer names none: the first, so the one with the shortest chain,
+	that `leave_kind` takes for these days. The save runs `leave_kind` on it all the same."""
+	days = _run_days(doc)
+	disabled = frappe.get_all(
+		"VET Request Type", filters={"name": ["in", R.ANNUAL_LEAVE_TYPES], "disabled": 1}, pluck="name"
+	)
+	fitting = (name for name in R.ANNUAL_LEAVE_TYPES if name not in disabled and not R.too_long(name, days))
+	return next(fitting, R.OVER_3_DAYS)
 
 
 def _run_days(doc) -> float:

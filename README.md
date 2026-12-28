@@ -1256,7 +1256,22 @@ request, a type the person may not file and a locked month get no button. The bu
 A month is shown as a calendar; `view=list` and the filter show the table. The date fields of the form for leave, late
 arrival and early leave are a calendar too (not when HR files for someone else). Both mark what `my_calendar(from_date, to_date)`
 answers (GET, 92 days at most): the public holidays of the person's own list, the half Saturdays, and the own requests that wait
-or are approved. The form offers the three types the person filed last as buttons (`recent` of `request_types`).
+or are approved.
+
+The form starts with a list of types to search: "Hay dùng" holds what the person filed last (`recent` of
+`request_types`), filled up with what the company files most (`common`, never a health type), and the rest keep the groups
+of the catalogue. A person files annual leave as one choice, "Nghỉ phép" (`rules.ANNUAL_CHOICE`): `file_request` stores the
+first of the three types `guards.leave_kind` takes for those days, the leave beside them included. The choice is never
+stored, and a call that names an exact type works as before; HR filing for someone else still names one.
+
+`my_request_preview` runs the checks of filing on the unsaved document (`self_service.if_filed`), so there is no second copy
+of a rule. It answers `refusal` (the server's sentence and the field to say it beside: `dates`, `session` or `annual`),
+`request_type` (the type it would be stored as) and `annual_years`: per year the days asked, left and pending, or `opening`
+while nobody's annual leave of that year is opened (`leave_ledger.year_opened`). `opening` never holds a request back, and
+sending runs every check again.
+
+Overtime takes several days at once. Each is a request of its own, sent one after the other: a refused day keeps its sentence
+and does not hold the others back, a lost connection stops the sending, and a day that was sent is never sent again.
 
 The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an account without an active Employee, without
 the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR
