@@ -384,7 +384,7 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
         {!data.approve_block ? (
           <Step label="Duyệt" method={KPI_METHOD.approve} args={{ ...name, version: data.version }} primary onDone={onChanged}>
             {summary}
-            <p className="m-0">Sau khi duyệt, HR tải được file chuyển khoản.</p>
+            <p className="m-0">Sau khi duyệt, kế toán tải được file chuyển khoản.</p>
           </Step>
         ) : (
           <p className="m-0 text-[13px] text-muted">{APPROVE_BLOCK[data.approve_block]}</p>
@@ -396,8 +396,9 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
   if (data.status !== 'Approved') return null
   return (
     <div className="flex flex-col gap-3">
-      {data.can_pay ? <Money data={data} onChanged={onChanged} /> : <p className="m-0 text-[13px] text-muted">HR Manager tải file ngân hàng và ghi nhận đã chuyển.</p>}
-      {data.can_pay && untouched ? (
+      {data.can_pay ? null : <p className="m-0 text-[13px] text-muted">Kế toán tải file ngân hàng và ghi nhận đã chuyển.</p>}
+      {data.can_correct ? <Money data={data} onChanged={onChanged} /> : null}
+      {data.can_correct && untouched ? (
         <div>
           <SendBack name={data.name} onDone={onChanged} />
         </div>
@@ -437,7 +438,7 @@ function SendBack({ name, onDone }: { name: string; onDone: () => void }) {
   )
 }
 
-/** The bank file of an approved payment, then whether it was sent. */
+/** The bank file of an approved payment, then whether it was sent, for who pays; HR Manager takes the unpaid off it. */
 function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void }) {
   const [paidOn, setPaidOn] = useState(() => todayInVietnam())
   const [saving, setSaving] = useState(false)
@@ -454,10 +455,12 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
   }
   if (file) {
     const answer = { name: data.name, file: file.id }
+    const loaded = `Tải lúc ${formatServerDayTime(file.on)} (${file.by}), có ${formatNumber(inFile.length)} người.`
+    if (!data.can_pay) return <p className="m-0 text-[13.5px]">{loaded}</p>
     return (
       <Notice tone="warn" title="File đã gửi ngân hàng chưa?">
         <div className="flex flex-col gap-3">
-          <p className="m-0">{`Tải lúc ${formatServerDayTime(file.on)} (${file.by}), có ${formatNumber(inFile.length)} người.`}</p>
+          <p className="m-0">{loaded}</p>
           <div className="flex flex-wrap gap-2">
             <Step label="Đã chuyển khoản" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 1, paid_on: paidOn }} primary disabled={!paidOn} onDone={onChanged}>
               <p className="m-0">{`${formatNumber(inFile.length)} người được ghi là đã trả và thấy KPI ở mục Thu nhập.`}</p>
@@ -476,9 +479,11 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
-          Tải file ngân hàng
-        </Button>
+        {data.can_pay ? (
+          <Button variant="primary" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
+            Tải file ngân hàng
+          </Button>
+        ) : null}
         {left.length < data.lines.length ? (
           <Step label="Bỏ người chưa trả" method={KPI_METHOD.drop} args={{ name: data.name, employees: JSON.stringify(left.map((line) => line.employee)) }} onDone={onChanged}>
           <p className="m-0">{`${formatNumber(left.length)} người chưa được trả sẽ ra khỏi đợt này. Lập đợt mới để trả cho họ.`}</p>

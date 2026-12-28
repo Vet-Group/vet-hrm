@@ -152,11 +152,15 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
   const actions = <Actions data={data} query={query} />
   const stepper = <Stepper steps={data.steps} lark={data.parallel === 1 && data.status === 'Closed by Lark'} />
   const create = data.can_run ? <CreateMonth onDone={onCreated} /> : null
+  // HR Manager keeps the accounts, so follows the payment accounting makes: the check and who is left, not its controls.
+  const follows = data.can_download_bank_file || data.can_run
   // The server refuses the payment file while a slip is a draft.
-  const fileReady = data.can_download_bank_file && !data.steps.some((step) => step.blockers.some((problem) => problem.code === 'slips_not_submitted'))
+  const fileReady = follows && !data.steps.some((step) => step.blockers.some((problem) => problem.code === 'slips_not_submitted'))
   const bankFile =
-    data.status === 'Confirmed' && data.can_download_bank_file ? <BankFile month={data.month} ready={fileReady} file={data.file} onDownloaded={query.reload} /> : null
-  const stillToPay = (data.status === 'Paid' || data.status === 'Closed') && data.can_download_bank_file ? <StillToPay data={data} onChanged={query.reload} /> : null
+    data.status === 'Confirmed' && follows ? (
+      <BankFile month={data.month} ready={fileReady} file={data.file} pays={data.can_download_bank_file} onDownloaded={query.reload} />
+    ) : null
+  const stillToPay = (data.status === 'Paid' || data.status === 'Closed') && follows ? <StillToPay data={data} onChanged={query.reload} /> : null
   // The panel of the payment file names who has no account, no pay or a pay withheld, as of now: the page counts them once.
   const counted = bankFile && fileReady ? ['no_bank_account', 'no_net_pay', 'withheld'] : []
   const warnings = data.warnings.filter((problem) => !counted.includes(problem.code))
@@ -330,6 +334,9 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
           }}
         />
       ))}
+      {data.status === 'Confirmed' && data.can_run && !data.can_download_bank_file ? (
+        <p className="m-0 text-[13.5px]">Kế toán chuyển lương và đánh dấu đã trả.</p>
+      ) : null}
       {data.slips ? (
         <Link to={`${PAYRUN_PATH.sheet}?month=${data.month}`} className="inline-flex items-center text-[13.5px] text-fg underline underline-offset-2 mobile:min-h-11">
           {`Bảng lương: ${formatNumber(data.slips)} phiếu`}
@@ -444,18 +451,18 @@ function ActionButton({
 }
 
 /** The payment file of a confirmed month, and what to look at before it: money sent cannot be taken back. */
-function BankFile({ month, ready, file, onDownloaded }: { month: string; ready: boolean; file: PayrunMonth['file']; onDownloaded: () => void }) {
+function BankFile({ month, ready, file, pays, onDownloaded }: { month: string; ready: boolean; file: PayrunMonth['file']; pays: boolean; onDownloaded: () => void }) {
   return (
     <Panel label="Tệp chuyển khoản lương">
       <div className="flex flex-col gap-3 p-4">
         <h2 className="m-0 text-[14px] font-semibold">Tệp chuyển khoản lương</h2>
-        {ready ? <BankFileBody month={month} file={file} onDownloaded={onDownloaded} /> : <p className="m-0 text-[13.5px]">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
+        {ready ? <BankFileBody month={month} file={file} pays={pays} onDownloaded={onDownloaded} /> : <p className="m-0 text-[13.5px]">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
       </div>
     </Panel>
   )
 }
 
-function BankFileBody({ month, file, onDownloaded }: { month: string; file: PayrunMonth['file']; onDownloaded: () => void }) {
+function BankFileBody({ month, file, pays, onDownloaded }: { month: string; file: PayrunMonth['file']; pays: boolean; onDownloaded: () => void }) {
   const query = useBankFileCheck(month)
   const [reading, setReading] = useState(false)
   const [readAt, setReadAt] = useState('')
@@ -505,7 +512,7 @@ function BankFileBody({ month, file, onDownloaded }: { month: string; file: Payr
           <div className="flex flex-wrap items-center gap-3">
             {check.people === 0 ? (
               <p className="m-0 text-[13.5px]">Chưa có ai để chuyển khoản nên chưa có tệp.</p>
-            ) : (
+            ) : pays ? (
               <DownloadFile
                 month={month}
                 label={check.blockers.length ? `Tải tệp, bỏ qua ${formatNumber(peopleIn(notInFile(check)).length)} người` : 'Tải tệp chuyển khoản'}
@@ -515,7 +522,7 @@ function BankFileBody({ month, file, onDownloaded }: { month: string; file: Payr
                 saving={saving}
                 onConfirm={(replaces) => void download(peopleIn(notInFile(check)), replaces)}
               />
-            )}
+            ) : null}
             <Button size="touch" loading={reading} onClick={() => void readAgain()}>
               Kiểm tra lại
             </Button>
@@ -534,7 +541,7 @@ function FileNote({ file }: { file: NonNullable<PayrunMonth['file']> }) {
   return <p className="m-0 text-[13.5px]">{`Đã tải tệp lúc ${formatServerDayTime(file.on)} (${file.by}) cho ${formatNumber(file.employees.length)} người, chưa ghi nhận.`}</p>
 }
 
-/** HR says that the file not yet decided was not sent to the bank, when no other file takes its place. */
+/** Who pays says that the file not yet decided was not sent to the bank, when no other file takes its place. */
 function FileNotSent({ month, file, onDone, onRefused }: { month: string; file: NonNullable<PayrunMonth['file']>; onDone: () => void; onRefused: () => void }) {
   const drop = useMutation<{ month: string; file: string }, null>(PAYRUN_METHOD.fileNotSent)
   // The id of the file the question is about, as in `DownloadFile`.
@@ -652,7 +659,7 @@ function ChangedSlips({ file, unpaid }: { file: PayrunMonth['file']; unpaid: Pay
   ) : null
 }
 
-/** Asks HR about who a leaver statement was recorded as paying, when that statement was cancelled since. */
+/** Asks who pays about who a leaver statement was recorded as paying, when that statement was cancelled since. */
 function MaybePaid({ rows }: { rows: PayrunRow[] }) {
   return rows.length ? (
     <div>
@@ -704,7 +711,7 @@ function PaidQuestion({ pay, sent, onSent }: { pay: Pick<PayrunMonth, 'file' | '
   )
 }
 
-/** Who of a paid or closed month is still to be paid: a file for the chosen people and, after the transfer, the record of HR. */
+/** Who of a paid or closed month is still to be paid: for who pays, a file for the chosen people and, after the transfer, the record; for HR Manager, the list. */
 function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => void }) {
   const transfer = useMutation<{ month: string; employees: string; paid_on: string; not_paid: string }, { recorded: number }>(PAYRUN_METHOD.recordTransfer)
   const byStatement = useMutation<{ month: string; employees: string; paid_on: string; statements: string }, { recorded: number }>(PAYRUN_METHOD.recordStatementPayment)
@@ -718,6 +725,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
   const [error, setError] = useState<UiError | null>(null)
   const busy = transfer.busy || byStatement.busy
   const markLabel = settled ? 'Đã trả qua quyết toán' : 'Đánh dấu đã chuyển'
+  const pays = data.can_download_bank_file
   const unpaid = data.unpaid ?? []
   const chosen = unpaid.filter((row) => picked.includes(row.id))
   const ids = chosen.map((row) => row.id)
@@ -764,7 +772,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
         {data.file ? (
           <div className="flex flex-wrap items-center gap-3">
             <FileNote file={data.file} />
-            {data.can_run ? (
+            {pays ? (
               <FileNotSent
                 month={data.month}
                 file={data.file}
@@ -781,34 +789,43 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
         {unpaid.length ? (
           <>
             <p className="m-0 text-[13.5px]">{`Còn ${formatNumber(unpaid.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>
+            {pays ? null : <p className="m-0 text-[13.5px]">Kế toán chuyển lương cho những người này.</p>}
             <ul className="m-0 list-none p-0">
-              {unpaid.map((row) => (
-                <li key={row.id}>
-                  <label className="flex min-h-9 items-center gap-2.5 text-[13.5px] mobile:min-h-11">
-                    <Checkbox
-                      checked={picked.includes(row.id)}
-                      onCheckedChange={(on) => setPicked(on === true ? [...picked, row.id] : picked.filter((id) => id !== row.id))}
-                    />
-                    {`${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}`}
-                    {row.statement_cancelled ? ' · Bảng quyết toán đã ghi trả bị huỷ, kiểm tra tiền đã chuyển chưa' : ''}
-                  </label>
-                </li>
-              ))}
+              {unpaid.map((row) => {
+                const text = `${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}${
+                  row.statement_cancelled ? ' · Bảng quyết toán đã ghi trả bị huỷ, kiểm tra tiền đã chuyển chưa' : ''
+                }`
+                return (
+                  <li key={row.id}>
+                    {pays ? (
+                      <label className="flex min-h-9 items-center gap-2.5 text-[13.5px] mobile:min-h-11">
+                        <Checkbox
+                          checked={picked.includes(row.id)}
+                          onCheckedChange={(on) => setPicked(on === true ? [...picked, row.id] : picked.filter((id) => id !== row.id))}
+                        />
+                        {text}
+                      </label>
+                    ) : (
+                      <p className="m-0 py-1 text-[13.5px]">{text}</p>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
-            {ids.length ? null : <p className="m-0 text-[13px] text-muted">Chưa chọn ai. Tích vào tên để dùng nút bên dưới.</p>}
-            <div className="flex flex-wrap items-center gap-3">
-              <DownloadFile month={data.month} label="Tải tệp cho người đã chọn" file={data.file} doubtful={doubtful} saving={saving} disabled={!ids.length} onConfirm={(replaces) => void download(replaces)} />
-              {data.can_run ? (
+            {!pays || ids.length ? null : <p className="m-0 text-[13px] text-muted">Chưa chọn ai. Tích vào tên để dùng nút bên dưới.</p>}
+            {pays ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <DownloadFile month={data.month} label="Tải tệp cho người đã chọn" file={data.file} doubtful={doubtful} saving={saving} disabled={!ids.length} onConfirm={(replaces) => void download(replaces)} />
                 <Button size="touch" disabled={!ids.length || busy} onClick={() => ask(false)}>
                   Đánh dấu đã chuyển
                 </Button>
-              ) : null}
-              {data.can_run && unpaid.some((row) => row.reason === 'in_statement') ? (
-                <Button size="touch" disabled={!ids.length || busy || chosen.some((row) => row.reason !== 'in_statement')} onClick={() => ask(true)}>
-                  Đã trả qua quyết toán
-                </Button>
-              ) : null}
-            </div>
+                {unpaid.some((row) => row.reason === 'in_statement') ? (
+                  <Button size="touch" disabled={!ids.length || busy || chosen.some((row) => row.reason !== 'in_statement')} onClick={() => ask(true)}>
+                    Đã trả qua quyết toán
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </>
         ) : null}
         {error && !asking ? <ErrorNotice error={error} /> : null}

@@ -212,6 +212,19 @@ class TestKpiPayment(base.TestPayrollRun):
 		with self.assertRaises(frappe.ValidationError):
 			frappe.get_doc(kpi.DOCTYPE, name).save(ignore_permissions=True)
 
+	def test_hr_manager_corrects_a_payment_but_makes_and_decides_no_bank_file(self):
+		self._paid()
+		name = self._approved(self.official)
+		seen = self._as(self.typist, kpi.payment, name)
+		self.assertEqual((seen["can_pay"], seen["can_correct"]), (False, True))
+		for step, args in ((kpi.download_file, (name,)), (kpi.decide_file, (name, "0000000000", 0))):
+			with self.subTest(step=step.__name__), self.assertRaises(frappe.PermissionError):
+				self._as(self.typist, step, *args)
+		seen = self._as(self.approver, kpi.payment, name)
+		self.assertEqual((seen["can_pay"], seen["can_correct"]), (True, True))
+		done = self._as(self.typist, kpi.drop_lines, name, json.dumps([self.official.employee]))
+		self.assertEqual(done["lines"][0]["state"], K.DROPPED)
+
 	def test_an_accountant_who_reads_pay_types_but_does_not_touch_the_bank_file(self):
 		self._paid()
 		reader = make_user("kpi-reader@example.test", ensure_role("VET Payroll Reader"))

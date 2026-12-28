@@ -2,7 +2,7 @@
 the statutory rules), beside the steps of `payroll.run`, which the screen calls itself: this module adds no pay logic.
 
 - `month_steps` (the pay roles that may read the month): the eight steps of a month, what blocks the open one and what only warns, the
-  milestone dates and the steps HR Manager may start. Counts, employee ids and names and, for HR, days of leave; never an amount.
+  milestone dates and the steps HR Manager may start (and `mark_paid` for the payroll payer). Counts, employee ids and names and, for HR, days of leave; never an amount.
 - `sheet` (the roles that read pay, `SALARY_ROLES`): the month's slips with their lines, in the fields of `payroll.sheet`.
   One Access Log row a read; the answer is not cached.
 - `statutory_rules` (the pay roles): the rows of `payroll.statutory`.
@@ -27,7 +27,7 @@ from vet_hrm.requests import approval
 from vet_hrm.workspace import PAY_ROLES
 
 DOCTYPE, SLIP, DETAIL, BANK = run.DOCTYPE, run.SLIP, "Salary Detail", run.BANK_DOCTYPE
-# Who reads the pay screens and the pay of a month: HR, the board and the accounting payroll readers. The ledger's own role
+# Who reads the pay screens and the pay of a month: HR, the board and accounting (payroll readers and the payer). The ledger's own role
 # (`ledger_totals.LEDGER_ROLE`) is not here: it reads totals only.
 SALARY_ROLES = PAY_ROLES
 SLIP_FIELDS = (
@@ -198,9 +198,10 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 @frappe.whitelist(methods=["GET"])
 def month_steps(month: str) -> dict:
 	"""The stepper of one month: the eight steps, the blockers of the open one, the warnings of the last step, the four
-	milestone dates, the number of slips, the run steps HR Manager may start now, whether the reader may have the payment
-	file (`run.download_bank_file`), the file that is not yet decided (`run.waiting_file`), and from `Confirmed` on who is
-	still to be paid with the reason known now (`run.still_to_pay`; null for a paid month that did not record who was)."""
+	milestone dates, the number of slips, the run steps the reader may start now (`mark_paid` for `run.PAYMENT_ROLES`, the
+	others for HR Manager), whether the reader may have the payment file (`run.download_bank_file`), and, for
+	`run.BANK_ROLES` from `Confirmed` on, the file that is not yet decided (`run.waiting_file`) and who is still to be paid
+	with the reason known now (`run.still_to_pay`; null for a paid month that did not record who was)."""
 	frappe.only_for(PAY_ROLES)
 	doc = _month(month)
 	try:
@@ -211,10 +212,10 @@ def month_steps(month: str) -> dict:
 	slips = frappe.db.count(SLIP, slip_filters(doc))
 	roles = frappe.get_roles()
 	can_run = run.HR_MANAGER in roles
-	can_pay = any(role in roles for role in run.PAYMENT_ROLES)
-	# Names of who was not paid: for those who act on them only.
-	paying = doc.status in run.FILE_STATUSES and can_pay
-	if paying and doc.status in run.RECORD_STATUSES:
+	can_pay = bool(set(run.PAYMENT_ROLES) & set(roles))
+	# Names of who was not paid: for who pays them and who keeps their accounts only.
+	follows = doc.status in run.FILE_STATUSES and bool(set(run.BANK_ROLES) & set(roles))
+	if follows and doc.status in run.RECORD_STATUSES:
 		warnings += _problems({"slip_after_transfer": run.raised_after_transfer(doc)})
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	return {
@@ -231,10 +232,14 @@ def month_steps(month: str) -> dict:
 			for m in stepper.milestones(dates, doc.status, getdate(nowdate()))
 		],
 		"can_run": can_run,
-		"actions": list(stepper.ACTIONS.get(doc.status, ())) if can_run else [],
-		"can_download_bank_file": paying,
-		"unpaid": _unpaid(doc) if paying else [],
-		"file": run.waiting_file(doc) if paying else None,
+		"actions": [
+			step
+			for step in stepper.ACTIONS.get(doc.status, ())
+			if (can_pay if step == "mark_paid" else can_run)
+		],
+		"can_download_bank_file": follows and can_pay,
+		"unpaid": _unpaid(doc) if follows else [],
+		"file": run.waiting_file(doc) if follows else None,
 	}
 
 

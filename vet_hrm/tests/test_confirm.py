@@ -549,6 +549,7 @@ class TestCards(ConfirmCase):
 		self.assertTrue({REQUESTER, OTHER, PAYER_USER} <= self.pushed_to())
 		[to_payer] = [call for call in self.push.call_args_list if call.args[0] == PAYER_USER]
 		self.assertIn("2", to_payer.args[2])  # a count of people, nothing else
+		self.assertEqual(to_payer.args[3], f"/workspace/hr/payroll?month={MONTH}")
 		self.push.reset_mock()
 		for employee_user in (REQUESTER, OTHER):
 			self.as_user(employee_user, confirm.my_confirm_payslip, MONTH)
@@ -563,6 +564,8 @@ class TestCards(ConfirmCase):
 		self.as_user(OTHER, confirm.my_confirm_payslip, MONTH)
 		self.assertEqual(notices.send_all_confirmed(MONTH), len(notices._holders(A.PAYER, "HR Manager")))
 		self.assertIn(PAYER_USER, self.pushed_to())
+		urls = {call.args[3] for call in self.push.call_args_list if call.args[0] == PAYER_USER}
+		self.assertEqual(urls, {f"/workspace/hr/payroll?month={MONTH}"})
 		self.assertEqual(notices.send_all_confirmed(MONTH), 0)
 
 

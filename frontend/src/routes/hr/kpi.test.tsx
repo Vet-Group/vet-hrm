@@ -18,7 +18,7 @@ const run = vi.fn()
 
 const line = (over: Partial<KpiLine> = {}): KpiLine => ({ employee: 'T-01', employee_name: 'Nguyen Van A', kpi: 3000, tax: 300, net: 2700, flat: false, reason: '', state: '', paid_on: null, no_bank: false, ...over })
 const payment = (over: Partial<KpiPayment> = {}): KpiPayment => ({
-  name: 'KPI-2027-01-01', version: 'v7', month: '2027-01', pay_date: '2027-02-10', status: 'Draft', note: '', typed_by: ['Tran B'], approved_by: null, approve_block: 'typed', can_pay: true, file: null,
+  name: 'KPI-2027-01-01', version: 'v7', month: '2027-01', pay_date: '2027-02-10', status: 'Draft', note: '', typed_by: ['Tran B'], approved_by: null, approve_block: 'typed', can_pay: true, can_correct: true, file: null,
   lines: [line(), line({ employee: 'T-02', employee_name: 'Le C', kpi: 5000, tax: 500, net: 4500 })],
   ...over,
 })
@@ -122,8 +122,19 @@ describe('Lương KPI', () => {
   })
 
   it('leaves the bank file to who may pay', () => {
+    show(payment({ status: 'Approved', can_pay: false, can_correct: false }))
+    expect(button('Tải file ngân hàng')).toBeNull()
+    expect(button('Trả lại')).toBeNull()
+    cleanup()
+    // HR Manager: no file and no record, but still sends it back.
     show(payment({ status: 'Approved', can_pay: false }))
     expect(button('Tải file ngân hàng')).toBeNull()
+    expect(button('Trả lại')).toBeTruthy()
+    expect(screen.getByText('Kế toán tải file ngân hàng và ghi nhận đã chuyển.')).toBeTruthy()
+    cleanup()
+    show(payment({ status: 'Approved', can_pay: false, file: { id: 'f1', on: '2027-02-10 10:00:00', by: 'Tran B' }, lines: [line({ state: 'In file' })] }))
+    expect(screen.getByText(/\(Tran B\), có 1 người\./)).toBeTruthy()
+    expect(button('Chưa gửi, bỏ file')).toBeNull()
     cleanup()
     show(payment({ status: 'Approved' }))
     expect(button('Tải file ngân hàng')).toBeTruthy()

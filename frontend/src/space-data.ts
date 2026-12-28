@@ -37,7 +37,7 @@ export const SPACE = {
     // The pay screens: `hr.pay` opens them to the accounting payroll readers; `hr.page` keeps them for HR and the board until erp declares the key.
     { id: 'hr-payroll', label: 'Kỳ lương', path: '/hr/payroll', features: ['hr.pay', 'hr.page'], keeps: ['month'], group: STAFF },
     { id: 'hr-pay-sheet', label: 'Bảng lương', path: '/hr/pay-sheet', features: ['hr.pay', 'hr.page'], group: STAFF, under: 'hr-payroll' },
-    // Not `hr.pay`: the server refuses HR User and the board here, and lets in the payer, who opens no other pay screen.
+    // Not `hr.pay`: the server refuses HR User and the board here.
     { id: 'hr-kpi', label: 'Lương KPI', path: '/hr/kpi', features: ['hr.kpi'], group: STAFF, under: 'hr-payroll' },
     { id: 'hr-pay-rules', label: 'Thuế và bảo hiểm luật định', path: '/hr/pay-rules', features: ['hr.pay', 'hr.page'], group: STAFF, under: 'hr-payroll' },
     { id: 'hr-employees', label: 'Nhân viên', path: '/hr/employees', features: ['hr.page'], group: STAFF },

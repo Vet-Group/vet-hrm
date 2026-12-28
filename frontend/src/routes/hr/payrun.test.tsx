@@ -39,6 +39,7 @@ beforeEach(() => {
   run.mockReset()
   run.mockResolvedValue({})
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
+  vi.mocked(payrun.useBankFileCheck).mockReturnValue(answer(bankFileCheck()))
   vi.mocked(api.usePayrollMonths).mockReturnValue(
     answer({ rows: [{ name: '2027-01', month: '2027-01', status: 'Confirmed' }], by_status: { Confirmed: 1 } }),
   )
@@ -484,6 +485,19 @@ describe('Tệp chuyển khoản lương', () => {
       { ...hoa, reason: 'withheld' },
     ],
   }
+  it('shows HR Manager the check of a confirmed month and that accounting pays it, without the file or the mark', () => {
+    open({}, { can_download_bank_file: false, actions: ['submit_slips', 'back_to_inputs'] })
+    expect(screen.getByRole('region', { name: 'Tệp chuyển khoản lương' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Tải tệp chuyển khoản' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Đánh dấu đã trả lương' })).toBeNull()
+    expect(screen.getByText('Kế toán chuyển lương và đánh dấu đã trả.')).toBeTruthy()
+    cleanup()
+    open({}, { can_run: false, actions: ['mark_paid'] })
+    expect(download()).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Đánh dấu đã trả lương' })).toBeTruthy()
+    expect(screen.queryByText('Kế toán chuyển lương và đánh dấu đã trả.')).toBeNull()
+  })
+
   const openFile = { id: 'mau-1', on: '2027-02-01 09:00:00.000000', by: 'mau@example.test', employees: ['HR-EMP-3'], changed: [] }
 
   it('makes the file of the chosen people who are still to be paid, then records them after a question with the day', async () => {
@@ -539,7 +553,7 @@ describe('Tệp chuyển khoản lương', () => {
     expect(await still().findByText('Đã ghi tệp chưa gửi ngân hàng')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
     cleanup()
-    open({}, { ...paidMonth, can_run: false, actions: [], file: openFile })
+    open({}, { ...paidMonth, can_download_bank_file: false, file: openFile })
     expect(still().queryByRole('button', { name: 'Tệp chưa gửi' })).toBeNull()
   })
 
@@ -562,7 +576,7 @@ describe('Tệp chuyển khoản lương', () => {
     expect(paidByStatement()).toBeNull()
     cleanup()
     const unpaid = [{ ...hoa, reason: 'in_statement', statement: 'HR-FNF-2', statement_cancelled: true }, { id: 'HR-EMP-3', name: 'Mau Van Thu', reason: 'withheld' }]
-    open({}, { ...paidMonth, can_run: false, actions: [], unpaid })
+    open({}, { ...paidMonth, can_download_bank_file: false, unpaid })
     expect(paidByStatement()).toBeNull()
     cleanup()
     open({}, { ...paidMonth, unpaid })
@@ -651,10 +665,20 @@ describe('Tệp chuyển khoản lương', () => {
     expect(still().getByRole('listitem').textContent).toBe('HR-EMP-4')
   })
 
-  it('offers the file but not the record to who only pays, nothing when nobody is left, and nobody for a month without a record', () => {
+  it('offers the file and the record to who only pays, nothing when nobody is left, and nobody for a month without a record', () => {
     open({}, { ...paidMonth, can_run: false, actions: [] })
     expect(still().getByRole('button', { name: 'Tải tệp cho người đã chọn' })).toBeTruthy()
-    expect(still().queryByRole('button', { name: 'Đánh dấu đã chuyển' })).toBeNull()
+    expect(still().getByRole('button', { name: 'Đánh dấu đã chuyển' })).toBeTruthy()
+    cleanup()
+    // HR Manager who does not pay: who is left and why, and whose job it is, without a control of the payment.
+    open({}, { ...paidMonth, can_download_bank_file: false, file: openFile })
+    expect(still().getByText('Kế toán chuyển lương cho những người này.')).toBeTruthy()
+    expect(still().getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      expect.stringContaining('HR-EMP-3'),
+      expect.stringContaining('HR-EMP-4'),
+    ])
+    expect(still().queryByRole('button')).toBeNull()
+    expect(still().queryByRole('checkbox')).toBeNull()
     cleanup()
     open({}, { ...paidMonth, unpaid: [] })
     expect(screen.queryByRole('region', { name: 'Còn phải trả' })).toBeNull()

@@ -3,8 +3,8 @@
 save_payment -> send_payment -> approve_payment -> download_file -> decide_file
 
 Somebody who reads pay (`ROLES`) types the employees and their KPI for a month whose salary is paid; ERP works out the tax
-to withhold (`payroll.kpi_rules`) and the net. Somebody else of the same roles approves. The bank file, for HR Manager and
-the payroll payer only as the one of the salary, pays the approved lines, and each line keeps for itself whether it is in a file nobody has decided yet, paid, or dropped: a renamed Employee
+to withhold (`payroll.kpi_rules`) and the net. Somebody else of the same roles approves. The bank file, for the payroll
+payer only as the one of the salary, pays the approved lines, and each line keeps for itself whether it is in a file nobody has decided yet, paid, or dropped: a renamed Employee
 needs no follow-up, as the line links to it.
 
 The tax pairs by the day of payment: every payslip and every KPI paid to the person in the calendar month of `pay_date`
@@ -24,6 +24,7 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.utils import cint, getdate, now_datetime, nowdate
 
 from vet_hrm import vn_payroll
+from vet_hrm.access_fields import PAYER
 from vet_hrm.attendance import calendar
 from vet_hrm.errors import VetHrmError, without_values
 from vet_hrm.identity import employee_of
@@ -35,8 +36,8 @@ from vet_hrm.payroll.rehearsal_rules import regime_of
 
 DOCTYPE, LINE = "VET KPI Payment", "VET KPI Payment Line"
 SETTINGS, SWITCH = "VET HR Settings", "kpi_payment_enabled"
-# HR and the accountants who read pay type and approve; only `run.PAYMENT_ROLES` handle the bank file.
-ROLES = (*run.PAYMENT_ROLES, "VET Payroll Reader")
+# HR and accounting (payroll readers and the payer) type and approve; only `run.PAYMENT_ROLES` handle the bank file.
+ROLES = (run.HR_MANAGER, PAYER, "VET Payroll Reader")
 FIGURES = ("regime", "tax", "net")
 
 
@@ -604,7 +605,7 @@ def drop_lines(name: str, employees: str) -> dict:
 	frappe.form_dict.pop("employees", None)
 
 	def make() -> None:
-		doc = _open(name, K.APPROVED, roles=run.PAYMENT_ROLES)
+		doc = _open(name, K.APPROVED, roles=run.BANK_ROLES)
 		chosen = run._chosen(employees)
 		if chosen - {line.employee for line in doc.lines if line.state == K.OPEN}:
 			frappe.throw(
@@ -659,7 +660,8 @@ def payment(name: str) -> dict:
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 
 	# Who was paid, and by which file, is of the bank level.
-	bank = bool({*run.PAYMENT_ROLES} & {*frappe.get_roles()})
+	bank = bool({*run.BANK_ROLES} & {*frappe.get_roles()})
+	pays = bool({*run.PAYMENT_ROLES} & {*frappe.get_roles()})
 
 	def make() -> dict:
 		doc = frappe.get_doc(DOCTYPE, name)
@@ -683,7 +685,9 @@ def payment(name: str) -> dict:
 			"typed_by": [frappe.utils.get_fullname(user) for user in (doc.typed_by or "").split()],
 			"approved_by": frappe.utils.get_fullname(doc.approved_by) if doc.approved_by else None,
 			"approve_block": _approve_block(doc),
-			"can_pay": bank,
+			"can_pay": pays,
+			# May correct an approved payment: send it back, take the unpaid off it.
+			"can_correct": bank,
 			"file": {
 				"id": doc.file,
 				"on": str(doc.file_on),
