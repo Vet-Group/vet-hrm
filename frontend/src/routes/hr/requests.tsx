@@ -245,7 +245,7 @@ export function RequestList({
     <>
       {phone && ticks ? (
         <label className="-mb-3 flex min-h-11 items-center gap-2.5 self-start text-[13.5px]">
-          <Checkbox checked={picked.all} onCheckedChange={picked.toggleAll} />
+          <Checkbox className="size-6" checked={picked.all} onCheckedChange={picked.toggleAll} />
           Chọn tất cả
         </label>
       ) : null}
@@ -271,7 +271,7 @@ export function RequestList({
                 )}
               </Link>
               {/* Beside the link, not in it; the hit area of the box fills the corner of the card. */}
-              {tick(row, 'absolute right-3 top-3')}
+              {tick(row, 'absolute right-2.5 top-2.5 size-6')}
             </li>
           ))}
         </ul>

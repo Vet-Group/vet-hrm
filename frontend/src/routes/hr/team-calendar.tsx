@@ -35,7 +35,7 @@ export function HrTeamCalendar() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
-        title="Lịch nghỉ"
+        title={ofManager ? 'Lịch nghỉ của nhóm' : 'Lịch nghỉ'}
         actions={
           ofManager ? (
             <Button size="touch" variant="ghost" className="mobile:hidden" asChild>

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, formatDate, formatNumber, useDebounced, useMediaQuery } from '@vet/ui'
-import { EMPLOYEE_STATUS_LABEL, statusLabel, useHrEmployees } from '../../lib/hr-api'
+import { EMPLOYEE_STATUS_LABEL, deskForm, statusLabel, useHrEmployees, useHrOps } from '../../lib/hr-api'
 import type { EmployeeList, EmployeeRow } from '../../types/hr'
 import { EmployeeHistoryPanel } from './employee-history'
 import { Empty, Panel, StatusBadge, TABLE, TD, TH } from './table'
@@ -51,6 +51,7 @@ export function HrEmployees() {
       { replace: true },
     )
   const query = useHrEmployees(status, useDebounced(search.trim()))
+  const ops = useHrOps()
   const filtered = search !== '' || status !== 'Active'
   return (
     <div className="flex min-w-0 items-start gap-4">
@@ -72,6 +73,11 @@ export function HrEmployees() {
                   ))}
                 </Select>
               </Field>
+              {ops && (
+                <Button size="touch" className="self-end" asChild>
+                  <a href={deskForm('employee', 'new')}>Thêm nhân viên trong Desk</a>
+                </Button>
+              )}
             </>
           }
         />

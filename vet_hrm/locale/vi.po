@@ -447,7 +447,7 @@ msgid "The inputs or amounts of the slip of employee {0} changed since it was dr
 msgstr "Đầu vào hoặc số tiền trên phiếu lương của nhân viên {0} đã đổi so với lúc lập nên chưa chốt phiếu nào. Quay lại đầu vào rồi lập lại phiếu."
 
 msgid "The net pay of employees {0} is below zero, so no slip was submitted. Go back to the inputs and correct it."
-msgstr "Thực lĩnh của nhân viên {0} đang âm nên chưa chốt phiếu nào. Quay lại đầu vào để sửa."
+msgstr "Thực nhận của nhân viên {0} đang âm nên chưa chốt phiếu nào. Quay lại đầu vào để sửa."
 
 msgid "{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
 msgstr "Còn {0} phiếu lương của tháng {1} chưa chốt. Chốt phiếu trước rồi mới đánh dấu đã trả."
@@ -510,7 +510,7 @@ msgid "Salary component {1} has an amount in {0} that is not in whole dong."
 msgstr "Khoản lương {1} có số tiền trong tháng {0} không tròn đồng."
 
 msgid "A salary slip of {0} does not add up to its net pay, so no total is given."
-msgstr "Có phiếu lương tháng {0} cộng các khoản không khớp thực lĩnh, nên không trả số tổng."
+msgstr "Có phiếu lương tháng {0} cộng các khoản không khớp thực nhận, nên không trả số tổng."
 
 msgid "The bank records of employees are not installed. Ask the administrator to update the app."
 msgstr "ERP chưa có phần lưu tài khoản ngân hàng của nhân viên. Nhờ người quản trị cập nhật ứng dụng."
@@ -576,7 +576,7 @@ msgid "The salary slip of {1} of employees {0} is not on exactly one Full and Fi
 msgstr "Phiếu lương tháng {1} của nhân viên {0} phải nằm trong đúng một bảng quyết toán nghỉ việc đã xác nhận. Xác nhận bảng đã trả phiếu này, bỏ phiếu khỏi bảng khác hoặc huỷ bảng khác đó, rồi thử lại."
 
 msgid "The Full and Final Statement of employees {0} does not pay their salary slip of {1}: the slip is not among the payables, or the amount differs from its net pay. Cancel the statement and correct it, then try again."
-msgstr "Bảng quyết toán nghỉ việc của nhân viên {0} không trả đúng phiếu lương tháng {1}: phiếu không nằm ở phần phải trả, hoặc số tiền khác thực lĩnh của phiếu. Huỷ bảng và sửa lại rồi thử lại."
+msgstr "Bảng quyết toán nghỉ việc của nhân viên {0} không trả đúng phiếu lương tháng {1}: phiếu không nằm ở phần phải trả, hoặc số tiền khác thực nhận của phiếu. Huỷ bảng và sửa lại rồi thử lại."
 
 msgid "The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Only HR Manager can pay them."
 msgstr "Bảng quyết toán nghỉ việc đã ghi trả lương cho nhân viên {0} đã bị huỷ, nên có thể họ đã nhận tiền. Chỉ HR Manager mới trả được cho họ."
