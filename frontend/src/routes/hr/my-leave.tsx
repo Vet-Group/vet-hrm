@@ -68,7 +68,7 @@ function Leave({ data }: { data: MyLeave }) {
     return (
       <>
         <Panel label="Phép năm">
-          <Empty>{`ERP chưa có phép năm ${data.year} của bạn. Báo HR để mở phép năm.`}</Empty>
+          <Empty>{`Bạn chưa có phép năm ${data.year}. Khi đã có hợp đồng chính thức, mỗi tháng đủ 14 công hệ thống tự cộng 1 ngày. Có hợp đồng chính thức hơn một tháng mà vẫn chưa thấy thì báo HR xem lại ngày ký trong hồ sơ.`}</Empty>
         </Panel>
         <OtherLeave balances={data.others} />
       </>

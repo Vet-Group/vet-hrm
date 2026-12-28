@@ -234,9 +234,9 @@ function AnnualNotice({ doc }: { doc: RequestDetail }) {
     const why =
       missing > Number(todayInVietnam().slice(0, 4))
         ? `Phép năm ${missing} mở từ ngày 01/01/${missing}, nên chưa đối chiếu được. Bạn vẫn duyệt được.`
-        : `Chưa đối chiếu được số phép còn lại. Báo HR mở phép năm ${missing}; bạn vẫn duyệt được.`
+        : 'Phép được cộng tự động theo tháng, nên hiện chưa có số để đối chiếu. Bạn vẫn duyệt được.'
     return (
-      <Notice tone="warn" title={`Đơn xin ${formatNumber(asked)} ngày phép năm, nhưng ERP chưa mở phép năm ${missing} của người này`}>
+      <Notice tone="warn" title={`Đơn xin ${formatNumber(asked)} ngày phép năm, nhưng người này chưa có phép năm ${missing}`}>
         {`${each}${why}`}
       </Notice>
     )

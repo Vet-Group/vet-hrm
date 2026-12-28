@@ -108,7 +108,7 @@ export const CONFIRM_METHOD = {
 } as const
 
 /** The short text where the annual leave of the year is not opened in ERP yet: a dash in place of the number, never 0. */
-export const LEAVE_NOT_OPENED = 'ERP chưa mở phép năm · báo HR'
+export const LEAVE_NOT_OPENED = 'Chưa có · tự cộng theo tháng'
 
 export const HR_PATH = {
   overview: '/hr/overview',

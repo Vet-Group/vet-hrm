@@ -42,7 +42,7 @@ from vet_hrm.requests.self_service import _closed
 JOB = "vet_hrm:leave_month"
 ALLOCATION = "Leave Allocation"
 # What the last night left to HR, the most pressing first. A row of the database: it goes with a restore of the site.
-TO_CHECK = ("errors", "year_closed", "open_again", "added_by_hand", "more_than_earned")
+TO_CHECK = ("errors", "year_closed", "open_again", "added_by_hand", "more_than_earned", "allocation_of_hr")
 CHECK, MARKS = "to_check", "vet_hrm_leave_month"
 
 

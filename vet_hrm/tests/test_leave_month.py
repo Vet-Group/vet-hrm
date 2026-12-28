@@ -133,6 +133,7 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.made(self.by_hr, 9, "HR's own")
 		report = self.run_month()
 		self.assertIn(self.by_hr, report["allocation_of_hr"])
+		self.assertEqual(self.to_check(), {"allocation_of_hr": {self.by_hr}})
 		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
 
 	def test_an_employee_without_annual_leave_gets_none_until_the_box_is_cleared(self):
