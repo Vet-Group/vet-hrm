@@ -753,7 +753,7 @@ msgid "Additional Terms"
 msgstr "Điều khoản bổ sung"
 
 msgid "Allow Leave Application After (Calendar Days)"
-msgstr "Cho xin nghỉ sau (ngày dương lịch)"
+msgstr "Cho xin nghỉ sau khi vào làm (số ngày lịch)"
 
 msgid "Annual Gross Earning"
 msgstr "Tổng thu nhập năm"
@@ -771,7 +771,7 @@ msgid "Boarding Status"
 msgstr "Trạng thái tiếp nhận"
 
 msgid "CTC Break-up"
-msgstr "Chi tiết tổng chi phí nhân sự"
+msgstr "Chi tiết chi phí công ty trả (CTC)"
 
 msgid "Calculate Component Amount From"
 msgstr "Tính số tiền khoản lương từ"
@@ -852,16 +852,16 @@ msgid "Notice Period During Probation (Days)"
 msgstr "Thời gian báo trước khi thử việc (ngày)"
 
 msgid "Offer Valid Till"
-msgstr "Thư mời có hiệu lực đến"
+msgstr "Đề nghị có hiệu lực đến"
 
 msgid "Open Resume in New Tab"
-msgstr "Mở hồ sơ ứng tuyển ở thẻ mới"
+msgstr "Mở sơ yếu lý lịch trong tab mới"
 
 msgid "Pay Details"
 msgstr "Chi tiết lương"
 
 msgid "Pay via Payment Entry"
-msgstr "Trả qua phiếu thanh toán"
+msgstr "Trả qua phiếu chi"
 
 msgid "Per Cycle"
 msgstr "Mỗi kỳ"
@@ -903,16 +903,25 @@ msgid "Sign to show on appointment letter"
 msgstr "Chữ ký trên thư bổ nhiệm"
 
 msgid "Sign to show on offer letter"
-msgstr "Chữ ký trên thư mời"
+msgstr "Chữ ký trên thư đề nghị tuyển dụng"
 
 msgid "Terms of Appointment"
 msgstr "Điều khoản bổ nhiệm"
 
 msgid "Total Cost To Company (CTC)"
-msgstr "Tổng chi phí nhân sự (CTC)"
+msgstr "Tổng chi phí công ty trả (CTC)"
 
 msgid "Total Cost to Company (CTC)"
-msgstr "Tổng chi phí nhân sự (CTC)"
+msgstr "Tổng chi phí công ty trả (CTC)"
 
 msgid "Verified On"
 msgstr "Ngày xác minh"
+
+msgid "Appointment Letter"
+msgstr "Thư bổ nhiệm"
+
+msgid "Appointment Letter Template"
+msgstr "Mẫu thư bổ nhiệm"
+
+msgid "Appointment Letter content"
+msgstr "Nội dung thư bổ nhiệm"
