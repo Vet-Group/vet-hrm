@@ -605,3 +605,6 @@ msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}
 
 msgid "The annual leave of {0} of this person is not opened in ERP yet."
 msgstr "ERP chưa mở phép năm {0} của người này."
+
+msgid "Payslip {0} was deleted or cancelled, so its link was removed."
+msgstr "Phiếu lương {0} đã bị xoá hoặc huỷ nên liên kết đã được gỡ."

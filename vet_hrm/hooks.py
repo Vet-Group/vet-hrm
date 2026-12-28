@@ -118,3 +118,7 @@ doc_events = {
 	},  # check-in
 }
 # --- save guards (end) ---
+
+# --- payslip complaints: the Desk form of one whose slip is gone (begin) ---
+doctype_js = {"Employee Grievance": "public/js/employee_grievance.js"}
+# --- payslip complaints (end) ---
