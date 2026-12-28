@@ -34,6 +34,7 @@ const ADVANCE = 'advance:'
 const TYPE = 'type:'
 /** The one choice of annual leave (`ANNUAL_CHOICE` of `vet_hrm/requests/rules.py`): the server stores the type its days ask for. */
 const ANNUAL_CHOICE = 'Nghỉ phép'
+const BACKWARDS = 'Ngày kết thúc phải từ ngày bắt đầu trở đi.'
 /** How many types stand on top of the list. */
 const USUAL_TYPES = 6
 
@@ -204,6 +205,8 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const leave = kind?.target_doctype === 'Leave Application'
   // A half-day type is one day and one session: morning or afternoon.
   const halfDay = leave && kind?.max_days === 0.5
+  // typed by hand, past what the picker allows: said at once, as the preview has no answer for it
+  const backwards = leave && !halfDay && values.to !== '' && values.to < values.from
   const oneDay = leave && values.from !== '' && (halfDay || values.to === '' || values.to === values.from)
   // A late arrival or an early leave names a day and a morning or an afternoon, like a half day of leave.
   const atOneTime = kind?.at_one_time === true
@@ -268,9 +271,9 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const firstDay = advance || leave ? values.from : atOneTime || hasItems ? values.day : overtime ? (values.shifts.map((shift) => shift.day).filter(Boolean).sort()[0] ?? '') : values.start.slice(0, 10)
 
   /** What is missing, by field; all of it at once, so each field says its own. */
-  function problems(): Partial<Record<'from' | 'amount' | 'day' | 'start' | 'end' | 'session' | 'items' | 'shifts', string>> {
+  function problems(): Partial<Record<'from' | 'to' | 'amount' | 'day' | 'start' | 'end' | 'session' | 'items' | 'shifts', string>> {
     if (advance) return { ...(values.from ? {} : { from: 'Chọn ngày ứng.' }), ...(Number(values.amount) > 0 ? {} : { amount: 'Nhập số tiền đề nghị.' }) }
-    if (leave) return values.from ? {} : { from: 'Chọn ngày nghỉ.' }
+    if (leave) return !values.from ? { from: 'Chọn ngày nghỉ.' } : backwards ? { to: BACKWARDS } : {}
     // The fields of the items say what is wrong with them themselves.
     if (hasItems) {
       if (!data.design_items.length) return { items: 'Chưa có hạng mục để chọn.' }
@@ -410,7 +413,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
               <Input type="date" value={values.from} {...pointsAtDates} onChange={(event) => set({ from: event.target.value, to: values.to && values.to < event.target.value ? event.target.value : values.to })} />
             </Field>
             {halfDay ? null : (
-              <Field label="Đến ngày">
+              <Field label="Đến ngày" error={backwards ? BACKWARDS : undefined}>
                 <Input type="date" value={values.to || values.from} min={values.from || undefined} onChange={(event) => set({ to: event.target.value })} />
               </Field>
             )}

@@ -323,6 +323,16 @@ describe('the request form', () => {
     expect(screen.queryByLabelText('Buổi')).toBeNull()
   })
 
+  it('says at once that a leave ends before it starts, and does not send it', () => {
+    page(<HrRequestForm />)
+    choose('type:Nghỉ Ốm đau (Bản thân)')
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-10' } })
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2027-01-06' } })
+    expect(screen.getByText('Ngày kết thúc phải từ ngày bắt đầu trở đi.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('offers the types filed last, and sends the days picked on the calendar', async () => {
     run.mockResolvedValue({ name: 'VHR-00011' })
     vi.mocked(api.useRequestTypes).mockReturnValue(answer({ ...types, recent: ['Nghỉ Ốm đau (Bản thân)'] }))
