@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Checkbox, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatNumber, onPlainClick, useMediaQuery } from '@vet/ui'
 import { HR_PATH, REQUEST_PAGE, REQUEST_STATUS_LABEL, itemsText, requestPath, spanText, statusLabel, useHrOps, useHrRequestFilters, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
 import type { HrRequestFilter, HrRequestRow, HrRequestSummary } from '../../types/hr'
@@ -63,7 +63,6 @@ export function HrRequests() {
           ) : undefined
         }
       />
-      <RequestTabs />
       <div className="flex min-w-0 flex-col gap-3">
         <StatusChips params={params} counts={counts} />
         <Filters filter={filter} onChange={(next) => setParams((previous) => narrow(previous, next), { replace: true })} />
@@ -92,23 +91,6 @@ export function HrRequests() {
         )}
       </QueryState>
     </div>
-  )
-}
-
-const TAB = 'inline-flex items-end border-b-2 border-transparent px-1 pb-2 mobile:min-h-11 text-[13.5px] text-fg-2 no-underline hover:text-fg aria-[current=page]:border-fg aria-[current=page]:font-medium aria-[current=page]:text-fg'
-
-/** HR's two lists of requests: all of them, and the approved leave still to post. The board sees no tabs. */
-export function RequestTabs() {
-  if (!useHrOps()) return null
-  return (
-    <nav aria-label="Danh sách" className="flex gap-4 border-b border-divider">
-      <NavLink end to={HR_PATH.requests} className={TAB}>
-        Tất cả đơn
-      </NavLink>
-      <NavLink to={HR_PATH.leaveToSubmit} className={TAB}>
-        Phép chờ ghi sổ
-      </NavLink>
-    </nav>
   )
 }
 

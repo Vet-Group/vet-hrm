@@ -52,7 +52,7 @@ export function HrKpi() {
           {...editing}
           onSaved={(name) => {
             setEditing(null)
-            setParams({ dot: name }, { replace: true })
+            setParams((previous) => withPayment(previous, name), { replace: true })
             list.reload()
           }}
           onClose={() => setEditing(null)}
@@ -105,13 +105,21 @@ function SwitchedOff() {
   )
 }
 
+/** The address of a payment: the month chosen on the payroll tabs stays in it. */
+function withPayment(params: URLSearchParams, name: string): URLSearchParams {
+  const next = new URLSearchParams(params)
+  next.set('dot', name)
+  return next
+}
+
 function Payments({ data, current }: { data: KpiPayments; current: string | null }) {
+  const [params] = useSearchParams()
   return (
     <nav aria-label="Các đợt trả KPI" className="flex flex-wrap gap-2">
       {data.payments.map((row) => (
         <Link
           key={row.name}
-          to={`${KPI_PATH}?dot=${encodeURIComponent(row.name)}`}
+          to={`${KPI_PATH}?${withPayment(params, row.name)}`}
           aria-current={row.name === current ? 'page' : undefined}
           className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
         >
