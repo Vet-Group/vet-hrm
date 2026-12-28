@@ -151,7 +151,7 @@ describe('the history', () => {
     const lark = () => ['Quá trình công tác', 'Lịch sử lương'].map((name) => /Đến chiều [^,]+, .+? trong Lark Base/.exec(screen.getByRole('region', { name }).textContent!)?.[0])
     page('/hr/employees?open=HR-EMP-1')
     expect(lark()).toEqual(['Đến chiều 31/12/2026, đổi vị trí trong Lark Base', 'Đến chiều 30/12/2026, thêm dòng lương trong Lark Base'])
-    expect(screen.getByRole('region', { name: 'Lịch sử lương' }).textContent).toContain('từ 31/12/2026, thêm ở ERP.')
+    expect(screen.getByRole('region', { name: 'Lịch sử lương' }).textContent).toContain('sau đó thêm ở ERP.')
     cleanup()
     vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ pay_lark_until: null })))
     page('/hr/employees?open=HR-EMP-1')
