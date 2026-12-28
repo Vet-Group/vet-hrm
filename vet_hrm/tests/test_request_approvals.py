@@ -121,6 +121,28 @@ class TestChain(ApprovalCase):
 		self.assertEqual((doc.waiting_on, doc.decided_by), (None, BOARD))
 		self.assertTrue(self.bells(REQUESTER, doc.name))
 
+	def test_the_last_decider_still_reads_what_they_decided(self):
+		def readers(name: str) -> set[str]:
+			found = set()
+			for user in (MANAGER, OTHER, BOARD):
+				listed = name in self.act(
+					user, lambda doctype, _name: frappe.get_list(doctype, pluck="name"), REQUEST, name
+				)
+				self.assertEqual(listed, frappe.has_permission(REQUEST, "read", doc=name, user=user))
+				self.assertFalse(frappe.has_permission(REQUEST, "write", doc=name, user=user))
+				if listed:
+					found.add(user)
+			return found
+
+		doc = self.request(kind=RESIGN, session=rules.FULL_DAY)
+		self.act(REQUESTER, approval.send, REQUEST, doc.name)
+		self.act(MANAGER, approval.approve, REQUEST, doc.name)
+		self.assertEqual(readers(doc.name), {MANAGER})
+		self.act(HR, approval.approve, REQUEST, doc.name)  # HR decided last, and it waits on the board
+		self.assertEqual(readers(doc.name), {BOARD})
+		self.act(BOARD, approval.reject, REQUEST, doc.name, note="Chưa đủ hồ sơ")
+		self.assertEqual(readers(doc.name), {BOARD})
+
 	def test_overtime_goes_to_the_leader_then_hr(self):
 		doc = self.request(
 			kind="Tăng ca", session=None, start_at="2027-01-04 18:00:00", end_at="2027-01-04 20:00:00"
