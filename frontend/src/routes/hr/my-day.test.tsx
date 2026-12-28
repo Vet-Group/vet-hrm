@@ -264,7 +264,8 @@ describe('the request form opened from a day', () => {
         <HrRequestForm />
       </MemoryRouter>,
     )
-  const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value
+  const value = (label: string) => (label === 'Buổi' ? screen.getByRole<HTMLSelectElement>('combobox', { name: label }) : (screen.getByLabelText(label) as HTMLInputElement)).value
+  const chosen = () => screen.getByRole('group', { name: 'Loại đơn' }).textContent
   const annual = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /phép năm/ }).checked
 
   beforeEach(() => {
@@ -275,7 +276,8 @@ describe('the request form opened from a day', () => {
   it('has the type, the day, the session and the annual leave of the offer, and sends them', () => {
     run.mockResolvedValue({ name: 'VHR-9' })
     form({ type: 'Đi trễ', day: '2027-01-05', session: 'Chiều', annual: '1' })
-    expect([value('Loại đơn'), value('Ngày'), value('Buổi'), annual()]).toEqual(['type:Đi trễ', '2027-01-05', 'Chiều', true])
+    expect(chosen()).toContain('Đi trễ')
+    expect([value('Ngày'), value('Buổi'), annual()]).toEqual(['2027-01-05', 'Chiều', true])
     fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ request_type: 'Đi trễ', start_at: '2027-01-05 00:00:00', session: 'Chiều', uses_annual_leave: 1 }))
   })
@@ -290,7 +292,8 @@ describe('the request form opened from a day', () => {
 
   it('fills in a leave, and an explanation of the whole day', () => {
     form({ type: 'Nghỉ phép nửa ngày (0.5 ngày)', day: '2027-01-05', session: 'Chiều', annual: '1' })
-    expect([value('Ngày nghỉ'), value('Buổi')]).toEqual(['2027-01-05', 'Chiều'])
+    expect([value('Từ ngày'), value('Đến ngày'), value('Buổi')]).toEqual(['2027-01-05', '2027-01-05', 'Chiều'])
+    expect(chosen()).toContain('Nghỉ phép')
     cleanup()
     form({ type: 'Nghỉ phép (≤ 3 ngày)', day: '2027-01-05', session: 'Cả ngày', annual: '1' })
     expect([value('Từ ngày'), value('Đến ngày'), value('Buổi')]).toEqual(['2027-01-05', '2027-01-05', 'Cả ngày'])
@@ -304,11 +307,11 @@ describe('the request form opened from a day', () => {
     expect([value('Ngày'), value('Buổi'), annual()]).toEqual(['', 'Sáng', false])
     cleanup()
     form({ type: 'Giải trình công', day: '2027-01-05', session: 'Tối', annual: '1' })
-    expect(value('Buổi')).toBe('Cả ngày')
+    expect(value('Buổi')).toBe('')
     expect(screen.queryByRole('checkbox', { name: /phép năm/ })).toBeNull()
     cleanup()
     form({ type: 'Khác', day: '2027-01-05' })
-    expect(value('Loại đơn')).toBe('')
+    expect(screen.queryByRole('button', { name: 'Đổi loại đơn' })).toBeNull()
   })
 
   it('does not ask before leaving a form nobody typed in', () => {

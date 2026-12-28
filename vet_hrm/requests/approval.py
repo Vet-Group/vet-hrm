@@ -486,14 +486,15 @@ def _enter(doc, step: str | None) -> dict:
 	}
 
 
-def _refuse_overtime_overlap(doc, statuses: tuple[str, ...]) -> None:
+def _refuse_overtime_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
 	"""Every approved overtime request is paid (`api.month_overtime`), so none is sent or approved over another one of
 	the same person in `statuses`. Touching ends are no overlap."""
 	if not frappe.db.get_value("VET Request Type", doc.request_type, "is_overtime"):
 		return
 	# One at a time per employee, and a locking read below: a plain one would miss what the other just committed. Two at
 	# the very same moment may end in a deadlock error for one of them, which is then sent again; nothing is saved wrong.
-	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
+	if lock:
+		frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
 	kinds = frappe.get_all("VET Request Type", {"is_overtime": 1}, pluck="name")
 	start, end = frappe.utils.get_datetime(doc.start_at), frappe.utils.get_datetime(doc.end_at)
 	# By employee alone, as `_move` reads them: a filter on the hours could lock the rows of other people.
@@ -502,7 +503,7 @@ def _refuse_overtime_overlap(doc, statuses: tuple[str, ...]) -> None:
 		{"employee": doc.employee},
 		["name", "status", "request_type", "start_at", "end_at"],
 		order_by="name",
-		for_update=True,
+		for_update=lock,
 		as_dict=True,
 	)
 	other = next(
@@ -522,6 +523,28 @@ def _refuse_overtime_overlap(doc, statuses: tuple[str, ...]) -> None:
 		frappe.throw(_("Trùng giờ với một đơn tăng ca khác, từ {0} đến {1}.").format(*times))
 
 
+def check_send(doc, lock: bool = True) -> str | None:
+	"""The refusals of sending `doc`, and the approval chain a request is sent on. `lock` is off for an answer that sends
+	nothing (`self_service.if_filed`): it holds up nobody's send."""
+	# Locked after the request, as `_move` does, so that the approver is not named while the Employee is being saved.
+	if frappe.db.get_value("Employee", doc.employee, "status", for_update=lock) != "Active":
+		frappe.throw(_("Only an active employee can send a request."))
+	if doc.doctype != REQUEST:
+		return None
+	_refuse_overtime_overlap(doc, (R.PENDING, R.APPROVED), lock)
+	kind = frappe.db.get_value(
+		"VET Request Type", doc.request_type, ["approval_chain", "chain_with_annual_leave"], as_dict=True
+	)
+	chain = (
+		R.chain_of(kind.approval_chain, kind.chain_with_annual_leave, doc.uses_annual_leave) if kind else None
+	)
+	try:
+		R.steps(chain)
+	except ValueError:
+		frappe.throw(_("The request type {0} has no valid approval chain.").format(doc.request_type))
+	return chain
+
+
 @frappe.whitelist(methods=["POST"])
 def send(doctype: str, name: str) -> str:
 	"""The requester (or HR) sends a draft for approval."""
@@ -529,25 +552,9 @@ def send(doctype: str, name: str) -> str:
 	doc.check_permission("write")
 	if doc.status != R.DRAFT:
 		frappe.throw(_("Only a draft is sent."))
-	# Locked after the request, as `_move` does, so that the approver is not named while the Employee is being saved.
-	if frappe.db.get_value("Employee", doc.employee, "status", for_update=True) != "Active":
-		frappe.throw(_("Only an active employee can send a request."))
 	values = {"status": R.PENDING}
-	if doctype == REQUEST:
-		_refuse_overtime_overlap(doc, (R.PENDING, R.APPROVED))
-		kind = frappe.db.get_value(
-			"VET Request Type", doc.request_type, ["approval_chain", "chain_with_annual_leave"], as_dict=True
-		)
-		chain = (
-			R.chain_of(kind.approval_chain, kind.chain_with_annual_leave, doc.uses_annual_leave)
-			if kind
-			else None
-		)
-		try:
-			step = R.steps(chain)[0]
-		except ValueError:
-			frappe.throw(_("The request type {0} has no valid approval chain.").format(doc.request_type))
-		values |= _enter(doc, step)
+	if chain := check_send(doc):
+		values |= _enter(doc, R.steps(chain)[0])
 		values["approval_chain"] = chain
 	_save(doc, **values)
 	bell(doc, deciders(doc), subject(doc, _("chờ bạn duyệt")))

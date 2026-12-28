@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
+from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate, strip_html
 
 from vet_hrm import checkin, leave_ledger, workspace
 from vet_hrm.attendance import workday
@@ -24,7 +24,14 @@ from vet_hrm.leave_rules import QUARTER_DAY
 from vet_hrm.payroll import design_overtime
 from vet_hrm.requests import approval, design_items, private
 from vet_hrm.requests import rules as R
-from vet_hrm.requests.guards import leave_kind, range_half_day, refuse_annual_leave
+from vet_hrm.requests.guards import (
+	NoAnnualLeave,
+	WrongSession,
+	annual_type,
+	leave_kind,
+	range_half_day,
+	refuse_annual_leave,
+)
 from vet_hrm.requests.team_calendar import absences_between
 
 REQUEST, ADVANCE = approval.REQUEST, approval.ADVANCE
@@ -35,6 +42,11 @@ MAX_ROWS = 200
 TEAM_AWAY_ROWS = 50
 # The form offers the few types a person files most: read from this many of their last requests.
 RECENT_REQUESTS, RECENT_TYPES = 20, 3
+# Beside those, the types the company filed most since this many days ago.
+COMMON_SINCE_DAYS, COMMON_TYPES = 365, 8
+# Fewer requests or people than this would tell who filed one; that somebody leaves is told by no number.
+COMMON_REQUESTS, COMMON_PEOPLE = 5, 3
+NEVER_COMMON = frozenset({"Nghỉ việc", "Tạm hoãn Hợp đồng lao động"})
 # What a person reads of their own request in the list; `approval_chain` and `current_approver` only shape the row.
 MY_REQUEST_FIELDS = (
 	"name",
@@ -245,6 +257,7 @@ def request_types(employee: str | None = None) -> dict:
 		"manager_name": _full_name(manager),
 		"types": types,
 		"recent": _recent_types(employee, {row["name"] for row in types}),
+		"common": _common_types({row["name"] for row in types if not row["is_health"]}),
 		"advance_kinds": list(ADVANCE_KINDS),
 		# Names only: the unit prices are another DocType that only HR reads.
 		"design_items": frappe.get_all(
@@ -267,6 +280,28 @@ def _recent_types(employee: str, offered: set[str]) -> list[str]:
 	return [name for name in dict.fromkeys(filed) if name in offered - hidden][:RECENT_TYPES]
 
 
+def _common_types(offered: set[str]) -> list[str]:
+	"""The types the company files most, the most filed first, of requests that were sent and not taken back. The caller
+	leaves the health types out of `offered`: how often they are filed is nobody's to read here."""
+	filed: dict[str, list[str]] = {}
+	for row in frappe.get_all(
+		REQUEST,
+		filters={
+			"start_at": [">=", add_days(nowdate(), -COMMON_SINCE_DAYS)],
+			"request_type": ["in", offered - NEVER_COMMON],
+			"status": ["not in", [R.DRAFT, R.CANCELLED]],
+		},
+		fields=["request_type", "employee"],
+	):
+		filed.setdefault(row.request_type, []).append(row.employee)
+	common = [
+		name
+		for name, people in filed.items()
+		if len(people) >= COMMON_REQUESTS and len(set(people)) >= COMMON_PEOPLE
+	]
+	return sorted(common, key=lambda name: (-len(filed[name]), name))[:COMMON_TYPES]
+
+
 def _day(value) -> str:
 	return str(getdate(value))
 
@@ -283,19 +318,40 @@ def file_request(
 	items: list | str | None = None,
 ) -> dict:
 	"""File and send a request of `request_type`: a Leave Application with its approval for a leave type, else a VET HR
-	Request. `uses_annual_leave` is the "Dùng phép năm" switch; a leave type that takes annual leave goes unpaid when it
-	is off, and takes annual leave when it is left out. `items` are those of designer overtime. Answers the request's name: the page the screen opens next."""
-	employee = _target_employee(employee)
-	kind = frappe.get_doc("VET Request Type", request_type)
-	if kind.disabled:
+	Request. `R.ANNUAL_CHOICE` files the annual leave type its days ask for. `uses_annual_leave` is the "Dùng phép năm"
+	switch; a leave type that takes annual leave goes unpaid when it is off, and takes annual leave when it is left out.
+	`items` are those of designer overtime. Answers the request's name: the page the screen opens next."""
+	doc = _filing(
+		_target_employee(employee), request_type, start_at, end_at, session, uses_annual_leave, reason, items
+	).insert()
+	if doc.doctype == LEAVE:
+		return {"name": approval.request_leave_approval(doc.name)}
+	approval.send(REQUEST, doc.name)
+	return {"name": doc.name}
+
+
+def _filing(
+	employee: str,
+	request_type: str,
+	start_at: str,
+	end_at: str,
+	session: str | None = None,
+	uses_annual_leave: int | None = None,
+	reason: str | None = None,
+	items: list | str | None = None,
+):
+	"""The document that filing saves, not saved yet: a Leave Application or a VET HR Request."""
+	choice = request_type == R.ANNUAL_CHOICE
+	kind = frappe.get_doc("VET Request Type", R.OVER_3_DAYS if choice else request_type)
+	if kind.disabled and not choice:
 		frappe.throw(_("Loại đơn {0} đã ngừng dùng.").format(request_type))
 	if session and session not in (R.MORNING, R.AFTERNOON, R.FULL_DAY):
-		frappe.throw(_("Buổi không hợp lệ."))
+		frappe.throw(_("Buổi không hợp lệ."), WrongSession)
 	reason = (reason or "").strip() or None
 	if kind.name in R.ONE_DAY_TYPES:
 		# One day: the end is the start. A late arrival or an early leave also names one session.
 		if kind.name in R.LATE_EARLY_TYPES and session not in R.POINT_SESSIONS:
-			frappe.throw(_("Chọn buổi Sáng hoặc Chiều."))
+			frappe.throw(_("Chọn buổi Sáng hoặc Chiều."), WrongSession)
 		session = session or R.FULL_DAY
 		end_at = start_at
 	elif R.counts_part_day(kind.cong_per_shift) and not session and getdate(start_at) == getdate(end_at):
@@ -303,7 +359,8 @@ def file_request(
 		frappe.throw(
 			_(
 				"Chọn buổi Sáng hoặc Chiều. Chọn Cả ngày thì cả ngày chỉ tính {0} công và thay cho chấm công."
-			).format(f"{kind.cong_per_shift:g}".replace(".", ","))
+			).format(f"{kind.cong_per_shift:g}".replace(".", ",")),
+			WrongSession,
 		)
 	if kind.is_health and reason:
 		frappe.throw(_("A health request carries no reason: leave the reason empty."))
@@ -316,12 +373,25 @@ def file_request(
 		annual = (
 			kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
 		)
-		leave = _leave(kind, employee, start_at, end_at, session, reason, annual).insert()
-		return {"name": approval.request_leave_approval(leave.name)}
+		leave = _leave(kind, employee, start_at, end_at, session, reason, annual)
+		if choice:
+			from hrms.hr.doctype.leave_application.leave_application import get_number_of_leave_days
+
+			# As the save of hrms counts them (`validate_balance_leaves`): the type follows the days.
+			leave.total_leave_days = get_number_of_leave_days(
+				employee,
+				leave.leave_type,
+				leave.from_date,
+				leave.to_date,
+				leave.half_day,
+				leave.half_day_date,
+			)
+			leave.custom_request_type = annual_type(leave)
+		return leave
 	# The day the request starts sets the coefficient of the pay: the screen files one day, never a range.
 	if kind.name == R.DESIGN_OVERTIME and getdate(start_at) != getdate(end_at):
 		frappe.throw(_("Designer overtime is filed for one day."))
-	doc = frappe.get_doc(
+	return frappe.get_doc(
 		{
 			"doctype": REQUEST,
 			"employee": employee,
@@ -333,9 +403,39 @@ def file_request(
 			"reason": reason,
 			"design_items": _item_rows(items),
 		}
-	).insert()
-	approval.send(REQUEST, doc.name)
-	return {"name": doc.name}
+	)
+
+
+def if_filed(employee: str, request_type: str, *asked) -> dict:
+	"""What `file_request` of the same values would do, saving and sending nothing: the type the request is stored as (None
+	when it is not even built), and the sentence and the field of its refusal, if any. The checks are those of the
+	filing itself, run on the same document: its values, its save and its send."""
+	doc = refusal = None
+	try:
+		doc = _filing(employee, request_type, *asked)
+		doc.set("__islocal", True)
+		doc._set_defaults()  # as an insert does: the save checks the status of a new document
+		doc.check_permission("create")
+		doc.run_method("validate")
+		sent = doc
+		if doc.doctype == LEAVE:
+			kind = leave_kind(doc)  # `request_leave_approval` asks it once more
+			sent = frappe._dict(
+				doctype=REQUEST,
+				employee=employee,
+				request_type=kind.name,
+				uses_annual_leave=int(doc.leave_type == R.ANNUAL_LEAVE),
+			)
+		approval.check_send(sent, lock=False)
+	except (frappe.ValidationError, frappe.PermissionError) as error:
+		field = {NoAnnualLeave: "annual", WrongSession: "session"}.get(type(error), "dates")
+		# A refusal of a right may carry no words of its own.
+		message = strip_html(str(error)) or _("Đơn này chưa gửi được. Hãy báo HR.")
+		refusal = {"message": message, "field": field}
+	finally:
+		frappe.clear_messages()  # a refusal or a warning is an answer here, not a message for the person
+	stored = doc and (doc.custom_request_type if doc.doctype == LEAVE else doc.request_type)
+	return {"request_type": stored, "refusal": refusal}
 
 
 def _item_rows(items: list | str | None) -> list[dict]:
