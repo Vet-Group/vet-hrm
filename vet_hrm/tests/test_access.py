@@ -948,9 +948,11 @@ class TestAccess(IntegrationTestCase):
 		self.addCleanup(frappe.db.rollback, save_point="promotion")
 		designation = f"Access {frappe.generate_hash(length=6)}"
 		frappe.get_doc({"doctype": "Designation", "designation_name": designation}).insert()
-		with self.assertRaisesRegex(VetHrmError, "ctc must stay empty"):
-			promotion(revised_ctc=self.amount).submit()
-		promotion().submit()
+		# A change of the job is made here from 2027 on, and hrms submits no promotion before its day.
+		with self.freeze_time("2027-02-01 08:00:00"):
+			with self.assertRaisesRegex(VetHrmError, "ctc must stay empty"):
+				promotion(revised_ctc=self.amount).submit()
+			promotion().submit()
 		self.assertEqual(frappe.db.get_value("Employee", self.mine, "designation"), designation)
 		self.assertFalse(frappe.db.get_value("Employee", self.mine, "ctc"))
 
