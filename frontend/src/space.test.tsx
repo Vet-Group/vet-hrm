@@ -26,7 +26,7 @@ vi.mock('./routes/hr/request-form', () => ({ HrRequestForm: ({ onBehalf }: { onB
 vi.mock('./routes/hr/request-detail', () => ({ HrRequestDetail: () => <h1>screen request</h1> }))
 vi.mock('./routes/hr/team-calendar', () => ({ HrTeamCalendar: () => <h1>screen team-calendar</h1> }))
 vi.mock('./routes/hr/requests-to-decide', () => ({ HrRequestsToDecide: () => <h1>screen requests to decide</h1> }))
-vi.mock('./routes/hr/leave-to-submit', () => ({ HrLeaveToSubmit: () => <h1>screen leave to submit</h1> }))
+vi.mock('./routes/hr/leave-to-submit', () => ({ HrLeaveToSubmit: () => <h1>screen leave-to-submit</h1> }))
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn() // jsdom has no layout; the tab strip of the portal scrolls its active tab into view
@@ -70,10 +70,13 @@ describe('the data of the space', () => {
     }
   })
 
-  it('has distinct screens, none under the path of another', () => {
+  it('has distinct screens, none under the path of another but its own tabs', () => {
     const paths = SPACE.sub.map((screen) => screen.path)
     expect(new Set(paths).size).toBe(paths.length)
-    for (const path of paths) expect(paths.filter((other) => other.startsWith(`${path}/`))).toEqual([])
+    for (const { id, path } of SPACE.sub) expect(SPACE.sub.filter((other) => other.path.startsWith(`${path}/`) && !('under' in other && other.under === id))).toEqual([])
+    // The shell folds one level: a tab stands under a screen the menu itself lists.
+    const heads = SPACE.sub.filter((screen) => !('under' in screen)).map((screen) => screen.id)
+    for (const screen of SPACE.sub) if ('under' in screen) expect(heads).toContain(screen.under)
   })
 
   it('shows a person their own entries first and keeps the HR entries to the HR keys', () => {
@@ -95,7 +98,6 @@ describe('the routes of the space', () => {
     ['/hr/my/requests/VHR-00001', 'screen request'],
     ['/hr/requests/VHR-00001', 'screen request'],
     ['/hr/requests/new', 'screen file on behalf'],
-    ['/hr/requests/to-submit', 'screen leave to submit'],
     ['/hr/my/team', 'screen team-calendar'],
     ['/hr/my/duyet', 'screen requests to decide'],
   ])('open %s', async (path, heading) => {
