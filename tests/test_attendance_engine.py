@@ -1,6 +1,7 @@
 """Golden tests of the công engine, written from the Lark Base rules (schedule 1.8, score matrix 1.9, punch table 35,
 day and month totals 39.1 and 39.3). Made-up punches only: no person, no real record."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -545,15 +546,11 @@ def test_unmatched_matrix_key_returns_no_credit():
 
 
 def test_unsupported_forgotten_tolerance_blocks_instead_of_losing_worked_time():
-	from dataclasses import replace
-
 	with pytest.raises(ValueError, match="tolerance"):
 		run([at(MON, "07:20")], settings=replace(LAWFUL, forgot_out_tolerance=3))
 
 
 def test_missing_score_rule_blocks_proportional_calculation():
-	from dataclasses import replace
-
 	incomplete = tuple(r for r in base_rules.SCORES if not (r.in_factor == r.out_factor == 1))
 	with pytest.raises(ValueError, match="Missing workday score rule"):
 		run([at(MON, "07:20"), at(MON, "11:35")], settings=replace(LAWFUL, scores=incomplete))
@@ -561,15 +558,11 @@ def test_missing_score_rule_blocks_proportional_calculation():
 
 @pytest.mark.parametrize("cap", [-0.5, 1.1, float("nan")])
 def test_invalid_saturday_cap_cannot_make_negative_workdays(cap):
-	from dataclasses import replace
-
 	with pytest.raises(ValueError, match="Saturday"):
 		run([at(SAT, "07:20"), at(SAT, "11:35")], settings=replace(LAWFUL, saturday_day_cap=cap))
 
 
 def test_incomplete_schedule_is_rejected_even_without_punches():
-	from dataclasses import replace
-
 	with pytest.raises(ValueError, match="Each schedule"):
 		run([], settings=replace(LAWFUL, schedule=base_rules.SCHEDULE[:-2]))
 
@@ -634,3 +627,17 @@ def test_no_credit_window_limits_follow_a_round_grace_without_a_minute_of_drift(
 	)
 	settings = E.Settings(rows, base_rules.SCORES)
 	assert E.no_credit_window(datetime(2027, 1, 18, 8, 30), settings) == (E.MORNING, 480, 570)
+
+
+def test_a_newer_score_version_must_hold_every_case_of_the_one_before_it():
+	later = date(2027, 2, 1)
+	changed = replace(base_rules.SCORES[0], effective_from=later, cong=0.45)
+	whole = tuple(replace(rule, effective_from=later) for rule in base_rules.SCORES[1:])
+	E.validate_settings(replace(BASE, scores=(*base_rules.SCORES, changed, *whole)))
+	with pytest.raises(ValueError, match="replaces the whole table"):
+		E.validate_settings(replace(BASE, scores=(*base_rules.SCORES, changed)))
+
+
+def test_an_emptied_saturday_cap_is_refused():
+	with pytest.raises(ValueError, match="above zero"):
+		E.validate_settings(replace(BASE, saturday_day_cap=0))

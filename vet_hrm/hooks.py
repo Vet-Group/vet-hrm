@@ -89,8 +89,20 @@ doc_events = {
 		"after_rename": "vet_hrm.payroll.run.employee_renamed",  # payroll: the payment records keep employee ids
 	},
 	"Department": {"on_update": "vet_hrm.requests.approval.department_saved"},  # requests: as on an Employee
-	"Employee Promotion": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
-	"Employee Transfer": {"validate": "vet_hrm.guards.refuse_restricted_property"},  # access and secrecy
+	"Employee Promotion": {
+		"validate": [
+			"vet_hrm.guards.refuse_restricted_property",  # access and secrecy
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
+		],
+		"before_cancel": "vet_hrm.guards.refuse_cancel_of_position_change",
+	},
+	"Employee Transfer": {
+		"validate": [
+			"vet_hrm.guards.refuse_restricted_property",  # access and secrecy
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
+		],
+		"before_cancel": "vet_hrm.guards.refuse_cancel_of_position_change",
+	},
 	"Leave Allocation": {"validate": "vet_hrm.requests.guards.no_annual_allocation"},  # requests
 	"Leave Ledger Entry": {"validate": "vet_hrm.requests.guards.no_annual_days_added"},  # requests
 	"Leave Application": {
@@ -116,6 +128,7 @@ doc_events = {
 		"before_validate": "vet_hrm.checkin.refuse_punch_change",
 		"on_trash": "vet_hrm.checkin.refuse_punch_delete",
 	},  # check-in
+	"Shift Location": {"validate": "vet_hrm.checkin.refuse_moving_the_office"},  # check-in
 }
 # --- save guards (end) ---
 

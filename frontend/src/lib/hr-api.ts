@@ -108,7 +108,7 @@ export const CONFIRM_METHOD = {
 } as const
 
 /** The short text where the annual leave of the year is not opened in ERP yet: a dash in place of the number, never 0. */
-export const LEAVE_NOT_OPENED = 'ERP chưa mở phép năm · báo HR'
+export const LEAVE_NOT_OPENED = 'Chưa có · tự cộng theo tháng'
 
 export const HR_PATH = {
   overview: '/hr/overview',
@@ -140,10 +140,12 @@ export const dayRequestPath = (day: string, { type, session, annual }: DayOffer)
 export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
 
 /** A record in the Desk, which the Workspace does not replace: its form, or a list of a DocType. */
-export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee' | 'leave-application', name: string): string =>
+export const deskForm = (doctype: 'vet-hr-request' | 'vet-salary-advance' | 'vet-payroll-month' | 'employee' | 'leave-application' | 'salary-structure-assignment', name: string): string =>
   `/desk/${doctype}/${encodeURIComponent(name)}`
 /** A new salary row of an employee in the Desk: its form takes the fields of the address. */
 export const newPayRow = (employee: string): string => `/desk/salary-structure-assignment/new?${new URLSearchParams({ employee }).toString()}`
+/** A new Employee Transfer in the Desk: hrms' own document that changes the position and writes the history row. */
+export const newTransfer = (employee: string): string => `/desk/employee-transfer/new?${new URLSearchParams({ employee }).toString()}`
 export const deskList = (doctype: 'vet-salary-advance' | 'employee-grievance', filters: Record<string, string>): string =>
   `/desk/${doctype}?${new URLSearchParams(filters).toString()}`
 

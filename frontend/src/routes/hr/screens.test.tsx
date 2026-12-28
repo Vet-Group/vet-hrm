@@ -59,6 +59,12 @@ describe('the overview, the work of today', () => {
     return within(screen.getByRole('region', { name: 'Việc hôm nay' }))
   }
 
+  it('says that check-in is closed and who can open it, with nothing to press', () => {
+    const panel = show([{ key: 'checkin_closed', count: 1, urgent: true }])
+    expect(panel.getByRole('list', { name: 'Việc hôm nay' }).textContent).toMatch(/Chấm công đang đóng.*Gấp.*báo quản trị viên/)
+    expect(panel.queryByRole('link')).toBeNull()
+  })
+
   it('has a row for each piece of work, in the order of the server, and the whole row opens where it is done', () => {
     const panel = show([
       { key: 'requests', count: 7, urgent: true, overdue: 2, overdue_days: 3, oldest_days: 6 },

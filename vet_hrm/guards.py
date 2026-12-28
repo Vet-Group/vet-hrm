@@ -5,12 +5,13 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, formatdate, getdate
 from vet_erp.contract.guards import save_guard
 
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
 from vet_hrm.confirm_rules import confirmed
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
+from vet_hrm.lark_map import CUTOVER
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.rehearsal_rules import regime_of
@@ -140,6 +141,59 @@ def refuse_restricted_property(doc, method=None):
 	}
 	if found := sorted(named & property_refused_fields()):
 		raise VetHrmError(f"{doc.doctype} {doc.name}: {', '.join(found)} cannot be a property of this record")
+
+
+@save_guard
+def refuse_position_change_that_cannot_be_undone(doc, method=None):
+	"""A transfer or promotion stays (`refuse_cancel_of_position_change`), so it never makes a second Employee of the person,
+	changes the company or moves the joining date. Until the cutover the nightly import writes over the profile. hrms closes
+	the row before a new position by its place in the table: never one that starts earlier, or before the person joined."""
+	fields = {row.fieldname for row in doc.get("transfer_details") or doc.get("promotion_details") or []}
+	new_company = doc.get("new_company")
+	if (
+		doc.get("create_new_employee_id")
+		or "company" in fields
+		or (new_company and new_company != doc.company)
+	):
+		raise VetHrmError(
+			_(
+				"This record keeps the employee number and the company. Clear the new employee number and the new company, and remove a company row."
+			)
+		)
+	start = doc.get("transfer_date") or doc.get("promotion_date")
+	if not start:
+		return  # Mandatory: Frappe names the field.
+	if getdate(start) < CUTOVER:
+		raise VetHrmError(
+			_(
+				"A change that starts before {0} is not made here. Correct the employee profile, or the Lark Base until {0}; else choose {0} or a later day."
+			).format(formatdate(CUTOVER))
+		)
+	if not fields & {"department", "designation", "branch"}:
+		return
+	newest = frappe.db.get_value(
+		"Employee Internal Work History",
+		{"parent": doc.employee, "parenttype": "Employee"},
+		"from_date",
+		order_by="from_date desc",
+	) or frappe.db.get_value("Employee", doc.employee, "date_of_joining")
+	if newest and getdate(start) < newest:
+		raise VetHrmError(
+			_(
+				"This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."
+			).format(formatdate(newest))
+		)
+
+
+@save_guard
+def refuse_cancel_of_position_change(doc, method=None):
+	"""hrms (`delete_employee_work_history`) deletes the work history rows of a cancelled promotion or transfer by their
+	values, not by employee: the rows of everybody who moved on the same date go too."""
+	raise VetHrmError(
+		_(
+			"{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile and its work history row, or make a new transfer."
+		).format(doc.name)
+	)
 
 
 def _amounts(slip) -> tuple:

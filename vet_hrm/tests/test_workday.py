@@ -592,6 +592,17 @@ class TestWorkday(IntegrationTestCase):
 
 	def test_invalid_settings_are_rejected_on_save(self):
 		doc = frappe.get_single(workday.SETTINGS)
-		doc.saturday_day_cap = -0.5
+		for cap in (-0.5, 0):
+			doc.saturday_day_cap = cap
+			with self.subTest(cap), self.assertRaises(frappe.ValidationError):
+				doc.save()
+
+	def test_a_score_version_with_one_corrected_row_is_refused(self):
+		doc = frappe.get_single(workday.SETTINGS)
+		row = doc.score_rules[0].as_dict()
+		doc.append(
+			"score_rules",
+			{key: row[key] for key in ("in_factor", "out_factor", "cong")} | {"effective_from": "2027-02-01"},
+		)
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()

@@ -925,9 +925,8 @@ redirects there (`website_redirects`): it reads the position before the consent 
   counts as the office. The list says which network a device is on, not where its user is: a remote desktop or a VPN into
   the office also counts, so HR reviews the marked punches now and then. After setting it, open the check-in card from
   the office: it says that the office network is recognised.
-- DD01's coordinates are not in the repository yet: `CHECKIN_LOCATION` registers a placeholder (the North Pole). Until
-  the real coordinates replace it there and equal the Shift Location DD01 HR typed, `checkin.ingress_problems()` is not
-  empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
+- `CHECKIN_LOCATION` registers the position and radius of DD01. While the Shift Location DD01 differs from it,
+  `checkin.ingress_problems()` is not empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
   `assert_trusted_ingress` refuse.
 
 ## Workday (công)
@@ -944,8 +943,9 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
 - `vet_hrm/attendance/calendar.py`: `standard_days("YYYY-MM")`, Monday to Friday plus half of each Saturday
   (every Saturday whole before 2026-11), public holidays inside.
 - `VET HR Settings` (HR edits): the dated schedule (`VET Schedule Rule`) and score matrix (`VET Score Rule`), seeded
-  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap and
-  its start date, and `missed_time_rule`.
+  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap (above
+  zero) and its start date, and `missed_time_rule`. A score version of a later date replaces the whole table, so a save
+  whose newer version lacks a case of the one before it is refused.
 - `VET Monthly Workday` (one per employee and month, child `VET Workday Day`): `month_total` and `locked` are what
   payroll and leave read. HR Manager and HR User read every record; only HR Manager writes the extra công or the
   override, each between 0 and the standard days of the month and with a reason (`adjustment_reason`). An employee
@@ -1004,7 +1004,8 @@ Where the app differs from the Base on purpose:
   locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
 - Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. It refuses (fail closed) unless vet_erp's
   `assert_location_ingress()` passes with this app's registration and the registered office equals Shift Location DD01
-  (`checkin.ingress_problems()`). There is no setting bypass.
+  (`checkin.ingress_problems()`). There is no setting bypass. A save of DD01 with another position or radius is refused,
+  because it would close check-in for everybody; while check-in is closed the HR home says so first.
 - A public holiday and a paid request cannot credit the same date twice.
 
 Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.
@@ -1058,7 +1059,8 @@ may open the pay sheet), and who loses a family deduction this month or the next
 level 7: the employee, the date and how many dependants, never the dependant).
 `tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
-`npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
+`npm run check:versions`, `lint`, `typecheck`, `test` and `build`. After a change of `VET_ERP_DIR`, delete `node_modules/.vite` and
+`node_modules/.vitest-cache`: the cached React of the other checkout fails every test with "reading 'useRef'".
 
 The list of requests (`/hr/requests`) keeps its filters in the address: status, type, department and a text in the name. The
 server filters both the rows and the counts of the status chips (`request_list`, `request_summary`), and `request_filters` gives the
@@ -1099,7 +1101,14 @@ the position it belongs to (a new "4M_LS" rank with the same title is not in tha
 Structure Assignments with the base, the insured wage and the allowances, is for the readers of the pay screens
 (`workspace.PAY_ROLES`) as long as the site's rules let them read that DocType and its level 8; anyone else gets null, which does
 not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. The screen
-writes nothing: HR gets links to the Employee form and to a new assignment in the Desk, one new row for each change of pay. It
+writes nothing: HR gets links to the Employee form and to the newest assignment in the Desk, to duplicate for each change of pay
+(the copy keeps the structure and every allowance; a new form starts with blank ones, which count as 0). From the cutover on it
+also links to a new Employee Transfer, the hrms document that sets department, title, branch, manager and leave approver in one
+step on or after its date and writes the row of the internal work history. A submitted transfer or promotion cannot be
+cancelled (`guards.refuse_cancel_of_position_change`): hrms would delete history rows by value, those of other people too. So one is refused
+when it asks for a new employee number or company, starts before the cutover (the nightly import would write over it), or gives a
+position that starts before the newest one or before the person joined (`guards.refuse_position_change_that_cannot_be_undone`).
+An Employee with a submitted transfer is set to Left, not deleted. It
 also says how long a change still belongs in the Lark Base. Positions: until the day before the cutover (`positions_lark_until`),
 because the nightly profile import replaces the position rows. Pay: until the last pay copy, in the evening of 30/12/2026
 (`pay_lark_until`, `lark_map.LAST_PAY_COPY`); from 31/12/2026 a pay row is added in ERP, because no later copy brings it.

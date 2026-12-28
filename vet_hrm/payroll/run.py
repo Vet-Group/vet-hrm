@@ -19,6 +19,7 @@ Reports and errors carry counts, DocTypes and record ids only, never an amount.
 """
 
 import hashlib
+import hmac
 import json
 from datetime import date
 
@@ -27,6 +28,7 @@ from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.query_builder.functions import Abs
 from frappe.utils import flt, format_datetime, get_datetime, getdate, now, nowdate
+from frappe.utils.password import get_encryption_key
 
 from vet_hrm import confirm_rules, vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
@@ -642,15 +644,15 @@ def _seen(key: str, doc) -> dict | None:
 
 
 def _paid_requests(month: str) -> dict[str, dict[str, str]]:
-	"""Per kind and employee, a digest of what the inputs pay from the approved requests and advances of the month: the
-	mark keeps no amount."""
-	digests = {}
+	"""Per kind and employee, a digest of what the inputs pay from the approved requests and advances of the month. Keyed
+	by the site and the employee: a plain one of a round amount could be guessed from the database."""
+	key, digests = get_encryption_key().encode(), {}
 	for kind, rows in requests_api.month_paid_rows(month).items():
 		by_employee = {}
 		for employee, *values in rows:
 			by_employee.setdefault(employee, []).append(str(values))
 		digests[kind] = {
-			employee: hashlib.sha256("".join(sorted(values)).encode()).hexdigest()[:16]
+			employee: hmac.new(key, "".join([employee, *sorted(values)]).encode(), hashlib.sha256).hexdigest()
 			for employee, values in by_employee.items()
 		}
 	return digests
@@ -964,8 +966,10 @@ def _draft(doc) -> dict:
 	have = set(frappe.get_all(SLIP, {**where, "docstatus": ["<", 2]}, pluck="employee"))
 	insurance = _insurance(doc)
 	if not doc.parallel:
-		# As `_staff` read them: a correction saved while the slips are made differs from this.
-		_keep_seen(DRAFT_SEEN, doc, {p.employee: str(p.workday.modified) for p in staff if p.workday})
+		# As `_staff` read them: a correction saved while the slips are made differs from this. A slip made before, by hand,
+		# did not read them.
+		read = {p.employee: str(p.workday.modified) for p in staff if p.employee not in have}
+		_keep_seen(DRAFT_SEEN, doc, read)
 	dependants = dependants_run.slip_counts([person.employee for person in staff], doc.month)
 	if not past:
 		_check_old_parts(doc, staff, month_days)

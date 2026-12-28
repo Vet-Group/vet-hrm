@@ -597,6 +597,15 @@ class TestPayrollRun(IntegrationTestCase):
 		self._as("payroll-run-waiting-reader@example.test", "VET Payroll Reader")
 		self.assertEqual(self._listed("requests_waiting"), [])
 
+	def test_the_mark_of_the_inputs_does_not_tell_who_took_the_same_advance(self):
+		self._month()
+		amount = fake.amount(self.rng)
+		for person in (self.official, self.part_time):
+			self.advances.append(frappe._dict(employee=person.employee, kind="Ứng lương", amount=amount))
+		digests = run._paid_requests(MONTH)["advance"]
+		self.assertEqual(len(digests), 2)
+		self.assertEqual(len(set(digests.values())), 2)
+
 	def test_what_is_approved_or_withdrawn_after_the_inputs_is_listed_until_they_run_again(self):
 		self._month()
 		self._go(rules.INPUTS)
