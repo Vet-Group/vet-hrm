@@ -721,7 +721,6 @@ msgstr "Phiếu lương nháp của nhân viên {0} không còn khớp bảng c�
 
 msgid "Payslip {0} was deleted or cancelled, so its link was removed."
 msgstr "Phiếu lương {0} đã bị xoá hoặc huỷ nên liên kết đã được gỡ."
-||||||| 63f349a
 
 msgid "Nothing is left to pay after the tax on everything paid in the month of the pay date: {0}. Take these people off, or choose a pay date in a later month."
 msgstr "Không còn gì để trả sau khi trừ thuế của mọi khoản đã trả trong tháng của ngày trả: {0}. Bỏ những người này khỏi đợt, hoặc chọn ngày trả ở tháng sau."
@@ -740,3 +739,180 @@ msgstr "Đợt này có KPI của bạn nên cần người khác duyệt."
 
 msgid "This login is not linked to an employee, so it cannot approve a KPI payment. Use your own login."
 msgstr "Tài khoản này chưa gắn với hồ sơ nhân viên nên không duyệt được đợt trả KPI. Dùng tài khoản riêng của bạn."
+
+msgid "Property"
+msgstr "Thuộc tính"
+
+msgid "Employee Property History"
+msgstr "Lịch sử thay đổi thông tin nhân viên"
+
+msgid "Company"
+msgstr "Công ty"
+
+msgid "Additional Terms"
+msgstr "Điều khoản bổ sung"
+
+msgid "Allow Leave Application After (Calendar Days)"
+msgstr "Cho xin nghỉ sau (ngày dương lịch)"
+
+msgid "Annual Gross Earning"
+msgstr "Tổng thu nhập năm"
+
+msgid "Application Web Form Route"
+msgstr "Đường dẫn biểu mẫu ứng tuyển"
+
+msgid "Assignment Starts From"
+msgstr "Áp dụng từ ngày"
+
+msgid "Base, Variable & Leave Encashment"
+msgstr "Lương cơ bản, biến đổi và quy đổi ngày phép"
+
+msgid "Boarding Status"
+msgstr "Trạng thái tiếp nhận"
+
+msgid "CTC Break-up"
+msgstr "Chi tiết tổng chi phí nhân sự"
+
+msgid "Calculate Component Amount From"
+msgstr "Tính số tiền khoản lương từ"
+
+msgid "Compensation"
+msgstr "Lương và phúc lợi"
+
+msgid "Costing Details"
+msgstr "Chi tiết chi phí"
+
+msgid "Document Number"
+msgstr "Số giấy tờ"
+
+msgid "Employee Company"
+msgstr "Công ty của nhân viên"
+
+msgid "Employer Contributions"
+msgstr "Phần công ty đóng"
+
+msgid "Employment Policy"
+msgstr "Chính sách làm việc"
+
+msgid "Enable Multi-Currency Expense Claims"
+msgstr "Cho phép đề nghị thanh toán nhiều loại tiền"
+
+msgid "Expenses Settings"
+msgstr "Cài đặt chi phí"
+
+msgid "Fixed Components"
+msgstr "Khoản cố định"
+
+msgid "Has a Number"
+msgstr "Có số giấy tờ"
+
+msgid "Has an Expiry Date"
+msgstr "Có ngày hết hạn"
+
+msgid "Holiday List End"
+msgstr "Ngày kết thúc danh sách ngày nghỉ"
+
+msgid "Holiday List Start"
+msgstr "Ngày bắt đầu danh sách ngày nghỉ"
+
+msgid "Interview Type Name"
+msgstr "Tên loại phỏng vấn"
+
+msgid "Is Summary"
+msgstr "Là dòng tổng"
+
+msgid "Leave & Holidays"
+msgstr "Nghỉ phép và ngày lễ"
+
+msgid "Leave Policy Name"
+msgstr "Tên chính sách nghỉ phép"
+
+msgid "Leave Settings"
+msgstr "Cài đặt nghỉ phép"
+
+msgid "Leave for optional holiday"
+msgstr "Nghỉ cho ngày lễ tuỳ chọn"
+
+msgid "Letter Body"
+msgstr "Nội dung thư"
+
+msgid "Letter Date"
+msgstr "Ngày thư"
+
+msgid "Liability Account"
+msgstr "Tài khoản phải trả"
+
+msgid "New Bank Details"
+msgstr "Thông tin ngân hàng mới"
+
+msgid "Notice Period (Days)"
+msgstr "Thời gian báo trước (ngày)"
+
+msgid "Notice Period During Probation (Days)"
+msgstr "Thời gian báo trước khi thử việc (ngày)"
+
+msgid "Offer Valid Till"
+msgstr "Thư mời có hiệu lực đến"
+
+msgid "Open Resume in New Tab"
+msgstr "Mở hồ sơ ứng tuyển ở thẻ mới"
+
+msgid "Pay Details"
+msgstr "Chi tiết lương"
+
+msgid "Pay via Payment Entry"
+msgstr "Trả qua phiếu thanh toán"
+
+msgid "Per Cycle"
+msgstr "Mỗi kỳ"
+
+msgid "Prevent Duplicate Applications"
+msgstr "Chặn ứng tuyển trùng"
+
+msgid "Print & Email"
+msgstr "In và gửi email"
+
+msgid "Probation Period (Days)"
+msgstr "Thời gian thử việc (ngày)"
+
+msgid "Proof"
+msgstr "Minh chứng"
+
+msgid "Public Holidays"
+msgstr "Ngày lễ"
+
+msgid "Rejection Reason"
+msgstr "Lý do từ chối"
+
+msgid "Required from Every Employee"
+msgstr "Bắt buộc với mọi nhân viên"
+
+msgid "Role & Joining"
+msgstr "Vị trí và ngày vào làm"
+
+msgid "Section Type"
+msgstr "Loại mục"
+
+msgid "Shift and Attendance"
+msgstr "Ca làm và chấm công"
+
+msgid "Show Organizational Chart to All Employees"
+msgstr "Cho mọi nhân viên xem sơ đồ tổ chức"
+
+msgid "Sign to show on appointment letter"
+msgstr "Chữ ký trên thư bổ nhiệm"
+
+msgid "Sign to show on offer letter"
+msgstr "Chữ ký trên thư mời"
+
+msgid "Terms of Appointment"
+msgstr "Điều khoản bổ nhiệm"
+
+msgid "Total Cost To Company (CTC)"
+msgstr "Tổng chi phí nhân sự (CTC)"
+
+msgid "Total Cost to Company (CTC)"
+msgstr "Tổng chi phí nhân sự (CTC)"
+
+msgid "Verified On"
+msgstr "Ngày xác minh"
