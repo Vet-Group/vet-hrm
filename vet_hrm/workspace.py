@@ -441,6 +441,16 @@ def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict] | Non
 	return rows
 
 
+def _joiners(filters: list, today) -> list[dict] | None:
+	"""Who joins in the window of `filters`; for HR Manager, who of them has no account to link (`identity`)."""
+	manager = "HR Manager" in frappe.get_roles()
+	rows = _upcoming(("user_id", *JOINER_FIELDS) if manager else JOINER_FIELDS, filters, today)
+	if manager:
+		for row in rows or []:
+			row["no_account"] = not row.pop("user_id")
+	return rows
+
+
 def _is_contract(row: dict) -> bool:
 	"""Whether the paper is a contract: not an addendum, a change of one, or a decision that names no contract type."""
 	if row["document_kind"] == ADDENDUM or row["contract_type"] in CONTRACT_CHANGES:
@@ -494,6 +504,24 @@ def _no_contract(today) -> list[dict] | None:
 	if out:
 		filters.append(["name", "not in", out])
 	return _upcoming(JOINER_FIELDS, filters, today)
+
+
+def _no_account(today) -> list[dict]:
+	"""Who joined before this month, still works and has no account, the longest at work first. For HR Manager, who can
+	link one (`identity`); nothing for anyone else."""
+	if "HR Manager" not in frappe.get_roles():
+		return []
+	filters = [
+		["date_of_joining", "is", "set"],
+		["date_of_joining", "<", today.replace(day=1)],
+		["user_id", "is", "not set"],
+	]
+	if gone := [row["name"] for row in _left_active(today) or []]:
+		filters.append(["name", "not in", gone])
+	rows = _upcoming(JOINER_FIELDS, filters, today) or []
+	for row in rows:
+		row["no_account"] = True
+	return rows
 
 
 def _leave_check(today) -> list[dict] | None:
@@ -632,10 +660,11 @@ def _dependants(today) -> list[dict] | None:
 
 @frappe.whitelist(methods=["GET"])
 def upcoming() -> dict:
-	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who works without one, who
+	"""Probation reviews that fall in the next days, contracts that end then or have just ended, who works without one or
+	without an account, who
 	is past the last working day with a profile still Active, whose annual leave the last night left to HR, the family
-	deductions that end this month or the next, and the joiners of this month and the next days. A part is None for who
-	may not read it."""
+	deductions that end this month or the next, and the joiners of this month and the next days; for HR Manager a joiner
+	says whether an account is still missing. A part is None for who may not read it."""
 	frappe.only_for(SPACE_ROLES)
 	today = frappe.utils.now_datetime().date()
 	joined = _between("date_of_joining", today.replace(day=1), today + timedelta(days=JOINER_DAYS))
@@ -643,10 +672,11 @@ def upcoming() -> dict:
 		"probation": _probation(today),
 		"contract": _contract_ends(today),
 		"no_contract": _no_contract(today),
+		"no_account": _no_account(today),
 		"left_active": _left_active(today),
 		"leave_check": _leave_check(today),
 		"dependants": _dependants(today),
-		"joiners": _upcoming(JOINER_FIELDS, joined, today),
+		"joiners": _joiners(joined, today),
 	}
 
 

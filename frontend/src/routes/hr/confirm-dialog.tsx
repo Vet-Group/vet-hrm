@@ -16,7 +16,8 @@ export function ConfirmDialog({
 }: {
   open: boolean
   title: string
-  confirmLabel: string
+  /** null: there is nothing to confirm, so no button. */
+  confirmLabel: string | null
   busy: boolean
   /** The question is not answered yet. */
   disabled?: boolean
@@ -36,9 +37,11 @@ export function ConfirmDialog({
           <Button size="touch" disabled={busy} onClick={onClose}>
             Đóng
           </Button>
-          <Button variant="primary" size="touch" disabled={busy || disabled} onClick={onConfirm}>
-            {busy ? 'Đang ghi…' : confirmLabel}
-          </Button>
+          {confirmLabel === null ? null : (
+            <Button variant="primary" size="touch" disabled={busy || disabled} onClick={onConfirm}>
+              {busy ? 'Đang ghi…' : confirmLabel}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,6 @@
 import { formatDate, formatNumber, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
+  LinkOptions,
   Absences,
   DayOffer,
   EmployeeHistory,
@@ -51,6 +52,12 @@ export const HR_METHOD = {
   payroll: `${API}.payroll_list`,
   employees: `${API}.employee_list`,
   employeeHistory: 'vet_hrm.staff_history.employee_history',
+} as const
+
+/** Linking an account to a joiner (`vet_hrm/identity.py`): HR Manager only. */
+export const LINK_METHOD = {
+  options: 'vet_hrm.identity.link_options',
+  link: 'vet_hrm.identity.link_account',
 } as const
 
 const SELF = 'vet_hrm.requests.self_service'
@@ -205,6 +212,7 @@ export const useHrRequestFilters = (): Query<HrRequestFilters> => useQuery(HR_ME
 export const useHrAbsences = (): Query<Absences> => useQuery(HR_METHOD.absences, undefined)
 
 export const useHrUpcoming = (): Query<Upcoming> => useQuery(HR_METHOD.upcoming, undefined)
+export const useLinkOptions = (employee: string): Query<LinkOptions> => useQuery(LINK_METHOD.options, { employee })
 
 /** "Dưới 1 ngày", "4 ngày": how long a pending request has waited. */
 export const waitedLabel = (days: number): string => (days < 1 ? 'Dưới 1 ngày' : `${days} ngày`)

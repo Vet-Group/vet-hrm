@@ -45,7 +45,7 @@ const summary: HrRequestSummary = {
   oldest_pending_days: 6,
 }
 const noAbsences: Absences = { today: [], upcoming: [] }
-const noUpcoming: Upcoming = { probation: [], contract: [], no_contract: [], left_active: [], leave_check: [], dependants: [], joiners: [] }
+const noUpcoming: Upcoming = { probation: [], contract: [], no_contract: [], no_account: [], left_active: [], leave_check: [], dependants: [], joiners: [] }
 const noWork: HrToday = { work: [], failed: [] }
 
 describe('the overview, the work of today', () => {
@@ -179,6 +179,7 @@ describe('the overview, upcoming dates', () => {
         probation: [due('Nguyen Van A', '2026-12-19', 0), due('Tran Thi B', '2027-01-10', 22)],
         contract: [],
         no_contract: [],
+        no_account: [],
         left_active: [],
         leave_check: [],
         dependants: [],
@@ -249,7 +250,7 @@ describe('the overview, upcoming dates', () => {
   })
 
   it('says in one sentence that the person may read none of the dates', () => {
-    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ probation: null, contract: null, no_contract: null, left_active: null, leave_check: null, dependants: null, joiners: null }))
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer<Upcoming>({ probation: null, contract: null, no_contract: null, no_account: [], left_active: null, leave_check: null, dependants: null, joiners: null }))
     page(<HrOverview />)
     expect(screen.getByRole('region', { name: 'Hạn sắp tới' }).textContent).toBe('Hạn sắp tớiBạn không có quyền xem hồ sơ nhân viên.')
   })
