@@ -46,6 +46,7 @@ from frappe.utils.synchronization import filelock
 from vet_hrm import lark_map, leave_ledger
 from vet_hrm import late_early_leave as LE
 from vet_hrm.setup import DEPENDANT_PERMLEVEL, DEPENDANT_TABLE
+from vet_hrm.vet_hrm.doctype.vet_employment_contract.vet_employment_contract import left_people
 
 CONTRACT = "VET Employment Contract"
 KEY = "custom_lark_legacy_key"
@@ -591,11 +592,14 @@ def _employee(ctx: frappe._dict, step: str, row: dict) -> str | None:
 
 def contracts(ctx: frappe._dict) -> None:
 	known = _known(CONTRACT, "lark_legacy_key")
+	left = set(left_people())
 	for row in ctx.plan["contracts"]:
 		employee = _employee(ctx, "contracts", row)
 		if not employee:
 			continue
 		values = {k: v for k, v in row.items() if k != "employee_key"} | {"employee": employee}
+		if employee in left:  # Lark leaves the contract of someone who left as it was
+			values["status"] = lark_map.CONTRACT_EXPIRED
 
 		def write(values=values) -> str:
 			if name := known.get(values["lark_legacy_key"]):
