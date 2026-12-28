@@ -1097,9 +1097,10 @@ writes nothing: HR gets links to the Employee form and to the newest assignment 
 (the copy keeps the structure and every allowance; a new form starts with blank ones, which count as 0). From the cutover on it
 also links to a new Employee Transfer, the hrms document that sets department, title, branch, manager and leave approver in one
 step on or after its date and writes the row of the internal work history. A submitted transfer or promotion cannot be
-cancelled (`guards.refuse_cancel_of_position_change`): hrms would delete history rows by value, those of other people too. So a transfer is
-refused when it asks for a new employee number or company, or starts before the newest position
-(`guards.refuse_transfer_that_cannot_be_undone`), and an Employee with a submitted transfer is set to Left, not deleted. It
+cancelled (`guards.refuse_cancel_of_position_change`): hrms would delete history rows by value, those of other people too. So one is refused
+when it asks for a new employee number or company, starts before the cutover (the nightly import would write over it), or gives a
+position that starts before the newest one or before the person joined (`guards.refuse_position_change_that_cannot_be_undone`).
+An Employee with a submitted transfer is set to Left, not deleted. It
 also says how long a change still belongs in the Lark Base. Positions: until the day before the cutover (`positions_lark_until`),
 because the nightly profile import replaces the position rows. Pay: until the last pay copy, in the evening of 30/12/2026
 (`pay_lark_until`, `lark_map.LAST_PAY_COPY`); from 31/12/2026 a pay row is added in ERP, because no later copy brings it.

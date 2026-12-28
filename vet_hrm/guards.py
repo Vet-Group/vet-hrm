@@ -10,6 +10,7 @@ from vet_erp.contract.guards import save_guard
 
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
+from vet_hrm.lark_map import CUTOVER
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.rehearsal_rules import regime_of
@@ -142,24 +143,40 @@ def refuse_restricted_property(doc, method=None):
 
 
 @save_guard
-def refuse_transfer_that_cannot_be_undone(doc, method=None):
-	"""A transfer stays (`refuse_cancel_of_position_change`), so it never makes a second Employee of the person or moves the
-	joining date, and hrms closes the row before a new position by its place in the table: never one that starts earlier."""
-	if doc.create_new_employee_id or (doc.new_company and doc.new_company != doc.company):
+def refuse_position_change_that_cannot_be_undone(doc, method=None):
+	"""A transfer or promotion stays (`refuse_cancel_of_position_change`), so it never makes a second Employee of the person,
+	changes the company or moves the joining date. Until the cutover the nightly import writes over the profile. hrms closes
+	the row before a new position by its place in the table: never one that starts earlier, or before the person joined."""
+	fields = {row.fieldname for row in doc.get("transfer_details") or doc.get("promotion_details") or []}
+	new_company = doc.get("new_company")
+	if (
+		doc.get("create_new_employee_id")
+		or "company" in fields
+		or (new_company and new_company != doc.company)
+	):
 		raise VetHrmError(
 			_(
 				"A transfer keeps the employee number and the company. Clear the new employee number and the new company."
 			)
 		)
-	if not {row.fieldname for row in doc.transfer_details} & {"department", "designation", "branch"}:
+	start = doc.get("transfer_date") or doc.get("promotion_date")
+	if not start:
+		return  # Mandatory: Frappe names the field.
+	if getdate(start) < CUTOVER:
+		raise VetHrmError(
+			_(
+				"A change that starts before {0} is made in the Lark Base. Choose {0} or a later day, or correct the employee profile."
+			).format(formatdate(CUTOVER))
+		)
+	if not fields & {"department", "designation", "branch"}:
 		return
 	newest = frappe.db.get_value(
 		"Employee Internal Work History",
 		{"parent": doc.employee, "parenttype": "Employee"},
 		"from_date",
 		order_by="from_date desc",
-	)
-	if newest and doc.transfer_date and getdate(doc.transfer_date) < newest:
+	) or frappe.db.get_value("Employee", doc.employee, "date_of_joining")
+	if newest and getdate(start) < newest:
 		raise VetHrmError(
 			_(
 				"This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."

@@ -303,8 +303,8 @@ class TestStaffHistory(RequestsCase):
 			with self.assertRaises(frappe.PermissionError):
 				self.read(user)
 
-	def transfer(self, employee: str, date: str, **new):
-		"""A submitted Employee Transfer of HR, its rows as the form makes them."""
+	def transfer(self, employee: str, date: str, cutover: str = "2025-01-01", **new):
+		"""A submitted Employee Transfer of HR, its rows as the form makes them. hrms submits none of a day to come."""
 		meta, held = frappe.get_meta("Employee"), frappe.get_doc("Employee", employee)
 		doc = frappe.get_doc(
 			{
@@ -325,8 +325,9 @@ class TestStaffHistory(RequestsCase):
 		)
 		frappe.set_user(HR_USER)
 		try:
-			doc.insert()
-			doc.submit()
+			with patch.object(guards, "CUTOVER", getdate(cutover)):
+				doc.insert()
+				doc.submit()
 		finally:
 			frappe.set_user("Administrator")
 		return doc
@@ -382,7 +383,28 @@ class TestStaffHistory(RequestsCase):
 			doc = frappe.new_doc("Employee Transfer")
 			doc.update({"employee": self.requester, "company": fake.COMPANY, field: value})
 			with self.assertRaisesRegex(VetHrmError, "keeps the employee number", msg=field):
-				guards.refuse_transfer_that_cannot_be_undone(doc)
+				guards.refuse_position_change_that_cannot_be_undone(doc)
+		with self.assertRaisesRegex(VetHrmError, "Lark Base"):
+			self.transfer(self.requester, "2026-12-01", cutover="2027-01-01", reports_to=self.other)
+		joined = frappe.db.get_value("Employee", self.other, "date_of_joining")
+		frappe.db.delete("Employee Internal Work History", {"parent": self.other})
+		for doctype, table, day in (
+			("Employee Transfer", "transfer_details", "transfer_date"),
+			("Employee Promotion", "promotion_details", "promotion_date"),
+		):
+			doc = frappe.new_doc(doctype)
+			doc.update(
+				{"employee": self.other, "company": fake.COMPANY, day: frappe.utils.add_days(joined, -1)}
+			)
+			row = doc.append(table, {"fieldname": "designation", "new": title})
+			with (
+				patch.object(guards, "CUTOVER", getdate("1990-01-01")),
+				self.assertRaisesRegex(VetHrmError, "already has a position", msg=doctype),
+			):
+				guards.refuse_position_change_that_cannot_be_undone(doc)
+			row.fieldname = "company"
+			with self.assertRaisesRegex(VetHrmError, "keeps the employee number", msg=doctype):
+				guards.refuse_position_change_that_cannot_be_undone(doc)
 		# A new manager is no position: any day will do.
 		self.transfer(self.requester, "2025-12-31", reports_to=self.other)
 		self.assertEqual(frappe.db.get_value("Employee", self.requester, "reports_to"), self.other)
