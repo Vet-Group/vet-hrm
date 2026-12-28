@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseAppSpace } from '@vet/ui'
-import { HR_FEATURE, HR_OPS_FEATURE, HR_PAY_FEATURE, HR_SELF_FEATURE } from './lib/hr-api'
+import { HR_FEATURE, HR_KPI_FEATURE, HR_OPS_FEATURE, HR_PAY_FEATURE, HR_SELF_FEATURE } from './lib/hr-api'
 import HrSpace from './space'
 import { SPACE } from './space-data'
 
@@ -83,7 +83,14 @@ describe('the data of the space', () => {
     const own = SPACE.sub.slice(0, 5)
     expect(own.map((screen) => screen.path)).toEqual(['/hr/my/home', '/hr/my/cong', '/hr/my/requests', '/hr/my/leave', '/hr/my/thu-nhap'])
     for (const screen of own) expect(screen.features).toEqual([HR_SELF_FEATURE])
-    for (const screen of SPACE.sub.slice(5)) expect([[HR_FEATURE], [HR_OPS_FEATURE], [HR_PAY_FEATURE, HR_FEATURE]]).toContainEqual(screen.features)
+    for (const screen of SPACE.sub.slice(5)) expect([[HR_FEATURE], [HR_OPS_FEATURE], [HR_PAY_FEATURE, HR_FEATURE], [HR_KPI_FEATURE]]).toContainEqual(screen.features)
+  })
+
+  it('opens the KPI pay screen by its own key: the payer sees it alone, HR User and the board do not see it', () => {
+    const staff = (...keys: string[]) => SPACE.sub.slice(5).filter((screen) => screen.features.some((key) => keys.includes(key))).map((screen) => screen.id)
+    expect(staff(HR_SELF_FEATURE, HR_KPI_FEATURE)).toEqual(['hr-kpi'])
+    expect(staff(HR_FEATURE, HR_OPS_FEATURE, HR_PAY_FEATURE)).not.toContain('hr-kpi')
+    expect(staff(HR_PAY_FEATURE, HR_KPI_FEATURE)).toEqual(['hr-payroll', 'hr-pay-sheet', 'hr-kpi', 'hr-pay-rules'])
   })
 })
 

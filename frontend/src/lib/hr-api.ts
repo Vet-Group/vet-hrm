@@ -38,6 +38,8 @@ export const HR_SELF_FEATURE = 'hr.self'
 export const HR_OPS_FEATURE = 'hr.ops'
 /** The pay screens (Kỳ lương, Bảng lương, the statutory rules): HR, the board and the accounting payroll readers. */
 export const HR_PAY_FEATURE = 'hr.pay'
+/** The KPI pay screen: HR Manager, the payer and the accounting payroll readers, as `payroll/kpi.py` lets in. */
+export const HR_KPI_FEATURE = 'hr.kpi'
 
 const API = 'vet_hrm.workspace'
 

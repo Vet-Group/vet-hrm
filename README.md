@@ -497,7 +497,8 @@ KPI pay can go out on a day of its own after the salary, as a `VET KPI Payment`:
   `download_file` -> `decide_file`. Nobody approves a payment they typed or one with their own KPI on it
   (`Employee.user_id`), nor does a login without a confirmed employee (a shared account), and an approval counts only for the content that was on the
   screen (`version`). HR Manager, `VET Payroll Payer` and
-  `VET Payroll Reader` type and approve; only the first two make and decide the bank file.
+  `VET Payroll Reader` type and approve; only the first two make and decide the bank file. The screen is listed under erp's
+  key `hr.kpi`, which holds the same three roles.
 - Tax (`payroll/kpi_rules.py`): the tax of everything paid to the person in the calendar month of the pay date, less what was
   withheld in it (Decree 253/2026/ND-CP Article 46 clause 3 and Article 50 clause 1), so the salary and the KPI of one
   payment month share one family deduction. Hence the salary paid in that month must be recorded as paid first, the
