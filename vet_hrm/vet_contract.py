@@ -39,13 +39,16 @@ SAVE_GUARDS = {
 	},
 	# The rows of a promotion or transfer keep the old and new value of an Employee field at level 0.
 	"Employee Promotion": {
-		"validate": ("vet_hrm.guards.refuse_restricted_property",),
+		"validate": (
+			"vet_hrm.guards.refuse_restricted_property",
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
+		),
 		"before_cancel": ("vet_hrm.guards.refuse_cancel_of_position_change",),
 	},
 	"Employee Transfer": {
 		"validate": (
 			"vet_hrm.guards.refuse_restricted_property",
-			"vet_hrm.guards.refuse_transfer_that_cannot_be_undone",
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
 		),
 		"before_cancel": ("vet_hrm.guards.refuse_cancel_of_position_change",),
 	},

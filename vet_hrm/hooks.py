@@ -90,13 +90,16 @@ doc_events = {
 	},
 	"Department": {"on_update": "vet_hrm.requests.approval.department_saved"},  # requests: as on an Employee
 	"Employee Promotion": {
-		"validate": "vet_hrm.guards.refuse_restricted_property",  # access and secrecy
+		"validate": [
+			"vet_hrm.guards.refuse_restricted_property",  # access and secrecy
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
+		],
 		"before_cancel": "vet_hrm.guards.refuse_cancel_of_position_change",
 	},
 	"Employee Transfer": {
 		"validate": [
 			"vet_hrm.guards.refuse_restricted_property",  # access and secrecy
-			"vet_hrm.guards.refuse_transfer_that_cannot_be_undone",
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
 		],
 		"before_cancel": "vet_hrm.guards.refuse_cancel_of_position_change",
 	},
