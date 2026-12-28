@@ -749,3 +749,6 @@ msgstr "Đợt này có KPI của bạn nên cần người khác duyệt."
 
 msgid "This login is not linked to an employee, so it cannot approve a KPI payment. Use your own login."
 msgstr "Tài khoản này chưa gắn với hồ sơ nhân viên nên không duyệt được đợt trả KPI. Dùng tài khoản riêng của bạn."
+
+msgid "Employees {0} have no MISA code. Add it on their employee record, then try again."
+msgstr "Nhân viên {0} chưa có mã MISA. Thêm mã trên hồ sơ nhân viên rồi thử lại."

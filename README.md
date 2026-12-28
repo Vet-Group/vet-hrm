@@ -525,7 +525,8 @@ KPI pay can go out on a day of its own after the salary, as a `VET KPI Payment`:
 - `mark_paid` records a salary on the day the payer presses it, and that day decides the month of its tax: mark the salary paid in the
   month it was sent.
 - Not covered: a salary recorded as paid after the KPI in the same calendar month is not taxed again with it (the yearly return
-  settles that; pay the KPI last), the KPI is not in the MISA AMIS payroll export, and no notice is sent when a payment waits for approval.
+  settles that; pay the KPI last), the KPI is not in the MISA AMIS payroll export of the salary (a paid KPI payment has a sheet of its own, `kpi.download_misa`: MISA
+  code, name, KPI, tax and net of everybody it paid, for the three roles that read the payment; not the layout of a MISA import template), and no notice is sent when a payment waits for approval.
 
 ### Monthly payroll totals for the ledger
 

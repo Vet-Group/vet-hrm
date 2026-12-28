@@ -22,7 +22,7 @@ import {
   type UiError,
 } from '@vet/ui'
 import { monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
-import { KPI_FILE_URL, KPI_METHOD, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
+import { KPI_FILE_URL, KPI_METHOD, KPI_MISA_URL, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
 import { saveFile } from '../../lib/save-file'
 import type { KpiLine, KpiPayment, KpiPayments } from '../../types/kpi'
 import { ConfirmDialog } from './confirm-dialog'
@@ -393,6 +393,7 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
         <Cancel name={data.name} onDone={onChanged} />
       </div>
     )
+  if (data.status === 'Paid') return <MisaFile name={data.name} />
   if (data.status !== 'Approved') return null
   return (
     <div className="flex flex-col gap-3">
@@ -435,6 +436,26 @@ function SendBack({ name, onDone }: { name: string; onDone: () => void }) {
         onDone={() => (setAsking(false), onDone())}
       />
     </>
+  )
+}
+
+/** The KPI, tax and net of everybody paid, for accounting to type into MISA. */
+function MisaFile({ name }: { name: string }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<UiError | null>(null)
+  const download = async () => {
+    setSaving(true)
+    setError(null)
+    await saveFile(KPI_MISA_URL, new URLSearchParams({ name })).catch((failure) => setError(failure as UiError))
+    setSaving(false)
+  }
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <Button size="touch" loading={saving} onClick={() => void download()}>
+        Tải file nhập MISA
+      </Button>
+      {error ? <ErrorNotice error={error} /> : null}
+    </div>
   )
 }
 

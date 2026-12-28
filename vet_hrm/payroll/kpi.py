@@ -29,7 +29,7 @@ from vet_hrm.attendance import calendar
 from vet_hrm.errors import VetHrmError, without_values
 from vet_hrm.identity import employee_of
 from vet_hrm.notice_rules import previous_month
-from vet_hrm.payroll import bank_file, dependants_run, run
+from vet_hrm.payroll import bank_file, dependants_run, misa, run
 from vet_hrm.payroll import kpi_rules as K
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.rehearsal_rules import regime_of
@@ -39,6 +39,8 @@ SETTINGS, SWITCH = "VET HR Settings", "kpi_payment_enabled"
 # HR and accounting (payroll readers and the payer) type and approve; only `run.PAYMENT_ROLES` handle the bank file.
 ROLES = (run.HR_MANAGER, PAYER, "VET Payroll Reader")
 FIGURES = ("regime", "tax", "net")
+# The sheet of `download_misa`: for accounting to enter into MISA; not the layout of a MISA import template.
+MISA_COLUMNS = ("Mã nhân viên", "Họ và tên", "Lương KPI", "Thuế TNCN", "Thực nhận")
 
 
 # ---------------------------------------------------------------- shared
@@ -561,6 +563,52 @@ def download_file(name: str) -> None:
 
 	content = without_values(make, "the KPI bank file", DOCTYPE, name)
 	run._send(content, f"bank-transfer-{name}.xlsx")
+
+
+@frappe.whitelist(methods=["POST"])
+def download_misa(name: str) -> None:
+	"""The KPI, tax and net of everybody a finished payment paid, by MISA code, as an .xlsx that is never stored. Refused, with
+	the employee ids, while somebody has no MISA code."""
+
+	def make() -> bytes:
+		doc = _open(name, K.PAID)
+		sent = [line for line in doc.lines if line.state == K.SENT]
+		people = {
+			row.name: row
+			for row in frappe.get_all(
+				"Employee",
+				{"name": ["in", [line.employee for line in sent]]},
+				["name", "employee_name", "custom_misa_code"],
+			)
+		}
+		if missing := sorted(line.employee for line in sent if not people[line.employee].custom_misa_code):
+			frappe.throw(
+				_("Employees {0} have no MISA code. Add it on their employee record, then try again.").format(
+					", ".join(missing)
+				),
+				VetHrmError,
+			)
+		rows = [
+			dict(
+				zip(
+					MISA_COLUMNS,
+					(
+						people[line.employee].custom_misa_code,
+						people[line.employee].employee_name,
+						line.kpi,
+						line.tax,
+						line.net,
+					),
+					strict=True,
+				)
+			)
+			for line in sent
+		]
+		make_access_log(doctype=DOCTYPE, document=name, file_type="xlsx", method="KPI sheet for MISA")
+		return misa.workbook_bytes(rows, MISA_COLUMNS, "Lương KPI")
+
+	content = without_values(make, "the KPI sheet for MISA", DOCTYPE, name)
+	run._send(content, f"misa-kpi-{name}.xlsx")
 
 
 @frappe.whitelist(methods=["POST"])

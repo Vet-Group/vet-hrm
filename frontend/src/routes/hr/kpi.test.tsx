@@ -148,6 +148,14 @@ describe('Lương KPI', () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith({ name: 'KPI-2027-01-01', file: 'f1', sent: 0 }))
   })
 
+  it('gives the file for MISA of a paid payment only, to whoever reads it', () => {
+    show(payment({ status: 'Paid', can_pay: false, can_correct: false, lines: [line({ state: '' })] }))
+    expect(button('Tải file nhập MISA')).toBeTruthy()
+    cleanup()
+    show(payment({ status: 'Approved' }))
+    expect(button('Tải file nhập MISA')).toBeNull()
+  })
+
   it('takes only the people still to be paid off the payment', async () => {
     show(payment({ status: 'Approved', lines: [line({ state: 'Paid', paid_on: '2027-02-10' }), line({ employee: 'T-02', employee_name: 'Le C', no_bank: true })] }))
     expect((button('Tải file ngân hàng') as HTMLButtonElement).disabled).toBe(true)

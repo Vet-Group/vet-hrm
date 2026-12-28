@@ -200,6 +200,7 @@ class TestKpiPayment(base.TestPayrollRun):
 				(kpi.download_file, name),
 				(kpi.decide_file, name, "x", 0),
 				(kpi.drop_lines, name, "[]"),
+				(kpi.download_misa, name),
 			):
 				if role == "VET Payroll Reader" and step not in money:
 					continue
@@ -387,6 +388,32 @@ class TestKpiPayment(base.TestPayrollRun):
 				self._as(self.approver, kpi.decide_file, name, self._file(name), 1, day)
 		self._as(self.approver, kpi.decide_file, name, self._file(name), 0)
 		self.assertEqual(self._lines(name)[self.official.employee]["state"], K.OPEN)
+
+	def test_the_sheet_for_misa_holds_who_was_paid_by_misa_code(self):
+		self._paid()
+		name = self._approved(self.official, self.part_time)
+		# Nobody is paid before the payment is finished, and a person taken off it is not in the sheet.
+		with self.assertRaisesRegex(VetHrmError, "no longer at the step"):
+			self._as(self.typist, kpi.download_misa, name)
+		frappe.db.delete("VET Employee Bank", {"employee": self.part_time.employee})
+		self._sheet(name)
+		self._as(self.approver, kpi.decide_file, name, self._file(name), 1, PAY_DATE)
+		self._as(self.typist, kpi.drop_lines, name, json.dumps([self.part_time.employee]))
+		frappe.db.set_value("Employee", self.official.employee, "custom_misa_code", None)
+		with self.assertRaisesRegex(VetHrmError, f"{self.official.employee} have no MISA code"):
+			self._as(self.typist, kpi.download_misa, name)
+		frappe.db.set_value("Employee", self.official.employee, "custom_misa_code", "VET901")
+		frappe.local.response.clear()
+		reader = make_user("kpi-misa-reader@example.test", "VET Payroll Reader")
+		self._as(reader, kpi.download_misa, name)
+		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
+		header, *rows = sheet.iter_rows(values_only=True)
+		self.assertEqual(header, kpi.MISA_COLUMNS)
+		line = self._lines(name)[self.official.employee]
+		self.assertEqual(rows, [("VET901", line["employee_name"], line["kpi"], line["tax"], line["net"])])
+		self.assertTrue(
+			frappe.db.exists("Access Log", {"reference_document": name, "method": "KPI sheet for MISA"})
+		)
 
 	def test_who_has_no_account_stays_and_can_be_paid_with_a_new_payment(self):
 		self._paid()
