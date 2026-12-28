@@ -651,11 +651,11 @@ same site flag as the import.
 An account that already exists can also be linked on screen (HR Manager only, with a preview): "Tổng quan" offers it on
 the joiners of "Người mới" without an account, and on "Đang làm nhưng chưa có tài khoản" (joined before this month)
 (`vet_hrm.identity.link_options`, `link_account`). It confirms the link like `provision` does, needs no site flag, leaves
-a comment on the Employee and a VET Sensitive Action Log entry. An account is offered only when its e-mail is the
-employee's company e-mail, or its full name is the employee's and no other Active employee has that name (accents and
-word order ignored); never when it is another Employee's company e-mail. It never replaces or removes a link and creates
-no account. An administrator links everything else: accounts with HR, payroll, accounting or System Manager roles, HR's
-own, partners and agents.
+a comment on the Employee and a VET Sensitive Action Log entry. The only account offered is the one of the employee's
+company or personal e-mail (the company one when both have an enabled account; a refused one is not replaced by the
+other), and only when no other Employee has that e-mail in either field. A name proves nothing: its owner can edit it. It
+never replaces or removes a link and creates no account. An administrator links everything else: another e-mail, accounts
+with HR, payroll, accounting or System Manager roles, HR's own, partners and agents.
 
 **Linking alone does not open self-service.** An administrator must add the account to the Keycloak group `employee`
 (erp `docs/runbooks/keycloak.md`); without it `vet_erp` takes the `Employee` role back at the next SSO sync.
@@ -664,9 +664,11 @@ Side effects of the save: the User gets the employee's name when its first or la
 `vet_erp` clears the copied birth date before the User is saved; User Permissions are added for the Employee and its
 Company; the `Employee` role is added. Who is `reports_to` or leave approver of others can then decide their requests.
 
-To undo (administrator): clear `user_id` and the confirmation fields (`custom_vn_user_confirmed_on`,
-`custom_vn_confirmed_user`) on the Employee, delete the User Permission of that Employee (and the Company one if nothing else needs it), then check that the User no
-longer holds `Employee` (and remove it from group `employee`).
+To undo (administrator): clear `user_id` on the Employee in Desk. That alone unlinks; the confirmation fields
+(`custom_vn_user_confirmed_on`, `custom_vn_confirmed_user`) sit at a permission level no role can write, so they may only
+be cleared from the bench console. Then delete the User Permissions of that Employee and its Company (the Company one if
+nothing else needs it), check that the User no longer holds `Employee` (and remove it from group `employee`), and restore
+the gender and photo on the User if the copy overwrote them.
 ## Requests and approvals
 
 Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 2026-12-31).

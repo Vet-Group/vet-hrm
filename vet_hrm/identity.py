@@ -24,8 +24,8 @@ self-service through `employee_of`.
 - HR provisions one joiner with the POST method `provision_employee` (HR Manager): a dry-run unless `apply=1`, with the
   same guards.
 - HR also links by hand an account that exists to an Employee without one: `link_options` (the preview) and
-  `link_account`. Only an account with the employee's company e-mail, or with a name no other Active employee has. Never
-  replaces a link; accounts with elevated roles and HR's own stay with an administrator. Writes a sensitive action log.
+  `link_account`. Only the account of an e-mail of the profile (company first, else personal) that no other Employee
+  has. Never replaces a link; accounts with elevated roles and HR's own stay with an administrator. Writes a sensitive action log.
 - `possible_duplicate` lists the employee ids of a planned bind where another enabled, unbound User has the same name or
   the company mailbox name inside its own: the person may already work on that account. A warning only: HR corrects
   the identity e-mail to the account in use, or goes on. A hand-set `user_id` alone ends in `drift`.
@@ -123,28 +123,17 @@ def provision_employee(employee: str, apply: int = 0, confirm: str | None = None
 
 @frappe.whitelist(methods=["GET"])
 def link_options(employee: str) -> dict:
-	"""The preview of `link_account`: the employee, and each account HR may link compared with it."""
+	"""The preview of `link_account`: the employee, and the account of an e-mail of the profile or why HR cannot link
+	it."""
 	frappe.only_for("HR Manager")
 	row = _linkable(employee)
-	claims = _other_claims(row.name)
-	company, name = lark_map.email(row.company_email), _name_words(row.employee_name)
-	accounts = [
-		{
-			"user": user.name,
-			"full_name": user.full_name or "",
-			"suggested": user.name.lower() == company,
-			"email_differs": bool(company) and user.name.lower() != company,
-			"name_differs": _name_words(user.full_name) != name,
-		}
-		for user in frappe.get_all(
-			"User",
-			{"enabled": 1, "user_type": "System User"},
-			["name", "full_name"],
-			order_by="full_name, name",
-		)
-		if not _account_problem(user.name, row, claims)
-	]
-	return {"employee": _shown(row), "accounts": accounts}
+	user, matched = _account_of(row)
+	problem = _account_problem(user, row)
+	account = None
+	if not problem:
+		full_name = frappe.db.get_value("User", user, "full_name") or ""
+		account = {"user": user, "full_name": full_name, "matched": matched}
+	return {"employee": _shown(row), "account": account, "problem": problem}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -158,7 +147,7 @@ def link_account(employee: str, user: str, shown: dict) -> dict:
 		# The lock of `provision`, held over the commit, and locking reads: two employees never get one account.
 		with filelock(LOCK, timeout=0):
 			row = _linkable(employee, for_update=True)
-			if problem := _account_problem(user, row, _other_claims(row.name), for_update=True):
+			if problem := _account_problem(user, row, for_update=True):
 				frappe.throw(problem)
 			full_name = frappe.db.get_value("User", user, "full_name") or ""
 			if shown != {**_shown(row), "user": user, "full_name": full_name}:
@@ -192,6 +181,7 @@ def _linkable(employee: str, for_update: bool = False) -> dict:
 			"department",
 			"date_of_joining",
 			"company_email",
+			"personal_email",
 		],
 		as_dict=True,
 		for_update=for_update,
@@ -215,32 +205,41 @@ def _shown(row: dict) -> dict:
 	}
 
 
-def _other_claims(employee: str) -> tuple[set[str], set[tuple[str, ...]]]:
-	"""The company e-mails of every other Employee, whatever the status, and the names of the other Active ones."""
-	rows = frappe.get_all(
-		"Employee", {"name": ["!=", employee]}, ["company_email", "employee_name", "status"]
-	)
-	return (
-		{lark_map.email(row.company_email) for row in rows} - {None},
-		{tuple(_name_words(row.employee_name)) for row in rows if row.status == "Active"},
-	)
+def _addresses(employee: dict) -> dict[str, str]:
+	"""The e-mails of the profile, normalised as `provision` does, the company one first."""
+	both = {
+		"company": lark_map.email(employee.company_email),
+		"personal": lark_map.email(employee.personal_email),
+	}
+	return {kind: address for kind, address in both.items() if address}
 
 
-def _account_problem(user: str, employee: dict, claims: tuple, for_update: bool = False) -> str | None:
-	"""Why HR may not link `user` to the row `employee`, or None; `claims` of `_other_claims`."""
+def _account_of(employee: dict) -> tuple[str | None, str | None]:
+	"""The account of an e-mail of the profile and which e-mail: an enabled one first, the company one before the
+	personal one. A refused one is not replaced by the other."""
+	found = [
+		(account, kind)
+		for kind, address in _addresses(employee).items()
+		if (account := frappe.db.get_value("User", address, ["name", "enabled"], as_dict=True))
+	]
+	account, kind = min(found, key=lambda pair: not pair[0].enabled, default=(None, None))
+	return account and account.name, kind
+
+
+def _account_problem(user: str | None, employee: dict, for_update: bool = False) -> str | None:
+	"""Why HR may not link `user` to the row `employee`, or None."""
 	from vet_erp.contract.access import is_partner  # here: see `own_employee` of checkin
 	from vet_erp.contract.payroll import ROLE as LEDGER_ROLE
 
-	account = frappe.db.get_value(
-		"User",
-		user,
-		["name", "email", "full_name", "enabled", "user_type"],
-		as_dict=True,
-		for_update=for_update,
+	addresses = _addresses(employee).values()
+	if not addresses:
+		return _("Hồ sơ chưa có email. Ghi email người này dùng để đăng nhập vào hồ sơ trước.")
+	account = user and frappe.db.get_value(
+		"User", user, ["name", "enabled", "user_type"], as_dict=True, for_update=for_update
 	)
 	# The exact name: the database ignores case, the role and session checks below do not.
 	if not account or account.name != user or user in ("Administrator", "Guest"):
-		return _("Không có tài khoản này.")
+		return _("Chưa có tài khoản nào dùng email trên hồ sơ. Nhờ quản trị viên tạo.")
 	if not account.enabled or account.user_type != "System User":
 		return _("Tài khoản đã khoá hoặc không phải tài khoản nội bộ.")
 	if user == frappe.session.user:
@@ -256,16 +255,15 @@ def _account_problem(user: str, employee: dict, claims: tuple, for_update: bool 
 		return _("Tài khoản của đối tác hoặc máy tự động, không phải của nhân viên.")
 	if _other_employee_permission(employee.name, user):
 		return _("Tài khoản đang được cấp quyền xem hồ sơ của nhân viên khác. Nhờ quản trị viên.")
-	emails, names = claims
-	if {user.lower(), (account.email or "").lower()} & emails:
-		return _("Email tài khoản là email công ty của nhân viên khác. Nhờ quản trị viên gắn.")
-	if user.lower() == lark_map.email(employee.company_email):
-		return None
-	words = tuple(_name_words(employee.employee_name))
-	if not words or tuple(_name_words(account.full_name)) != words:
-		return _("Email và họ tên tài khoản không khớp hồ sơ. Nhờ quản trị viên gắn.")
-	if words in names:
-		return _("Có nhân viên khác trùng họ tên. Nhờ quản trị viên gắn.")
+	if user.lower() not in addresses:
+		return _("Chỉ gắn được tài khoản đúng email trên hồ sơ. Nhờ quản trị viên gắn.")
+	others = frappe.get_all("Employee", {"name": ["!=", employee.name]}, ["company_email", "personal_email"])
+	if user.lower() in {
+		lark_map.email(value) for row in others for value in (row.company_email, row.personal_email)
+	}:
+		return _("Email này cũng ghi trên hồ sơ của nhân viên khác. Nhờ quản trị viên gắn.")
+	if user != _account_of(employee)[0]:
+		return _("Email công ty trên hồ sơ đã có tài khoản. Chỉ gắn được tài khoản đó.")
 	return None
 
 

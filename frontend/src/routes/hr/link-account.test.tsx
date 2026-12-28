@@ -25,8 +25,8 @@ const joiner = { name: 'HR-EMP-1', employee_name: 'Le Van C', department: 'Kho -
 const upcoming = (no_account: boolean): Upcoming => ({ probation: [], contract: [], no_contract: [], no_account: [], left_active: [], leave_check: [], dependants: [], joiners: [{ ...joiner, no_account }] })
 
 const person = { employee: 'HR-EMP-1', employee_number: 'VET900', employee_name: 'Le Van C', department: 'Kho - VET', date_of_joining: '2026-12-20', company_email: 'c@example.test' }
-const same = { user: 'c@example.test', full_name: 'Le Van C', suggested: true, email_differs: false, name_differs: false }
-const other = { user: 'd@example.test', full_name: 'Pham Thi D', suggested: false, email_differs: true, name_differs: true }
+const account = { user: 'c@example.test', full_name: 'Le Van C', matched: 'company' as const }
+const ready: LinkOptions = { employee: person, account, problem: null }
 
 function open(options: Query<LinkOptions>) {
   vi.mocked(api.useLinkOptions).mockReturnValue(options)
@@ -62,43 +62,39 @@ describe('linking an account to an employee', () => {
     expect(screen.queryByRole('button', { name: /Gắn tài khoản/ })).toBeNull()
   })
 
-  it('shows the suggested account beside the employee and sends what was shown', async () => {
-    run.mockResolvedValue({ user: same.user })
-    open(answer<LinkOptions>({ employee: person, accounts: [same, other] }))
+  it('shows the account beside the employee and sends what was shown', async () => {
+    run.mockResolvedValue({ user: account.user })
+    open(answer(ready))
     expect(screen.getByText('VET900')).toBeTruthy()
-    expect((screen.getByLabelText('Tài khoản') as HTMLSelectElement).value).toBe(same.user)
+    expect(screen.getByRole('region', { name: 'Tài khoản sẽ gắn' }).textContent).toContain(account.user)
     expect(screen.getByRole('dialog').textContent).toContain('thêm tài khoản vào nhóm employee')
-    expect(screen.queryByText(/chưa có email công ty/)).toBeNull()
-    expect(screen.queryByText(/khác email công ty/)).toBeNull()
+    expect(screen.getByRole('region', { name: 'Tài khoản sẽ gắn' }).textContent).toContain('Khớp vớiEmail công ty')
+    expect(screen.queryByText(/khác họ tên/)).toBeNull()
     fireEvent.click(confirm())
     await waitFor(() => expect(screen.getByText('Đã gắn tài khoản c@example.test cho Le Van C.')).toBeTruthy())
     const panel = screen.getByRole('region', { name: 'Hạn sắp tới' })
     expect(panel.textContent).toContain('thêm tài khoản vào nhóm employee')
     await waitFor(() => expect(document.activeElement?.textContent).toContain('Đã gắn tài khoản'))
     expect(panel.contains(document.activeElement)).toBe(true)
-    expect(run).toHaveBeenCalledWith({ employee: 'HR-EMP-1', user: same.user, shown: { ...person, user: same.user, full_name: 'Le Van C' } })
+    expect(run).toHaveBeenCalledWith({ employee: 'HR-EMP-1', user: account.user, shown: { ...person, user: account.user, full_name: account.full_name } })
     expect(reload).toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('chooses nothing without a suggestion and warns when the e-mail and name differ', () => {
-    open(answer<LinkOptions>({ employee: person, accounts: [other] }))
-    expect((confirm() as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('Tài khoản'), { target: { value: other.user } })
-    expect(screen.getByText(/khác email công ty/)).toBeTruthy()
-    expect(screen.getByText(/khác họ tên nhân viên/)).toBeTruthy()
-    expect((confirm() as HTMLButtonElement).disabled).toBe(false)
+  it('says when the account is the one of the personal e-mail', () => {
+    open(answer({ ...ready, account: { ...account, matched: 'personal' } }))
+    expect(screen.getByRole('region', { name: 'Tài khoản sẽ gắn' }).textContent).toContain('Khớp vớiEmail cá nhân')
   })
 
-  it('warns that there is no company e-mail to compare with', () => {
-    open(answer<LinkOptions>({ employee: { ...person, company_email: '' }, accounts: [{ ...other, name_differs: false, email_differs: false }] }))
-    fireEvent.change(screen.getByLabelText('Tài khoản'), { target: { value: other.user } })
-    expect(screen.getByText('Hồ sơ chưa có email công ty để đối chiếu.')).toBeTruthy()
+  it('notes a different name without stopping the link', () => {
+    open(answer({ ...ready, account: { ...account, full_name: 'Pham Thi D' } }))
+    expect(screen.getByText('Tên tài khoản khác họ tên trên hồ sơ.')).toBeTruthy()
+    expect((confirm() as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('lists who has worked without an account, with the same button', () => {
     vi.mocked(api.useHrUpcoming).mockReturnValue(answer({ ...upcoming(false), joiners: [], no_account: [{ ...joiner, date: '2026-03-01', days: -302, no_account: true }] }))
-    vi.mocked(api.useLinkOptions).mockReturnValue(answer<LinkOptions>({ employee: person, accounts: [same] }))
+    vi.mocked(api.useLinkOptions).mockReturnValue(answer(ready))
     render(
       <MemoryRouter>
         <HrOverview />
@@ -111,22 +107,23 @@ describe('linking an account to an employee', () => {
 
   it('keeps the window and says why when the server refuses the write', async () => {
     run.mockRejectedValue({ kind: 'server', status: 417, title: 'Thông tin đã đổi từ lúc xem trước.', detail: null })
-    open(answer<LinkOptions>({ employee: person, accounts: [same] }))
+    open(answer(ready))
     fireEvent.click(confirm())
     await waitFor(() => expect(screen.getByText(/Thông tin đã đổi/)).toBeTruthy())
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('says so when no account can be linked', () => {
-    open(answer<LinkOptions>({ employee: person, accounts: [] }))
-    expect(screen.getByText(/Không có tài khoản nào khớp email công ty hay họ tên/)).toBeTruthy()
-    expect((confirm() as HTMLButtonElement).disabled).toBe(true)
+  it('says why and offers no confirm button when no account can be linked', () => {
+    const problem = 'Chưa có tài khoản nào dùng email trên hồ sơ. Nhờ quản trị viên tạo.'
+    open(answer<LinkOptions>({ employee: person, account: null, problem }))
+    expect(screen.getByText(problem)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Gắn tài khoản' })).toBeNull()
   })
 
   it('cannot confirm while loading', () => {
     open(answer<LinkOptions>(null, { loading: true }))
-    expect(screen.queryByLabelText('Tài khoản')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Tài khoản sẽ gắn' })).toBeNull()
     expect((confirm() as HTMLButtonElement).disabled).toBe(true)
   })
 })

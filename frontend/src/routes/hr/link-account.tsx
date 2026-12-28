@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { Field, Notice, QueryState, Select, formatDate, useMutation, type UiError } from '@vet/ui'
+import { Notice, QueryState, formatDate, useMutation, type UiError } from '@vet/ui'
 import { LINK_METHOD, useLinkOptions } from '../../lib/hr-api'
 import type { LinkOptions } from '../../types/hr'
 import { ConfirmDialog } from './confirm-dialog'
-import { Empty } from './table'
 
 type Shown = LinkOptions['employee'] & { user: string; full_name: string }
 
@@ -11,15 +10,14 @@ type Shown = LinkOptions['employee'] & { user: string; full_name: string }
 export const AFTER_LINK =
   'Gắn tài khoản chưa đủ để dùng: hãy nhờ quản trị viên thêm tài khoản vào nhóm employee, sau đó người này mới chấm công và gửi đơn được. Đổi hoặc gỡ liên kết cũng do quản trị viên làm.'
 
-/** HR links an account to an employee without one: pick it, read the two side by side, confirm. Mounted only while open. */
+const plain = (name: string): string => name.normalize('NFC').trim().toLocaleLowerCase('vi')
+
+/** HR links the account of an e-mail of the profile: read the two side by side, confirm. Mounted only while open. */
 export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: string; onClose: () => void; onLinked: (user: string) => void }) {
   const query = useLinkOptions(employee)
   const link = useMutation<{ employee: string; user: string; shown: Shown }, { user: string }>(LINK_METHOD.link)
-  const [picked, setPicked] = useState<string | null>(null)
   const [error, setError] = useState<UiError | null>(null)
-  // The suggestion (the same company e-mail) stands until HR picks.
-  const user = picked ?? query.data?.accounts.find((row) => row.suggested)?.user ?? ''
-  const account = query.data?.accounts.find((row) => row.user === user)
+  const account = query.data?.account
 
   async function confirm() {
     if (!query.data || !account) return
@@ -36,7 +34,7 @@ export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: s
     <ConfirmDialog
       open
       title="Gắn tài khoản cho nhân viên"
-      confirmLabel="Gắn tài khoản"
+      confirmLabel={query.data?.problem ? null : 'Gắn tài khoản'}
       busy={link.busy}
       disabled={!account}
       error={error}
@@ -44,7 +42,7 @@ export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: s
       onClose={onClose}
     >
       <QueryState query={query}>
-        {({ employee: person, accounts }) => (
+        {({ employee: person, problem }) => (
           <>
             <Facts
               title="Nhân viên"
@@ -56,20 +54,6 @@ export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: s
                 ['Email công ty', person.company_email],
               ]}
             />
-            {accounts.length ? (
-              <Field label="Tài khoản">
-                <Select value={user} onChange={(event) => setPicked(event.target.value)}>
-                  <option value="">Chọn tài khoản</option>
-                  {accounts.map((row) => (
-                    <option key={row.user} value={row.user}>
-                      {`${row.full_name || row.user} · ${row.user}${row.suggested ? ' (trùng email công ty)' : ''}`}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            ) : (
-              <Empty>Không có tài khoản nào khớp email công ty hay họ tên. Nếu người này chưa có tài khoản, nhờ quản trị viên tạo.</Empty>
-            )}
             {account ? (
               <>
                 <Facts
@@ -77,14 +61,15 @@ export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: s
                   facts={[
                     ['Tên', account.full_name],
                     ['Email đăng nhập', account.user],
+                    ['Khớp với', account.matched === 'company' ? 'Email công ty' : 'Email cá nhân'],
                   ]}
                 />
-                {person.company_email ? null : <Notice tone="warn" title="Hồ sơ chưa có email công ty để đối chiếu." />}
-                {account.email_differs ? <Notice tone="warn" title="Email đăng nhập khác email công ty trên hồ sơ." /> : null}
-                {account.name_differs ? <Notice tone="warn" title="Tên tài khoản khác họ tên nhân viên." /> : null}
+                {plain(account.full_name) === plain(person.employee_name) ? null : <p className="m-0 text-muted">Tên tài khoản khác họ tên trên hồ sơ.</p>}
+                <p className="m-0">{AFTER_LINK}</p>
               </>
-            ) : null}
-            <p className="m-0">{AFTER_LINK}</p>
+            ) : (
+              <Notice tone="warn" title={problem ?? ''} />
+            )}
           </>
         )}
       </QueryState>

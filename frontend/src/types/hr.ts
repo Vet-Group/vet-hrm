@@ -65,7 +65,9 @@ export interface LinkOptions {
     date_of_joining: string
     company_email: string
   }
-  accounts: { user: string; full_name: string; suggested: boolean; email_differs: boolean; name_differs: boolean }[]
+  /** The account of an e-mail of the profile; null when HR cannot link it, and `problem` says why. */
+  account: { user: string; full_name: string; matched: 'company' | 'personal' } | null
+  problem: string | null
 }
 
 /** The groups of "Hạn sắp tới"; null: the person may not read that part. */

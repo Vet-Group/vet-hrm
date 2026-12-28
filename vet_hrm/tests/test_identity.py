@@ -483,9 +483,8 @@ class TestLinkAccount(IntegrationTestCase):
 		self.free = account("id-l-joiner@example.test")
 
 	def shown(self, employee: str, user: str) -> dict:
-		options = identity.link_options(employee)
-		full_name = next((row["full_name"] for row in options["accounts"] if row["user"] == user), "")
-		return {**options["employee"], "user": user, "full_name": full_name}
+		full_name = frappe.db.get_value("User", user, "full_name") or ""
+		return {**identity.link_options(employee)["employee"], "user": user, "full_name": full_name}
 
 	def refused_accounts(self) -> dict[str, tuple[str, str]]:
 		"""One account per reason HR may not link it, and what the refusal says."""
@@ -493,14 +492,9 @@ class TestLinkAccount(IntegrationTestCase):
 		make_employee("ID-TL2", user_id=left, status="Left", relieving_date="2026-01-31")
 		elsewhere = account("id-l-elsewhere@example.test")
 		add_user_permission("Employee", make_employee("ID-TL3"), elsewhere)
-		# Another Employee's company e-mail refuses even a matching name, whether that Employee works or has left.
-		joiner = self.name_of(self.joiner)
-		make_employee("ID-TL8", "id-l-theirs@example.test")
-		make_employee("ID-TL9", "id-l-gone@example.test", status="Left", relieving_date="2026-01-31")
 		closed = "đã khoá hoặc không phải tài khoản nội bộ"
 		elevated = "quyền quản trị, nhân sự, lương hoặc kế toán"
-		not_a_person = "đối tác hoặc máy tự động"
-		theirs = "email công ty của nhân viên khác"
+		absent = "Chưa có tài khoản nào dùng email trên hồ sơ"
 		return {
 			"linked": (left, "đã gắn với một hồ sơ"),
 			"permission": (elsewhere, "quyền xem hồ sơ của nhân viên khác"),
@@ -512,23 +506,26 @@ class TestLinkAccount(IntegrationTestCase):
 			"ledger": (account("id-l-ledger@example.test", ensure_role(LEDGER_ROLE)), elevated),
 			"accounting": (account("id-l-acc@example.test", ensure_role("VET Accountant")), elevated),
 			"own": (self.manager, "của chính mình"),
-			"administrator": ("Administrator", "Không có tài khoản này"),
-			"guest": ("Guest", "Không có tài khoản này"),
-			"agent": (account("id-l-agent@example.test", vet_agent_kind="catalog"), not_a_person),
-			"their_email": (account("id-l-theirs@example.test", full_name=joiner), theirs),
-			"left_email": (account("id-l-gone@example.test", full_name=joiner), theirs),
-			"unrelated": (account("id-l-unrelated@example.test"), "không khớp hồ sơ"),
+			"administrator": ("Administrator", absent),
+			"guest": ("Guest", absent),
+			"agent": (
+				account("id-l-agent@example.test", vet_agent_kind="catalog"),
+				"đối tác hoặc máy tự động",
+			),
+			"another_email": (account("id-l-unrelated@example.test"), "đúng email trên hồ sơ"),
+			"other_case": (self.free.upper(), absent),
 		}
 
-	def name_of(self, employee: str) -> str:
-		return frappe.db.get_value("Employee", employee, "employee_name")
+	def assert_not_offered(self, employee: str, user: str, message: str):
+		"""The preview says `message` instead of an account, and the write refuses `user` with it."""
+		options = identity.link_options(employee)
+		self.assertIsNone(options["account"])
+		self.assertRegex(options["problem"], message)
+		with self.assertRaisesRegex(frappe.ValidationError, message):
+			identity.link_account(employee, user, {})
 
-	def offered(self, employee: str) -> dict[str, dict]:
-		return {row["user"]: row for row in identity.link_options(employee)["accounts"]}
-
-	def test_options_list_only_accounts_that_pass_and_compare_them(self):
-		refused = self.refused_accounts()
-		named = account("id-l-other@example.test", full_name=self.name_of(self.joiner))
+	def test_the_preview_gives_the_account_of_the_company_email(self):
+		account("id-l-other@example.test")
 		frappe.set_user(self.manager)
 		options = identity.link_options(self.joiner)
 		self.assertEqual(
@@ -542,38 +539,65 @@ class TestLinkAccount(IntegrationTestCase):
 				"company_email",
 			},
 		)
-		accounts = {row["user"]: row for row in options["accounts"]}
-		self.assertTrue(accounts[self.free]["suggested"])
-		self.assertFalse(accounts[self.free]["email_differs"])
-		self.assertTrue(accounts[self.free]["name_differs"])
-		self.assertFalse(accounts[named]["suggested"])
-		self.assertTrue(accounts[named]["email_differs"])
-		self.assertFalse(accounts[named]["name_differs"])
-		self.assertEqual({user for user, _reason in refused.values()} & set(accounts), set())
+		self.assertEqual(
+			options["account"], {"user": self.free, "full_name": "Lark Import Test", "matched": "company"}
+		)
+		self.assertIsNone(options["problem"])
 
-	def test_a_name_alone_links_only_when_no_other_active_employee_has_it(self):
-		employee = make_employee("ID-TL6", first_name="Đào Thử Nghiệm")
-		named = account("id-l-named@example.test", full_name="Nghiem Thu Dao")
+	def test_the_company_email_may_differ_in_case_only(self):
+		employee = make_employee("ID-TL6", "ID-L-Case@Example.test")
+		user = account("id-l-case@example.test")
+		frappe.set_user(self.manager)
+		identity.link_account(employee, user, self.shown(employee, user))
+		self.assertEqual(identity.employee_of(user), employee)
+
+	def test_nothing_is_offered_without_an_email_or_an_account_of_it(self):
+		bare = make_employee("ID-TL7")
+		nobody = make_employee("ID-TL8", "id-l-nobody@example.test")
+		frappe.set_user(self.manager)
+		self.assert_not_offered(bare, self.free, "Hồ sơ chưa có email")
+		self.assert_not_offered(nobody, "id-l-nobody@example.test", "Chưa có tài khoản nào dùng email")
+
+	def test_the_personal_email_links_and_is_not_in_the_employee_facts(self):
+		employee = make_employee("ID-TL10", personal_email="id-l-home@example.test")
+		user = account("id-l-home@example.test")
 		frappe.set_user(self.manager)
 		options = identity.link_options(employee)
-		self.assertEqual(options["employee"]["company_email"], "")
-		self.assertIn(named, [row["user"] for row in options["accounts"]])
+		self.assertEqual((options["account"]["user"], options["account"]["matched"]), (user, "personal"))
+		self.assertNotIn(user, options["employee"].values())
+		identity.link_account(employee, user, self.shown(employee, user))
+		self.assertEqual(identity.employee_of(user), employee)
 
-		# The same name once accents and word order are gone.
-		twin = make_employee("ID-TL7", first_name="Thu Nghiem Dao")
-		self.assertNotIn(named, self.offered(employee))
-		with self.assertRaisesRegex(frappe.ValidationError, "trùng họ tên"):
-			identity.link_account(employee, named, {})
-		frappe.db.set_value("Employee", twin, "status", "Left")
-		self.assertIn(named, self.offered(employee))
+	def test_the_company_account_comes_first_and_a_refused_one_is_not_replaced(self):
+		home = account("id-l-home@example.test")
+		frappe.db.set_value("Employee", self.joiner, "personal_email", home)
+		frappe.set_user(self.manager)
+		self.assertEqual(identity.link_options(self.joiner)["account"]["user"], self.free)
+		with self.assertRaisesRegex(frappe.ValidationError, "Chỉ gắn được tài khoản đó"):
+			identity.link_account(self.joiner, home, {})
+		with patch("vet_erp.contract.access.is_partner", side_effect=lambda user: user == self.free):
+			self.assert_not_offered(self.joiner, self.free, "đối tác hoặc máy tự động")
+			with self.assertRaisesRegex(frappe.ValidationError, "Chỉ gắn được tài khoản đó"):
+				identity.link_account(self.joiner, home, {})
+
+	def test_an_email_of_the_profile_on_another_employee_links_neither(self):
+		# The other Employee may have it in either field, and may have left.
+		twin = make_employee("ID-TL9", personal_email="id-l-joiner@example.test")
+		frappe.set_user(self.manager)
+		self.assert_not_offered(self.joiner, self.free, "hồ sơ của nhân viên khác")
+		frappe.db.set_value("Employee", twin, {"status": "Left", "company_email": self.free})
+		frappe.db.set_value("Employee", twin, "personal_email", None)
+		self.assert_not_offered(self.joiner, self.free, "hồ sơ của nhân viên khác")
+
+	def test_the_preview_says_why_the_account_of_the_email_is_refused(self):
+		frappe.db.set_value("User", self.free, "enabled", 0)
+		frappe.set_user(self.manager)
+		self.assert_not_offered(self.joiner, self.free, "đã khoá hoặc không phải tài khoản nội bộ")
 
 	def test_a_partner_is_refused(self):
-		partner = account("id-l-partner@example.test", full_name=self.name_of(self.joiner))
 		frappe.set_user(self.manager)
-		with patch("vet_erp.contract.access.is_partner", side_effect=lambda user: user == partner):
-			self.assertNotIn(partner, self.offered(self.joiner))
-			with self.assertRaisesRegex(frappe.ValidationError, "đối tác hoặc máy tự động"):
-				identity.link_account(self.joiner, partner, {})
+		with patch("vet_erp.contract.access.is_partner", side_effect=lambda user: user == self.free):
+			self.assert_not_offered(self.joiner, self.free, "đối tác hoặc máy tự động")
 
 	def test_nothing_is_linked_when_agents_cannot_be_told_apart(self):
 		frappe.set_user(self.manager)
@@ -581,8 +605,7 @@ class TestLinkAccount(IntegrationTestCase):
 		with patch.object(
 			Meta, "has_field", lambda meta, field: field != "vet_agent_kind" and original(meta, field)
 		):
-			with self.assertRaisesRegex(frappe.ValidationError, "Không kiểm tra được"):
-				identity.link_account(self.joiner, self.free, {})
+			self.assert_not_offered(self.joiner, self.free, "Không kiểm tra được")
 
 	def test_only_hr_manager_reads_or_links(self):
 		shown = {"user": self.free}
@@ -628,16 +651,15 @@ class TestLinkAccount(IntegrationTestCase):
 	def test_a_link_is_never_replaced_and_an_account_never_shared(self):
 		frappe.set_user(self.manager)
 		second = account("id-l-second@example.test")
-		twin = make_employee("ID-TL4")
 		shown = self.shown(self.joiner, self.free)
-		twin_shown = self.shown(twin, self.free)
 		identity.link_account(self.joiner, self.free, shown)
+		twin = make_employee("ID-TL4", "id-l-joiner@example.test")
 		with self.assertRaisesRegex(frappe.ValidationError, "đã có tài khoản"):
 			identity.link_options(self.joiner)
 		with self.assertRaisesRegex(frappe.ValidationError, "đã có tài khoản"):
 			identity.link_account(self.joiner, second, {**shown, "user": second})
 		with self.assertRaisesRegex(frappe.ValidationError, "đã gắn với một hồ sơ"):
-			identity.link_account(twin, self.free, twin_shown)
+			identity.link_account(twin, self.free, {})
 		self.assertFalse(frappe.db.get_value("Employee", twin, "user_id"))
 
 	def test_an_employee_who_is_not_active_is_refused(self):
@@ -652,7 +674,6 @@ class TestLinkAccount(IntegrationTestCase):
 		refused = self.refused_accounts()
 		frappe.set_user(self.manager)
 		shown = self.shown(self.joiner, self.free)
-		refused["other_case"] = (self.free.upper(), "Không có tài khoản này")
 		for reason, (user, message) in refused.items():
 			with self.subTest(reason), self.assertRaisesRegex(frappe.ValidationError, message):
 				identity.link_account(self.joiner, user, {**shown, "user": user})
