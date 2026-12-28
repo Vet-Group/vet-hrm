@@ -63,6 +63,8 @@ OWN_ROLES = {
 	EMPLOYEE_BANK: ("HR Manager", PAYER),
 	# Whose pay is held back, and why.
 	"Salary Withholding": ("HR Manager",),
+	# hrms adds a row for each withheld slip of the leaver.
+	"Full and Final Statement": ("HR Manager",),
 	TAG_LINK: ("System Manager", *HR),
 }
 OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK, REHEARSAL, KPI)
