@@ -42,7 +42,7 @@ export function holidaysOf(people: BoardPerson[]): Set<number> {
 }
 
 /** Text to compare: without marks, so "nguyen" finds "Nguyễn" and "dung" finds "Dũng" and "Đung". */
-const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase()
+export const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase()
 
 /** What the board shows: everyone, who HR must look at, or whose unverified punches keep the month open. */
 export type BoardShow = 'attention' | 'blocked' | null

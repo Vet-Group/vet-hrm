@@ -145,12 +145,22 @@ describe('the request form', () => {
 
   beforeEach(() => vi.mocked(api.useRequestTypes).mockReturnValue(answer(types)))
 
-  const choose = (value: string) => fireEvent.change(screen.getByLabelText('Loại đơn'), { target: { value } })
+  const picker = () => screen.getByRole('group', { name: 'Loại đơn' })
+  const choose = (value: string) => {
+    const change = screen.queryByRole('button', { name: 'Đổi loại đơn' })
+    if (change) fireEvent.click(change)
+    fireEvent.click(within(picker()).getByRole('button', { name: value.replace(/^\w+:/, '') }))
+  }
+  const overtime = (day: string, from: string, to: string) => {
+    fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: day } })
+    fireEvent.change(screen.getByLabelText('Từ'), { target: { value: from } })
+    fireEvent.change(screen.getByLabelText('Đến'), { target: { value: to } })
+  }
 
   it('keeps what was typed when the type changes, but never sends a reason with a health request', () => {
     page(<HrRequestForm />)
     choose('type:Tăng ca')
-    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
+    fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2027-01-04' } })
     fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Giao hàng gấp' } })
     choose('type:Đi trễ')
     expect((screen.getByLabelText('Ngày') as HTMLInputElement).value).toBe('2027-01-04')
@@ -192,10 +202,12 @@ describe('the request form', () => {
 
   it('opens on the type the address names, and on none when the person may not file it', () => {
     page(<HrRequestForm />, api.newLeavePath)
-    expect((screen.getByLabelText('Loại đơn') as HTMLSelectElement).selectedOptions[0]?.textContent).toContain('Nghỉ phép (≤ 3 ngày)')
+    expect(within(picker()).getByText('Nghỉ phép')).toBeTruthy()
+    expect(screen.getByLabelText('Từ ngày')).toBeTruthy()
     cleanup()
     page(<HrRequestForm />, '/hr/my/requests/new?type=Khác')
-    expect((screen.getByLabelText('Loại đơn') as HTMLSelectElement).value).toBe('')
+    expect(screen.queryByRole('button', { name: 'Đổi loại đơn' })).toBeNull()
+    expect(screen.queryByLabelText('Lý do')).toBeNull()
   })
 
   it('names the person HR files for in the picker alone, and keeps them there after another search', () => {
@@ -235,16 +247,14 @@ describe('the request form', () => {
       page(<HrRequestForm />)
       choose('type:Tăng ca')
       expect(seen).toEqual([])
-      const start = screen.getByLabelText('Bắt đầu')
-      const end = screen.getByLabelText('Kết thúc')
+      const start = screen.getByLabelText('Ngày')
       const send = screen.getByRole('button', { name: 'Gửi đơn' })
       fireEvent.click(send)
       expect(seen).toEqual([start])
       expect(document.activeElement).toBe(start)
       fireEvent.click(send)
       expect(seen).toEqual([start, start])
-      fireEvent.change(start, { target: { value: '2027-01-04T18:00' } })
-      fireEvent.change(end, { target: { value: '2027-01-04T20:00' } })
+      overtime('2027-01-04', '18:00', '20:00')
       expect(seen).toHaveLength(2)
       fireEvent.click(send)
       await screen.findByText('Lỗi máy chủ.')
@@ -263,7 +273,7 @@ describe('the request form', () => {
     run.mockRejectedValue({ kind, status, title: 'Lỗi mẫu', detail: null })
     page(<HrRequestForm />)
     choose('type:Tăng ca')
-    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
+    overtime('2027-01-04', '18:00', '20:00')
     fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await screen.findByText('Lỗi mẫu')
     expect(Boolean(screen.queryByText(/Chưa có gì được ghi/))).toBe(certain)
@@ -277,8 +287,7 @@ describe('the request form', () => {
     expect(screen.queryByLabelText('Buổi')).toBeNull()
     expect(screen.getByText('Quản lý trực tiếp → HR')).toBeTruthy()
     expect(screen.getByText('Le Van Quan')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
-    fireEvent.change(screen.getByLabelText('Kết thúc'), { target: { value: '2027-01-04T20:00' } })
+    overtime('2027-01-04', '18:00', '20:00')
     fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Giao hàng gấp' } })
     fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() => expect(run).toHaveBeenCalled())
@@ -298,9 +307,9 @@ describe('the request form', () => {
     choose('type:Tăng ca')
     const note = () => screen.queryByText(/^Công và lương đến hết tháng 12\/2026 tính theo Lark\./)
     expect(note()).toBeNull()
-    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2026-12-31T18:00' } })
+    fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2026-12-31' } })
     expect(note()).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Bắt đầu'), { target: { value: '2027-01-04T18:00' } })
+    fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2027-01-04' } })
     expect(note()).toBeNull()
   })
 
@@ -361,9 +370,17 @@ describe('the request form', () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ session: '' })))
   })
 
-  it('files a half-day type for one day and one session, the morning first', async () => {
+  /** HR files for someone else (`Tạo đơn thay`), who is chosen first: the exact types of annual leave. */
+  const forSomeoneElse = () => {
+    const row = { name: 'HR-EMP-00001', employee_name: 'Nguyen Van Thu', department: null } as EmployeeRow
+    vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows: [row], total: 1 }))
+    page(<HrRequestForm onBehalf />, '/', '/')
+    fireEvent.change(screen.getByLabelText('Nhân viên'), { target: { value: row.name } })
+  }
+
+  it('lets HR file a half-day type for one day and one session, the morning first', async () => {
     run.mockResolvedValue({ name: 'VHR-00010' })
-    page(<HrRequestForm />, '/', '/')
+    forSomeoneElse()
     choose('type:Nghỉ phép nửa ngày')
     expect(screen.queryByLabelText('Đến ngày')).toBeNull()
     fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
@@ -378,13 +395,14 @@ describe('the request form', () => {
         session: 'Chiều',
         uses_annual_leave: 1,
         reason: '',
+        employee: 'HR-EMP-00001',
       }),
     )
   })
 
   it('takes annual leave unless the switch is turned off, and keeps the steps of the type either way', async () => {
     run.mockResolvedValue({ name: 'VHR-00011' })
-    page(<HrRequestForm />, '/', '/')
+    forSomeoneElse()
     choose('type:Nghỉ phép (≤ 3 ngày)')
     const switchBox = screen.getByRole('checkbox', { name: 'Dùng phép năm' }) as HTMLInputElement
     expect(switchBox.checked).toBe(true)
@@ -395,13 +413,21 @@ describe('the request form', () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ request_type: 'Nghỉ phép (≤ 3 ngày)', uses_annual_leave: 0 })))
   })
 
-  it('asks an explanation of the punches for one day, whole day first', async () => {
+  it('asks an explanation of the punches for one day and its session, which it does not assume', async () => {
     run.mockResolvedValue({ name: 'VHR-00013' })
     page(<HrRequestForm />, '/', '/')
     choose('type:Giải trình công')
     expect(screen.queryByLabelText('Kết thúc')).toBeNull()
     expect(screen.getByRole('option', { name: 'Cả ngày' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2027-01-05' } })
+    const session = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Buổi' })
+    expect([session.value, session.getAttribute('aria-required')]).toEqual(['', 'true'])
+    expect(vi.mocked(api.useRequestPreview).mock.lastCall?.[0]).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    expect(screen.getByRole('alert').textContent).toBe('Chọn buổi.')
+    expect(document.activeElement).toBe(session)
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.change(session, { target: { value: 'Cả ngày' } })
     fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(expect.objectContaining({ request_type: 'Giải trình công', start_at: '2027-01-05 00:00:00', end_at: '2027-01-05 00:00:00', session: 'Cả ngày' })),
@@ -436,11 +462,12 @@ describe('the request form', () => {
   it('says what a request would count once its dates are chosen, and asks nothing before', () => {
     vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview>({ employee: true, cong: 0.5, leave_days: 0.5, leave_type: 'Phép năm' }))
     page(<HrRequestForm />, '/', '/')
-    choose('type:Nghỉ phép nửa ngày')
+    choose('type:Nghỉ phép')
     expect(vi.mocked(api.useRequestPreview).mock.lastCall?.[0]).toBeNull()
-    fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-05' } })
+    fireEvent.change(screen.getByLabelText('Buổi'), { target: { value: 'Sáng' } })
     expect(vi.mocked(api.useRequestPreview).mock.lastCall?.[0]).toEqual({
-      request_type: 'Nghỉ phép nửa ngày',
+      request_type: 'Nghỉ phép',
       start_at: '2027-01-05 00:00:00',
       end_at: '2027-01-05 23:59:59',
       session: 'Sáng',
@@ -452,8 +479,8 @@ describe('the request form', () => {
   it('says how many days lie outside the employment dates, and the leave the request still takes', () => {
     vi.mocked(api.useRequestPreview).mockReturnValue(answer<RequestPreview>({ employee: true, cong: 0, leave_days: 0.5, leave_type: 'Phép năm', outside_days: 1 }))
     page(<HrRequestForm />, '/', '/')
-    choose('type:Nghỉ phép nửa ngày')
-    fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
+    choose('type:Nghỉ phép')
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2027-01-05' } })
     expect(screen.getByRole('status', { name: 'Xem trước' }).textContent).toBe('Đơn này cộng 0 công, trừ 0,5 ngày phép năm. 1 ngày trước ngày vào làm hoặc sau ngày nghỉ việc không cộng công.')
   })
 

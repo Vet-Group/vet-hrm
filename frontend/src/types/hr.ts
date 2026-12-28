@@ -273,6 +273,8 @@ export interface RequestTypes {
   design_items: string[]
   /** The types this employee filed last, newest first: the short cuts over the list. */
   recent?: string[]
+  /** The types the company files most, the most filed first (no health type). */
+  common?: string[]
 }
 
 export interface DesignItem {
@@ -775,4 +777,21 @@ export interface RequestPreview {
   leave_type?: string
   /** How many days of the request are before the joining date or after the relieving date: they add no workday. */
   outside_days?: number
+  /** The type the request would be stored as: the one choice of annual leave becomes the type its days ask for. */
+  request_type?: string | null
+  /** Why filing would refuse it, in the server's words, and the field to say it beside. */
+  refusal?: { message: string; field: 'dates' | 'session' | 'annual' } | null
+  /** The annual leave of each year the request takes days from; empty for a type that takes none. */
+  annual_years?: AnnualYear[]
+}
+
+export interface AnnualYear {
+  year: number
+  /** The days the request asks of it. */
+  asked: number
+  /** The year is not opened for anybody yet: there is no balance to tell, and leave is filed all the same. */
+  opening: boolean
+  /** Null while it is opening, or when the person has none. */
+  left: number | null
+  pending: number
 }
