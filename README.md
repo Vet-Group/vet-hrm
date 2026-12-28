@@ -1084,6 +1084,19 @@ and a long one is easy to guess; so a reader who is not HR is not told of a requ
 manager (maternity, suspended contract) before it is approved. The rules of one absence are shared with `team` above
 (`team_calendar.absences_between`). A month tells at most 500 absences and 500 people, and says `more` when cut.
 
+A row of the employees screen opens the person's history beside the list (`/hr/employees?open=<employee>`,
+`staff_history.employee_history`, GET, `employee`), a module apart from `workspace.py` because it reads pay. Who opens the space
+and may read the Employee gets the positions, newest first: the internal work
+history of the Employee, where a row that only changes the pay in the Lark Base (empty or repeated title and branch) is merged into
+the position it belongs to (a new "4M_LS" rank with the same title is not in that table, so it does not show). `pay`, the submitted Salary
+Structure Assignments with the base, the insured wage and the allowances, is for the readers of the pay screens
+(`workspace.PAY_ROLES`) as long as the site's rules let them read that DocType and its level 8; anyone else gets null, which does
+not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. The screen
+writes nothing: HR gets links to the Employee form and to a new assignment in the Desk, one new row for each change of pay. It
+also says how long a change still belongs in the Lark Base. Positions: until the day before the cutover (`positions_lark_until`),
+because the nightly profile import replaces the position rows. Pay: until the last pay copy, in the evening of 30/12/2026
+(`pay_lark_until`, `lark_map.LAST_PAY_COPY`); from 31/12/2026 a pay row is added in ERP, because no later copy brings it.
+
 The monthly report (`/hr/report`, `hr_report.month_report`, GET, `month`, without one the last month that is over) gives everyone
 who opens the space the staff, workdays, late arrivals, leave and overtime of the company in that month and the 11 before it, the
 same figures by department, the requests that start in the month by type, and who is employed at its end by gender, age, seniority,

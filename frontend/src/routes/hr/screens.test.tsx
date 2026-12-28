@@ -18,6 +18,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrRequests: vi.fn(),
   useHrRequestFilters: vi.fn(),
   useHrEmployees: vi.fn(),
+  useEmployeeHistory: vi.fn(() => ({ data: undefined, loading: false, error: null, offline: false, reload: () => {} })),
   useHrOps: vi.fn(() => false),
 }))
 
@@ -588,7 +589,7 @@ describe('the requests', () => {
 })
 
 describe('the employees', () => {
-  it('lists an employee with a link to the Desk form, starting with the working ones', () => {
+  it('lists an employee, starting with the working ones', () => {
     const rows: EmployeeRow[] = [
       { name: 'HR-EMP-00001', employee_name: 'Tran Thi Mau', department: 'Phòng Mẫu', designation: null, status: 'Active', date_of_joining: '2024-03-01' },
     ]
@@ -596,7 +597,7 @@ describe('the employees', () => {
     page(<HrEmployees />)
     expect(api.useHrEmployees).toHaveBeenLastCalledWith('Active', '')
     const table = screen.getByRole('table', { name: 'Nhân viên' })
-    expect(within(table).getByRole('link', { name: 'Tran Thi Mau' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-00001')
+    expect(within(table).getByRole('button', { name: 'Tran Thi Mau' })).toBeTruthy()
     expect(within(table).getByText('01/03/2024')).toBeTruthy()
     expect(within(table).getByText('Đang làm')).toBeTruthy()
     expect(screen.getByRole('status').textContent).toBe('Hiện 1 trong 1 người.')
