@@ -38,6 +38,7 @@ from vet_hrm.requests.team_calendar import team_size
 PUNCH = "Employee Checkin"
 REQUEST, ADVANCE, REQUEST_TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
 ALLOCATION, LEDGER = "Leave Allocation", "Leave Ledger Entry"
+DAY_NOTE = "VET Day Note"
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 DAY = re.compile(r"2[0-9]{3}-[0-9]{2}-[0-9]{2}")
 # A second punch within this time of the last one is a double tap, not a second punch.
@@ -426,11 +427,15 @@ def _workday(employee: str, month: str) -> dict:
 UNEXPLAINED = (ValueError, KeyError)
 
 
+class UnreviewedPunch(ValueError):
+	"""The month holds a check-in HR has to review."""
+
+
 def _inputs(employee: str, month: str) -> dict:
 	try:
 		return workday.month_inputs(employee, month, *workday.employment_dates(employee))
 	except workday.BlockedMonth as blocked:
-		raise ValueError("unverified check-ins") from blocked
+		raise UnreviewedPunch from blocked
 
 
 def _marked_days(employee: str, month: str, rows: list) -> list:
@@ -466,8 +471,8 @@ def my_day(date: str) -> dict:
 	"""One day ("YYYY-MM-DD") of the session user, explained from today's data: the punches with what the engine made of
 	each, the requests on the day, and, for a past day that counts less than it can, why each short session is short and
 	the requests that would raise it. `closed`: the month is locked, so nothing is offered. `explained` is false where the
-	engine has nothing to say (a day before the cutover, which is Lark's, no rule in force, a check-in HR has to review).
-	Writes nothing."""
+	engine has nothing to say; `why` then names a day before the cutover, which is Lark's ("lark"), and a month with a
+	check-in HR has to review ("review"). `note` is what HR wrote on the day for everyone. Writes nothing."""
 	employee = _own()
 	try:
 		day = datetime.strptime(date, "%Y-%m-%d").date() if DAY.fullmatch(date) else None
@@ -504,6 +509,8 @@ def _explained_day(employee: str, day) -> dict:
 		"date": str(day),
 		"closed": workday.is_locked(month),
 		"explained": False,
+		"why": None,
+		"note": frappe.db.get_value(DAY_NOTE, {"parent": workday.SETTINGS, "date": day}, "note"),
 		"final": None,
 		"off": None,
 		"punches": [],
@@ -511,7 +518,7 @@ def _explained_day(employee: str, day) -> dict:
 		"requests": requests,
 	}
 	if day < CUTOVER:
-		return answer
+		return answer | {"why": "lark"}
 	waiting = [
 		(row["type"], row["session"])
 		for row in requests
@@ -527,6 +534,8 @@ def _explained_day(employee: str, day) -> dict:
 		inputs = _inputs(employee, month)
 		past = day < getdate(nowdate())
 		answer |= explain.explain(inputs, workday.settings(), day, past, kinds, waiting, leave_days)
+	except UnreviewedPunch:
+		return answer | {"why": "review"}
 	except UNEXPLAINED:
 		return answer
 	answer["explained"] = True

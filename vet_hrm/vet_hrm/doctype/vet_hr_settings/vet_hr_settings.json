@@ -13,6 +13,8 @@
   "schedule_rules",
   "score_section",
   "score_rules",
+  "day_notes_section",
+  "day_notes",
   "notices_section",
   "punch_reminders",
   "decision_notices",
@@ -77,6 +79,18 @@
    "options": "VET Score Rule"
   },
   {
+   "description": "Nhân viên thấy ghi chú khi mở ngày đó trong \"Công của tôi\". Ghi chú chỉ để giải thích, không đổi số công.",
+   "fieldname": "day_notes_section",
+   "fieldtype": "Section Break",
+   "label": "Ghi chú ngày công"
+  },
+  {
+   "fieldname": "day_notes",
+   "fieldtype": "Table",
+   "label": "Ghi chú ngày công",
+   "options": "VET Day Note"
+  },
+  {
    "description": "Thay các workflow nhắc của Lark Base. Mặc định tắt trên mọi site: bật khi đã tắt workflow tương ứng của Base. Thông báo đến điện thoại qua Web Push của nhân viên đã đăng ký; không gửi qua Lark.",
    "fieldname": "notices_section",
    "fieldtype": "Section Break",
@@ -120,7 +134,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-24 21:00:00.000000",
+ "modified": "2026-12-28 08:30:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET HR Settings",

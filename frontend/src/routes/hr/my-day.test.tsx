@@ -209,6 +209,23 @@ describe('an opened day', () => {
     expect(screen.getByText('Lần tính công tới sẽ ghi ngày này 0,9 công.')).toBeTruthy()
   })
 
+  it('says where the công of a day comes from when the engine has nothing to say of it', () => {
+    const unread = { explained: false, final: null, sessions: [], punches: [] }
+    day({ ...unread, why: 'lark' })
+    open('?day=2027-01-05')
+    expect(screen.getByText(/được chép từ Lark: sáng 0,25, chiều 0,5, đơn từ 0\./)).toBeTruthy()
+    cleanup()
+    day({ ...unread, why: 'review' })
+    open('?day=2027-01-05')
+    expect(screen.getByText(/đang chờ HR xem lại/)).toBeTruthy()
+  })
+
+  it('shows what HR wrote on the day', () => {
+    day({ note: 'Văn phòng đóng cửa buổi sáng.' })
+    open('?day=2027-01-05')
+    expect(screen.getByText('Văn phòng đóng cửa buổi sáng.')).toBeTruthy()
+  })
+
   it('has a sentence for a day off and for a day the engine cannot read', () => {
     day({ off: 'holiday', sessions: [], punches: [] })
     open('?day=2027-01-05')
@@ -216,7 +233,7 @@ describe('an opened day', () => {
     cleanup()
     day({ explained: false, final: null, sessions: [], punches: [] })
     open('?day=2027-01-05')
-    expect(screen.getByText(/ERP chưa giải thích được ngày này/)).toBeTruthy()
+    expect(screen.getByText(/ERP chưa tính được công cho ngày này/)).toBeTruthy()
   })
 })
 

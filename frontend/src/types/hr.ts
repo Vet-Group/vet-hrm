@@ -655,6 +655,10 @@ export interface MyDay {
   closed: boolean
   /** false: the engine has nothing to say of the day. */
   explained: boolean
+  /** Why it has nothing to say: the day is Lark's, or HR has to review a check-in of the month. */
+  why?: 'lark' | 'review' | null
+  /** What HR wrote on the day for everyone. */
+  note?: string | null
   final: number | null
   off: 'sunday' | 'holiday' | 'not_employed' | null
   punches: { time: string; way: 'IN' | 'OUT'; verdict: DayVerdict }[]

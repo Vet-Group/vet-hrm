@@ -72,7 +72,7 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
             <span className="text-[14px] font-medium tabular-nums">{row.uncounted ? 'Chưa tính công' : `${formatNumber(row.day_final)} công`}</span>
           </div>
           {dayFlags(row).length ? <p className="m-0 text-[12.5px] text-muted">{dayFlags(row).join(' · ')}</p> : null}
-          <DayDetail date={row.date} counted={row.uncounted ? null : row.day_final} />
+          <DayDetail date={row.date} row={row} />
         </section>
       ) : null}
     </div>

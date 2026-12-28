@@ -1156,7 +1156,9 @@ A month the ERP computes lists every past working day in "Công của tôi", als
 no holiday, no day outside the employment dates, not today); a month before the cutover of 2027-01-01 stays as it is stored. A day that counts
 less than a full one is marked in words and the filter "Chưa đủ công (n)" (`short=1`) shows only those. A date opens the
 day (`day=YYYY-MM-DD` in the address, `my_day(date)`): its punches and what the engine made of each, why a session is short
-with the times of the rule in force, and its requests. Under a short session stand the requests that repair it.
+with the times of the rule in force, and its requests. A day before the cutover says that its credit was copied from Lark,
+and a month with a check-in HR has to review says so. The day also shows the note HR wrote for it in **VET HR Settings**
+(`day_notes`, one per date, seen by everyone), for example why the office was closed; a note never changes the credit. Under a short session stand the requests that repair it.
 `attendance/explain.py` names the candidates of a reason, and `engine.compute`, run once more with the request approved,
 decides whether it is offered and what the day would count, so there is no second copy of a rule. A session with a waiting
 request, a type the person may not file and a locked month get no button. The button opens the form with

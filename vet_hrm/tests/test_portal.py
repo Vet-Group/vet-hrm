@@ -458,6 +458,22 @@ class TestMyDay(RequestsCase):
 		self.assertEqual([o["type"] for o in session["offers"]], [rules.EXPLANATION])
 		self.assertEqual(frappe.get_message_log(), [])
 
+	def test_a_day_the_engine_cannot_read_says_why(self):
+		answer = self.day("2026-12-15")
+		self.assertEqual((answer["explained"], answer["why"], answer["note"]), (False, "lark", None))
+		punch(self.requester, "2027-01-05 07:25:00", source=None)
+		answer = self.day("2027-01-04")
+		self.assertEqual((answer["explained"], answer["why"]), (False, "review"))
+
+	def test_the_note_hr_wrote_is_on_its_day_alone(self):
+		settings = frappe.get_doc(workday.SETTINGS)
+		settings.append("day_notes", {"date": "2027-01-04", "note": "The office was closed in the morning."})
+		settings.save()
+		self.assertEqual(self.day("2027-01-04")["note"], "The office was closed in the morning.")
+		self.assertIsNone(self.day("2027-01-05")["note"])
+		settings.append("day_notes", {"date": "2027-01-04", "note": "Twice."})
+		self.assertRaises(frappe.ValidationError, settings.save)
+
 	def test_a_locked_month_offers_nothing(self):
 		self.record(locked=1)
 		answer = self.day("2027-01-04")

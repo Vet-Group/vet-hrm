@@ -1,0 +1,41 @@
+{
+ "actions": [],
+ "creation": "2026-12-28 08:30:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "date",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Ngày",
+   "reqd": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Ghi chú cho nhân viên",
+   "reqd": 1,
+   "columns": 8
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-28 08:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET HRM",
+ "name": "VET Day Note",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
