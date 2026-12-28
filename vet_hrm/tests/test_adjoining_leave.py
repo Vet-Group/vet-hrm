@@ -2,17 +2,19 @@
 whole run, and the parts filed before it are decided and submitted as they were filed. Where no part asked for that
 chain, none of them passes. January 2027, the 4th is a Monday."""
 
+from contextlib import contextmanager
+
 import frappe
 
 from vet_hrm.requests import approval, rules
-from vet_hrm.requests.guards import leave_kind
 from vet_hrm.tests import fake_requests as fake
-from vet_hrm.tests.test_request_screens import ScreensCase
+from vet_hrm.tests.test_request_screens import HR_POSTER, ScreensCase
 from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, REQUEST, REQUESTER
 
 HALF, SHORT, LONG = rules.ANNUAL_LEAVE_TYPES
 MONDAY = ("2027-01-04", "2027-01-04")
 TO_THURSDAY = ("2027-01-05", "2027-01-07")
+DAYS = ("from_date", "to_date")
 APPROVERS = {SHORT: (MANAGER,), HALF: (MANAGER,), LONG: (MANAGER, HR, BOARD)}
 
 
@@ -22,6 +24,16 @@ class TestAdjoiningLeave(ScreensCase):
 	) -> str:
 		times = {"start_at": f"{days[0]} 00:00:00", "end_at": f"{days[1]} 23:59:59"}
 		return self.file(user, kind, session=session, uses_annual_leave=1, **times, **values)
+
+	@contextmanager
+	def one(self, *args, **kwargs):
+		"""A subtest that leaves nothing behind for the next one, failed or not."""
+		with self.subTest(*args, **kwargs):
+			frappe.db.savepoint("one")
+			try:
+				yield
+			finally:
+				frappe.db.rollback(save_point="one")
 
 	def refused(self, method, *args, **kwargs) -> None:
 		frappe.db.savepoint("refused")
@@ -70,8 +82,9 @@ class TestAdjoiningLeave(ScreensCase):
 		self.decide_and_submit(later)
 
 	def test_leave_hr_files_for_someone_keeps_the_same_order(self):
-		first = self.ask(SHORT, MONDAY, user=HR, employee=self.requester)
-		self.refused(self.ask, SHORT, TO_THURSDAY, user=HR, employee=self.requester)
+		fake.make_user(HR_POSTER, "HR User")
+		first = self.ask(SHORT, MONDAY, user=HR_POSTER, employee=self.requester)
+		self.refused(self.ask, SHORT, TO_THURSDAY, user=HR_POSTER, employee=self.requester)
 		self.ask(LONG, TO_THURSDAY)
 		self.decide_and_submit(first)
 
@@ -83,19 +96,55 @@ class TestAdjoiningLeave(ScreensCase):
 		for request in (first, second, third):
 			self.decide_and_submit(request)
 
-	def move(self, request: str, day: str) -> None:
+	def change(self, request: str, **values) -> None:
 		leave = self.leave_of(request)
-		leave.from_date = leave.to_date = day
+		leave.update(values)
 		leave.save()
 
-	def test_a_leave_moved_away_and_back_counts_what_was_filed_meanwhile(self):
-		"""Its first approval fits it again once it is back, but the other leave was checked without it."""
-		moved = self.ask(SHORT, MONDAY)
-		self.move(moved, "2027-01-18")
-		beside = self.ask(SHORT, TO_THURSDAY)
-		self.refused(self.move, moved, MONDAY[0])
-		self.decide_and_submit(beside)
-		self.refused(self.move, moved, MONDAY[0])
+	def move(self, request: str, day: str) -> None:
+		self.change(request, from_date=day, to_date=day)
+
+	def test_a_leave_that_left_and_comes_back_counts_what_was_filed_meanwhile(self):
+		"""Its first approval fits it again once it is back, but the leave beside it was checked without it."""
+		half = {"half_day": 1, "half_day_date": MONDAY[0], "custom_session": rules.AFTERNOON}
+		whole = {"half_day": 0, "half_day_date": None, "custom_session": rules.FULL_DAY}
+		ways = {
+			"rejected": ({"status": "Rejected"}, {"status": "Open"}),
+			"cancelled": ({"status": "Cancelled"}, {"status": "Open"}),
+			"toggled on the Desk": ({"status": "Rejected"}, {"status": "Approved"}),
+			"moved": (dict.fromkeys(DAYS, "2027-01-18"), dict.fromkeys(DAYS, MONDAY[0])),
+			"another type": ({"custom_request_type": LONG}, {"custom_request_type": SHORT}),
+			"half a day": (half, whole),
+		}
+		for way, (leaves, returns) in ways.items():
+			with self.one(way):
+				first = self.ask(SHORT, MONDAY)
+				self.change(first, **leaves)
+				beside = self.ask(LONG, TO_THURSDAY)
+				self.refused(self.change, first, **returns)
+				self.decide_and_submit(beside)
+				self.refused(self.change, first, **returns)
+
+	def test_a_leave_rejected_on_the_desk_does_not_come_back_with_its_approval(self):
+		"""The approval sets the leave to approved without a save of it."""
+		first = self.ask(SHORT, MONDAY)
+		self.change(first, status="Rejected")
+		self.ask(LONG, TO_THURSDAY)
+		self.refused(self.as_user, MANAGER, approval.approve, REQUEST, first)
+
+	def test_saves_that_change_nothing_of_the_leave_keep_its_type(self):
+		for kind, days, later, session in (
+			(SHORT, MONDAY, TO_THURSDAY, rules.FULL_DAY),
+			(SHORT, TO_THURSDAY, MONDAY, rules.FULL_DAY),
+			(HALF, MONDAY, TO_THURSDAY, rules.AFTERNOON),
+		):
+			with self.one(kind=kind, days=days):
+				first = self.ask(kind, days, session)
+				self.ask(LONG, later)
+				self.change(first, description="made-up reason")
+				self.change(first, status="Approved")
+				self.change(first, status="Open")
+				self.decide_and_submit(first)
 
 	def test_a_third_leave_on_the_long_chain_does_not_let_the_moved_one_back(self):
 		"""Taking that third one back would leave two short leaves side by side that were never checked together."""
@@ -113,16 +162,20 @@ class TestAdjoiningLeave(ScreensCase):
 		beside.save()
 		self.refused(self.move, moved, MONDAY[0])
 
-	def test_a_leave_carried_from_lark_covers_only_what_its_own_type_does(self):
-		"""The carry-over checks no run: Lark approved each leave as it is."""
+	def test_a_leave_carried_from_lark_always_counts(self):
+		"""The carry-over checks no run: Lark approved each leave as it is, whatever its type."""
 		number = "VHRQ-T-RUN"
 		frappe.db.set_value("Employee", self.requester, "employee_number", number)
 		first = self.ask(SHORT, MONDAY)
 		times = ("2027-01-05T07:30", "2027-01-07T16:30")
-		report = self.carry([fake.lark_request("recRun1", number, SHORT, *times, annual=True)])
-		carried = frappe.db.get_value(REQUEST, {"lark_legacy_key": ["like", "%recRun1"]}, "leave_application")
-		self.assertEqual(frappe.db.get_value("Leave Application", carried, "docstatus"), 1, report)
-		self.refused(self.as_user, MANAGER, approval.approve, REQUEST, first)
+		for kind in (SHORT, LONG):
+			with self.one(kind):
+				report = self.carry([fake.lark_request("recRun1", number, kind, *times, annual=True)])
+				carried = frappe.db.get_value(
+					REQUEST, {"lark_legacy_key": ["like", "%recRun1"]}, "leave_application"
+				)
+				self.assertEqual(frappe.db.get_value("Leave Application", carried, "docstatus"), 1, report)
+				self.refused(self.as_user, MANAGER, approval.approve, REQUEST, first)
 
 	def test_a_later_leave_taken_back_or_refused_changes_nothing_for_the_first(self):
 		first = self.ask(SHORT, MONDAY)
@@ -159,11 +212,3 @@ class TestAdjoiningLeave(ScreensCase):
 		leave = self.leave_of(moved)
 		leave.from_date = leave.to_date = "2027-01-05"
 		self.refused(leave.save)
-
-	def test_a_leave_is_not_counted_against_itself_after_an_edit_that_changes_no_day(self):
-		first = self.ask(SHORT, MONDAY)
-		self.ask(LONG, TO_THURSDAY)
-		leave = self.leave_of(first)
-		leave.description = "made-up reason"
-		leave.save()
-		self.assertEqual(leave_kind(leave).name, SHORT)

@@ -185,7 +185,7 @@ def leave_kind(doc):
 	# long leave filed as several short ones back to back. A leave carried from Lark was approved there as it is.
 	if not _is_carried(doc) and kind.name in R.MAX_LEAVE_DAYS:
 		days, beside = _run(doc)
-		if R.too_long(kind.name, days) and not _asked_for_all(doc, beside, days):
+		if R.too_long(kind.name, days) and not _chain_is_beside(doc, beside, days):
 			frappe.throw(
 				_(
 					"{0} covers at most {1} leave days; this leave and the leave next to it count {2}. Choose the "
@@ -196,29 +196,32 @@ def leave_kind(doc):
 	return kind
 
 
-def _asked_for_all(doc, beside: list, days: float) -> bool:
-	"""Whether `doc` may keep a type too short for the `days` of its run: approval was asked for it as it stands, and for
-	a leave `beside` it as that stands, under a type that covers the whole run. So the chain of the run is walked there,
-	and a leave filed earlier is not stuck with a type nobody can change any more. A save that changes the leave is
-	checked like a new one: moved away and back, it fits its old approval again, but what was filed meanwhile was
-	checked without it."""
-	before = doc.get_doc_before_save()
-	if not (doc.name and beside) or (before and leave_fingerprint(before) != leave_fingerprint(doc)):
-		return False
-	asked = {
-		(row.leave_application, row.leave_fingerprint)
-		for row in frappe.get_all(
-			"VET HR Request",
-			filters={
-				"leave_application": ["in", [doc.name, *(other.name for other in beside)]],
-				"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
-			},
-			fields=["leave_application", "leave_fingerprint"],
-		)
-	}
-	return (doc.name, leave_fingerprint(doc)) in asked and any(
-		not R.too_long(other.custom_request_type, days) and (other.name, leave_fingerprint(other)) in asked
-		for other in beside
+# A Leave Application that stands: neither refused nor taken back.
+_LIVE_LEAVE = {"docstatus": ["!=", 2], "status": ["not in", ["Cancelled", "Rejected"]]}
+
+
+def _asked(leave) -> bool:
+	"""Whether the approval of this leave, exactly as it stands, was asked for here and is not refused or taken back."""
+	live = {"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]], "lark_legacy_key": ["is", "not set"]}
+	details = {"leave_application": leave.name, "leave_fingerprint": leave_fingerprint(leave)}
+	return bool(frappe.db.exists("VET HR Request", details | live))
+
+
+def _chain_is_beside(doc, beside: list, days: float) -> bool:
+	"""The rule: the type of a live annual leave covers the `days` of its whole run. The one exception is a leave that was
+	live before and is the same now, while a leave `beside` it was asked for under a type that covers the whole run: the
+	long chain is walked there, and nobody can change the type of a leave that waits. Everything else counts in full: a
+	leave that is new, reopened, changed, or without a live approval of its own, and leave carried over from Lark.
+	What it was before is the row in the database, which a save has not written yet."""
+	from vet_hrm.leave_ledger import DAY_FIELDS  # it reaches this module on import
+
+	fields = ["name", "custom_request_type", "custom_session", *DAY_FIELDS]
+	before = frappe.db.get_value(
+		"Leave Application", _LIVE_LEAVE | {"name": doc.name or ""}, fields, as_dict=True
+	)
+	unchanged = before and leave_fingerprint(before) == leave_fingerprint(doc) and _asked(doc)
+	return bool(unchanged) and any(
+		not R.too_long(other.custom_request_type, days) and _asked(other) for other in beside
 	)
 
 
@@ -236,8 +239,7 @@ def _run(doc) -> tuple[float, list]:
 			"employee": doc.employee,
 			# Annual-leave types only (this limit is theirs), whether the leave takes annual leave or goes unpaid.
 			"custom_request_type": ["in", list(R.ANNUAL_LEAVE_TYPES)],
-			"docstatus": ["!=", 2],
-			"status": ["not in", ["Cancelled", "Rejected"]],
+			**_LIVE_LEAVE,
 			"name": ["!=", doc.name or ""],
 			"from_date": ["<=", window[1]],
 			"to_date": [">=", window[0]],
