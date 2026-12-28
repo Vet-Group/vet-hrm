@@ -752,6 +752,18 @@ def test_the_joiners_are_this_month_and_the_next_fourteen_days(workspace):
 	assert [(row["name"], row["days"]) for row in answer["joiners"]] == [("first", -18), ("soon", 14)]
 
 
+def test_only_hr_manager_reads_who_of_the_joiners_has_no_account(workspace):
+	people = [
+		_employee("new", date_of_joining=date(2026, 12, 20)),
+		_employee("linked", date_of_joining=date(2026, 12, 21), user_id="linked@example.test"),
+	]
+	assert all("no_account" not in row for row in _upcoming(workspace, people)["joiners"])
+	workspace.frappe.roles = ["HR Manager"]
+	rows = _upcoming(workspace, people)["joiners"]
+	assert [(row["name"], row["no_account"]) for row in rows] == [("new", True), ("linked", False)]
+	assert all("user_id" not in row for row in rows)
+
+
 def test_the_upcoming_lists_read_only_their_fields_and_are_capped(workspace):
 	workspace.frappe.rows = []
 	assert workspace.upcoming() == {

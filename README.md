@@ -647,6 +647,14 @@ e-mail) in Lark to the account in use, and after the next import `provision` bin
 and its User Permission is not corrected. See `docs/runbooks/keycloak.md` of erp, "One account per person". The confirmation fields are at permlevel 6, which no role has a rule on (levels 7 to 9 belong to the access baseline). HR binds a joiner with the POST method
 `vet_hrm.identity.provision_employee` (HR Manager): a dry-run unless `apply=1` with `confirm` the site name, and the
 same site flag as the import.
+
+An account that already exists can also be linked on screen: "Tổng quan" shows HR Manager which joiners have no account
+("Người mới": this month and the next days), with a preview before the write (`vet_hrm.identity.link_options`,
+`link_account`). It confirms the link like `provision` does, needs no site flag and leaves a comment on the Employee. It
+never replaces or removes a link, and it creates no account. An administrator still links accounts with HR, payroll,
+accounting or System Manager roles, HR's own, and anyone outside that list. ERPNext copies the employee's name, birth
+date, gender and photo to the User and gives it the Employee role. A user who is also `reports_to` or leave approver of
+others can decide their requests once linked.
 ## Requests and approvals
 
 Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 2026-12-31).

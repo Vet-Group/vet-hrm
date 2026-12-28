@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Badge, Button, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
+import { Badge, Button, Notice, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
 import { ATTENDANCE_PATH } from '../../lib/attendance-api'
 import { HR_PATH, deskForm, deskList, monthInText, monthLabel, useHrAbsences, useHrToday, useHrUpcoming, waitedLabel } from '../../lib/hr-api'
 import { FLAG_LABEL, PAYRUN_PATH } from '../../lib/payrun'
 import type { AbsenceRow, HrToday, TodayWork, Upcoming, UpcomingRow } from '../../types/hr'
+import { LinkAccountDialog } from './link-account'
 import { Empty, Panel } from './table'
 
 /** "Tổng quan": what waits for HR, the most urgent first, then who is away and the dates coming up. */
@@ -11,9 +13,12 @@ export function HrOverview() {
   const today = useHrToday()
   const absences = useHrAbsences()
   const upcoming = useHrUpcoming()
+  const [linking, setLinking] = useState<UpcomingRow | null>(null)
+  const [linked, setLinked] = useState<string | null>(null)
   return (
     <div className="flex min-w-0 flex-col">
       <PageHeader title="Tổng quan" />
+      {linked ? <Notice tone="success" title={linked} /> : null}
       <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-4 mid:grid-cols-1">
         <Panel label="Việc hôm nay">
           <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Việc hôm nay</h2>
@@ -34,9 +39,30 @@ export function HrOverview() {
         </div>
         <Panel label="Hạn sắp tới">
           <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Hạn sắp tới</h2>
-          <QueryState query={upcoming}>{(data) => <UpcomingGroups data={data} />}</QueryState>
+          <QueryState query={upcoming}>
+            {(data) => (
+              <UpcomingGroups
+                data={data}
+                onLink={(row) => {
+                  setLinked(null)
+                  setLinking(row)
+                }}
+              />
+            )}
+          </QueryState>
         </Panel>
       </div>
+      {linking ? (
+        <LinkAccountDialog
+          employee={linking.name}
+          onClose={() => setLinking(null)}
+          onLinked={(user) => {
+            setLinking(null)
+            setLinked(`Đã gắn tài khoản ${user} cho ${linking.employee_name}.`)
+            upcoming.reload()
+          }}
+        />
+      ) : null}
     </div>
   )
 }
@@ -245,7 +271,7 @@ const LEAVE_REASON: Record<NonNullable<UpcomingRow['reason']>, string> = {
 }
 
 /** The groups of "Hạn sắp tới" that have rows, or one line when there is none; what the person may not read is named. */
-function UpcomingGroups({ data }: { data: Upcoming }) {
+function UpcomingGroups({ data, onLink }: { data: Upcoming; onLink: (row: UpcomingRow) => void }) {
   const groups = UPCOMING_GROUPS.flatMap((group) => {
     const rows = data[group.key]
     return rows?.length ? [{ ...group, rows }] : []
@@ -260,7 +286,7 @@ function UpcomingGroups({ data }: { data: Upcoming }) {
           <GroupTitle>{UPCOMING_TITLE[key]}</GroupTitle>
           <ul aria-label={UPCOMING_TITLE[key]} className="m-0 flex list-none flex-col p-0 text-[13.5px]">
             {rows.map((row) => (
-              <UpcomingItem key={`${row.name}-${row.date}`} row={row} note={row.days && row.days > 0 ? note : undefined} past={past} />
+              <UpcomingItem key={`${row.name}-${row.date}`} row={row} note={row.days && row.days > 0 ? note : undefined} past={past} onLink={onLink} />
             ))}
           </ul>
         </div>
@@ -274,7 +300,7 @@ function UpcomingGroups({ data }: { data: Upcoming }) {
   )
 }
 
-function UpcomingItem({ row, note, past }: { row: UpcomingRow; note?: string; past?: string }) {
+function UpcomingItem({ row, note, past, onLink }: { row: UpcomingRow; note?: string; past?: string; onLink: (row: UpcomingRow) => void }) {
   const people = row.count && row.count > 1 ? `${row.count} người` : undefined
   const when = row.reason ? [LEAVE_REASON[row.reason], row.adjusted ? 'năm nay đã có phiếu điều chỉnh phép' : null].filter(Boolean).join(' · ') : row.date === null || row.days === null ? 'thiếu ngày kết thúc' : [people, formatDate(row.date), note, daysLabel(row.days, past)].filter(Boolean).join(' · ')
   return (
@@ -286,6 +312,14 @@ function UpcomingItem({ row, note, past }: { row: UpcomingRow; note?: string; pa
         {row.department ? <span className="text-muted">{` · ${row.department}`}</span> : null}
       </span>
       <span className="text-muted">{when}</span>
+      {row.no_account ? (
+        <span className="flex w-full flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-muted">Chưa có tài khoản</span>
+          <Button size="touch" aria-label={`Gắn tài khoản cho ${row.employee_name}`} onClick={() => onLink(row)}>
+            Gắn tài khoản
+          </Button>
+        </span>
+      ) : null}
     </li>
   )
 }

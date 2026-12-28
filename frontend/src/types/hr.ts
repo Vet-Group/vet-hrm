@@ -51,6 +51,21 @@ export interface UpcomingRow {
   /** Annual leave to check only: why the last night left the person to HR, and whether a Leave Adjustment of this year exists. */
   reason?: 'errors' | 'year_closed' | 'open_again' | 'added_by_hand' | 'more_than_earned' | 'short_by_hr'
   adjusted?: boolean
+  /** Joiners only, and only for HR Manager: no account is linked yet. */
+  no_account?: boolean
+}
+
+/** What the preview of linking an account shows (`vet_hrm.identity.link_options`). */
+export interface LinkOptions {
+  employee: {
+    employee: string
+    employee_number: string
+    employee_name: string
+    department: string
+    date_of_joining: string
+    company_email: string
+  }
+  accounts: { user: string; full_name: string; suggested: boolean; email_differs: boolean; name_differs: boolean }[]
 }
 
 /** The groups of "Hạn sắp tới"; null: the person may not read that part. */
