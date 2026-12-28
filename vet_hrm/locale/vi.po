@@ -177,8 +177,11 @@ msgstr "Hãy tính lại công của tháng trước khi khoá."
 msgid "Same approver as the previous step"
 msgstr "Cùng người duyệt với bước trước"
 
-msgid "Saturday credit cap must be between zero and one."
-msgstr "Công tối đa ngày thứ 7 phải từ 0 đến 1."
+msgid "Saturday credit cap must be above zero and at most one."
+msgstr "Công tối đa ngày thứ 7 phải lớn hơn 0 và không quá 1. Để trống thì mọi ngày thứ 7 không có công."
+
+msgid "A new score version replaces the whole table. Copy every row of the version before it, then change the ones you need."
+msgstr "Bảng điểm có ngày hiệu lực mới thay cho toàn bộ bảng cũ. Hãy chép đủ các dòng của bảng trước rồi sửa dòng cần đổi; thiếu dòng nào thì trường hợp đó không có công."
 
 msgid "Select a supported missed-time policy."
 msgstr "Hãy chọn cách tính được hỗ trợ khi đi trễ, về sớm, quên chấm."
