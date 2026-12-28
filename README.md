@@ -718,8 +718,8 @@ parts and counts a part of one day as half a day. `leave_ledger` gives the half 
 A Leave Application gets its approval from `request_leave_approval(name)` (POST): the request type decides the chain,
 and a type covers at most its leave days (`rules.MAX_LEAVE_DAYS`: half-day type 0.5, short leave 3, counted as
 `leave_ledger.days_taken`, together with the same Leave Type's leave next to it: touching, or only Sundays and holidays
-between). Leave whose approval was asked later does not count against the one asked first: the later one was checked with
-the first beside it and carries the chain of the whole run, so the first can still be approved and submitted as filed.
+between). A leave filed first keeps its type when another is filed next to it: it can still be approved and submitted as
+long as approval of the other was asked under a type that covers them all. A leave whose days change is checked anew.
 A Saturday half day is the morning. Asking again after an edit cancels every live approval of older details,
 so one stays live.
 Submitting the leave (the ledger entry) stays HR's step and needs an approval of its current details; it is refused on

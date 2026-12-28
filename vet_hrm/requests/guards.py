@@ -188,25 +188,23 @@ def leave_kind(doc):
 		frappe.throw(_("The request type does not match this Leave Type."))
 	# The type decides the approval chain, so a leave longer than its type covers would skip steps, and so would one
 	# long leave filed as several short ones back to back. A leave carried from Lark was approved there as it is.
-	if (
-		not _is_carried(doc)
-		and kind.name in R.MAX_LEAVE_DAYS
-		and R.too_long(kind.name, days := _run_days(doc))
-	):
-		frappe.throw(
-			_(
-				"{0} covers at most {1} leave days; this leave and the leave next to it count {2}. Choose the longer "
-				"leave type."
-			).format(kind.name, R.MAX_LEAVE_DAYS[kind.name], days),
-			title=_("Leave type too short"),
-		)
+	if not _is_carried(doc) and kind.name in R.MAX_LEAVE_DAYS:
+		days, beside = _run(doc)
+		if R.too_long(kind.name, days) and not _asked_for_all(doc, beside, days):
+			frappe.throw(
+				_(
+					"{0} covers at most {1} leave days; this leave and the leave next to it count {2}. Choose the "
+					"longer leave type."
+				).format(kind.name, R.MAX_LEAVE_DAYS[kind.name], days),
+				title=_("Leave type too short"),
+			)
 	return kind
 
 
 def annual_type(doc) -> str:
 	"""The annual leave type `doc` is filed as when its filer names none: the first, so the one with the shortest chain,
 	that `leave_kind` takes for these days. The save runs `leave_kind` on it all the same."""
-	days = _run_days(doc)
+	days = _run(doc)[0]
 	disabled = frappe.get_all(
 		"VET Request Type", filters={"name": ["in", R.ANNUAL_LEAVE_TYPES], "disabled": 1}, pluck="name"
 	)
@@ -214,14 +212,36 @@ def annual_type(doc) -> str:
 	return next(fitting, R.OVER_3_DAYS)
 
 
-def _run_days(doc) -> float:
-	"""The leave days of `doc` plus those of the live Leave Applications of the same Leave Type that run on from it:
-	they touch it, or only Sundays and holidays lie between. A draft counts once it has a live approval, so a forgotten
-	draft cannot push a new leave over the limit of its type.
+def _asked_for_all(doc, beside: list, days: float) -> bool:
+	"""Whether `doc` may keep a type too short for the `days` of its run: approval was asked for it as it stands, and for
+	a leave `beside` it as that stands, under a type that covers the whole run. So the chain of the run is walked there,
+	and a leave filed earlier is not stuck with a type nobody can change any more. A save that changes the leave is
+	checked like a new one: moved away and back, it fits its old approval again, but what was filed meanwhile was
+	checked without it."""
+	before = doc.get_doc_before_save()
+	if not (doc.name and beside) or (before and leave_fingerprint(before) != leave_fingerprint(doc)):
+		return False
+	asked = {
+		(row.leave_application, row.leave_fingerprint)
+		for row in frappe.get_all(
+			"VET HR Request",
+			filters={
+				"leave_application": ["in", [doc.name, *(other.name for other in beside)]],
+				"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
+			},
+			fields=["leave_application", "leave_fingerprint"],
+		)
+	}
+	return (doc.name, leave_fingerprint(doc)) in asked and any(
+		not R.too_long(other.custom_request_type, days) and (other.name, leave_fingerprint(other)) in asked
+		for other in beside
+	)
 
-	Once approval was asked for `doc` as it stands, a leave whose approval was asked later no longer counts: that one was
-	checked with `doc` beside it, so it carries the chain of the whole run, and nobody can change the type of `doc` now.
-	The order is that of the requests and not of the leaves: of two drafts, the one asked last answers for both."""
+
+def _run(doc) -> tuple[float, list]:
+	"""The leave days of `doc` plus those of the live Leave Applications of the same Leave Type that run on from it, and
+	these applications: they touch it, or only Sundays and holidays lie between. A draft counts once it has a live
+	approval, so a forgotten draft cannot push a new leave over the limit of its type."""
 	from vet_hrm.leave_ledger import DAY_FIELDS, days_taken  # it reaches this module on import
 
 	start, end, total = getdate(doc.from_date), getdate(doc.to_date), days_taken(doc)
@@ -238,31 +258,25 @@ def _run_days(doc) -> float:
 			"from_date": ["<=", window[1]],
 			"to_date": [">=", window[0]],
 		},
-		fields=["name", "docstatus", *DAY_FIELDS],
+		fields=["name", "docstatus", "custom_request_type", "custom_session", *DAY_FIELDS],
 	)
+	drafts = [other.name for other in others if other.docstatus == 0]
+	asked = set()
+	if drafts:
+		asked = set(
+			frappe.get_all(
+				"VET HR Request",
+				filters={
+					"leave_application": ["in", drafts],
+					"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
+				},
+				pluck="leave_application",
+			)
+		)
+	others = [other for other in others if other.docstatus == 1 or other.name in asked]
+	beside = []
 	if not others:
-		return total
-	# When approval was asked for each: the time, and the number of the request where two share a time.
-	asked = {}
-	for row in frappe.get_all(
-		"VET HR Request",
-		filters={
-			"leave_application": ["in", [other.name for other in others] + ([doc.name] if doc.name else [])],
-			"status": ["in", [R.DRAFT, R.PENDING, R.APPROVED]],
-		},
-		fields=["leave_application", "leave_fingerprint", "creation", "name"],
-	):
-		if row.leave_application != doc.name or row.leave_fingerprint == leave_fingerprint(doc):
-			asked[row.leave_application] = (row.creation, row.name)
-	own = asked.get(doc.name)
-	others = [
-		other
-		for other in others
-		if (other.docstatus == 1 or other.name in asked)
-		and not (own and other.name in asked and asked[other.name] > own)
-	]
-	if not others:
-		return total
+		return total, beside
 	off = {getdate(d) for d in get_holiday_dates_between_range(doc.employee, *window)}
 
 	def bridged(
@@ -283,8 +297,9 @@ def _run_days(doc) -> float:
 				start, end = min(start, getdate(other.from_date)), max(end, getdate(other.to_date))
 				total += days_taken(other)
 				others.remove(other)
+				beside.append(other)
 				joined = True
-	return total
+	return total, beside
 
 
 def leave_fingerprint(doc) -> str:
