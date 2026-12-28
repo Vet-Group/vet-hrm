@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Input } from '@vet/ui'
 import { plain } from '../../lib/attendance-api'
-import { FieldNote } from './field-note'
 import { Panel } from './table'
 
 export interface TypeChoice {
@@ -20,7 +19,7 @@ export interface TypeGroup {
  * The first question of the form: a list to search, the usual types on top. Once one is chosen the list folds into that
  * type, so the fields of the request come right after it.
  */
-export function TypePicker({ value, groups, error, onChoose }: { value: string; groups: TypeGroup[]; error?: string; onChoose: (value: string) => void }) {
+export function TypePicker({ value, groups, onChoose }: { value: string; groups: TypeGroup[]; onChoose: (value: string) => void }) {
   const [changing, setChanging] = useState(false)
   const [search, setSearch] = useState('')
   const chosen = groups.flatMap((group) => group.rows).find((row) => row.value === value)
@@ -52,12 +51,15 @@ export function TypePicker({ value, groups, error, onChoose }: { value: string; 
       </div>
     )
 
-  const words = plain(search.trim())
-  const found = groups.map((group) => ({ ...group, rows: group.rows.filter((row) => plain(`${row.label} ${row.also ?? ''}`).includes(words)) })).filter((group) => group.rows.length)
+  // Each word on its own, in any order: "nghỉ nửa ngày" is not written that way in the name of the type.
+  const words = plain(search).split(/\s+/).filter(Boolean)
+  const found = groups
+    .map((group) => ({ ...group, rows: group.rows.filter((row) => words.every((word) => plain(`${row.label} ${row.also ?? ''}`).includes(word))) }))
+    .filter((group) => group.rows.length)
+  const count = found.reduce((total, group) => total + group.rows.length, 0)
   return (
     <div role="group" aria-label="Loại đơn" ref={box} tabIndex={-1} className="flex flex-col gap-2 outline-none">
       <h2 className="m-0 text-[13px] font-medium">Loại đơn</h2>
-      {error ? <FieldNote focusable>{error}</FieldNote> : null}
       <Input type="search" aria-label="Tìm loại đơn" placeholder="Tìm loại đơn" enterKeyHint="search" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => (event.key === 'Enter' ? event.preventDefault() : undefined)} />
       {found.length ? (
         <Panel label="Danh sách loại đơn">
@@ -87,9 +89,10 @@ export function TypePicker({ value, groups, error, onChoose }: { value: string; 
             </section>
           ))}
         </Panel>
-      ) : (
-        <p role="status" className="m-0 text-[13px] text-muted">{`Không có loại đơn nào khớp “${search.trim()}”.`}</p>
-      )}
+      ) : null}
+      <p role="status" className={count ? 'sr-only' : 'm-0 text-[13px] text-muted'}>
+        {!words.length ? '' : count ? `Có ${count} loại đơn.` : `Không có loại đơn nào khớp “${search.trim()}”.`}
+      </p>
     </div>
   )
 }

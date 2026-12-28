@@ -44,6 +44,9 @@ TEAM_AWAY_ROWS = 50
 RECENT_REQUESTS, RECENT_TYPES = 20, 3
 # Beside those, the types the company filed most since this many days ago.
 COMMON_SINCE_DAYS, COMMON_TYPES = 365, 8
+# Fewer requests or people than this would tell who filed one; that somebody leaves is told by no number.
+COMMON_REQUESTS, COMMON_PEOPLE = 5, 3
+NEVER_COMMON = frozenset({"Nghỉ việc", "Tạm hoãn Hợp đồng lao động"})
 # What a person reads of their own request in the list; `approval_chain` and `current_approver` only shape the row.
 MY_REQUEST_FIELDS = (
 	"name",
@@ -278,19 +281,25 @@ def _recent_types(employee: str, offered: set[str]) -> list[str]:
 
 
 def _common_types(offered: set[str]) -> list[str]:
-	"""The types the company files most, the most filed first. The caller leaves the health types out of `offered`: how
-	often they are filed is nobody's to read here."""
-	counted = frappe.get_all(
+	"""The types the company files most, the most filed first, of requests that were sent and not taken back. The caller
+	leaves the health types out of `offered`: how often they are filed is nobody's to read here."""
+	filed: dict[str, list[str]] = {}
+	for row in frappe.get_all(
 		REQUEST,
 		filters={
 			"start_at": [">=", add_days(nowdate(), -COMMON_SINCE_DAYS)],
-			"request_type": ["in", offered],
+			"request_type": ["in", offered - NEVER_COMMON],
+			"status": ["not in", [R.DRAFT, R.CANCELLED]],
 		},
-		fields=["request_type", {"COUNT": "*", "as": "n"}],
-		group_by="request_type",
-	)
-	counted.sort(key=lambda row: (-row.n, row.request_type))
-	return [row.request_type for row in counted][:COMMON_TYPES]
+		fields=["request_type", "employee"],
+	):
+		filed.setdefault(row.request_type, []).append(row.employee)
+	common = [
+		name
+		for name, people in filed.items()
+		if len(people) >= COMMON_REQUESTS and len(set(people)) >= COMMON_PEOPLE
+	]
+	return sorted(common, key=lambda name: (-len(filed[name]), name))[:COMMON_TYPES]
 
 
 def _day(value) -> str:
@@ -420,7 +429,9 @@ def if_filed(employee: str, request_type: str, *asked) -> dict:
 		approval.check_send(sent, lock=False)
 	except (frappe.ValidationError, frappe.PermissionError) as error:
 		field = {NoAnnualLeave: "annual", WrongSession: "session"}.get(type(error), "dates")
-		refusal = {"message": strip_html(str(error)), "field": field}
+		# A refusal of a right may carry no words of its own.
+		message = strip_html(str(error)) or _("Đơn này chưa gửi được. Hãy báo HR.")
+		refusal = {"message": message, "field": field}
 	finally:
 		frappe.clear_messages()  # a refusal or a warning is an answer here, not a message for the person
 	stored = doc and (doc.custom_request_type if doc.doctype == LEAVE else doc.request_type)

@@ -136,7 +136,9 @@ function pickerGroups(data: RequestTypes, types: RequestType[], onBehalf: boolea
   const names = new Set(types.map((row) => row.name))
   const annual = new Set(data.types.filter(isAnnual).map((row) => row.name))
   const usual = [...new Set([...(data.recent ?? []), ...(data.common ?? [])].map((name) => (!onBehalf && annual.has(name) ? ANNUAL_CHOICE : name)))].filter((name) => names.has(name)).slice(0, USUAL_TYPES)
-  const row = (name: string) => ({ value: `${TYPE}${name}`, label: name, ...(name === ANNUAL_CHOICE ? { also: `${[...annual].join(' ')} nghỉ không hưởng lương` } : {}) })
+  // People also look for annual leave by the name of its days, and for leave without pay, which is its switch turned off.
+  const also = (name: string) => (name === ANNUAL_CHOICE || annual.has(name) ? { also: `phép năm không lương ${name === ANNUAL_CHOICE ? [...annual].join(' ') : ''}` } : {})
+  const row = (name: string) => ({ value: `${TYPE}${name}`, label: name, ...also(name) })
   const rest = new Map<string, string[]>()
   for (const { name, request_group } of types) if (!usual.includes(name)) rest.set(request_group, [...(rest.get(request_group) ?? []), name])
   return [
@@ -224,7 +226,9 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const wholeDay = partDayCong !== null && (values.session === 'Cả ngày' || (severalDays && !values.session))
   // What the address filled in is not typed: leaving it behind loses nothing.
   const typed = (['from', 'to', 'start', 'end', 'day', 'reason', 'amount'] as const).some((field) => values[field] !== '' && values[field] !== opened[field])
-  useLeaveGuard(typed || values.items.some((row) => row.item !== '') || unsent.some((shift) => shift.day !== ''))
+  // Overtime with every day sent leaves nothing behind, whatever its reason says.
+  const allSent = overtime && unsent.length === 0
+  useLeaveGuard(!allSent && (typed || values.items.some((row) => row.item !== '') || unsent.some((shift) => shift.day !== '')))
 
   /** Another type keeps what was typed: the date moves to the field the new type reads it from. */
   function choose(choice: string) {
@@ -264,8 +268,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   const firstDay = advance || leave ? values.from : atOneTime || hasItems ? values.day : overtime ? (values.shifts.map((shift) => shift.day).filter(Boolean).sort()[0] ?? '') : values.start.slice(0, 10)
 
   /** What is missing, by field; all of it at once, so each field says its own. */
-  function problems(): Partial<Record<'choice' | 'from' | 'amount' | 'day' | 'start' | 'end' | 'session' | 'items' | 'shifts', string>> {
-    if (!kind && !advance) return { choice: 'Chọn loại đơn.' }
+  function problems(): Partial<Record<'from' | 'amount' | 'day' | 'start' | 'end' | 'session' | 'items' | 'shifts', string>> {
     if (advance) return { ...(values.from ? {} : { from: 'Chọn ngày ứng.' }), ...(Number(values.amount) > 0 ? {} : { amount: 'Nhập số tiền đề nghị.' }) }
     if (leave) return values.from ? {} : { from: 'Chọn ngày nghỉ.' }
     // The fields of the items say what is wrong with them themselves.
@@ -386,7 +389,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
   return (
     <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
       <fieldset disabled={sending !== null} className="contents">
-        <TypePicker value={values.choice} groups={pickerGroups(data, types, onBehalf)} error={wrong.choice} onChoose={choose} />
+        <TypePicker value={values.choice} groups={pickerGroups(data, types, onBehalf)} onChoose={choose} />
       </fieldset>
 
       {advance ? (
@@ -505,7 +508,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        {overtime && !unsent.length ? (
+        {!kind && !advance ? null : allSent ? (
           <Button asChild variant="primary" size="touch">
             <Link to={onBehalf ? HR_PATH.requests : HR_PATH.myRequests}>Xem đơn đã gửi</Link>
           </Button>
@@ -603,10 +606,18 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [] }: { che
   return (
     <div className="flex flex-col gap-0.5">
       <label className="flex items-center gap-2 text-[13.5px] mobile:min-h-11">
-        <input type="checkbox" className="size-4" checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error ? id : undefined} onChange={(event) => onChange(event.target.checked)} />
+        <input type="checkbox" className="size-4" checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error || years.length ? id : undefined} onChange={(event) => onChange(event.target.checked)} />
         Dùng phép năm
       </label>
-      {error ? <FieldNote id={id}>{error}</FieldNote> : years.map((row) => <YearLeft key={row.year} row={row} />)}
+      {error ? (
+        <FieldNote id={id}>{error}</FieldNote>
+      ) : years.length ? (
+        <span id={id} className="flex flex-col gap-0.5">
+          {years.map((row) => (
+            <YearLeft key={row.year} row={row} />
+          ))}
+        </span>
+      ) : null}
       {note ? <span className="text-[12.5px] text-muted">{note}</span> : null}
     </div>
   )

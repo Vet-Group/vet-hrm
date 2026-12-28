@@ -101,7 +101,20 @@ describe('the list of types', () => {
     search('con om')
     expect(within(picker()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nghỉ Chăm sóc con ốm'])
     search('xyz')
-    expect(screen.getByText('Không có loại đơn nào khớp “xyz”.')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('Không có loại đơn nào khớp “xyz”.')
+  })
+
+  it.each(['phép năm', 'nghỉ nửa ngày', 'không lương', 'phep  nua'])('finds annual leave by the words people type: %s', (words) => {
+    form()
+    fill('Tìm loại đơn', words)
+    expect(within(picker()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nghỉ phép'])
+  })
+
+  it('tells a screen reader how many types a search found, and nothing before one', () => {
+    form()
+    expect(screen.getByRole('status').textContent).toBe('')
+    fill('Tìm loại đơn', 'nghi')
+    expect(screen.getByRole('status').textContent).toBe('Có 2 loại đơn.')
   })
 
   it('folds into the chosen type, and keeps it when the list is opened and closed again', () => {
@@ -206,7 +219,9 @@ describe('the days of annual leave left', () => {
 
   it('says what is left and what waits', () => {
     told(year({ left: 8.5, pending: 2 }))
-    expect(screen.getByText('Phép năm 2027 còn 8,5 ngày, đang chờ duyệt 2 ngày.')).toBeTruthy()
+    const line = screen.getByText('Phép năm 2027 còn 8,5 ngày, đang chờ duyệt 2 ngày.')
+    const described = screen.getByRole('checkbox', { name: 'Dùng phép năm' }).getAttribute('aria-describedby')
+    expect(document.getElementById(described!)?.contains(line)).toBe(true)
     expect(screen.queryByText(/nhiều hơn số còn lại/)).toBeNull()
   })
 
@@ -301,7 +316,11 @@ describe('several days of overtime in one sending', () => {
     send('Gửi 2 đơn còn lại')
     await waitFor(() => expect(screen.getByText('Đã gửi 2/3 đơn.')).toBeTruthy())
     expect(days()).toEqual(['2027-01-05', '2027-01-06'])
+    const leaving = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    expect(leaving()).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Xoá ngày tăng ca 2' }))
+    // Every day that is left was sent: there is nothing to lose, the typed reason included.
+    expect(leaving()).toBe(false)
     expect(screen.getByRole('link', { name: 'Xem đơn đã gửi' }).getAttribute('href')).toBe('/hr/my/requests')
   })
 

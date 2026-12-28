@@ -3,6 +3,8 @@ stored as the type its days ask for, the preview refuses what filing refuses and
 left are those of the screen Phép năm, and the list starts with the types people file. Nothing here files a request the
 test does not take back."""
 
+from unittest import mock
+
 import frappe
 from frappe.utils import add_days, nowdate
 
@@ -211,6 +213,13 @@ class TestPreviewRefusals(ScreensCase):
 				self.preview(kind, "2027-01-04 00:00:00", "2027-01-04 23:59:59", HALF_1, 0)["refusal"]
 			)
 
+	def test_a_refusal_without_words_gets_a_sentence(self):
+		with mock.patch.object(screens.approval, "check_send", side_effect=frappe.PermissionError):
+			answer = self.preview("Tăng ca", "2027-01-04 18:00:00", "2027-01-04 20:00:00")
+		self.assertEqual(
+			answer["refusal"], {"message": "Đơn này chưa gửi được. Hãy báo HR.", "field": "dates"}
+		)
+
 	def test_the_preview_saves_and_sends_nothing(self):
 		counted = ("Leave Application", REQUEST, "ToDo", "Notification Log", "Version", "Leave Ledger Entry")
 		before = {doctype: frappe.db.count(doctype) for doctype in counted}
@@ -295,15 +304,48 @@ class TestDaysLeft(ScreensCase):
 
 
 class TestTypeList(ScreensCase):
-	def test_the_company_types_come_most_filed_first_without_the_health_types(self):
-		soon = add_days(nowdate(), 30)
-		times = {"start_at": f"{soon} 07:30:00", "end_at": f"{soon} 11:30:00"}
-		counted = [("Giải trình công", 3), (HEALTH, 4), ("Đi trễ", 2)]
-		before = self.as_user(OTHER, screens.request_types)["common"]
-		self.assertNotIn(HEALTH, before)
+	def setUp(self):
+		super().setUp()
 		frappe.db.delete(REQUEST)  # the test site may hold requests of an earlier class
-		for kind, times_filed in counted:
-			for _ in range(times_filed):
-				self.request(kind=kind, **times)
+
+	def filed(self, kind: str, *people: str, status: str = rules.PENDING) -> None:
+		"""One request of `kind` for each of `people`, as the list counts them: written past the checks of filing."""
+		soon = add_days(nowdate(), 30)
+		for person in people:
+			request = self.request(start_at=f"{soon} 07:30:00", end_at=f"{soon} 11:30:00")
+			values = {"employee": person, "request_type": kind, "status": status}
+			frappe.db.set_value(REQUEST, request.name, values)
+
+	def common(self) -> list[str]:
+		return self.as_user(OTHER, screens.request_types)["common"]
+
+	def test_the_company_types_come_most_filed_first(self):
+		three = (self.requester, self.manager, self.hr)
+		self.filed("Đi trễ", *three, *three[:2])
+		self.filed("Giải trình công", *three, *three)
 		answer = self.as_user(OTHER, screens.request_types)
 		self.assertEqual((answer["recent"], answer["common"]), ([], ["Giải trình công", "Đi trễ"]))
+
+	def test_what_few_people_filed_is_not_shown(self):
+		three = (self.requester, self.manager, self.hr)
+		self.filed("Đi trễ", *three[:2], *three[:2], *three[:2])  # six requests of two people
+		self.filed("Về sớm", *three, self.requester)  # four requests of three people
+		self.assertEqual(self.common(), [])
+		self.filed("Về sớm", self.requester)
+		self.assertEqual(self.common(), ["Về sớm"])
+
+	def test_a_request_never_sent_or_taken_back_does_not_count(self):
+		three = (self.requester, self.manager, self.hr)
+		self.filed("Đi trễ", *three, self.requester)
+		for status in (rules.DRAFT, rules.CANCELLED):
+			self.filed("Đi trễ", *three, status=status)
+		self.assertEqual(self.common(), [])
+
+	def test_leaving_the_company_and_health_are_never_shown(self):
+		three = (self.requester, self.manager, self.hr)
+		health = frappe.get_all("VET Request Type", filters={"is_health": 1}, pluck="name")
+		self.assertIn(HEALTH, health)
+		for kind in ("Nghỉ việc", "Tạm hoãn Hợp đồng lao động", *health):
+			self.assertTrue(frappe.db.exists("VET Request Type", kind))
+			self.filed(kind, *three, *three)
+		self.assertEqual(self.common(), [])

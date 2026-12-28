@@ -1,4 +1,5 @@
-import { formatDate, formatNumber, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
+import { useEffect, useState } from 'react'
+import { formatDate, formatNumber, formatServerDayTime, hasFeature, todayInVietnam, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
   LinkOptions,
   Absences,
@@ -252,9 +253,24 @@ export const useMyLeave = (year: string | null): Query<MyLeave> =>
 /** The holidays, half Saturdays and own requests between two days (at most 92). */
 export const useMyCalendar = (from: string, to: string): Query<MyCalendar> => useQuery(PORTAL_METHOD.calendar, { from_date: from, to_date: to })
 
-/** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). */
-export const useRequestPreview = (params: Record<string, unknown> | null): Query<RequestPreview> =>
-  useQuery(PORTAL_METHOD.preview, params ?? undefined, params !== null, { keepPrevious: true })
+/** How long the values of a request stand still before the server is asked about them. */
+const PREVIEW_DELAY_MS = 300
+
+/** A year still being typed (0002, 0202) is no date to ask about: requests are for this year and the ones beside it. */
+const nearThisYear = (at: unknown): boolean => Math.abs(Number(String(at).slice(0, 4)) - Number(todayInVietnam().slice(0, 4))) <= 1
+
+/** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). Until the server
+ *  answers for these very values the query is `loading`, with the answer before them. */
+export function useRequestPreview(params: Record<string, unknown> | null): Query<RequestPreview> {
+  const wanted = params && nearThisYear(params.start_at) && nearThisYear(params.end_at) ? JSON.stringify(params) : null
+  const [asked, setAsked] = useState<string | null>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(wanted), PREVIEW_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [wanted])
+  const query = useQuery<RequestPreview>(PORTAL_METHOD.preview, asked ? (JSON.parse(asked) as Record<string, unknown>) : undefined, asked !== null, { keepPrevious: true })
+  return wanted ? { ...query, loading: query.loading || asked !== wanted } : { ...query, data: null, loading: false }
+}
 
 export const useMyIncome = (): Query<MyIncome> => useQuery(CONFIRM_METHOD.payslips, undefined)
 

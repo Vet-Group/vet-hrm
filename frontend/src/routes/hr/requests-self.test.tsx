@@ -231,12 +231,12 @@ describe('the request form', () => {
     expect(reload).toHaveBeenCalled()
   })
 
-  it('asks for the type first and says what is missing', () => {
+  it('asks for the type first, with nothing to send before one is chosen', () => {
     page(<HrRequestForm />)
     expect(screen.queryByLabelText('Lý do')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
-    expect(screen.getByRole('alert').textContent).toBe('Chọn loại đơn.')
-    expect(run).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Gửi đơn' })).toBeNull()
+    choose('type:Đi trễ')
+    expect(screen.getByRole('button', { name: 'Gửi đơn' })).toBeTruthy()
   })
 
   it('brings the first wrong field into view at every press, and the answer when the server refuses', async () => {
