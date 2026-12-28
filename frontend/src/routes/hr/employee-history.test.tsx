@@ -142,7 +142,8 @@ describe('the history', () => {
     // An allowance nobody gets has no line.
     expect(first).not.toContain('Phụ cấp nhà ở')
     expect(screen.getByRole('link', { name: 'Mở hồ sơ trong Desk' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-1')
-    expect(screen.getByRole('link', { name: 'Thêm dòng lương trong Desk' }).getAttribute('href')).toBe('/desk/salary-structure-assignment/new?employee=HR-EMP-1')
+    // The newest row is the one to copy: a new form would start with every allowance blank.
+    expect(screen.getByRole('link', { name: 'Mở dòng lương mới nhất' }).getAttribute('href')).toBe(`/desk/salary-structure-assignment/${history().pay![0]!.name}`)
     expect(screen.getByRole('region', { name: 'Lịch sử lương' }).textContent).toContain('Dòng chỉ có hiệu lực sau khi bấm Ghi sổ (Submit).')
     expect(panel()!.textContent).not.toContain('Sắp áp dụng')
   })
@@ -156,6 +157,8 @@ describe('the history', () => {
     vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ pay_lark_until: null })))
     page('/hr/employees?open=HR-EMP-1')
     expect(lark()).toEqual(['Đến chiều 31/12/2026, đổi vị trí trong Lark Base', undefined])
+    // A change made in ERP before the cutover is written over every night: no way to one.
+    expect(screen.queryByRole('link', { name: 'Đổi vị trí trong Desk' })).toBeNull()
   })
 
   it('marks a position and a pay row that are still to start', () => {
@@ -175,6 +178,7 @@ describe('the history', () => {
 
   it('tells who only reads nothing about making changes', () => {
     vi.mocked(api.useHrOps).mockReturnValue(false)
+    vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ positions_lark_until: null, pay_lark_until: null })))
     page('/hr/employees?open=HR-EMP-1')
     expect(texts('Lịch sử lương')).toHaveLength(2)
     expect(within(panel()!).getAllByRole('link').map((link) => link.textContent)).toEqual(['Mở hồ sơ trong Desk'])
@@ -187,6 +191,8 @@ describe('the history', () => {
     expect(screen.getByText('Chưa có dòng nào.')).toBeTruthy()
     expect(screen.getByText('Không có dòng lương nào bạn được xem.')).toBeTruthy()
     expect(panel()!.textContent).not.toContain('Lark Base')
+    expect(screen.getByRole('link', { name: 'Thêm dòng lương trong Desk' }).getAttribute('href')).toBe('/desk/salary-structure-assignment/new?employee=HR-EMP-1')
+    expect(screen.getByRole('link', { name: 'Đổi vị trí trong Desk' }).getAttribute('href')).toBe('/desk/employee-transfer/new?employee=HR-EMP-1')
   })
 
   it('keeps the way to the Desk when the history cannot be read', () => {

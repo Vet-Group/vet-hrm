@@ -605,3 +605,6 @@ msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}
 
 msgid "The annual leave of {0} of this person is not opened in ERP yet."
 msgstr "ERP chưa mở phép năm {0} của người này."
+
+msgid "{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile, or make a new transfer."
+msgstr "Không huỷ được {0}: huỷ sẽ xoá cả dòng quá trình công tác của người khác. Hãy sửa trong hồ sơ nhân viên, hoặc lập phiếu chuyển mới."

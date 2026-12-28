@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Button, DetailPanel, QueryState, formatDate, formatVnd } from '@vet/ui'
-import { deskForm, newPayRow, useEmployeeHistory, useHrOps } from '../../lib/hr-api'
+import { deskForm, newPayRow, newTransfer, useEmployeeHistory, useHrOps } from '../../lib/hr-api'
 import type { EmployeeHistory, PayField, PayRow, PositionRow } from '../../types/hr'
 import { Row } from './my-2026-pay'
 import { StatusBadge } from './table'
@@ -63,7 +63,14 @@ function History({ history: { employee, positions, pay, positions_lark_until, pa
         title="Quá trình công tác"
         empty="Chưa có dòng nào."
         lark={ops && positions_lark_until ? `Đến chiều ${formatDate(positions_lark_until)}, đổi vị trí trong Lark Base; sửa ở ERP sẽ bị ghi đè mỗi đêm.` : null}
-        hint={ops ? 'Đổi vị trí: sửa trong hồ sơ ở Desk và thêm một dòng vào bảng lịch sử công việc nội bộ. Đổi phòng ban thì đổi luôn quản lý trực tiếp và người duyệt phép.' : null}
+        hint={ops ? 'Đổi vị trí ở ERP bằng một phiếu Chuyển nhân viên (Employee Transfer): thêm từng thay đổi vào bảng chi tiết, rồi bấm Ghi sổ (Submit) từ ngày bắt đầu trở đi; hồ sơ và dòng lịch sử tự đổi theo. Đổi phòng ban thì đổi luôn quản lý trực tiếp và người duyệt phép. Phiếu đã ghi sổ không huỷ được.' : null}
+        action={
+          ops && !positions_lark_until ? (
+            <Button size="touch" asChild>
+              <a href={newTransfer(employee)}>Đổi vị trí trong Desk</a>
+            </Button>
+          ) : null
+        }
       >
         {positions.map((row, index) => (
           <Position key={index} row={row} />
@@ -74,11 +81,15 @@ function History({ history: { employee, positions, pay, positions_lark_until, pa
           title="Lịch sử lương"
           empty="Không có dòng lương nào bạn được xem."
           lark={ops && pay_lark_until ? `Đến chiều ${formatDate(pay_lark_until)}, thêm dòng lương trong Lark Base; sau đó thêm ở ERP.` : null}
-          hint={ops ? 'Mỗi lần đổi lương là một dòng mới có ngày bắt đầu và đủ mọi khoản phụ cấp; ô để trống tính là 0. Dòng chỉ có hiệu lực sau khi bấm Ghi sổ (Submit). Không sửa dòng cũ.' : null}
+          hint={ops ? 'Mỗi lần đổi lương là một dòng mới có ngày bắt đầu và đủ mọi khoản phụ cấp; ô để trống tính là 0. Nhanh nhất là mở dòng mới nhất, vào menu ba chấm chọn Trùng lặp (Duplicate), rồi sửa ngày bắt đầu và số tiền. Dòng chỉ có hiệu lực sau khi bấm Ghi sổ (Submit). Không sửa dòng cũ.' : null}
           action={
             ops ? (
               <Button size="touch" asChild>
-                <a href={newPayRow(employee)}>Thêm dòng lương trong Desk</a>
+                {pay[0] ? (
+                  <a href={deskForm('salary-structure-assignment', pay[0].name)}>Mở dòng lương mới nhất</a>
+                ) : (
+                  <a href={newPayRow(employee)}>Thêm dòng lương trong Desk</a>
+                )}
               </Button>
             ) : null
           }

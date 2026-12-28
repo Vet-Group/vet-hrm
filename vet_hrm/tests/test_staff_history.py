@@ -303,6 +303,89 @@ class TestStaffHistory(RequestsCase):
 			with self.assertRaises(frappe.PermissionError):
 				self.read(user)
 
+	def transfer(self, employee: str, date: str, **new):
+		"""A submitted Employee Transfer of HR, its rows as the form makes them."""
+		meta, held = frappe.get_meta("Employee"), frappe.get_doc("Employee", employee)
+		doc = frappe.get_doc(
+			{
+				"doctype": "Employee Transfer",
+				"employee": employee,
+				"company": held.company,
+				"transfer_date": date,
+				"transfer_details": [
+					{
+						"property": meta.get_field(field).label,
+						"fieldname": field,
+						"current": held.get(field),
+						"new": value,
+					}
+					for field, value in new.items()
+				],
+			}
+		)
+		frappe.set_user(HR_USER)
+		try:
+			doc.insert()
+			doc.submit()
+		finally:
+			frappe.set_user("Administrator")
+		return doc
+
+	def test_a_transfer_moves_the_person_and_adds_the_position(self):
+		old, title = frappe.get_doc("Employee", self.requester), self.title("Made-up title 3")
+		self.titled(self.requester)
+		approver = fake.make_user("history-approver@example.test", "Leave Approver")
+		self.transfer(
+			self.requester, "2026-06-01", designation=title, reports_to=self.other, leave_approver=approver
+		)
+		new = frappe.get_doc("Employee", self.requester)
+		self.assertEqual((new.designation, new.reports_to, new.leave_approver), (title, self.other, approver))
+		self.assertEqual((new.department, new.status, new.user_id), (old.department, old.status, old.user_id))
+		self.assertEqual(
+			self.held(self.read(HR_MANAGER))[:2],
+			[
+				("2026-06-01", "None", self.department, title, None),
+				("2026-01-01", "2026-05-31", self.department, self.title("Made-up title 2"), None),
+			],
+		)
+
+	def test_a_transfer_or_promotion_cannot_be_cancelled(self):
+		"""hrms deletes the work history by value and not by employee: the rows of others with the same date go too."""
+		title = self.title("Made-up title 3")
+		self.titled(self.requester)
+		first = self.transfer(self.requester, "2026-06-01", designation=title)
+		self.transfer(self.other, "2026-06-01", designation=title)
+
+		def rows() -> int:
+			return frappe.db.count("Employee Internal Work History", {"parent": self.other})
+
+		before = rows()
+		with self.assertRaises(VetHrmError):
+			first.reload().cancel()
+		self.assertEqual(rows(), before)
+		self.assertEqual(frappe.db.get_value("Employee", self.requester, "designation"), title)
+
+	def test_a_copy_of_a_pay_row_keeps_every_amount_and_not_its_lark_key(self):
+		"""What "Duplicate" of the Desk makes: how HR writes the next row without typing every allowance again."""
+		amounts = {field: fake_amount() for field in staff_history.AMOUNTS}
+		self.assignment(self.requester, "2026-07-01", custom_lark_legacy_key="made-up-key", **amounts)
+		row = frappe.get_last_doc(
+			staff_history.ASSIGNMENT, {"employee": self.requester, "from_date": "2026-07-01"}
+		)
+		copy = frappe.copy_doc(row, ignore_no_copy=False)
+		self.assertEqual({field: copy.get(field) for field in amounts}, amounts)
+		self.assertIsNone(copy.custom_lark_legacy_key)
+
+	def title(self, name: str) -> str:
+		if not frappe.db.exists("Designation", name):
+			frappe.get_doc({"doctype": "Designation", "designation_name": name}).insert()
+		return name
+
+	def titled(self, employee: str) -> None:
+		"""The titles of the made-up rows exist, as they do for a real person: a transfer saves the whole Employee."""
+		for row in frappe.get_doc("Employee", employee).internal_work_history:
+			self.title(row.designation)
+
 	def test_someone_without_history_gets_empty_lists(self):
 		answer = self.read(HR_MANAGER, self.manager)
 		self.assertEqual((answer["positions"], answer["pay"]), ([], []))

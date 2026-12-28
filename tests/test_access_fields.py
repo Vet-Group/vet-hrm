@@ -47,7 +47,9 @@ def test_the_save_guards_stay_hooked_and_declared():
 			"vet_hrm.guards.refuse_personal_values_from_import",
 		),
 		("Employee Promotion", "validate"): ("vet_hrm.guards.refuse_restricted_property",),
+		("Employee Promotion", "before_cancel"): ("vet_hrm.guards.refuse_cancel_of_position_change",),
 		("Employee Transfer", "validate"): ("vet_hrm.guards.refuse_restricted_property",),
+		("Employee Transfer", "before_cancel"): ("vet_hrm.guards.refuse_cancel_of_position_change",),
 	}
 	for (doctype, event), paths in guards.items():
 		hooked = hooks.doc_events[doctype][event]

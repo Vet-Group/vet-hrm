@@ -141,6 +141,17 @@ def refuse_restricted_property(doc, method=None):
 		raise VetHrmError(f"{doc.doctype} {doc.name}: {', '.join(found)} cannot be a property of this record")
 
 
+@save_guard
+def refuse_cancel_of_position_change(doc, method=None):
+	"""hrms (`delete_employee_work_history`) deletes the work history rows of a cancelled promotion or transfer by their
+	values, not by employee: the rows of everybody who moved on the same date go too."""
+	raise VetHrmError(
+		_(
+			"{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile, or make a new transfer."
+		).format(doc.name)
+	)
+
+
 def _amounts(slip) -> tuple:
 	"""The figures a person confirms on a slip: its totals and the amount of each component."""
 	return (
