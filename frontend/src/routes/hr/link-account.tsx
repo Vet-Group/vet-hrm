@@ -8,7 +8,7 @@ type Shown = LinkOptions['employee'] & { user: string; full_name: string }
 
 /** What linking alone does not do; the window and the notice after it both say so. */
 export const AFTER_LINK =
-  'Gắn tài khoản chưa đủ để dùng: hãy nhờ quản trị viên thêm tài khoản vào nhóm employee, sau đó người này mới chấm công và gửi đơn được. Đổi hoặc gỡ liên kết cũng do quản trị viên làm.'
+  'Gắn tài khoản chưa đủ để dùng: hãy nhờ quản trị viên thêm tài khoản vào nhóm nhân viên (employee), sau đó người này mới chấm công và gửi đơn được. Đổi hoặc gỡ liên kết cũng do quản trị viên làm.'
 
 const plain = (name: string): string => name.normalize('NFC').trim().toLocaleLowerCase('vi')
 

@@ -216,7 +216,7 @@ def _addresses(employee: dict) -> dict[str, str]:
 
 def _account_of(employee: dict) -> tuple[str | None, str | None]:
 	"""The account of an e-mail of the profile and which e-mail: an enabled one first, the company one before the
-	personal one. A refused one is not replaced by the other."""
+	personal one. An enabled one that is refused is not replaced by the other."""
 	found = [
 		(account, kind)
 		for kind, address in _addresses(employee).items()
