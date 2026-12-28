@@ -68,7 +68,7 @@ function Leave({ data }: { data: MyLeave }) {
     return (
       <>
         <Panel label="Phép năm">
-          <Empty>{`Bạn chưa có phép năm ${data.year}. Khi đã có hợp đồng chính thức, mỗi tháng đủ 14 công hệ thống tự cộng 1 ngày. Có hợp đồng chính thức hơn một tháng mà vẫn chưa thấy thì báo HR xem lại ngày ký trong hồ sơ.`}</Empty>
+          <Empty>{`Bạn chưa có phép năm ${data.year}. Người hưởng phép năm được tự cộng 1 ngày mỗi tháng sau khi có hợp đồng chính thức, ngay khi tháng đó đủ 14 công hoặc khi hết tháng. Hết tháng sau mà vẫn chưa có thì báo HR xem lại hồ sơ.`}</Empty>
         </Panel>
         <OtherLeave balances={data.others} />
       </>

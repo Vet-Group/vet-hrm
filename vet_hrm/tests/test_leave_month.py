@@ -134,8 +134,17 @@ class TestLeaveMonth(IntegrationTestCase):
 		report = self.run_month()
 		self.assertIn(self.by_hr, report["allocation_of_hr"])
 		self.night("2027-03-20")
-		self.assertEqual(self.to_check(), {"allocation_of_hr": {self.by_hr}})
+		self.assertEqual(self.to_check(), {})  # more than was earned: nothing for HR to do
 		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
+
+	def test_hr_is_told_while_an_allocation_of_theirs_holds_less_than_was_earned(self):
+		self.made(self.by_hr, 1, "HR's own")
+		self.night("2027-03-20")
+		self.assertEqual(self.to_check(), {"short_by_hr": {self.by_hr}})
+		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 1.0)
+		frappe.db.set_value("Leave Allocation", self.allocation(self.by_hr).name, "new_leaves_allocated", 3)
+		self.night("2027-03-21")
+		self.assertEqual(self.to_check(), {})
 
 	def test_an_employee_without_annual_leave_gets_none_until_the_box_is_cleared(self):
 		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 1)

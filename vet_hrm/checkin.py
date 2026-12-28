@@ -300,8 +300,8 @@ def refuse_moving_the_office(doc, method=None) -> None:
 	if doc.name == LOCATION and not doc.is_new() and not _is_the_office(doc, fence):
 		frappe.throw(
 			_(
-				"Vị trí và bán kính của {0} phải khớp bản cài đặt ({1} m). Lưu giá trị khác sẽ đóng chấm công của cả công ty. Cần đổi thì báo quản trị viên."
-			).format(LOCATION, fence["radius_m"])
+				"Vị trí và bán kính của {0} phải giữ đúng {1}, {2} và {3} m. Lưu giá trị khác sẽ đóng chấm công của cả công ty. Cần đổi thì báo quản trị viên."
+			).format(LOCATION, fence["lat"], fence["lng"], fence["radius_m"])
 		)
 
 

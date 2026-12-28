@@ -241,7 +241,7 @@ const LEAVE_REASON: Record<NonNullable<UpcomingRow['reason']>, string> = {
   open_again: 'phép năm trước chưa chuyển sang năm nay: báo kỹ thuật chạy lại bước mở phép năm',
   added_by_hand: 'phép năm trước đã được cộng tay: hệ thống không tự cộng ngày tháng 12, kiểm tra lại số ngày',
   more_than_earned: 'phép năm trước nhiều hơn số tính theo công: hệ thống giữ nguyên',
-  allocation_of_hr: 'phép năm do HR tạo tay: hệ thống không tự cộng ngày hằng tháng. HR tự cộng, hoặc báo quản trị viên chuyển về tự động',
+  short_by_hr: 'phép năm do HR tạo tay đang ít hơn số đã được hưởng: hệ thống không tự cộng cho phiếu này, HR sửa số ngày trên phiếu phép',
 }
 
 /** The groups of "Hạn sắp tới" that have rows, or one line when there is none; what the person may not read is named. */

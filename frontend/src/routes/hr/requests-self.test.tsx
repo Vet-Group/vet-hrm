@@ -641,7 +641,7 @@ describe('one request', () => {
     on('2026-12-28')
     open({ ...pending, uses_annual_leave: true, annual_leave: { balance: null, asked: 1.5, over: true, years: years(null) } })
     expect(screen.getByRole('alert').textContent).toContain('người này chưa có phép năm 2027')
-    expect(screen.getByRole('alert').textContent).toContain('Năm 2027: xin 0,5 ngày, chưa mở phép.')
+    expect(screen.getByRole('alert').textContent).toContain('Năm 2027: xin 0,5 ngày, chưa có phép.')
     expect(screen.getByRole('alert').textContent).toContain('Phép năm 2027 mở từ ngày 01/01/2027')
     vi.useRealTimers()
   })
