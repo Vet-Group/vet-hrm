@@ -394,7 +394,6 @@ msgstr "Cho biết công ty của tháng này."
 msgid "The milestone dates follow the order: workday notice, payslip notice, cut-off, pay date."
 msgstr "Các ngày mốc theo thứ tự: gửi phiếu công, gửi phiếu lương, chốt, trả lương."
 
-
 msgid "The dependants of a slip cannot change in the call that submits it: save the slip first."
 msgstr "Số người phụ thuộc của phiếu lương không đổi được trong lần gửi phiếu: hãy lưu phiếu trước."
 
@@ -621,6 +620,87 @@ msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}
 msgid "The annual leave of {0} of this person is not opened in ERP yet."
 msgstr "Người này chưa có phép năm {0}."
 
+msgid "KPI payments are switched off. HR can switch them on in the HR settings."
+msgstr "Chưa bật trả lương KPI thành đợt riêng. HR bật trong Cài đặt nhân sự."
+
+msgid "There is no such KPI payment."
+msgstr "Không có đợt trả KPI này."
+
+msgid "The KPI payment {0} is no longer at the step this button is for. Reload the page."
+msgstr "Đợt trả KPI {0} không còn ở bước của nút này. Tải lại trang."
+
+msgid "There is no payroll month {0} in ERP."
+msgstr "ERP chưa có kỳ lương tháng {0}."
+
+msgid "The salary of {0} is not marked as paid yet. Finish that month first: the tax on the KPI counts the salary paid in the same month."
+msgstr "Lương tháng {0} chưa được đánh dấu đã trả. Hoàn tất tháng đó trước: thuế trên KPI tính chung với lương trả trong cùng tháng."
+
+msgid "Employees on more than one line: {0}."
+msgstr "Nhân viên có hơn một dòng: {0}."
+
+msgid "The KPI must be a whole number of dong above zero: {0}."
+msgstr "KPI phải là số đồng nguyên lớn hơn 0: {0}."
+
+msgid "No submitted payslip in the month of the KPI: {0}."
+msgstr "Không có phiếu lương đã chốt trong tháng KPI: {0}."
+
+msgid "The salary is not recorded as paid yet: {0}."
+msgstr "Lương chưa được ghi nhận đã trả: {0}."
+
+msgid "KPI of the month is already on the payslip or in another KPI payment, so say why: {0}."
+msgstr "KPI của tháng đã có trên phiếu lương hoặc trong đợt trả khác, cần ghi lý do trả thêm: {0}."
+
+msgid "The payslip of employee {0} has no known tax rule."
+msgstr "Phiếu lương của nhân viên {0} không có cách tính thuế đã biết."
+
+msgid "Send the lines as a list of employee, KPI and reason."
+msgstr "Gửi các dòng dưới dạng danh sách nhân viên, KPI và lý do."
+
+msgid "A KPI payment has between 1 and {0} employees."
+msgstr "Một đợt trả KPI có từ 1 đến {0} nhân viên."
+
+msgid "Choose a month from {0} on."
+msgstr "Chọn tháng từ {0} trở đi."
+
+msgid "The pay date is after the month of the KPI and not in a past month."
+msgstr "Ngày trả phải sau tháng tính KPI và không nằm trong tháng đã qua."
+
+msgid "There is no employee {0}."
+msgstr "Không có nhân viên {0}."
+
+msgid "You typed this KPI payment, so somebody else has to approve it."
+msgstr "Bạn đã nhập đợt trả KPI này nên cần người khác duyệt."
+
+msgid "The tax of {0} changed since the payment was sent. Send it back and have it sent again."
+msgstr "Thuế của {0} đã đổi từ khi gửi duyệt. Trả lại đợt này để người nhập gửi lại."
+
+msgid "Say what has to change."
+msgstr "Ghi rõ cần sửa gì."
+
+msgid "The KPI payment {0} already has a bank file or paid lines."
+msgstr "Đợt trả KPI {0} đã có file ngân hàng hoặc đã có người được trả."
+
+msgid "A bank file of this payment is not decided yet. Say first whether it was sent."
+msgstr "Đợt này còn một file ngân hàng chưa chốt. Cho biết file đó đã gửi ngân hàng hay chưa."
+
+msgid "Nobody left to pay has a complete bank account."
+msgstr "Những người còn phải trả đều chưa có đủ tài khoản ngân hàng."
+
+msgid "This bank file was already decided or replaced. Reload the page."
+msgstr "File ngân hàng này đã được chốt hoặc thay bằng file khác. Tải lại trang."
+
+msgid "Enter the day of the transfer: a day of {0}, up to today."
+msgstr "Nhập ngày chuyển khoản: một ngày trong tháng {0}, không sau hôm nay."
+
+msgid "Only people who are still to be paid can be taken off. Reload the page."
+msgstr "Chỉ bỏ được người còn phải trả. Tải lại trang."
+
+msgid "A KPI payment changes only through the steps of its screen."
+msgstr "Đợt trả KPI chỉ thay đổi qua các bước trên màn hình Lương KPI."
+
+msgid "Only a draft or cancelled KPI payment can be deleted."
+msgstr "Chỉ xoá được đợt trả KPI còn nháp hoặc đã huỷ."
+
 msgid "{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile and its work history row, or make a new transfer."
 msgstr "Không huỷ được {0}: huỷ sẽ xoá cả dòng quá trình công tác của người khác. Hãy sửa hồ sơ nhân viên và dòng lịch sử công việc trong đó, hoặc lập phiếu chuyển mới."
 
@@ -632,3 +712,21 @@ msgstr "Thay đổi có hiệu lực trước ngày {0} không làm ở phiếu 
 
 msgid "This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."
 msgstr "Người này đã có vị trí tính từ ngày {0}. Hãy chọn ngày đó hoặc ngày sau đó, hoặc sửa bảng lịch sử công việc trong hồ sơ nhân viên."
+
+msgid "Nothing is left to pay after the tax on everything paid in the month of the pay date: {0}. Take these people off, or choose a pay date in a later month."
+msgstr "Không còn gì để trả sau khi trừ thuế của mọi khoản đã trả trong tháng của ngày trả: {0}. Bỏ những người này khỏi đợt, hoặc chọn ngày trả ở tháng sau."
+
+msgid "The KPI payment {0} changed since you opened it. Reload the page and read it again."
+msgstr "Đợt trả KPI {0} đã thay đổi từ lúc bạn mở. Tải lại trang và xem lại."
+
+msgid "The tax was worked out for a payment in {0}. Take the people left off this payment, or send it back when nobody was paid, and pay them with a new pay date."
+msgstr "Thuế đã tính cho lần trả trong tháng {0}. Bỏ những người chưa trả khỏi đợt này, hoặc trả lại đợt nếu chưa ai được trả, rồi trả với ngày mới."
+
+msgid "A KPI payment keeps its month. Cancel this one and make another for the other month."
+msgstr "Đợt trả KPI giữ nguyên tháng đã chọn. Huỷ đợt này rồi lập đợt khác cho tháng kia."
+
+msgid "Your own KPI is on this payment, so somebody else has to approve it."
+msgstr "Đợt này có KPI của bạn nên cần người khác duyệt."
+
+msgid "This login is not linked to an employee, so it cannot approve a KPI payment. Use your own login."
+msgstr "Tài khoản này chưa gắn với hồ sơ nhân viên nên không duyệt được đợt trả KPI. Dùng tài khoản riêng của bạn."

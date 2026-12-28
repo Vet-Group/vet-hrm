@@ -145,6 +145,20 @@ describe('the income screen in 2026', () => {
     choose('Tháng', '')
     expect(screen.getByRole('region', { name: 'Tháng 01/2027' })).toBeTruthy()
   })
+
+  it('adds the KPI paid later to the salary of its month, and to no other month', () => {
+    const slip = { month: '2027-01', from: '2027-01-01', to: '2027-01-31', payment_days: 20, gross: 3, deduction: 1, net: 2, earnings: [], deductions: [], memo: [], confirmed_on: null, can_confirm: true, can_complain: true } satisfies IncomePayslip
+    const kpi = { month: '2027-01', paid_on: '2027-02-10', kpi: 50, tax: 10, net: 40 }
+    page('?year=2027', { employee: true, slips: [slip, { ...slip, month: '2027-02', from: '2027-02-01', to: '2027-02-28' }], kpi: [kpi] })
+    choose('Năm', '2027')
+    choose('Tháng', '')
+    const january = screen.getByRole('region', { name: 'Tháng 01/2027' })
+    expect(january.textContent).toContain('Lương KPI, trả 10/02/2027')
+    expect(january.textContent).toMatch(/Tổng lương và KPI thực nhận\s*42/)
+    // the confirmation is about the payslip, so it stands before the KPI
+    expect(january.textContent).toMatch(/Xác nhận phiếu lương.*Lương KPI/)
+    expect(screen.getByRole('region', { name: 'Tháng 02/2027' }).textContent).not.toContain('KPI')
+  })
 })
 
 describe('the workday screen over a year', () => {

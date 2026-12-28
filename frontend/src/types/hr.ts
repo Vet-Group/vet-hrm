@@ -643,6 +643,16 @@ export interface IncomePayslip extends ErpPayslip, ConfirmState {
 export interface MyIncome {
   employee: boolean
   slips: IncomePayslip[]
+  /** KPI paid apart from the salary, newest first; absent until the server sends it. */
+  kpi?: PaidKpi[]
+}
+
+export interface PaidKpi {
+  month: string
+  paid_on: string
+  kpi: number
+  tax: number
+  net: number
 }
 
 export interface MyWorkdayMonth extends WorkdayMonthDetail {

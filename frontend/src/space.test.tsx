@@ -10,6 +10,7 @@ import { SPACE } from './space-data'
 vi.mock('./routes/hr/overview', () => ({ HrOverview: () => <h1>screen overview</h1> }))
 vi.mock('./routes/hr/requests', () => ({ HrRequests: () => <h1>screen requests</h1> }))
 vi.mock('./routes/hr/payroll', () => ({ HrPayroll: () => <h1>screen payroll</h1> }))
+vi.mock('./routes/hr/kpi', () => ({ HrKpi: () => <h1>screen kpi</h1> }))
 vi.mock('./routes/hr/payroll-sheet', () => ({ HrPayrollSheet: () => <h1>screen pay-sheet</h1> }))
 vi.mock('./routes/hr/payroll-rules', () => ({ HrPayrollRules: () => <h1>screen pay-rules</h1> }))
 vi.mock('./routes/hr/attendance-board', () => ({ HrAttendanceBoard: () => <h1>screen attendance</h1> }))

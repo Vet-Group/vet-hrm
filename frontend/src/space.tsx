@@ -15,6 +15,7 @@ const desk = (name: keyof typeof import('./routes/hr/desk')) =>
   lazy(async () => ({ default: (await import('./routes/hr/desk'))[name] as ComponentType }))
 const HrAttendanceBoard = desk('HrAttendanceBoard')
 const HrEmployees = desk('HrEmployees')
+const HrKpi = desk('HrKpi')
 const HrLeaveToSubmit = desk('HrLeaveToSubmit')
 const HrOverview = desk('HrOverview')
 const HrPayroll = desk('HrPayroll')
@@ -60,6 +61,7 @@ export default function HrSpace() {
       <Route path="team-calendar" element={<HrTeamCalendar />} />
       <Route path="attendance" element={<HrAttendanceBoard />} />
       <Route path="payroll" element={<HrPayroll />} />
+      <Route path="kpi" element={<HrKpi />} />
       <Route path="pay-sheet" element={<HrPayrollSheet />} />
       <Route path="pay-rules" element={<HrPayrollRules />} />
       <Route path="employees" element={<HrEmployees />} />

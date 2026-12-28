@@ -31,6 +31,7 @@ export const SPACE = {
     // The pay screens: `hr.pay` opens them to the accounting payroll readers; `hr.page` keeps them for HR and the board until erp declares the key.
     { id: 'hr-payroll', label: 'Kỳ lương', path: '/hr/payroll', features: ['hr.pay', 'hr.page'] },
     { id: 'hr-pay-sheet', label: 'Bảng lương', path: '/hr/pay-sheet', features: ['hr.pay', 'hr.page'] },
+    { id: 'hr-kpi', label: 'Lương KPI', path: '/hr/kpi', features: ['hr.pay', 'hr.page'] },
     { id: 'hr-pay-rules', label: 'Thuế và bảo hiểm luật định', path: '/hr/pay-rules', features: ['hr.pay', 'hr.page'] },
     { id: 'hr-employees', label: 'Nhân viên', path: '/hr/employees', features: ['hr.page'] },
     { id: 'hr-report', label: 'Báo cáo', path: '/hr/report', features: ['hr.page'] },

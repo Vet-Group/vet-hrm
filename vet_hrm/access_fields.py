@@ -53,19 +53,22 @@ BANK_REQUEST = "Bank Details Change Request"
 PAYSLIP, PAYSLIP_LINE, EMPLOYEE_BANK = "VET Lark Payslip", "VET Lark Payslip Line", "VET Employee Bank"
 # The payroll rehearsal of 2026 (`payroll.rehearsal`): ERP's figures beside a closed Lark month, read like the month.
 REHEARSAL, REHEARSAL_LINE = "VET Payroll Rehearsal", "VET Payroll Rehearsal Line"
+# KPI pay on a transfer of its own (`payroll.kpi`): HR Manager only; the payer and the pay readers through the checked methods.
+KPI, KPI_LINE = "VET KPI Payment", "VET KPI Payment Line"
 TAG_LINK = "Tag Link"
 OWN_ROLES = {
 	PAYSLIP: (*HR, VIEWER),
 	REHEARSAL: (*HR, VIEWER),
+	KPI: ("HR Manager",),
 	EMPLOYEE_BANK: ("HR Manager", PAYER),
 	# Whose pay is held back, and why.
 	"Salary Withholding": ("HR Manager",),
 	TAG_LINK: ("System Manager", *HR),
 }
-OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK, REHEARSAL)
-# A closed Lark month is written by the import only, a rehearsal by its run (no permission check): nobody creates, edits
-# or deletes one by hand.
-READ_ONLY = (PAYSLIP, REHEARSAL)
+OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK, REHEARSAL, KPI)
+# A closed Lark month is written by the import only, a rehearsal by its run and a KPI payment by its steps (no permission
+# check): nobody creates, edits or deletes one by hand.
+READ_ONLY = (PAYSLIP, REHEARSAL, KPI)
 # Listed levels that the payroll steps alone write: HR reads them.
 READ_LEVELS = ("VET Payroll Month",)
 FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, APPRAISAL_CYCLE, *OWN_PAY_DOCTYPES)
@@ -252,6 +255,8 @@ FIELDS = {
 	PAYSLIP_LINE: {PAY: ("value",)},
 	REHEARSAL_LINE: {PAY: ("lark_value", "erp_value", "difference")},
 	EMPLOYEE_BANK: {BANK: ("bank", "bank_account_no", "account_holder")},
+	KPI: {PAY: ("note",), BANK: ("file", "file_on", "file_by")},
+	KPI_LINE: {PAY: ("regime", "kpi", "tax", "net", "reason"), BANK: ("state", "paid_on")},
 	# Who was and was not paid. The payer reads nothing of the month itself and gets it through the checked methods.
 	"VET Payroll Month": {BANK: ("payment_record",)},
 }
@@ -337,4 +342,4 @@ SETTINGS = {
 	("System Settings", "attach_view_link"): 0,
 }
 
-TRACK_VIEWS = ("Salary Slip", "Salary Structure Assignment", PAYSLIP, REHEARSAL)
+TRACK_VIEWS = ("Salary Slip", "Salary Structure Assignment", PAYSLIP, REHEARSAL, KPI)
