@@ -86,7 +86,7 @@ export const month = (over: Partial<PayrunMonth> = {}): PayrunMonth => ({
 /** A confirmed month whose slips are submitted, for a person who is HR Manager and pays. */
 export const payableMonth = (over: Partial<PayrunMonth> = {}): PayrunMonth => {
   const open = month()
-  return { ...open, steps: open.steps.map((step) => ({ ...step, blockers: [] })), actions: ['submit_slips', 'mark_paid', 'back_to_inputs'], can_download_bank_file: true, ...over }
+  return { ...open, steps: open.steps.map((step) => ({ ...step, blockers: [] })), actions: ['mark_paid'], can_download_bank_file: true, ...over }
 }
 
 /** The check of a payment file with nothing to look at. */

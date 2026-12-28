@@ -301,6 +301,17 @@ def test_the_days_say_when_the_salary_row_pays_them_whatever_the_attendance(full
 	assert assert_reads_right(made)["days"]["full"] is told
 
 
+@pytest.mark.parametrize(("old_full", "new_full", "told"), [(1, 1, True), (0, 1, False), (1, 0, False)])
+def test_the_days_of_a_split_month_say_so_when_both_rows_pay_them_whatever_the_attendance(
+	old_full, new_full, told
+):
+	new_days = 9
+	old_days = FULL["custom_vn_standard_days"] - new_days
+	made, _old = split_month(random.Random(17), old_days, new_days, custom_vn_full_cong=old_full)
+	made.rows[0].custom_vn_full_cong = new_full
+	assert assert_reads_right(made)["days"]["full"] is told
+
+
 # ---------------------------------------------------------------- a month with a salary change
 
 

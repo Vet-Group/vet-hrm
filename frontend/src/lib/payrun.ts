@@ -100,6 +100,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   slips_not_submitted: 'Phiếu lương chưa chốt',
   no_bank_account: 'Thiếu tài khoản ngân hàng',
   no_salary_assignment: 'Không có dòng lương, không có phiếu',
+  no_employment_stage: 'Loại hợp đồng trống hoặc chưa gắn giai đoạn: phiếu không đóng bảo hiểm, trừ khi HR đã chọn có đóng',
   mid_month_structure_change: 'Đổi cấu trúc lương giữa tháng',
   mid_month_salary_row: 'Có thêm dòng lương giữa tháng',
   mid_month_without_day_rows: 'Đổi dòng lương nhưng không có công từng ngày',
@@ -123,7 +124,7 @@ export const UNPAID_LABEL: Record<string, string> = {
   withheld: 'Đang giữ lương',
   slip_not_submitted: 'Phiếu lương chưa chốt',
   no_bank: 'Chưa có tài khoản ngân hàng',
-  '': 'Chưa rõ lý do',
+  '': 'Chưa chuyển',
 }
 
 /** Why the payer cannot tick a person yet: HR acts first. */

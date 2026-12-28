@@ -160,7 +160,11 @@ def _work(slip, row, old, amounts: dict) -> tuple[dict | None, list[dict]]:
 	total = None
 	if known:
 		# `full`: the salary row pays the standard days whatever the attendance says.
-		full = bool(row.custom_vn_full_cong) and paid == standard
+		full = (
+			bool(row.custom_vn_full_cong)
+			and (not old or bool(old.custom_vn_full_cong))
+			and round(paid + old_days, PLACES) == standard
+		)
 		total = _step(
 			"days",
 			round(paid + old_days, PLACES),

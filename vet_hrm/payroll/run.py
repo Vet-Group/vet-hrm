@@ -279,6 +279,7 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 	part), `joiner` and the `workday` record of the month (or None). A month with a salary change is paid in parts: the
 	slip is the newest row's, the older rows' days are earnings of the run. Problems map a reason to employee ids:
 	`no_salary_assignment` (no slip), `mid_month_without_day_rows` (a salary change but no day rows to split by: no slip),
+	`no_employment_stage` (an employment type without a known stage code: a slip without insurance, for HR to check),
 	and in a month of 2026, which keeps one row per slip: `mid_month_structure_change` (no slip) and `mid_month_salary_row`
 	(the slip uses the first row)."""
 	start, end = calendar.month_bounds(doc.month)
@@ -319,6 +320,7 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 	staff = []
 	problems = {
 		"no_salary_assignment": [],
+		"no_employment_stage": [],
 		"mid_month_structure_change": [],
 		"mid_month_salary_row": [],
 		"mid_month_without_day_rows": [],
@@ -360,7 +362,7 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 				relieving=getdate(relieving) if relieving else None,
 				stage=stages.get(person.employment_type),
 				assignment=chain[-1],
-				parts=split.parts(chain, anchor, end),
+				parts=split.parts(chain, anchor, min(end, getdate(relieving)) if relieving else end),
 				joiner=chain[0].from_date > start and chain[0].from_date == history[-1].from_date,
 				workday=workdays.get(person.name),
 			)
@@ -383,6 +385,9 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		if person.employee in early:
 			problems["additional_salary_before_new_row"].append(person.employee)
 			continue
+		if person.stage not in vn_payroll.STAGES:
+			# Paid as someone who is not official, so without insurance. The type may only lack its code.
+			problems["no_employment_stage"].append(person.employee)
 		kept.append(person)
 	return kept, {reason: ids for reason, ids in problems.items() if ids}
 
