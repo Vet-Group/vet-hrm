@@ -130,8 +130,9 @@ def request_permission(doc, ptype=None, user=None):
 		return True
 	if doc.is_health and not private.allowed():
 		return False
-	# Whoever took the last decision still reads what they decided; a later step's decider takes their place.
-	return ptype == "read" and (doc.decided_by == user or waits_on(doc, user))
+	# Whoever took the last decision still reads what they decided; a later step's decider takes their place. Never a
+	# health request, not on a screen that leaves the type out either: its state after the decision would tell the type.
+	return ptype == "read" and ((doc.decided_by == user and not doc.is_health) or waits_on(doc, user))
 
 
 def request_query(user=None):
@@ -141,10 +142,11 @@ def request_query(user=None):
 	# The same steps as `waits_on`: the named direct manager at that step, the board at the CEO step. And the last
 	# decider, as in `request_permission`.
 	table = f"`tab{REQUEST}`"
-	shown = "1 = 1" if private.allowed() else f"{table}.is_health = 0"
-	pending = f"{table}.status = {frappe.db.escape(R.PENDING)} and {shown}"
+	pending = f"{table}.status = {frappe.db.escape(R.PENDING)}"
+	if not private.allowed():
+		pending += f" and {table}.is_health = 0"
 	conditions = [
-		f"({table}.decided_by = {frappe.db.escape(user)} and {shown})",
+		f"({table}.decided_by = {frappe.db.escape(user)} and {table}.is_health = 0)",
 		f"({pending} and {table}.waiting_on = {frappe.db.escape(R.QLTT)}"
 		f" and {table}.current_approver = {frappe.db.escape(user)})",
 	]

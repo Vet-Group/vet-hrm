@@ -833,6 +833,9 @@ class TestPrivacy(ScreensCase):
 			self.assertIn(name, [r["name"] for r in self.as_user(user, screens.waiting_on_me)["rows"]])
 			self.assertFalse(frappe.has_permission(REQUEST, "read", doc=name, user=user))
 			self.as_user(user, screens.decide, name, "approve")
+			with self.assertRaises(frappe.PermissionError):
+				self.as_user(user, screens.request_detail, name)  # decided: closed on the screens too
+		self.assertNotIn(birth, frappe.as_json(self.as_user(BOARD, workspace.request_list)))
 		for user, name in ((HR, sick), (REQUESTER, sick), (HR, birth), (OTHER, birth)):
 			self.assertEqual(self.as_user(user, frappe.client.get, REQUEST, name)["name"], name)
 
