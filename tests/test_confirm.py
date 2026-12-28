@@ -3,6 +3,7 @@
 `vet_hrm/tests/test_confirm.py`."""
 
 import ast
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -92,6 +93,19 @@ def test_every_writing_method_is_rate_limited_per_user():
 			assert limits and all(
 				"user_based=True" in line and "ip_based=False" in line for line in limits
 			), name
+
+
+def test_a_confirmation_counts_only_when_it_is_not_older_than_its_slip():
+	made = datetime(2027, 2, 1, 9, 0)
+	assert C.confirmed(datetime(2027, 2, 1, 9, 0), made)
+	assert C.confirmed(datetime(2027, 2, 3), made)
+	assert not C.confirmed(datetime(2027, 1, 31), made)  # copied from the slip this one amends
+	assert not C.confirmed(None, made)
+	rows = [
+		{"employee": "A", "custom_vn_confirmed_on": datetime(2027, 2, 3), "creation": made},
+		{"employee": "B", "custom_vn_confirmed_on": datetime(2027, 1, 31), "creation": made},
+	]
+	assert C.unconfirmed(rows) == {"B"}
 
 
 def test_a_slip_of_a_paid_month_is_visible_so_it_can_be_complained_of_but_not_confirmed():

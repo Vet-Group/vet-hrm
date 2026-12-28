@@ -58,6 +58,15 @@ def payout_job(year: int) -> str:
 	return f"vet_hrm:payout:{year}"
 
 
+def payslip_claim(month: str, kind: str) -> str:
+	return f"vet_hrm:payslip:{month}:{kind}"
+
+
+def forget_payslip_notices(month: str) -> None:
+	"""Going back to the inputs deletes the published slips: those published anew are told of again."""
+	frappe.cache.delete_value([payslip_claim(month, kind) for kind in ("published", "day5", "day6", "all")])
+
+
 def _claim(job: str, seconds: int) -> bool:
 	"""True the first time `job` is claimed within `seconds`. The job id of the queue stops a second copy only while one
 	is waiting or running, so a replay of a job that has finished would send again: the claim (Redis, atomic) stops it.
@@ -370,15 +379,11 @@ def send_workday_notice(month: str, late: bool = False) -> int:
 
 def _unconfirmed(month: str, open_only: bool = True) -> set[str]:
 	"""The employees whose slip of `month` is not confirmed; `open_only`: only those that can still be (not submitted)."""
-	return set(
+	return C.unconfirmed(
 		frappe.get_all(
 			"Salary Slip",
-			filters={
-				"custom_vn_payroll_month": month,
-				"docstatus": 0 if open_only else ["<", 2],
-				"custom_vn_confirmed_on": ["is", "not set"],
-			},
-			pluck="employee",
+			filters={"custom_vn_payroll_month": month, "docstatus": 0 if open_only else ["<", 2]},
+			fields=["employee", "custom_vn_confirmed_on", "creation"],
 		)
 	)
 
@@ -415,7 +420,7 @@ def send_payslip_notice(month: str, kind: str) -> int:
 	"""Tell the employees whose slip of `month` is not confirmed to check it and confirm or complain (`kind`: "published"
 	when HR publishes the month, "day5", or "day6", which also tells the people who pay how many are left). Each kind goes
 	once a month; looks at the switch again."""
-	if not is_on(MONTHLY) or not _claim(f"vet_hrm:payslip:{month}:{kind}", 40 * DAY_SECONDS):
+	if not is_on(MONTHLY) or not _claim(payslip_claim(month, kind), 40 * DAY_SECONDS):
 		return 0
 	waiting = _unconfirmed(month)
 	label = N.month_label(month)
@@ -443,7 +448,7 @@ def send_all_confirmed(month: str) -> int:
 	if (
 		not is_on(MONTHLY)
 		or _unconfirmed(month, False)
-		or not _claim(f"vet_hrm:payslip:{month}:all", 40 * DAY_SECONDS)
+		or not _claim(payslip_claim(month, "all"), 40 * DAY_SECONDS)
 	):
 		return 0
 	title = _("Xác nhận lương tháng {0}").format(N.month_label(month))

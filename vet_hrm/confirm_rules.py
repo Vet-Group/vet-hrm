@@ -26,6 +26,19 @@ def workday_problem(month: str, current: str, locked: bool, blocked: bool, confi
 	return "blocked" if blocked else None
 
 
+def confirmed(confirmed_on, creation) -> bool:
+	"""Whether this slip itself was confirmed. Desk's Amend copies the time of the cancelled slip onto the new one, so
+	a time older than the slip is of other figures."""
+	return bool(confirmed_on) and confirmed_on >= creation
+
+
+def unconfirmed(slips: list) -> set[str]:
+	"""The employees of `slips` (rows of `employee`, `custom_vn_confirmed_on`, `creation`) with a slip not `confirmed`."""
+	return {
+		slip["employee"] for slip in slips if not confirmed(slip["custom_vn_confirmed_on"], slip["creation"])
+	}
+
+
 def visible(month: str, status: str | None) -> bool:
 	"""Whether the slips of payroll `month` (status `status`) are shown to their owners."""
 	return month >= FIRST_MONTH and status in VISIBLE

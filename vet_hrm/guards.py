@@ -9,6 +9,7 @@ from frappe.utils import flt
 from vet_erp.contract.guards import save_guard
 
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
+from vet_hrm.confirm_rules import confirmed
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
@@ -172,7 +173,7 @@ def refuse_confirmed_slip_change(doc, method=None):
 		return
 	if doc.docstatus and doc.get("custom_vn_payroll_month"):
 		raise slip_changed(doc.employee)
-	if before.get("custom_vn_confirmed_on"):
+	if confirmed(before.get("custom_vn_confirmed_on"), before.get("creation")):
 		frappe.throw(_("The employee confirmed this slip: go back to the inputs to change it."))
 
 

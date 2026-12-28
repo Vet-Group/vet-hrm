@@ -27,7 +27,7 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.query_builder.functions import Abs
 from frappe.utils import format_datetime, getdate, now, nowdate
 
-from vet_hrm import vn_payroll
+from vet_hrm import confirm_rules, vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
 from vet_hrm.attendance import calendar, workday
 from vet_hrm.errors import VetHrmError, safe_error, without_values
@@ -956,7 +956,8 @@ def reopen(month: str) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def back_to_inputs(month: str, reason: str) -> dict:
-	"""Delete the draft slips and go back to `Inputs ready`, to change the inputs. Refused once a slip is submitted."""
+	"""Delete the draft slips and go back to `Inputs ready`, to change the inputs. Refused once a slip is submitted.
+	Published slips and the confirmations on them go with the drafts, and publishing again tells the staff again."""
 	doc = _open(month, rules.DRAFTED, rules.PUBLISHED, rules.CONFIRMED)
 	reason = (reason or "").strip()
 	if not reason:
@@ -975,6 +976,9 @@ def back_to_inputs(month: str, reason: str) -> dict:
 	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 0}
 	for name in frappe.get_all(SLIP, where, pluck="name"):
 		frappe.delete_doc(SLIP, name, force=True, ignore_permissions=True)
+	from vet_hrm import notices  # not at the top, as in `publish`
+
+	notices.forget_payslip_notices(doc.month)
 	doc.add_comment("Info", reason)
 	return report
 
@@ -1008,19 +1012,9 @@ def publish(month: str) -> None:
 
 def unconfirmed(doc) -> list[str]:
 	"""The employees of the month whose slip they have not confirmed. HR decides what to do with them: nothing blocks."""
-	return sorted(
-		set(
-			frappe.get_all(
-				SLIP,
-				{
-					**rules.month_slips(doc.company, doc.month),
-					"docstatus": ["<", 2],
-					"custom_vn_confirmed_on": ["is", "not set"],
-				},
-				pluck="employee",
-			)
-		)
-	)
+	where = {**rules.month_slips(doc.company, doc.month), "docstatus": ["<", 2]}
+	slips = frappe.get_all(SLIP, where, ["employee", "custom_vn_confirmed_on", "creation"])
+	return sorted(confirm_rules.unconfirmed(slips))
 
 
 @frappe.whitelist(methods=["POST"])

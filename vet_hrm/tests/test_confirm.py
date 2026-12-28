@@ -205,6 +205,26 @@ class TestConfirmedSlipIsNotEdited(ConfirmCase):
 		with self.assertRaises(frappe.ValidationError):
 			guards.refuse_confirmed_slip_change(slip)
 
+	def test_a_confirmation_copied_to_an_amended_slip_does_not_count(self):
+		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
+		old = self.slips[self.requester]
+		copied = frappe.db.get_value("Salary Slip", old, "custom_vn_confirmed_on")
+		frappe.db.set_value("Salary Slip", old, "docstatus", 2)
+		amended = self.slip(self.requester, fake_amount())
+		frappe.db.set_value("Salary Slip", amended, "custom_vn_confirmed_on", copied)  # as Desk's Amend does
+		month = frappe.get_doc(confirm.PAYROLL_MONTH, MONTH)
+		self.assertEqual(run.unconfirmed(month), sorted([self.requester, self.other]))
+		self.assertEqual(notices._unconfirmed(MONTH), {self.requester, self.other})
+		[row] = self.as_user(REQUESTER, confirm.my_payslips)["slips"]
+		self.assertEqual((row["confirmed_on"], row["can_confirm"], row["can_complain"]), (None, True, True))
+		self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "The amended line is wrong")
+		slip = frappe.get_doc("Salary Slip", amended)
+		slip.load_doc_before_save()
+		slip.net_pay = fake_amount()
+		guards.refuse_confirmed_slip_change(slip)  # nobody confirmed this one
+		self.as_user(REQUESTER, confirm.my_confirm_payslip, MONTH)
+		self.assertEqual(run.unconfirmed(month), [self.other])
+
 
 class TestPayslips(ConfirmCase):
 	def test_a_person_reads_only_their_own_published_slip_and_every_read_is_logged(self):
