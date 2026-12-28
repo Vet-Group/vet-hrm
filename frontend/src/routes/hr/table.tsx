@@ -3,11 +3,11 @@ import { Badge, type Tone } from '@vet/ui'
 import { REQUEST_STATUS_LABEL, statusLabel, waitingLabel } from '../../lib/hr-api'
 
 /** The look of the lists of the space: the tables of the accounting screens of the shell. */
-export const TH = 'px-4 py-2 text-left text-[12.5px] font-medium text-muted'
+export const TH = 'px-4 py-2 text-left text-sm font-medium text-secondary'
 export const TD = 'px-4 py-2.5 align-top'
-export const TABLE = 'w-full border-collapse text-[13.5px]'
+export const TABLE = 'w-full border-collapse text-sm'
 
-export const Empty = ({ children }: { children: string }) => <p className="m-0 px-4 py-4 text-[13.5px] text-muted">{children}</p>
+export const Empty = ({ children }: { children: string }) => <p className="m-0 px-4 py-4 text-sm text-secondary">{children}</p>
 
 /** A block of a page: a thin line on the surface, as the shell's card. */
 export const Panel = ({ label, children }: { label: string; children: ReactNode }) => (

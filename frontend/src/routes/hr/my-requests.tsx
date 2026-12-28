@@ -22,7 +22,7 @@ export function HrMyRequests() {
         title="Đơn từ của tôi"
         actions={
           mayFile ? (
-            <Button variant="primary" size="touch" asChild>
+            <Button data-add variant="primary" size="touch" asChild>
               <Link to={HR_PATH.newRequest}>Tạo đơn</Link>
             </Button>
           ) : undefined
@@ -65,14 +65,14 @@ function MyList({
     <>
       {years.length || year ? <PeriodFilter year={year} month={month} years={years} allYears onChange={onPeriod} /> : null}
       {status ? (
-        <p className="m-0 flex flex-wrap items-center gap-x-3 text-[13.5px] text-fg-2">
+        <p className="m-0 flex flex-wrap items-center gap-x-3 text-sm text-fg-2">
           {`Đang xem: ${statusLabel(REQUEST_STATUS_LABEL, status)} (${rows.length} đơn)`}
           <Link to={HR_PATH.myRequests} className="inline-flex min-h-11 items-center text-fg underline underline-offset-2">
             Xem tất cả
           </Link>
         </p>
       ) : null}
-      {direct.error && !status ? <p className="m-0 text-[13px] text-warn">Chưa tải được các ngày nghỉ ghi thẳng sổ phép. Tải lại trang để thử lại.</p> : null}
+      {direct.error && !status ? <p className="m-0 text-sm text-warn">Chưa tải được các ngày nghỉ ghi thẳng sổ phép. Tải lại trang để thử lại.</p> : null}
       <Panel label="Đơn từ của tôi">
         {rows.length ? (
           <ul aria-label="Đơn từ của tôi" className="m-0 list-none p-0">
@@ -94,14 +94,14 @@ function MyRow({ row }: { row: MyRequestRow }) {
     <li className="border-t border-divider first:border-t-0">
       <Link
         to={requestPath(row.name, true)}
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-3 text-fg no-underline hover:bg-selected mobile:grid-cols-1 mobile:items-start"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-3 text-heading no-underline hover:bg-selected mobile:grid-cols-1 mobile:items-start"
       >
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-[13.5px] font-medium [overflow-wrap:anywhere]">{row.label}</span>
-          <span className="text-[12.5px] text-muted">{spanText(row.start, row.end, row.session)}</span>
+          <span className="text-sm font-medium [overflow-wrap:anywhere]">{row.label}</span>
+          <span className="text-sm text-secondary">{spanText(row.start, row.end, row.session)}</span>
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-          {row.progress && row.progress.steps > 1 ? <span className="text-[12.5px] text-muted">{`Bước ${row.progress.step}/${row.progress.steps} · `}</span> : null}
+          {row.progress && row.progress.steps > 1 ? <span className="text-sm text-muted">{`Bước ${row.progress.step}/${row.progress.steps} · `}</span> : null}
           <RequestStatus status={row.status} waitingOn={row.waiting_on} approver={row.approver_name} />
         </span>
       </Link>
@@ -117,8 +117,8 @@ function DirectRow({ leave }: { leave: My2026Leave }) {
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-t border-divider px-4 py-3 first:border-t-0 mobile:grid-cols-1 mobile:items-start">
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[13.5px] font-medium [overflow-wrap:anywhere]">{leave.leave_type}</span>
-        <span className="text-[12.5px] text-muted">
+        <span className="text-sm font-medium [overflow-wrap:anywhere]">{leave.leave_type}</span>
+        <span className="text-sm text-muted">
           {`${spanText(leave.from_date, leave.to_date)} · ${formatNumber(leave.days)} ngày${leave.half_day ? ' (nửa ngày)' : ''} · ghi thẳng sổ phép, không có đơn`}
         </span>
       </span>

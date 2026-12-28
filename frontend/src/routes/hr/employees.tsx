@@ -118,7 +118,7 @@ function EmployeeTable({
   const all = total ?? rows.length
   return (
     <>
-      <p role="status" className="m-0 text-[13.5px] text-muted">
+      <p role="status" className="m-0 text-sm text-muted">
         {`Hiện ${formatNumber(rows.length)} trong ${formatNumber(all)} người.${all > rows.length ? ' Tìm theo tên để thấy người còn lại.' : ''}`}
       </p>
       {phone ? (
@@ -136,8 +136,8 @@ function EmployeeTable({
                   <span className="font-medium">{row.employee_name}</span>
                   <EmployeeStatus row={row} />
                 </span>
-                <span className="text-[13.5px]">{[row.department, row.designation].filter(Boolean).join(' · ') || '—'}</span>
-                <span className="text-[12.5px] text-muted">{`Vào làm: ${row.date_of_joining ? formatDate(row.date_of_joining) : '—'}`}</span>
+                <span className="text-sm">{[row.department, row.designation].filter(Boolean).join(' · ') || '—'}</span>
+                <span className="text-sm text-muted">{`Vào làm: ${row.date_of_joining ? formatDate(row.date_of_joining) : '—'}`}</span>
               </button>
             </li>
           ))}

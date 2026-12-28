@@ -96,12 +96,12 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
         return (
           <section key={month} aria-label={monthLabel(month)} className="flex min-w-0 flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="m-0 text-[14px] font-medium">{monthLabel(month)}</h2>
+              <h2 className="m-0 text-base font-medium">{monthLabel(month)}</h2>
               {monthState(slips).confirmed_on ? null : <Badge tone="warn">Chưa xác nhận</Badge>}
             </div>
             {slips.map((slip, index) => (
               <div key={slip.from} className="flex flex-col gap-2">
-                {slips.length > 1 ? <p className="m-0 text-[12.5px] text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
+                {slips.length > 1 ? <p className="m-0 text-sm text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
                 <Headline label="Thực nhận" value={slip.net} />
                 <dl className="m-0 flex flex-col">
                   <PaidDays slip={slip} />

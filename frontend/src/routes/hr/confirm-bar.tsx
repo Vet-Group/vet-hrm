@@ -56,7 +56,7 @@ export function ConfirmBar({ kind, month, state, reload }: { kind: keyof typeof 
         ) : null}
         {filed ? <Badge tone="info">Đã gửi khiếu nại, HR sẽ xem</Badge> : null}
       </div>
-      {state.can_confirm ? <p className="m-0 text-[12.5px] text-muted">{`Xác nhận là bạn đồng ý với ${noun} của ${monthInText(month)}. Nếu chưa đúng, khiếu nại trước khi xác nhận.`}</p> : null}
+      {state.can_confirm ? <p className="m-0 text-sm text-muted">{`Xác nhận là bạn đồng ý với ${noun} của ${monthInText(month)}. Nếu chưa đúng, khiếu nại trước khi xác nhận.`}</p> : null}
       <ConfirmDialog
         open={confirming}
         title={`Xác nhận ${noun} ${monthInText(month)}?`}

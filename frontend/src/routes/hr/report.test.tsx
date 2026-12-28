@@ -236,7 +236,7 @@ describe('the states', () => {
   it('shows no figure to who may not see the screen', () => {
     show(null, { error: { kind: 'permission', status: 403, title: 'Bạn không có quyền thực hiện việc này', detail: null } })
     page()
-    expect(screen.getByText('Bạn không có quyền thực hiện việc này')).toBeTruthy()
+    expect(screen.getByText('Bạn chưa có quyền xem phần này')).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByRole('region')).toBeNull()
   })

@@ -39,14 +39,14 @@ function Home({ home, reload }: { home: PortalHome; reload: () => void }) {
       <div className="grid grid-cols-[minmax(0,440px)_minmax(0,1fr)] items-start gap-4 mobile:grid-cols-1">
         <CheckinCard home={home} reload={reload} />
         <section aria-label="Lượt chấm hôm nay" className="flex min-w-0 flex-col gap-2">
-          <h2 className="m-0 text-[14px] font-medium">{`Lượt chấm hôm nay (${punches.length})`}</h2>
+          <h2 className="m-0 text-base font-medium">{`Lượt chấm hôm nay (${punches.length})`}</h2>
           <Panel label="Lượt chấm hôm nay">
             {punches.length ? (
               <ul aria-label="Lượt chấm hôm nay" className="m-0 list-none p-0">
                 {punches.map((punch) => (
                   <li key={punch.time} className="flex flex-wrap items-baseline justify-between gap-x-4 border-t border-divider px-4 py-3 first:border-t-0">
-                    <span className="text-[13.5px] font-medium tabular-nums">{clockText(parseStamp(punch.time))}</span>
-                    <span className="text-[12.5px] text-muted">{`${punch.log_type === 'IN' ? 'Vào' : 'Ra'} · ${punch.office_network ? 'Qua mạng văn phòng' : punch.location_ok ? 'Vị trí hợp lệ' : 'Vị trí không hợp lệ'}`}</span>
+                    <span className="text-sm font-medium tabular-nums">{clockText(parseStamp(punch.time))}</span>
+                    <span className="text-sm text-muted">{`${punch.log_type === 'IN' ? 'Vào' : 'Ra'} · ${punch.office_network ? 'Qua mạng văn phòng' : punch.location_ok ? 'Vị trí hợp lệ' : 'Vị trí không hợp lệ'}`}</span>
                   </li>
                 ))}
               </ul>
@@ -74,9 +74,9 @@ function Cards({ home }: { home: PortalHome }) {
             to={item.to}
             className="flex min-h-11 flex-col gap-0.5 rounded-card border border-line bg-surface px-3 py-3 text-fg no-underline hover:bg-selected"
           >
-            <span className="text-[12.5px] text-muted">{item.label}</span>
-            <span className="text-[20px] font-semibold tabular-nums">{item.value}</span>
-            <span className="text-[12.5px] text-muted">{item.note}</span>
+            <span className="text-sm text-muted">{item.label}</span>
+            <span className="text-xl font-semibold tabular-nums">{item.value}</span>
+            <span className="text-sm text-muted">{item.note}</span>
           </Link>
         </li>
       ))}

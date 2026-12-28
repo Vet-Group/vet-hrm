@@ -400,7 +400,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
             <SessionField value={values.session} onChange={(session) => set({ session })} options={['', ...SESSIONS]} />
           )}
           {wholeDay ? (
-            <p role="status" className="m-0 text-[13px] text-warn">
+            <p role="status" className="m-0 text-sm text-warn">
               Cả ngày: mỗi ngày chỉ tính tổng cộng {formatNumber(partDayCong)} công và thay cho giờ chấm công. Chỉ cần một buổi thì chọn Sáng hoặc Chiều.
             </p>
           ) : null}
@@ -416,7 +416,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
 
       <PreviewLine params={preview} excused={atOneTime && usesAnnualLeave ? kind?.name : undefined} />
       {firstDay && firstDay < '2027-01-01' ? (
-        <p role="status" className="m-0 text-[13px] text-warn">
+        <p role="status" className="m-0 text-sm text-warn">
           Công và lương đến hết tháng 12/2026 tính theo Lark. Đơn này không đổi lương tháng 12: đến hết 31/12/2026 nộp trên Lark, sau đó báo HR.
         </p>
       ) : null}
@@ -441,7 +441,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         </Button>
         {/* The fields of the items are checked as they are typed, so the summary goes once they are right. */}
         {wrong.items ? (
-          <span role="alert" className="text-[13px] text-danger-strong">
+          <span role="alert" className="text-sm text-danger-strong">
             {wrong.items}
           </span>
         ) : null}
@@ -465,7 +465,7 @@ function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; ro
   const patch = (index: number, change: Partial<ItemRow>) => onChange(rows.map((row, at) => (at === index ? { ...row, ...change } : row)))
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
-      <legend className="mb-2 p-0 text-[13px] font-medium">Hạng mục đã làm</legend>
+      <legend className="mb-2 p-0 text-sm font-medium">Hạng mục đã làm</legend>
       {rows.map((row, index) => {
         const why = tried ? rowProblem(rows, index) : null
         return (
@@ -526,11 +526,11 @@ function PreviewLine({ params, excused }: { params: Record<string, unknown> | nu
 function AnnualLeaveSwitch({ checked, onChange, note }: { checked: boolean; onChange: (checked: boolean) => void; note?: string }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <label className="flex items-center gap-2 text-[13.5px] mobile:min-h-11">
+      <label className="flex items-center gap-2 text-sm mobile:min-h-11">
         <input type="checkbox" className="size-4" checked={checked} onChange={(event) => onChange(event.target.checked)} />
         Dùng phép năm
       </label>
-      {note ? <span className="text-[12.5px] text-muted">{note}</span> : null}
+      {note ? <span className="text-sm text-muted">{note}</span> : null}
     </div>
   )
 }

@@ -98,7 +98,7 @@ function PersonBody({
       </section>
       {waiting.length ? (
         <section aria-label="Việc cần xử lý" className="flex flex-col gap-1">
-          <h3 className="m-0 text-[13px] font-medium">{`Việc cần xử lý (${waiting.length})`}</h3>
+          <h3 className="m-0 text-sm font-medium">{`Việc cần xử lý (${waiting.length})`}</h3>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {waiting.map((row) => (
               <li key={row.kind === 'pending' ? row.request : row.kind}>
@@ -141,20 +141,20 @@ function Days({ days, day, fromBase }: { days: PersonDay[]; day: string | null; 
         <li key={row.date} ref={row.date === day ? chosen : undefined} aria-current={row.date === day ? 'date' : undefined} className={`flex flex-col gap-1 border-t border-divider px-2 py-2 ${row.date === day ? 'bg-selected' : ''}`}>
           <div className="flex items-baseline justify-between gap-3">
             <span className="font-medium">{dayTitle(row.date)}</span>
-            <span className={`${NUMBER} text-[13px]`}>{`Sáng ${formatNumber(row.morning)} · Chiều ${formatNumber(row.afternoon)} · Tính ${formatNumber(row.day_final)}`}</span>
+            <span className={`${NUMBER} text-sm`}>{`Sáng ${formatNumber(row.morning)} · Chiều ${formatNumber(row.afternoon)} · Tính ${formatNumber(row.day_final)}`}</span>
           </div>
           {row.chips.length ? (
             <div className="flex flex-wrap gap-1">
               {row.chips.map((chip) => (
-                <span key={chip} className={`inline-flex rounded-pill px-2 py-px text-[12px] font-medium ${CHIP[chip].box}`}>
+                <span key={chip} className={`inline-flex rounded-pill px-2 py-px text-xs font-medium ${CHIP[chip].box}`}>
                   {CHIP[chip].label}
                 </span>
               ))}
             </div>
           ) : null}
-          {row.reasons.length ? <p className="m-0 text-[13px] text-danger-strong">{`Cần HR xem: ${row.reasons.map((reason) => REASON_LABEL[reason]).join(', ')}`}</p> : null}
+          {row.reasons.length ? <p className="m-0 text-sm text-danger-strong">{`Cần HR xem: ${row.reasons.map((reason) => REASON_LABEL[reason]).join(', ')}`}</p> : null}
           {row.requests.map((request, index) => (
-            <p key={index} className="m-0 text-[13px] text-muted">
+            <p key={index} className="m-0 text-sm text-muted">
               {`${request.type ?? 'Đơn riêng tư'}${request.session ? ` · ${request.session}` : ''} · ${formatNumber(request.cong)} công${request.outside_employment ? ' (trước ngày vào làm hoặc sau ngày nghỉ việc)' : ''}`}
             </p>
           ))}
