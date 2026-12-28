@@ -468,7 +468,17 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
   const { file } = data
   const left = data.lines.filter((line) => line.state === '')
   const inFile = data.lines.filter((line) => line.state === 'In file')
-  const moved = left.flatMap((line) => (line.account_changed ? { line, change: line.account_changed } : []))
+  // Also of a file not yet decided: an account can change between this read and the file.
+  const moved = data.lines.flatMap((line) => (line.account_changed ? { line, change: line.account_changed } : []))
+  const changes = moved.length ? (
+    <Notice tone="warn" title="Tài khoản đổi từ lần trả trước">
+      <ul className="m-0 list-none p-0">
+        {moved.map(({ line, change }) => (
+          <li key={line.employee}>{`${line.employee_name} (${line.employee}): ${accountChangeText(change)}`}</li>
+        ))}
+      </ul>
+    </Notice>
+  ) : null
   const download = async () => {
     setSaving(true)
     setError(null)
@@ -479,37 +489,35 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
   if (file) {
     const answer = { name: data.name, file: file.id }
     const loaded = `Tải lúc ${formatServerDayTime(file.on)} (${file.by}), có ${formatNumber(inFile.length)} người.`
-    if (!data.can_pay) return <p className="m-0 text-[13.5px]">{loaded}</p>
     return (
-      <Notice tone="warn" title="File đã gửi ngân hàng chưa?">
-        <div className="flex flex-col gap-3">
-          <p className="m-0">{loaded}</p>
-          <div className="flex flex-wrap gap-2">
-            <Step label="Đã chuyển khoản" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 1, paid_on: paidOn }} primary disabled={!paidOn} onDone={onChanged}>
-              <p className="m-0">{`${formatNumber(inFile.length)} người được ghi là đã trả và thấy KPI ở mục Thu nhập.`}</p>
-              <Field label="Ngày chuyển" className="w-44">
-                <Input type="date" value={paidOn} max={todayInVietnam()} onChange={(event) => setPaidOn(event.target.value)} />
-              </Field>
-            </Step>
-            <Step label="Chưa gửi, bỏ file" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 0 }} onDone={onChanged}>
-              <p className="m-0">Chỉ chọn khi chắc chắn ngân hàng chưa nhận file này, nếu không nhân viên có thể được trả hai lần.</p>
-            </Step>
-          </div>
-        </div>
-      </Notice>
+      <div className="flex flex-col gap-3">
+        {changes}
+        {data.can_pay ? (
+          <Notice tone="warn" title="File đã gửi ngân hàng chưa?">
+            <div className="flex flex-col gap-3">
+              <p className="m-0">{loaded}</p>
+              <div className="flex flex-wrap gap-2">
+                <Step label="Đã chuyển khoản" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 1, paid_on: paidOn }} primary disabled={!paidOn} onDone={onChanged}>
+                  <p className="m-0">{`${formatNumber(inFile.length)} người được ghi là đã trả và thấy KPI ở mục Thu nhập.`}</p>
+                  <Field label="Ngày chuyển" className="w-44">
+                    <Input type="date" value={paidOn} max={todayInVietnam()} onChange={(event) => setPaidOn(event.target.value)} />
+                  </Field>
+                </Step>
+                <Step label="Chưa gửi, bỏ file" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 0 }} onDone={onChanged}>
+                  <p className="m-0">Chỉ chọn khi chắc chắn ngân hàng chưa nhận file này, nếu không nhân viên có thể được trả hai lần.</p>
+                </Step>
+              </div>
+            </div>
+          </Notice>
+        ) : (
+          <p className="m-0 text-[13.5px]">{loaded}</p>
+        )}
+      </div>
     )
   }
   return (
     <div className="flex flex-col gap-3">
-      {moved.length ? (
-        <Notice tone="warn" title="Tài khoản đổi từ lần trả trước">
-          <ul className="m-0 list-none p-0">
-            {moved.map(({ line, change }) => (
-              <li key={line.employee}>{`${line.employee_name} (${line.employee}): ${accountChangeText(change)}`}</li>
-            ))}
-          </ul>
-        </Notice>
-      ) : null}
+      {changes}
       <div className="flex flex-wrap gap-2">
         {data.can_pay ? (
           <Button variant="primary" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
@@ -519,7 +527,7 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
         {left.length < data.lines.length ? (
           <Step label="Bỏ người chưa trả" method={KPI_METHOD.drop} args={{ name: data.name, employees: JSON.stringify(left.map((line) => line.employee)) }} onDone={onChanged}>
           <p className="m-0">{`${formatNumber(left.length)} người chưa được trả sẽ ra khỏi đợt này. Lập đợt mới để trả cho họ.`}</p>
-          <ul className="m-0 list-none p-0">
+          <ul className="m-0 pl-5">
             {left.map((line) => (
               <li key={line.employee}>{`${line.employee_name} (${line.employee})`}</li>
             ))}

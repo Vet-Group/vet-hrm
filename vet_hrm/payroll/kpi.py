@@ -542,10 +542,9 @@ def download_file(name: str) -> None:
 				VetHrmError,
 			)
 		waiting = [line for line in doc.lines if line.state == K.OPEN]
-		# Before the accounts are read: one changed meanwhile is named as changed (`account_changes`).
-		read_at = now_datetime()
+		read_at = now_datetime()  # before the accounts are read
 		rows, _problems = run._bank_transfers(
-			[frappe._dict(employee=line.employee, net_pay=line.net) for line in waiting]
+			[frappe._dict(employee=line.employee, net_pay=line.net) for line in waiting], for_file=True
 		)
 		if not rows:
 			frappe.throw(_("Nobody left to pay has a complete bank account."), VetHrmError)
@@ -725,8 +724,9 @@ def payment(name: str) -> dict:
 		banked = frappe.get_all(
 			run.BANK_DOCTYPE, {"employee": ["in", ids or [""]], **complete}, pluck="employee"
 		)
-		# What to look at before the bank file: only of who it would still pay.
-		waiting = [line.employee for line in doc.lines if line.state == K.OPEN]
+		# What to look at before the money goes: of who is still to be paid, and of who is in a file not yet decided, whose
+		# account may have changed after this was read and before the file was made.
+		waiting = [line.employee for line in doc.lines if line.state in (K.OPEN, K.IN_FILE)]
 		moved = account_changes.since_last_pay(waiting) if bank and doc.status == K.APPROVED else {}
 		make_access_log(doctype=DOCTYPE, document=name, file_type="json", method="KPI payment read")
 		return {

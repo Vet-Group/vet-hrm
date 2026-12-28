@@ -10,6 +10,7 @@ import re
 import sys
 import traceback
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -2855,8 +2856,50 @@ class TestPayrollRun(IntegrationTestCase):
 		"""HR types another account of the person; returns the new number."""
 		doc = frappe.get_doc("VET Employee Bank", person.employee)
 		doc.bank_account_no = f"{doc.bank_account_no}7"
-		doc.save()
+		doc.save(ignore_version=False)  # Frappe keeps no history in a test unless asked
 		return doc.bank_account_no
+
+	@contextmanager
+	def _bank_locks(self):
+		"""Whether each read of bank records by `frappe.db.get_values` was a locking one."""
+		read, locks = frappe.db.get_values, []
+
+		def spy(doctype, *args, **kwargs):
+			if doctype == run.BANK_DOCTYPE:
+				locks.append(bool(kwargs.get("for_update")))
+			return read(doctype, *args, **kwargs)
+
+		with patch.object(frappe.db, "get_values", spy):
+			yield locks
+
+	def test_a_bank_file_holds_the_accounts_it_reads_and_the_check_holds_none(self):
+		self._submitted_month()
+		with self._bank_locks() as locks:
+			self._check()
+			self.assertNotIn(True, locks)
+			self._download("Administrator")
+			self.assertIn(True, locks)
+
+	def _recreate_account(self, person) -> None:
+		record = frappe.get_doc("VET Employee Bank", person.employee)
+		frappe.delete_doc("VET Employee Bank", person.employee)
+		frappe.copy_doc(record).insert()
+
+	def test_the_time_of_a_bank_file_is_before_its_accounts_are_read(self):
+		self._submitted_month()
+		read = run._bank_transfers
+
+		def changed_meanwhile(slips, for_file=False):
+			self.assertTrue(for_file)
+			self._change_account(self.official)
+			return read(slips, for_file)
+
+		with patch.object(run, "_bank_transfers", changed_meanwhile):
+			self._download("Administrator")
+		self._mark_paid()
+		self.assertEqual(
+			set(account_changes.since_last_pay([self.official.employee])), {self.official.employee}
+		)
 
 	def test_a_bank_account_changed_since_the_last_pay_is_named_before_the_file(self):
 		self._submitted_month()
@@ -2870,16 +2913,66 @@ class TestPayrollRun(IntegrationTestCase):
 		(row,) = next(p["rows"] for p in got["warnings"] if p["code"] == "account_changed")
 		self.assertEqual(row["account_changed"]["by"], frappe.utils.get_fullname("Administrator"))
 		self.assertNotIn(number, frappe.as_json(got))
+		# Deleted and typed anew before the first pay: a change too.
+		self._recreate_account(self.part_time)
+		self.assertEqual(self._check()[1]["account_changed"], sorted(both))
 		self._download("Administrator")
 		# The file holds the account as it was: a change between it and the mark is news for the next one.
 		self._change_account(self.part_time)
 		self._mark_paid()
 		self.assertEqual(set(account_changes.since_last_pay(both)), {part_time})
 		# A record made anew is a change too.
-		record = frappe.get_doc("VET Employee Bank", official)
-		frappe.delete_doc("VET Employee Bank", official)
-		frappe.copy_doc(record).insert()
+		self._recreate_account(self.official)
 		self.assertEqual(set(account_changes.since_last_pay(both)), {official, part_time})
+
+	def test_the_last_pay_of_any_month_and_the_last_change_count(self):
+		self._submitted_month()
+		employee = self.official.employee
+		self._change_account(self.official)
+		changed = frappe.utils.get_datetime(account_changes.since_last_pay([employee])[employee]["on"])
+		before, after = (str(frappe.utils.add_to_date(changed, hours=hours)) for hours in (-1, 1))
+
+		def transfer(at: str, **more) -> dict:
+			return {"paid_on": at[:10], "by": "x", "on": at, "as_of": at, "employees": [employee], **more}
+
+		def named(*transfers) -> set:
+			with patch.object(account_changes.frappe, "get_all", self._with_records(*transfers)):
+				return set(account_changes.since_last_pay([employee]))
+
+		self.assertEqual(named([transfer(before)]), {employee})
+		# The later of two months, whichever is read first; a leaver statement is not a pay of ERP.
+		self.assertEqual(named([transfer(before)], [transfer(after)]), set())
+		self.assertEqual(named([transfer(after)], [transfer(before)]), set())
+		self.assertEqual(named([transfer(before)], [transfer(after, statement="FNF-1")]), {employee})
+		# Two people changed it: the last one is named.
+		hr = make_user("account-hr@example.test", "HR Manager")
+		with self.set_user(hr):
+			self._change_account(self.official)
+		self.assertEqual(
+			account_changes.since_last_pay([employee])[employee]["by"], frappe.utils.get_fullname(hr)
+		)
+
+	def _with_records(self, *months):
+		"""`frappe.get_all` with these payment records in place of the months'."""
+		read = frappe.get_all
+
+		def get_all(doctype, *args, **kwargs):
+			if doctype == run.DOCTYPE:
+				return [json.dumps({"transfers": transfers}) for transfers in months]
+			return read(doctype, *args, **kwargs)
+
+		return get_all
+
+	def test_the_account_that_a_merge_brings_to_a_paid_person_is_named(self):
+		self._submitted_month()
+		official, part_time = self.official.employee, self.part_time.employee
+		self._download("Administrator")
+		self._mark_paid()
+		self.assertEqual(account_changes.since_last_pay([part_time]), {})
+		# What Frappe does with the record of the merged one: the same name and creation, another employee.
+		frappe.delete_doc("VET Employee Bank", part_time)
+		frappe.db.set_value("VET Employee Bank", official, "employee", part_time, update_modified=False)
+		self.assertEqual(set(account_changes.since_last_pay([part_time])), {part_time})
 
 	def test_a_transfer_recorded_late_hides_no_change_made_after_the_money_went(self):
 		self._paid(self.part_time)

@@ -1394,7 +1394,7 @@ def still_to_pay(doc) -> dict[str, dict] | None:
 	Who is on a statement stays listed when hrms calls it "Paid": any journal entry that names the statement does that, and
 	the entry hrms drafts leaves the salary slips out. The payer records it (`record_statement_payment`); `statement` names the one
 	submitted statement that would be recorded, for `BANK_ROLES` only. `statement_cancelled`: a statement recorded so was
-	cancelled since, whatever the reason is now, and the money may have gone out."""
+	cancelled since, whatever the reason is now, and the money may have gone out. `account_changed`: `account_changes`."""
 	if (people := unpaid(doc)) is None:
 		return None
 	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 1}
@@ -1508,22 +1508,27 @@ def _submitted(doc) -> list[dict]:
 	return frappe.get_all(SLIP, where, ["employee", "net_pay"])
 
 
-def _bank_transfers(slips: list[dict]) -> tuple[list[dict], dict[str, list[str]]]:
-	"""`bank_file.transfers` of the slips, with the bank records of today."""
-	records = frappe.get_list(
-		BANK_DOCTYPE, {"employee": ["in", [s.employee for s in slips]]}, ["employee", *BANK_FIELDS.values()]
-	)
+def _bank_transfers(slips: list[dict], for_file: bool = False) -> tuple[list[dict], dict[str, list[str]]]:
+	"""`bank_file.transfers` of the slips, with the bank records of today. `for_file`: the latest saved records, held until
+	the file is recorded. A change is then in the file, or its time is after the file's (`account_changes`)."""
+	fields = ["name", "employee", *BANK_FIELDS.values()]
+	records = frappe.get_list(BANK_DOCTYPE, {"employee": ["in", [s.employee for s in slips]]}, fields)
+	if for_file and records:
+		names = [record.name for record in records]
+		records = frappe.db.get_values(
+			BANK_DOCTYPE, {"name": ["in", names]}, fields, as_dict=True, for_update=True
+		)
 	return bank_file.transfers(
 		slips, [(r.employee, {part: r.get(field) for part, field in BANK_FIELDS.items()}) for r in records]
 	)
 
 
-def _transfers(doc, slips: list[dict]) -> tuple[list[dict], dict[str, list[str]]]:
+def _transfers(doc, slips: list[dict], for_file: bool = False) -> tuple[list[dict], dict[str, list[str]]]:
 	"""The rows of the payment file and the problems of the submitted slips of a month, with the bank records of today. A
 	withheld pay has no row, nor has one that a Full and Final Statement holds."""
 	left_out = {"withheld": _withheld(doc), "in_statement": _in_statement(doc)}
 	without = {employee for ids in left_out.values() for employee in ids}
-	rows, problems = _bank_transfers([slip for slip in slips if slip.employee not in without])
+	rows, problems = _bank_transfers([slip for slip in slips if slip.employee not in without], for_file)
 	return rows, problems | {reason: ids for reason, ids in left_out.items() if ids}
 
 
@@ -1531,7 +1536,7 @@ def bank_rows(doc) -> tuple[list[dict], dict[str, list[str]]]:
 	"""The rows of the payment file and the problems, from the submitted slips and the bank records. The session user
 	reads the bank level of the bank DocType."""
 	_refuse_unpayable(doc)
-	return _transfers(doc, _submitted(doc))
+	return _transfers(doc, _submitted(doc), for_file=True)
 
 
 def slip_flags(people: dict, start, end) -> dict[str, list[str]]:
@@ -1630,7 +1635,7 @@ def _bank_check(doc, month_before: str) -> dict:
 def bank_file_check(month: str) -> dict:
 	"""What to look at before `download_bank_file`, for `BANK_ROLES` and the same months: how many people the
 	file pays (`people`, of the `with_slip` who have a submitted slip) and how much in all, beside the month before, who has
-	no row until HR fixes it (`blockers`) and what needs no fix (`warnings`), each with the employee ids and names. Never an
+	no row until HR fixes it (`blockers`) and what needs no fix (`warnings`), each with the employee ids and names, and who changed a bank account when (`account_changes`). Never an
 	account, a bank or the pay of one person as such: two totals can still give one person's pay by difference, so who may
 	pay without being HR Manager compares only with a month that had a file for them. One Access Log row a read, which
 	names both months, never cached."""
@@ -1677,7 +1682,9 @@ def _bank_workbook(
 	else:
 		_refuse_unpayable(doc)
 		_check_payable(doc, chosen, not_paid=not_paid)
-		rows, _problems = _bank_transfers([slip for slip in _submitted(doc) if slip.employee in chosen])
+		rows, _problems = _bank_transfers(
+			[slip for slip in _submitted(doc) if slip.employee in chosen], for_file=True
+		)
 		if missing := chosen - {row[bank_file.COLUMNS[0]] for row in rows}:
 			frappe.throw(
 				_(
@@ -1728,10 +1735,11 @@ def download_bank_file(
 		_throw_undecided(opened)
 
 	def make() -> bytes:
+		read_at = now()  # before the accounts are read
 		content, people = _bank_workbook(doc, named, chosen, unpaid_by_statement)
 		payments["file"] = {
 			"id": frappe.generate_hash(length=10),
-			"on": now(),
+			"on": read_at,
 			"by": frappe.session.user,
 			"employees": sorted(set(people)),  # one row per slip
 		}

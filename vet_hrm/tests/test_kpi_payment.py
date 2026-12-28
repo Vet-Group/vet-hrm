@@ -399,7 +399,11 @@ class TestKpiPayment(base.TestPayrollRun):
 		reader = make_user("kpi-account-reader@example.test", "VET Payroll Reader")
 		(line,) = self._as(reader, kpi.payment, name)["lines"]
 		self.assertIsNone(line["account_changed"])
-		self._sheet(name)
+		with self._bank_locks() as locks:
+			self._sheet(name)
+		self.assertIn(True, locks)
+		# Named until the payer says whether the file was sent: the money has not gone yet.
+		self.assertIsNotNone(self._lines(name)[official]["account_changed"])
 		# Paid to the account of the file, not to the one typed after it.
 		self._change_account(self.official)
 		self._as(self.approver, kpi.decide_file, name, self._file(name), 1, PAY_DATE)
