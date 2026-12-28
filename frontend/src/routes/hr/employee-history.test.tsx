@@ -148,14 +148,14 @@ describe('the history', () => {
   })
 
   it('says at each block until when its change is made in the Lark Base', () => {
-    const lark = () => ['Quá trình công tác', 'Lịch sử lương'].map((name) => /Đến hết [^,]+, .+? trong Lark Base/.exec(screen.getByRole('region', { name }).textContent!)?.[0])
+    const lark = () => ['Quá trình công tác', 'Lịch sử lương'].map((name) => /Đến chiều [^,]+, .+? trong Lark Base/.exec(screen.getByRole('region', { name }).textContent!)?.[0])
     page('/hr/employees?open=HR-EMP-1')
-    expect(lark()).toEqual(['Đến hết 31/12/2026, đổi vị trí trong Lark Base', 'Đến hết 30/12/2026, thêm dòng lương trong Lark Base'])
+    expect(lark()).toEqual(['Đến chiều 31/12/2026, đổi vị trí trong Lark Base', 'Đến chiều 30/12/2026, thêm dòng lương trong Lark Base'])
     expect(screen.getByRole('region', { name: 'Lịch sử lương' }).textContent).toContain('từ 31/12/2026, thêm ở ERP.')
     cleanup()
     vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ pay_lark_until: null })))
     page('/hr/employees?open=HR-EMP-1')
-    expect(lark()).toEqual(['Đến hết 31/12/2026, đổi vị trí trong Lark Base', undefined])
+    expect(lark()).toEqual(['Đến chiều 31/12/2026, đổi vị trí trong Lark Base', undefined])
   })
 
   it('marks a position and a pay row that are still to start', () => {

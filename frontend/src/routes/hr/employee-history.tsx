@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Button, DetailPanel, QueryState, addDays, formatDate, formatVnd } from '@vet/ui'
+import { Button, DetailPanel, QueryState, formatDate, formatVnd } from '@vet/ui'
 import { deskForm, newPayRow, useEmployeeHistory, useHrOps } from '../../lib/hr-api'
 import type { EmployeeHistory, PayField, PayRow, PositionRow } from '../../types/hr'
 import { Row } from './my-2026-pay'
@@ -62,7 +62,7 @@ function History({ history: { employee, positions, pay, positions_lark_until, pa
       <Block
         title="Quá trình công tác"
         empty="Chưa có dòng nào."
-        lark={ops && positions_lark_until ? `Đến hết ${formatDate(positions_lark_until)}, đổi vị trí trong Lark Base; sửa ở ERP sẽ bị ghi đè mỗi đêm.` : null}
+        lark={ops && positions_lark_until ? `Đến chiều ${formatDate(positions_lark_until)}, đổi vị trí trong Lark Base; sửa ở ERP sẽ bị ghi đè mỗi đêm.` : null}
         hint={ops ? 'Đổi vị trí: sửa trong hồ sơ ở Desk và thêm một dòng vào bảng lịch sử công việc nội bộ. Đổi phòng ban thì đổi luôn quản lý trực tiếp và người duyệt phép.' : null}
       >
         {positions.map((row, index) => (
@@ -73,7 +73,7 @@ function History({ history: { employee, positions, pay, positions_lark_until, pa
         <Block
           title="Lịch sử lương"
           empty="Không có dòng lương nào bạn được xem."
-          lark={ops && pay_lark_until ? `Đến hết ${formatDate(pay_lark_until)}, thêm dòng lương trong Lark Base; từ ${formatDate(addDays(pay_lark_until, 1))}, thêm ở ERP.` : null}
+          lark={ops && pay_lark_until ? `Đến chiều ${formatDate(pay_lark_until)}, thêm dòng lương trong Lark Base; sau đó thêm ở ERP.` : null}
           hint={ops ? 'Mỗi lần đổi lương là một dòng mới có ngày bắt đầu và đủ mọi khoản phụ cấp; ô để trống tính là 0. Dòng chỉ có hiệu lực sau khi bấm Ghi sổ (Submit). Không sửa dòng cũ.' : null}
           action={
             ops ? (

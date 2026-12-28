@@ -239,6 +239,26 @@ class TestStaffHistory(RequestsCase):
 		self.assertIsNone(answer["pay"])
 		self.assertNotRegex(frappe.as_json(answer), "2025-0[67]|2025-12|2026-01")
 
+	def test_a_return_to_the_same_position_shows_the_time_away(self):
+		self.positions(
+			("2025-01-01", "2025-06-30", self.department, "Title 1", None),
+			("2026-01-01", None, self.department, "Title 1", None),
+		)
+		self.assertEqual(
+			self.held(self.read(HR_MANAGER)),
+			[
+				("2026-01-01", "None", self.department, "Title 1", None),
+				("2025-01-01", "2025-06-30", self.department, "Title 1", None),
+			],
+		)
+
+	def test_a_stored_end_after_the_next_start_is_cut(self):
+		self.positions(
+			("2025-01-01", "2026-12-31", self.department, "Title 1", None),
+			("2026-01-01", None, self.department, "Title 2", None),
+		)
+		self.assertEqual(self.held(self.read(HR_MANAGER))[1][:2], ("2025-01-01", "2025-12-31"))
+
 	def test_a_row_replaced_on_the_day_it_started_was_never_held(self):
 		self.positions(
 			("2025-01-01", "2025-12-31", self.department, "Title 1", None),

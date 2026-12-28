@@ -1088,7 +1088,7 @@ A row of the employees screen opens the person's history beside the list (`/hr/e
 `staff_history.employee_history`, GET, `employee`), a module apart from `workspace.py` because it reads pay. Who opens the space
 and may read the Employee gets the positions, newest first: the internal work
 history of the Employee, where a row that only changes the pay in the Lark Base (empty or repeated title and branch) is merged into
-the position it belongs to. `pay`, the submitted Salary
+the position it belongs to (a new "4M_LS" rank with the same title is not in that table, so it does not show). `pay`, the submitted Salary
 Structure Assignments with the base, the insured wage and the allowances, is for the readers of the pay screens
 (`workspace.PAY_ROLES`) as long as the site's rules let them read that DocType and its level 8; anyone else gets null, which does
 not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. The screen
