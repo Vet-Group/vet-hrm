@@ -1,10 +1,12 @@
-"""Annual leave filed in parts, on the made-up people of `fake_requests`: the part filed last carries the chain of the
-whole run, and the parts filed before it are decided and submitted as they were filed. January 2027, the 4th is a Monday."""
+"""Annual leave filed in parts, on the made-up people of `fake_requests`: the part filed last asks for the chain of the
+whole run, and the parts filed before it are decided and submitted as they were filed. Where no part asked for that
+chain, none of them passes. January 2027, the 4th is a Monday."""
 
 import frappe
 
 from vet_hrm.requests import approval, rules
 from vet_hrm.requests.guards import leave_kind
+from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_request_screens import ScreensCase
 from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, REQUEST, REQUESTER
 
@@ -73,11 +75,54 @@ class TestAdjoiningLeave(ScreensCase):
 		self.ask(LONG, TO_THURSDAY)
 		self.decide_and_submit(first)
 
-	def test_two_requests_of_one_instant_are_told_apart(self):
-		first, later = self.ask(SHORT, MONDAY), self.ask(LONG, TO_THURSDAY)
-		frappe.db.set_value(REQUEST, {"name": ["in", (first, later)]}, "creation", "2026-12-28 08:00:00")
-		self.decide_and_submit(first)
-		self.decide_and_submit(later)
+	def test_three_parts_each_longer_than_the_one_before(self):
+		"""The second covers the first and itself but not the third: the third asked for the chain of all."""
+		first = self.ask(HALF, MONDAY, rules.AFTERNOON)
+		second = self.ask(SHORT, ("2027-01-05", "2027-01-05"))
+		third = self.ask(LONG, ("2027-01-06", "2027-01-08"))
+		for request in (first, second, third):
+			self.decide_and_submit(request)
+
+	def move(self, request: str, day: str) -> None:
+		leave = self.leave_of(request)
+		leave.from_date = leave.to_date = day
+		leave.save()
+
+	def test_a_leave_moved_away_and_back_counts_what_was_filed_meanwhile(self):
+		"""Its first approval fits it again once it is back, but the other leave was checked without it."""
+		moved = self.ask(SHORT, MONDAY)
+		self.move(moved, "2027-01-18")
+		beside = self.ask(SHORT, TO_THURSDAY)
+		self.refused(self.move, moved, MONDAY[0])
+		self.decide_and_submit(beside)
+		self.refused(self.move, moved, MONDAY[0])
+
+	def test_a_third_leave_on_the_long_chain_does_not_let_the_moved_one_back(self):
+		"""Taking that third one back would leave two short leaves side by side that were never checked together."""
+		moved = self.ask(SHORT, MONDAY)
+		self.move(moved, "2027-01-18")
+		self.ask(SHORT, TO_THURSDAY)
+		self.ask(LONG, ("2027-01-08", "2027-01-08"))
+		self.refused(self.move, moved, MONDAY[0])
+
+	def test_a_longer_type_nobody_asked_approval_for_covers_nothing(self):
+		moved = self.ask(SHORT, MONDAY)
+		self.move(moved, "2027-01-18")
+		beside = self.leave_of(self.ask(SHORT, TO_THURSDAY))
+		beside.custom_request_type = LONG
+		beside.save()
+		self.refused(self.move, moved, MONDAY[0])
+
+	def test_a_leave_carried_from_lark_covers_only_what_its_own_type_does(self):
+		"""The carry-over checks no run: Lark approved each leave as it is."""
+		number = "VHRQ-T-RUN"
+		frappe.db.set_value("Employee", self.requester, "employee_number", number)
+		first = self.ask(SHORT, MONDAY)
+		times = ("2027-01-05T07:30", "2027-01-07T16:30")
+		report = self.carry([fake.lark_request("recRun1", number, SHORT, *times, annual=True)])
+		carried = frappe.db.get_value(REQUEST, {"lark_legacy_key": ["like", "%recRun1"]}, "leave_application")
+		self.assertEqual(frappe.db.get_value("Leave Application", carried, "docstatus"), 1, report)
+		self.refused(self.as_user, MANAGER, approval.approve, REQUEST, first)
 
 	def test_a_later_leave_taken_back_or_refused_changes_nothing_for_the_first(self):
 		first = self.ask(SHORT, MONDAY)
