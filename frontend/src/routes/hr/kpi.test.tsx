@@ -18,7 +18,7 @@ const run = vi.fn()
 
 const line = (over: Partial<KpiLine> = {}): KpiLine => ({ employee: 'T-01', employee_name: 'Nguyen Van A', kpi: 3000, tax: 300, net: 2700, flat: false, reason: '', state: '', paid_on: null, no_bank: false, ...over })
 const payment = (over: Partial<KpiPayment> = {}): KpiPayment => ({
-  name: 'KPI-2027-01-01', version: 'v7', month: '2027-01', pay_date: '2027-02-10', status: 'Draft', note: '', typed_by: ['Tran B'], approved_by: null, can_approve: false, can_pay: true, file: null,
+  name: 'KPI-2027-01-01', version: 'v7', month: '2027-01', pay_date: '2027-02-10', status: 'Draft', note: '', typed_by: ['Tran B'], approved_by: null, can_approve: false, own: false, can_pay: true, file: null,
   lines: [line(), line({ employee: 'T-02', employee_name: 'Le C', kpi: 5000, tax: 500, net: 4500 })],
   ...over,
 })
@@ -97,10 +97,14 @@ describe('Lương KPI', () => {
     expect(within(table).getByText('Đã trả 10/02/2027')).toBeTruthy()
   })
 
-  it('offers the approval only to somebody who did not type it', async () => {
+  it('offers the approval only to somebody who did not type it and is not on it', async () => {
     show(payment({ status: 'Pending' }))
     expect(button('Duyệt')).toBeNull()
     expect(screen.getByText('Bạn đã nhập đợt này nên cần người khác duyệt.')).toBeTruthy()
+    cleanup()
+    show(payment({ status: 'Pending', own: true }))
+    expect(button('Duyệt')).toBeNull()
+    expect(screen.getByText('Đợt này có KPI của bạn nên cần người khác duyệt.')).toBeTruthy()
     cleanup()
     show(payment({ status: 'Pending', can_approve: true }))
     await confirm('Duyệt')

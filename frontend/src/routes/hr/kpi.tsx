@@ -374,7 +374,7 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
             <p className="m-0">Sau khi duyệt, HR tải được file chuyển khoản.</p>
           </Step>
         ) : (
-          <p className="m-0 text-[13px] text-muted">Bạn đã nhập đợt này nên cần người khác duyệt.</p>
+          <p className="m-0 text-[13px] text-muted">{`${data.own ? 'Đợt này có KPI của bạn' : 'Bạn đã nhập đợt này'} nên cần người khác duyệt.`}</p>
         )}
         <SendBack name={data.name} onDone={onChanged} />
         <Cancel name={data.name} onDone={onChanged} />

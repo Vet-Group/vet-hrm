@@ -491,8 +491,9 @@ KPI pay can go out on a day of its own after the salary, as a `VET KPI Payment`:
 `kpi_payment_enabled` in VET HR Settings, from the pay month 2027-01.
 
 - Steps: `save_payment` (the KPI before tax, one line per employee) -> `send_payment` -> `approve_payment` ->
-  `download_file` -> `decide_file`. Nobody approves a payment they typed, and an approval counts only for the content that was
-  on the screen (`version`). HR Manager, `VET Payroll Payer` and
+  `download_file` -> `decide_file`. Nobody approves a payment they typed or one with their own KPI on it
+  (known by the login linked to the employee, so a shared account is not caught), and an approval counts only for the
+  content that was on the screen (`version`). HR Manager, `VET Payroll Payer` and
   `VET Payroll Reader` type and approve; only the first two make and decide the bank file.
 - Tax (`payroll/kpi_rules.py`): the tax of everything paid to the person in the calendar month of the pay date, less what was
   withheld in it (Decree 253/2026/ND-CP Article 46 clause 3 and Article 50 clause 1), so the salary and the KPI of one

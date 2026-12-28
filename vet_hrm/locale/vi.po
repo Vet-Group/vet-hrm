@@ -724,3 +724,6 @@ msgstr "Thuế đã tính cho lần trả trong tháng {0}. Bỏ những ngườ
 
 msgid "A KPI payment keeps its month. Cancel this one and make another for the other month."
 msgstr "Đợt trả KPI giữ nguyên tháng đã chọn. Huỷ đợt này rồi lập đợt khác cho tháng kia."
+
+msgid "Your own KPI is on this payment, so somebody else has to approve it."
+msgstr "Đợt này có KPI của bạn nên cần người khác duyệt."

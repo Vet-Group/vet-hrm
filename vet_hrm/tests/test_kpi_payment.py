@@ -277,6 +277,31 @@ class TestKpiPayment(base.TestPayrollRun):
 		self.assertTrue(line["flat"])
 		self.assertEqual(line["tax"], vn_pit.withholding_10(line["kpi"], False))
 
+	def test_nobody_approves_a_payment_with_their_own_kpi(self):
+		self._paid()
+		frappe.db.set_value("Employee", self.official.employee, "user_id", self.approver)
+		name = self._save(self.official, self.part_time)["name"]
+		self._as(self.typist, kpi.send_payment, name)
+		shown = self._as(self.approver, kpi.payment, name)
+		self.assertEqual((shown["own"], shown["can_approve"]), (True, False))
+		with self.assertRaises(frappe.PermissionError):
+			self._approve(self.approver, name)
+		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), "Pending")
+		other = make_user("kpi-approver-2@example.test", ensure_role(PAYER))
+		shown = self._as(other, kpi.payment, name)
+		self.assertEqual((shown["own"], shown["can_approve"]), (False, True))
+		self._approve(other, name)
+		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), "Approved")
+
+	def test_an_approver_with_no_kpi_on_the_payment_still_approves(self):
+		self._paid()
+		frappe.db.set_value("Employee", self.official.employee, "user_id", self.approver)
+		name = self._save(self.part_time)["name"]
+		self._as(self.typist, kpi.send_payment, name)
+		self.assertTrue(self._as(self.approver, kpi.payment, name)["can_approve"])
+		self._approve(self.approver, name)
+		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), "Approved")
+
 	def test_two_lines_that_became_one_person_are_refused_and_a_paid_one_is_never_dropped(self):
 		self._paid()
 		draft = self._save(self.official, self.part_time)["name"]
