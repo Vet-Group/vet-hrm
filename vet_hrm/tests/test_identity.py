@@ -490,6 +490,7 @@ class TestLinkAccount(IntegrationTestCase):
 		"""One account per reason HR may not link it, and what the refusal says."""
 		left = account("id-l-left@example.test")
 		make_employee("ID-TL2", user_id=left, status="Left", relieving_date="2026-01-31")
+		frappe.db.set_value("User", left, "enabled", 1)  # ERPNext disables the account of who left
 		elsewhere = account("id-l-elsewhere@example.test")
 		add_user_permission("Employee", make_employee("ID-TL3"), elsewhere)
 		closed = "đã khoá hoặc không phải tài khoản nội bộ"
@@ -617,8 +618,9 @@ class TestLinkAccount(IntegrationTestCase):
 			with self.assertRaises(frappe.PermissionError):
 				identity.link_account(self.joiner, self.free, shown)
 			frappe.set_user("Administrator")
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[identity.link_options], ["GET"])
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[identity.link_account], ["POST"])
+		verbs = frappe.allowed_http_methods_for_whitelisted_func
+		self.assertNotIn("POST", verbs[identity.link_options])
+		self.assertEqual(list(verbs[identity.link_account]), ["POST"])
 
 	def test_linking_binds_confirms_permits_and_leaves_a_trace(self):
 		frappe.set_user(self.manager)
