@@ -878,7 +878,7 @@ def _slip_fields(doc, person, month_days: float, insurance: dict, stage: str | N
 def changed_workdays(doc) -> list[str]:
 	"""Who has a draft slip that may no longer say what their workday record does: the record is not locked now, or it was
 	saved since the drafting read it and drafting would write other days. An amended draft carries the days of the slip it
-	amends, so it is always compared. A record not saved since is left alone, so that a position changed for a later month
+	amends, so its own time tells nothing: without the mark of the drafting it is always compared. A record not saved since is left alone, so that a position changed for a later month
 	does not send this one back."""
 	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 0}
 	drafts = frappe.get_all(SLIP, where, ["employee", "creation", "amended_from", *WORKDAY_FIELDS])
@@ -901,7 +901,7 @@ def changed_workdays(doc) -> list[str]:
 			continue
 		stamp = read.get(slip.employee)
 		saved = str(record.modified) != stamp if stamp else record.modified > slip.creation
-		if saved or slip.amended_from:
+		if saved or (slip.amended_from and not stamp):
 			compared.append((slip, saved))
 	if compared:
 		staff, _problems = _staff(doc)
@@ -1328,7 +1328,8 @@ def raised_after_transfer(doc) -> list[str]:
 	amended or a second slip made since): the difference is paid to nobody, and `unpaid` does not list them."""
 	sent = {}
 	for transfer in _payments(doc).get("transfers", []):
-		# Recorded on a later day than HR says the money went: a slip made after that day was not in it.
+		# Recorded on a later day than HR says the money went: a slip made after that day was not in it. Only the day is
+		# known, so a slip made between a transfer and its record of the same day is not named.
 		at = get_datetime(
 			transfer.get("as_of") or min(transfer["on"], f"{transfer['paid_on']} 23:59:59.999999")
 		)

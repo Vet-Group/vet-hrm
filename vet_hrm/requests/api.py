@@ -276,8 +276,14 @@ def month_paid_rows(month) -> dict[str, list[tuple]]:
 	"""Per kind, what the payroll inputs pay from the approved records of the month, each row led by the employee. Pay
 	data, for the payroll run: it tells what changed since the inputs."""
 	requests, items = _design_overtime_requests(month)
+	overtime = frappe.get_all(REQUEST, _approved_overtime(month), ["employee", "start_at", "end_at"])
 	return {
-		"overtime": overtime_of_months([month]),
+		# Day and night minutes apart, as they are paid: the same length at another hour is other pay.
+		"overtime": [
+			(r.employee, str(r.start_at), minutes)
+			for r in overtime
+			if (minutes := R.overtime_minutes(get_datetime(r.start_at), get_datetime(r.end_at)))
+		],
 		"design_overtime": [(r.employee, str(r.start_at), sorted(items.get(r.name, []))) for r in requests],
 		"sunday_trip": [(t["employee"], t["day"], t["cong"]) for t in month_sunday_trips(month)],
 		"advance": [(a.employee, a.kind, a.amount) for a in month_advance_amounts(month)],

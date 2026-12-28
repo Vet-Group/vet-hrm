@@ -648,6 +648,11 @@ class TestPayrollRun(IntegrationTestCase):
 		run.prepare_inputs(MONTH)
 		self.assertEqual([self._listed(code) for code in codes], [[], [], [], []])
 
+		# As long, but at night: other pay.
+		hours = {"start_at": "2027-01-05 22:00:00", "end_at": "2027-01-06 00:00:00"}
+		frappe.db.set_value("VET HR Request", overtime, hours)
+		self.assertEqual(self._listed("overtime_after_inputs"), official)
+
 		# A trip without Sunday credit pays nothing, so it is not listed.
 		approved(self.part_time.employee, BUSINESS_TRIP, "2027-01-17")
 		for name in (overtime, design):
@@ -703,10 +708,10 @@ class TestPayrollRun(IntegrationTestCase):
 	def test_an_amended_draft_is_compared_and_the_submit_says_what_works(self):
 		record = self._drafted_by_days(rules.CONFIRMED)
 		run.submit_slips(MONTH)
-		# Amend copies the old days: the record need not have been saved since the drafting for them to be wrong.
-		frappe.db.set_value(run.WORKDAY, record, "month_total", 21, update_modified=False)
 		slip = self._slip(self.official)
 		slip.cancel()
+		# Corrected before the amendment is made, which copies the old days.
+		frappe.db.set_value(run.WORKDAY, record, "month_total", 21)
 		self._amendment(slip).insert(ignore_permissions=True)
 		self.assertEqual(self._listed("workday_changed"), [self.official.employee])
 		self.assertIn("Cancel the submitted slips", self._refused(run.submit_slips, MONTH))
@@ -716,6 +721,18 @@ class TestPayrollRun(IntegrationTestCase):
 		for step in (run.draft_slips, run.publish, run.confirm):
 			step(MONTH)
 		self.assertEqual(run.submit_slips(MONTH), {"draft": 0, "submitted": 2})
+
+	def test_an_amended_draft_whose_workdays_were_not_corrected_is_submitted(self):
+		self._drafted_by_days(rules.CONFIRMED)
+		run.submit_slips(MONTH)
+		slip = self._slip(self.official)
+		slip.cancel()
+		self._amendment(slip).insert(ignore_permissions=True)
+		# The days drafting would write now are others, as after a change of position from the next month on.
+		other = {field: 1 for field in run.WORKDAY_FIELDS}
+		with patch.object(run, "_slip_fields", return_value=other):
+			self.assertEqual(self._listed("workday_changed"), [])
+			self.assertEqual(run.submit_slips(MONTH), {"draft": 0, "submitted": 2})
 
 	def test_a_refusal_of_the_month_page_keeps_no_frame_that_read_pay(self):
 		self._month()
