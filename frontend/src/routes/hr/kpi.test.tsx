@@ -165,7 +165,7 @@ describe('Lương KPI', () => {
     const later = { on: '2027-02-10 10:00:05', by: 'Tran B' }
     const lines = [line({ state: 'In file', account_changed: later, no_bank: true }), line({ employee: 'T-02', employee_name: 'Le C', account_changed: later })]
     show(payment({ status: 'Approved', can_pay: false, file, lines }))
-    expect(screen.getAllByText(/bản đã tải còn tài khoản cũ, cần tải lại/).map((row) => row.textContent)).toEqual([expect.stringContaining('(T-01)')])
+    expect(screen.getAllByText(/bản đã tải còn tài khoản cũ, nếu chưa gửi ngân hàng thì tải lại/).map((row) => row.textContent)).toEqual([expect.stringContaining('(T-01)')])
     expect(screen.queryByRole('button', { name: 'Đã chuyển khoản' })).toBeNull()
     expect(screen.getAllByText(/Thiếu tài khoản ngân hàng/).length).toBeGreaterThan(0)
   })
