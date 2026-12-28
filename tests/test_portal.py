@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from vet_hrm.attendance import base_rules
+
 OWN = "EMP-0001"
 NOW = datetime(2027, 1, 4, 9, 30, 0)
 SOURCE = Path(__file__).parents[1] / "vet_hrm"
@@ -748,7 +750,7 @@ def test_the_card_names_the_no_credit_window_and_asks_again_when_it_opens_and_en
 	monkeypatch.setattr(
 		module.engine, "check_of", lambda moment, location_ok, settings: ("Sáng", "no_credit")
 	)
-	fake.workday_settings.settings = lambda: module.engine.Settings((), ())
+	fake.workday_settings.settings = lambda: module.engine.Settings(base_rules.SCHEDULE, base_rules.SCORES)
 	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
 	card = module.my_home()["checkin"]
 	assert card["no_credit"] == {"session": "Sáng", "last_in": "08:00", "out_from": "09:30"}
@@ -759,7 +761,11 @@ def test_the_card_names_the_no_credit_window_and_asks_again_when_it_opens_and_en
 	# A Sunday earns nothing whatever the punch: no warning.
 	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 3, 8, 30))
 	assert module.my_home()["checkin"]["no_credit"] is None
-	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
+	# Nor does a public holiday, whose credit comes without a punch.
+	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 1, 8, 30))
+	assert module.my_home()["checkin"]["no_credit"]["session"] == "Sáng"
+	monkeypatch.setattr(module.requests_api, "_holidays", lambda *_: {date(2027, 1, 1)})
+	assert module.my_home()["checkin"]["no_credit"] is None
 	# Someone who already punched on time in the session loses nothing by a later tap: no warning for them.
 	monkeypatch.setattr(module, "now_datetime", lambda: datetime(2027, 1, 4, 8, 30))
 	fake.rows = {"Employee Checkin": [{"time": datetime(2027, 1, 4, 7, 20), "log_type": "IN"}]}

@@ -918,9 +918,8 @@ redirects there (`website_redirects`): it reads the position before the consent 
   counts as the office. The list says which network a device is on, not where its user is: a remote desktop or a VPN into
   the office also counts, so HR reviews the marked punches now and then. After setting it, open the check-in card from
   the office: it says that the office network is recognised.
-- DD01's coordinates are not in the repository yet: `CHECKIN_LOCATION` registers a placeholder (the North Pole). Until
-  the real coordinates replace it there and equal the Shift Location DD01 HR typed, `checkin.ingress_problems()` is not
-  empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
+- `CHECKIN_LOCATION` registers the position and radius of DD01. While the Shift Location DD01 differs from it,
+  `checkin.ingress_problems()` is not empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
   `assert_trusted_ingress` refuse.
 
 ## Workday (công)
@@ -937,8 +936,9 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
 - `vet_hrm/attendance/calendar.py`: `standard_days("YYYY-MM")`, Monday to Friday plus half of each Saturday
   (every Saturday whole before 2026-11), public holidays inside.
 - `VET HR Settings` (HR edits): the dated schedule (`VET Schedule Rule`) and score matrix (`VET Score Rule`), seeded
-  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap and
-  its start date, and `missed_time_rule`.
+  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap (above
+  zero) and its start date, and `missed_time_rule`. A score version of a later date replaces the whole table, so a save
+  whose newer version lacks a case of the one before it is refused.
 - `VET Monthly Workday` (one per employee and month, child `VET Workday Day`): `month_total` and `locked` are what
   payroll and leave read. HR Manager and HR User read every record; only HR Manager writes the extra công or the
   override, each between 0 and the standard days of the month and with a reason (`adjustment_reason`). An employee
@@ -997,7 +997,8 @@ Where the app differs from the Base on purpose:
   locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
 - Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. It refuses (fail closed) unless vet_erp's
   `assert_location_ingress()` passes with this app's registration and the registered office equals Shift Location DD01
-  (`checkin.ingress_problems()`). There is no setting bypass.
+  (`checkin.ingress_problems()`). There is no setting bypass. A save of DD01 with another position or radius is refused,
+  because it would close check-in for everybody; while check-in is closed the HR home says so first.
 - A public holiday and a paid request cannot credit the same date twice.
 
 Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.

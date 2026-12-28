@@ -49,7 +49,7 @@ export interface UpcomingRow {
   /** Family deductions only: how many dependants of the person end on `date`. */
   count?: number
   /** Annual leave to check only: why the last night left the person to HR, and whether a Leave Adjustment of this year exists. */
-  reason?: 'errors' | 'year_closed' | 'open_again' | 'added_by_hand' | 'more_than_earned'
+  reason?: 'errors' | 'year_closed' | 'open_again' | 'added_by_hand' | 'more_than_earned' | 'short_by_hr'
   adjusted?: boolean
 }
 
@@ -87,7 +87,8 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'no_bank' | 'no_misa_code'; month: string }
   | { key: 'holiday_list'; year: number }
   | { key: 'leave_to_submit'; from_date: string }
-  | { key: 'complaints' | 'advances' }
+  /** Nobody can punch in: the office's registration or the switch of HR Settings is off. */
+  | { key: 'complaints' | 'advances' | 'checkin_closed' }
 )
 
 export interface HrToday {
