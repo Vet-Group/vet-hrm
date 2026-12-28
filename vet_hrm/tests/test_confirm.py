@@ -9,6 +9,7 @@ from datetime import date, datetime
 from unittest import mock
 
 import frappe
+from frappe.permissions import add_user_permission
 
 from vet_hrm import access_fields as A
 from vet_hrm import complaints, confirm, guards, notices, portal, vn_payroll
@@ -436,6 +437,17 @@ class TestComplaint(ConfirmCase):
 		grievance.status = "Invalid"
 		grievance.save()
 		grievance.submit()
+
+	def test_a_user_permission_keeps_hr_from_the_complaint_of_another(self):
+		self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "Wrong line")
+		[row] = self.grievances(self.requester)
+		clerk = fake.make_user("req-hruser@example.test", "HR User")
+		self.addCleanup(
+			frappe.cache.hdel, "user_permissions", clerk
+		)  # Redis, which the rollback does not reach
+		add_user_permission("Employee", self.other, clerk, ignore_permissions=True)
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(clerk, complaints.unlink_gone_slip, row.name)
 
 	def test_hr_closes_a_complaint_whose_slip_was_deleted_or_cancelled(self):
 		self.as_user(REQUESTER, confirm.my_file_complaint, "payslip", MONTH, "Wrong line")

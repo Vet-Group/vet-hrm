@@ -205,8 +205,6 @@ def month_steps(month: str) -> dict:
 	doc = _month(month)
 	try:
 		blockers, warnings = _blockers(doc)
-	except VetHrmError:
-		raise
 	except Exception as error:
 		# `_blockers` reads the staff with their pay: no traceback of it, logged with its locals, may carry an amount.
 		raise safe_error(error, DOCTYPE, month) from None

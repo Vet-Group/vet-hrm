@@ -628,8 +628,9 @@ def lock(month: str, reason: str = "") -> int:
 		)
 	names = frappe.get_all(DOCTYPE, filters={"month": month, "locked": 0}, pluck="name")
 	for name in names:
-		# Not a save: a locked record refuses saves, this is the one way in.
-		frappe.db.set_value(DOCTYPE, name, "locked", 1)
+		# Not a save: a locked record refuses saves, this is the one way in. `modified` stays the time the figures were
+		# saved, which the draft slips are checked against (`payroll.run.changed_workdays`).
+		frappe.db.set_value(DOCTYPE, name, "locked", 1, update_modified=False)
 		note = (
 			_("Locked by {0}: {1}").format(frappe.session.user, reason)
 			if reason
@@ -649,7 +650,7 @@ def unlock(month: str, reason: str) -> int:
 	serialize_month_write()
 	names = frappe.get_all(DOCTYPE, filters={"month": _month(month), "locked": 1}, pluck="name")
 	for name in names:
-		frappe.db.set_value(DOCTYPE, name, "locked", 0)
+		frappe.db.set_value(DOCTYPE, name, "locked", 0, update_modified=False)
 		frappe.get_doc(DOCTYPE, name).add_comment(
 			"Info", _("Unlocked by {0}: {1}").format(frappe.session.user, reason)
 		)

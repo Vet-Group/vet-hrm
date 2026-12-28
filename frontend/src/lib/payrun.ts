@@ -63,7 +63,7 @@ export function runConsequence(action: string, month: string, today: string = to
   const said: string[] = []
   if (month >= today.slice(0, 7)) said.push('Tháng này chưa hết. Công khoá theo số liệu lúc bấm: lượt chấm công và đơn từ sau đó không được tính vào lương.')
   if (warnings.some(({ code }) => code === 'leave_not_submitted' || code === 'requests_waiting')) {
-    said.push('Còn đơn chờ duyệt hoặc phép đã duyệt chưa ghi sổ (xem mục Cần xem lại). Khoá bây giờ thì công của tháng không tính các đơn này.')
+    said.push('Còn đơn chờ duyệt hoặc phép đã duyệt chưa ghi sổ (xem mục Cần xem lại). Khoá bây giờ thì bảng công chưa tính phần công của các đơn đó.')
   }
   return said.join(' ') || undefined
 }
@@ -86,13 +86,13 @@ export const PROBLEM_LABEL: Record<string, string> = {
   inputs_entered_outside_the_run: 'Đầu vào nhập ngoài kỳ lương, cần huỷ trước',
   maternity_without_leave: 'Hồ sơ ghi nghỉ thai sản nhưng chưa có đơn, công lễ đang tính 0',
   workday_not_locked: 'Chưa có bảng công đã khoá',
-  workday_changed: 'Công đã mở khoá hoặc đã sửa sau khi lập phiếu: khoá công rồi quay lại đầu vào để lập lại phiếu',
+  workday_changed: 'Công đã mở khoá hoặc đã sửa sau khi lập phiếu: khoá công rồi quay lại đầu vào để lập lại phiếu (đã chốt phiếu thì huỷ các phiếu đã chốt trước)',
   leave_not_submitted: 'Phép đã duyệt nhưng HR chưa ghi sổ, chưa tính vào công',
   requests_waiting: 'Đơn của tháng còn chờ duyệt',
-  overtime_after_inputs: 'Tăng ca duyệt sau khi chuẩn bị đầu vào, chưa vào lương: chuẩn bị đầu vào lại (đã lập phiếu thì quay lại đầu vào trước)',
-  design_overtime_after_inputs: 'Tăng ca thiết kế duyệt sau khi chuẩn bị đầu vào, chưa vào lương: chuẩn bị đầu vào lại (đã lập phiếu thì quay lại đầu vào trước)',
-  sunday_trip_after_inputs: 'Công tác Chủ nhật duyệt hoặc sửa sau khi chuẩn bị đầu vào, chưa vào lương: chuẩn bị đầu vào lại (đã lập phiếu thì quay lại đầu vào trước)',
-  advance_after_inputs: 'Tạm ứng duyệt sau khi chuẩn bị đầu vào, chưa trừ vào lương: chuẩn bị đầu vào lại (đã lập phiếu thì quay lại đầu vào trước)',
+  overtime_after_inputs: 'Tăng ca được duyệt, huỷ hoặc sửa sau khi chuẩn bị đầu vào, lương chưa theo: chuẩn bị đầu vào lại (đã lập phiếu thì quay lại đầu vào trước)',
+  design_overtime_after_inputs: 'Tăng ca thiết kế được duyệt, huỷ hoặc sửa sau khi chuẩn bị đầu vào, lương chưa theo: chuẩn bị đầu vào lại (đã lập phiếu thì quay lại đầu vào trước)',
+  sunday_trip_after_inputs: 'Công tác Chủ nhật được duyệt, huỷ hoặc sửa sau khi chuẩn bị đầu vào, lương chưa theo: chuẩn bị đầu vào lại (đã lập phiếu thì quay lại đầu vào trước)',
+  advance_after_inputs: 'Tạm ứng được duyệt, huỷ hoặc sửa sau khi chuẩn bị đầu vào, số trừ lương chưa theo: chuẩn bị đầu vào lại (đã lập phiếu thì quay lại đầu vào trước)',
   slip_after_transfer: 'Phiếu lương lập sau lần chuyển khoản đã ghi: đối chiếu và chuyển phần chênh lệch nếu có',
   withheld: 'Đang giữ lương, không có trong tệp chuyển khoản',
   no_draft_slips: 'Chưa có phiếu lương nháp',

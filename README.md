@@ -139,8 +139,8 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. Then only HR
   Manager can pay them, and names them in `not_paid` to confirm that they were not paid. `file_not_sent` of HR Manager drops the undecided file of a paid
   or closed month. A slip submitted after its person was paid (amended, or a second one) leaves a difference that no screen records:
-  the month page names them (`slip_after_transfer`), comparing the slip with the time of the recorded transfer, or of the
-  bank file it came from (`as_of`). When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
+  the month page names them (`slip_after_transfer`), comparing the slip with the time of the recorded transfer (the end of its
+  day of payment when recorded later), or of the bank file it came from (`as_of`). When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
   run, a month that names the old id refuses every file, `mark_paid`, `record_transfer` and `record_statement_payment`. If the refusal stays, the job
   failed: run it again with
   `bench --site <site> execute vet_hrm.payroll.run.rename_in_payments --kwargs "{'old': '<old id>', 'new': '<new id>', 'merge': 0}"`
@@ -1132,9 +1132,11 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   marked) and the steps HR Manager may
   start, which are the whitelisted steps of `payroll/run.py` called as they are. It also warns, by name: in Draft, of
   approved leave HR has not submitted and requests of the month still waiting (the screen asks again before the workdays
-  are locked); from Inputs ready to Confirmed, of overtime, designer overtime, Sunday trips and advances decided or
-  changed after the inputs were prepared, until the inputs run again; of draft slips that no longer match the workday
-  record or whose month is unlocked (`workday_changed`, a blocker once Confirmed, and `submit_slips` refuses); and after
+  are locked); from Inputs ready to Confirmed, of overtime, designer overtime, Sunday trips and advances that would
+  now pay or deduct otherwise (approved, withdrawn or changed) than when the inputs were prepared, until the inputs run
+  again; of draft slips that no longer match the workday
+  record or whose month is unlocked (`workday_changed`, a blocker once Confirmed, and `submit_slips` refuses; after a
+  slip is submitted, HR cancels the submitted slips before going back to the inputs); and after
   a payment, of a slip newer than the transfer. `create_month` makes a month in Draft.
   Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
   lương" while the month is Confirmed, and "Còn phải trả" once it is Paid or Closed. Somebody with only the role VET Payroll Payer cannot open this screen today:

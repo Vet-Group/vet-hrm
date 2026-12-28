@@ -12,6 +12,8 @@ def unlink_gone_slip(grievance: str) -> bool:
 	deleted or cancelled, as Frappe refuses to save a complaint that names one, and going back to the inputs deletes the
 	drafts. The subject keeps the month and a comment the slip. True when the link was dropped."""
 	frappe.only_for(("HR Manager", "HR User"))
+	# The role alone does not tell: a User Permission may keep this complaint from them.
+	frappe.has_permission(confirm.GRIEVANCE, "write", grievance, throw=True)
 	row = frappe.db.get_value(
 		confirm.GRIEVANCE,
 		grievance,
