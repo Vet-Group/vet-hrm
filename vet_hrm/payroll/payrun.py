@@ -199,7 +199,8 @@ def _blockers(doc) -> tuple[list[dict], list[dict]]:
 def month_steps(month: str) -> dict:
 	"""The stepper of one month: the eight steps, the blockers of the open one, the warnings of the last step, the four
 	milestone dates, the number of slips, the run steps the reader may start now (`mark_paid` for `run.PAYMENT_ROLES` once
-	no slip is a draft, the others for HR Manager), whether the reader may have the payment file (`run.download_bank_file`), and, for
+	no slip is a draft, the others for HR Manager: `submit_slips` while a slip is a draft, `back_to_inputs` until one is
+	submitted), whether the reader may have the payment file (`run.download_bank_file`), and, for
 	`run.BANK_ROLES` from `Confirmed` on, the file that is not yet decided (`run.waiting_file`) and who is still to be paid
 	with the reason known now (`run.still_to_pay`; null for a paid month that did not record who was)."""
 	frappe.only_for(PAY_ROLES)
@@ -220,6 +221,12 @@ def month_steps(month: str) -> dict:
 	dates = {key: doc.get(key) and getdate(doc.get(key)) for key, _step in stepper.MILESTONES}
 	# `mark_paid` refuses a month with a draft slip.
 	can_mark = can_pay and all(problem["code"] != "slips_not_submitted" for problem in blockers)
+	counts = run._slip_counts(doc)
+	may_start = {
+		"mark_paid": can_mark,
+		"submit_slips": can_run and bool(counts["draft"]),
+		"back_to_inputs": can_run and not counts["submitted"],
+	}
 	return {
 		"month": doc.month,
 		"status": doc.status,
@@ -234,11 +241,7 @@ def month_steps(month: str) -> dict:
 			for m in stepper.milestones(dates, doc.status, getdate(nowdate()))
 		],
 		"can_run": can_run,
-		"actions": [
-			step
-			for step in stepper.ACTIONS.get(doc.status, ())
-			if (can_mark if step == "mark_paid" else can_run)
-		],
+		"actions": [step for step in stepper.ACTIONS.get(doc.status, ()) if may_start.get(step, can_run)],
 		"can_download_bank_file": follows and can_pay,
 		"unpaid": _unpaid(doc) if follows else [],
 		"file": run.waiting_file(doc) if follows else None,

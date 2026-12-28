@@ -3493,8 +3493,11 @@ class TestPayrollRun(IntegrationTestCase):
 		self._as("payroll-mark-payer@example.test", ensure_role(PAYER))
 		self.assertEqual(payrun.month_steps(MONTH)["actions"], [])
 		frappe.set_user("Administrator")
+		# HR is offered no step the server would refuse: nothing is left to submit, and no month goes back from there.
+		self.assertIn("submit_slips", payrun.month_steps(MONTH)["actions"])
+		self.assertIn("back_to_inputs", payrun.month_steps(MONTH)["actions"])
 		run.submit_slips(MONTH)
-		self.assertIn("mark_paid", payrun.month_steps(MONTH)["actions"])
+		self.assertEqual(payrun.month_steps(MONTH)["actions"], ["mark_paid"])
 
 	def test_hr_manager_is_refused_every_step_that_pays_and_still_reads_what_is_left(self):
 		self._submitted_month()
@@ -3512,7 +3515,7 @@ class TestPayrollRun(IntegrationTestCase):
 		got = payrun.month_steps(MONTH)
 		self.assertEqual(
 			(got["can_run"], got["actions"], got["can_download_bank_file"], len(got["unpaid"])),
-			(True, ["submit_slips", "back_to_inputs"], False, 2),
+			(True, [], False, 2),
 		)
 
 	def test_a_payer_without_an_hr_role_pays_a_month_and_runs_no_other_step(self):

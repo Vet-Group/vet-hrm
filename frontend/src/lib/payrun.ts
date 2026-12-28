@@ -123,7 +123,7 @@ export const UNPAID_LABEL: Record<string, string> = {
   withheld: 'Đang giữ lương',
   slip_not_submitted: 'Phiếu lương chưa chốt',
   no_bank: 'Chưa có tài khoản ngân hàng',
-  '': 'Chưa rõ lý do',
+  '': 'Chưa chuyển',
 }
 
 /** Why the payer cannot tick a person yet: HR acts first. */
