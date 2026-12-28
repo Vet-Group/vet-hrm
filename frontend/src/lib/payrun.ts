@@ -149,7 +149,12 @@ const BANK_FILE_LABEL: Record<string, string> = {
   in_statement: 'Phiếu lương nằm trong bảng quyết toán nghỉ việc',
 }
 
-export const accountChangeText = ({ on, by }: AccountChange): string => `tài khoản đổi lúc ${formatServerDayTime(on)} (${by})`
+/** `filedOn`: when the undecided file that pays this person was made. A later change is not in it. Both are server times of one format. */
+export const accountChangeText = ({ on, by }: AccountChange, filedOn?: string | null): string =>
+  `tài khoản đổi lúc ${formatServerDayTime(on)} (${by})${filedOn && on > filedOn ? ', sau khi tải: bản đã tải còn tài khoản cũ, cần tải lại' : ''}`
+
+/** When the undecided salary file that pays this person was made, or null. */
+export const fileTimeOf = (file: PayrunMonth['file'], employee: string): string | null => (file?.employees.includes(employee) ? file.on : null)
 
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))

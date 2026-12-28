@@ -34,6 +34,7 @@ import {
   RUN_ACTION,
   accountChangeText,
   bankFileLabel,
+  fileTimeOf,
   netChangeText,
   newMonthOptions,
   notInFile,
@@ -238,20 +239,21 @@ function Stepper({ steps, lark }: { steps: PayrunStep[]; lark: boolean }) {
 }
 
 /** The rows a problem counts: a person by name and id, or the month itself. */
-const Rows = ({ rows }: { rows: PayrunRow[] }) => (
+/** `file`: the undecided one, for the rows that name a changed account. */
+const Rows = ({ rows, file = null }: { rows: PayrunRow[]; file?: PayrunMonth['file'] }) => (
   <ul className="m-0 mt-2 list-none p-0 text-[13px] text-fg-2">
     {rows.map((row) => (
       <li key={row.id}>
         {row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}
         {row.days ? `: còn ${formatNumber(row.days)} ngày` : ''}
-        {row.account_changed ? `: ${accountChangeText(row.account_changed)}` : ''}
+        {row.account_changed ? `: ${accountChangeText(row.account_changed, fileTimeOf(file, row.id))}` : ''}
       </li>
     ))}
   </ul>
 )
 
 /** A problem with its count: a link where another screen lists the same people, else it opens to the rows it counts. */
-function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? problem.code }: { month: string; problem: PayrunProblem; label?: string }) {
+function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? problem.code, file }: { month: string; problem: PayrunProblem; label?: string; file?: PayrunMonth['file'] }) {
   const hrPage = useHrPage()
   const place =
     problem.code === 'no_bank_account'
@@ -279,7 +281,7 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
         {`${label}: `}
         <strong>{formatNumber(problem.count)}</strong>
       </summary>
-      <Rows rows={problem.rows} />
+      <Rows rows={problem.rows} file={file} />
     </details>
   )
 }
@@ -512,7 +514,7 @@ function BankFileBody({ month, file, pays, onDownloaded }: { month: string; file
       <section aria-label={title} className="flex flex-col gap-2">
         <h3 className="m-0 text-[13.5px] font-medium">{title}</h3>
         {problems.map((problem) => (
-          <Problem key={`${problem.code} ${problem.rows[0]?.id}`} month={month} problem={problem} label={bankFileLabel(problem.code, percent)} />
+          <Problem key={`${problem.code} ${problem.rows[0]?.id}`} month={month} problem={problem} label={bankFileLabel(problem.code, percent)} file={file} />
         ))}
       </section>
     ) : null
@@ -862,7 +864,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
               {unpaid.map((row) => {
                 const text = `${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}${
                   row.statement_cancelled ? ' · Bảng quyết toán đã ghi trả bị huỷ, kiểm tra tiền đã chuyển chưa' : ''
-                }${blocked(row) ? `, ${waitFor(row)}` : ''}${row.account_changed ? ` · ${accountChangeText(row.account_changed)}` : ''}`
+                }${blocked(row) ? `, ${waitFor(row)}` : ''}${row.account_changed ? ` · ${accountChangeText(row.account_changed, fileTimeOf(data.file, row.id))}` : ''}`
                 return (
                   <li key={row.id} className="flex flex-wrap items-center gap-x-3">
                     {pays ? (

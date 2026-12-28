@@ -236,7 +236,7 @@ function lineNotes(line: KpiLine): string[] {
     line.state === 'Paid' && line.paid_on ? `Đã trả ${formatDate(line.paid_on)}` : '',
     line.state === 'In file' ? 'Trong file chưa chốt' : '',
     line.state === 'Dropped' ? 'Đã bỏ khỏi đợt' : '',
-    line.state === '' && line.no_bank ? 'Thiếu tài khoản ngân hàng' : '',
+    (line.state === '' || line.state === 'In file') && line.no_bank ? 'Thiếu tài khoản ngân hàng' : '',
   ].filter(Boolean)
 }
 
@@ -474,7 +474,7 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
     <Notice tone="warn" title="Tài khoản đổi từ lần trả trước">
       <ul className="m-0 list-none p-0">
         {moved.map(({ line, change }) => (
-          <li key={line.employee}>{`${line.employee_name} (${line.employee}): ${accountChangeText(change)}`}</li>
+          <li key={line.employee}>{`${line.employee_name} (${line.employee}): ${accountChangeText(change, line.state === 'In file' ? file?.on : null)}`}</li>
         ))}
       </ul>
     </Notice>

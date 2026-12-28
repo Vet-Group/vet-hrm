@@ -543,6 +543,20 @@ describe('Tệp chuyển khoản lương', () => {
   })
 
   const openFile = { id: 'mau-1', on: '2027-02-01 09:00:00.000000', by: 'mau@example.test', employees: ['HR-EMP-3'], changed: [] }
+  it('says that a downloaded file holds the old account when the change came after it, only of who is in the file', () => {
+    const later = { on: '2027-02-01 09:00:01', by: 'Hanh Thi Mau' }
+    const old = /bản đã tải còn tài khoản cũ, cần tải lại/
+    const check = { warnings: [{ code: 'account_changed', count: 2, rows: [le, hoa].map((row) => ({ ...row, account_changed: later })) }] }
+    open(check, { file: openFile })
+    expect(panel().getAllByText(old).map((row) => row.textContent)).toEqual([expect.stringContaining('(HR-EMP-3)')])
+    cleanup()
+    open(check, { file: { ...openFile, on: '2027-02-01 09:00:02.000000' } })
+    expect(panel().queryByText(old)).toBeNull()
+    cleanup()
+    const unpaid = [le, hoa].map((row) => ({ ...row, reason: '' as const, account_changed: later }))
+    open({}, { ...paidMonth, unpaid, file: openFile })
+    expect(still().getAllByText(old).map((row) => row.textContent)).toEqual([expect.stringContaining('(HR-EMP-3)')])
+  })
 
   it('makes the file of the chosen people who are still to be paid, then records them after a question with the day', async () => {
     vi.stubGlobal('csrf_token', 'token-mau')

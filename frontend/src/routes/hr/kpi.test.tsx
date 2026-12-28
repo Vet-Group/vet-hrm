@@ -154,9 +154,20 @@ describe('Lương KPI', () => {
     cleanup()
     show(payment({ status: 'Approved', file: { id: 'f1', on: '2027-02-10 10:00:00', by: 'Tran B' }, lines: [line({ state: 'In file', account_changed: { on: '2027-02-03 14:20:00', by: 'Tran B' } })] }))
     expect(screen.getByText('Tài khoản đổi từ lần trả trước')).toBeTruthy()
+    expect(screen.queryByText(/còn tài khoản cũ/)).toBeNull()
     cleanup()
     show(payment({ status: 'Approved' }))
     expect(screen.queryByText('Tài khoản đổi từ lần trả trước')).toBeNull()
+  })
+
+  it('says that the file holds the old account when the change came after it, also to who may not pay', () => {
+    const file = { id: 'f1', on: '2027-02-10 10:00:00.123456', by: 'Tran B' }
+    const later = { on: '2027-02-10 10:00:05', by: 'Tran B' }
+    const lines = [line({ state: 'In file', account_changed: later, no_bank: true }), line({ employee: 'T-02', employee_name: 'Le C', account_changed: later })]
+    show(payment({ status: 'Approved', can_pay: false, file, lines }))
+    expect(screen.getAllByText(/bản đã tải còn tài khoản cũ, cần tải lại/).map((row) => row.textContent)).toEqual([expect.stringContaining('(T-01)')])
+    expect(screen.queryByRole('button', { name: 'Đã chuyển khoản' })).toBeNull()
+    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng/).length).toBeGreaterThan(0)
   })
 
   it('gives the file for MISA of a paid payment only, to whoever reads it', () => {
