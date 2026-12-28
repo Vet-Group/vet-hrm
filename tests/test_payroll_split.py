@@ -84,6 +84,20 @@ def test_the_paid_days_are_split_between_the_old_and_the_new_row(
 	assert old + new <= STANDARD
 
 
+@pytest.mark.parametrize(
+	"record", [{}, {START: 1}, days_of(START, END)], ids=["no punch", "a holiday", "punched"]
+)
+def test_a_raise_of_full_day_credit_staff_counts_from_its_day_whatever_they_punched(record):
+	rng = random.Random(4)
+	rows = [row(rng, date(2026, 1, 1), full=True), row(rng, date(2027, 1, 20), full=True)]
+	paid = split.paid(split.parts(rows, START, END), record, sum(record.values()), STANDARD, False)
+	# From Wednesday 20 to Sunday 31 January 2027: eight weekdays and two Saturdays.
+	assert (paid.old, paid.new, paid.ls_days) == ([(rows[0], STANDARD - 9)], 9, 9)
+	# A raise whose first working day is past the month's end pays the month on the older row.
+	late = [rows[0], row(rng, END, full=True)]
+	assert split.paid(split.parts(late, START, END), record, 0, STANDARD, False).new == 0
+
+
 def test_the_days_of_every_older_part_are_counted_and_the_total_is_kept():
 	rng = random.Random(3)
 	rows = [row(rng, date(2026, 1, 1)), row(rng, date(2027, 1, 10)), row(rng, date(2027, 1, 20))]

@@ -10,6 +10,8 @@ import math
 from datetime import date, timedelta
 from typing import NamedTuple
 
+from vet_hrm.attendance import calendar
+
 
 class Part(NamedTuple):
 	row: object
@@ -72,8 +74,16 @@ def _allocate(paid: float, raws: list[float]) -> list[float]:
 
 
 def paid(month_parts: list[Part], days: dict, month_total: float, standard: float, joiner: bool) -> Paid:
-	"""The days paid on each part of a month, from the days of the workday record (`days`: date to the day's credit)."""
+	"""The days paid on each part of a month, from the days of the workday record (`days`: date to the day's credit). A
+	month whose rows are all "full-day-credit" is shared by the working days of the calendar: whoever has such rows need
+	not punch, so their record says nothing of when the raise counts."""
 	newest = month_parts[-1]
+	if len(month_parts) > 1 and all(part.row.custom_vn_full_cong for part in month_parts):
+		span = (newest.last - month_parts[0].first).days + 1
+		days = {
+			day: calendar.standard_credit(day)
+			for day in (month_parts[0].first + timedelta(days=n) for n in range(span))
+		}
 	started = month_parts[0].row.from_date if joiner else newest.first
 	ls_days = days_in(days, started, newest.last) if joiner or len(month_parts) > 1 else 0
 	if len(month_parts) == 1:
