@@ -30,10 +30,11 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
 - The full permission rules of the pay DocTypes (Salary Slip, Salary Structure Assignment, Additional Salary, Payroll
   Entry, Employee Advance, Leave Encashment, Employee Incentive, Retention Bonus, Arrear, Payroll Correction, Salary
   Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. Salary Withholding
-  is for HR Manager only, and so are the fields of a slip (`status` too) and of a Payroll Entry row that tell whose pay
+  and Full and Final Statement (it has a row for each withheld slip of a leaver) are for HR Manager only, and so are the
+  fields of a slip (`status` too) and of a Payroll Entry row that tell whose pay
   is held back (level 9). The same HR-only
   rules cover the other DocTypes that hold pay or bank values: Employee Promotion, Employee Benefit Application, Claim
-  and Ledger, Employee Other Income, Job Offer, Full and Final Statement, Gratuity, the tax exemption declaration and proof
+  and Ledger, Employee Other Income, Job Offer, Gratuity, the tax exemption declaration and proof
   submission, and Bank Details Change Request. Appraisal Cycle has the same HR-only rules (its appraisees table lists
   employees with department, designation and branch). Tag Link is System Manager and HR only: Frappe lets the role All
   read its rows per DocType, with the id, name and tags of every tagged document, and no User Permission narrows them
@@ -485,6 +486,35 @@ the staff; the slips are a trial computation to reconcile in 2027. `vet_hrm/payr
 - Not sourced: the cash lunch exemption cap of January to June 2026 (`vn_pit.RULES`, `None`): no lunch is exempt in
   those months.
 
+### KPI paid apart from the salary (`payroll.kpi`, screen `/hr/kpi`)
+
+KPI pay can go out on a day of its own after the salary, as a `VET KPI Payment`: off until HR switches on
+`kpi_payment_enabled` in VET HR Settings, from the pay month 2027-01.
+
+- Steps: `save_payment` (the KPI before tax, one line per employee) -> `send_payment` -> `approve_payment` ->
+  `download_file` -> `decide_file`. Nobody approves a payment they typed or one with their own KPI on it
+  (`Employee.user_id`), nor does a login without a confirmed employee (a shared account), and an approval counts only for the content that was on the
+  screen (`version`). HR Manager, `VET Payroll Payer` and
+  `VET Payroll Reader` type and approve; only the first two make and decide the bank file.
+- Tax (`payroll/kpi_rules.py`): the tax of everything paid to the person in the calendar month of the pay date, less what was
+  withheld in it (Decree 253/2026/ND-CP Article 46 clause 3 and Article 50 clause 1), so the salary and the KPI of one
+  payment month share one family deduction. Hence the salary paid in that month must be recorded as paid first, the
+  figures are worked out again at the approval, and the file is made and recorded within that calendar month. Staff on
+  the 10% rule are withheld per payment from 5 million dong. A leaver with no salary in the month is on that rule too. A line
+  whose tax takes the whole KPI is refused.
+- KPI is not part of the insurance salary here. A `Thuong KPI` line on the payslip of the month, or another KPI payment for
+  it, needs a reason on the line.
+- Each line keeps its own state (in an undecided file, paid, dropped). People without a complete bank account stay on the
+  payment; `drop_lines` takes them off, so that a new payment can pay them.
+- Nobody has a right to write the DocTypes, and the controller refuses a save outside the steps. Amounts are at level 8, who was
+  paid and the file at level 9, which `payment` leaves out for `VET Payroll Reader`. An employee sees their own paid KPI with the payslips (`confirm.my_payslips`).
+- `payroll.ledger_totals.kpi_totals(month)` (GET, the roles of `monthly_totals`) gives the totals of each finished payment
+  per department (`bonus`, `pit_base`, `net_pay`) for a journal of its own, without names.
+- `mark_paid` records a salary on the day HR presses it, and that day decides the month of its tax: mark the salary paid in the
+  month it was sent.
+- Not covered: a salary recorded as paid after the KPI in the same calendar month is not taxed again with it (the yearly return
+  settles that; pay the KPI last), the KPI is not in the MISA AMIS payroll export, and no notice is sent when a payment waits for approval.
+
 ### Monthly payroll totals for the ledger
 
 `vet_hrm.payroll.ledger_totals.monthly_totals(month, through=None)` (GET, `YYYY-MM` from 2026 on, `through` inclusive and
@@ -918,9 +948,8 @@ redirects there (`website_redirects`): it reads the position before the consent 
   counts as the office. The list says which network a device is on, not where its user is: a remote desktop or a VPN into
   the office also counts, so HR reviews the marked punches now and then. After setting it, open the check-in card from
   the office: it says that the office network is recognised.
-- DD01's coordinates are not in the repository yet: `CHECKIN_LOCATION` registers a placeholder (the North Pole). Until
-  the real coordinates replace it there and equal the Shift Location DD01 HR typed, `checkin.ingress_problems()` is not
-  empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
+- `CHECKIN_LOCATION` registers the position and radius of DD01. While the Shift Location DD01 differs from it,
+  `checkin.ingress_problems()` is not empty: only HR Manager may insert a punch (without a position, so vet_erp refuses it too), and `go_live` and
   `assert_trusted_ingress` refuse.
 
 ## Workday (công)
@@ -937,8 +966,9 @@ monthly workdays itself: hrms Attendance holds whole and half days only, the Lar
 - `vet_hrm/attendance/calendar.py`: `standard_days("YYYY-MM")`, Monday to Friday plus half of each Saturday
   (every Saturday whole before 2026-11), public holidays inside.
 - `VET HR Settings` (HR edits): the dated schedule (`VET Schedule Rule`) and score matrix (`VET Score Rule`), seeded
-  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap and
-  its start date, and `missed_time_rule`.
+  once from the Base by the patch `attendance_setup`; forgotten check-outs tolerated a month (2), the Saturday cap (above
+  zero) and its start date, and `missed_time_rule`. A score version of a later date replaces the whole table, so a save
+  whose newer version lacks a case of the one before it is refused.
 - `VET Monthly Workday` (one per employee and month, child `VET Workday Day`): `month_total` and `locked` are what
   payroll and leave read. HR Manager and HR User read every record; only HR Manager writes the extra công or the
   override, each between 0 and the standard days of the month and with a reason (`adjustment_reason`). An employee
@@ -997,7 +1027,8 @@ Where the app differs from the Base on purpose:
   locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
 - Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. It refuses (fail closed) unless vet_erp's
   `assert_location_ingress()` passes with this app's registration and the registered office equals Shift Location DD01
-  (`checkin.ingress_problems()`). There is no setting bypass.
+  (`checkin.ingress_problems()`). There is no setting bypass. A save of DD01 with another position or radius is refused,
+  because it would close check-in for everybody; while check-in is closed the HR home says so first.
 - A public holiday and a paid request cannot credit the same date twice.
 
 Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.
@@ -1051,7 +1082,8 @@ may open the pay sheet), and who loses a family deduction this month or the next
 level 7: the employee, the date and how many dependants, never the dependant).
 `tests/test_workspace.py` keeps those lists apart from `access_fields.FIELDS`. Check the screens with an erp checkout that
 has `npm ci` run in its `frontend`: in `frontend/`, with `VET_ERP_DIR` set to that checkout, run `npm ci`, then
-`npm run check:versions`, `lint`, `typecheck`, `test` and `build`.
+`npm run check:versions`, `lint`, `typecheck`, `test` and `build`. After a change of `VET_ERP_DIR`, delete `node_modules/.vite` and
+`node_modules/.vitest-cache`: the cached React of the other checkout fails every test with "reading 'useRef'".
 
 The list of requests (`/hr/requests`) keeps its filters in the address: status, type, department and a text in the name. The
 server filters both the rows and the counts of the status chips (`request_list`, `request_summary`), and `request_filters` gives the
@@ -1092,7 +1124,14 @@ the position it belongs to (a new "4M_LS" rank with the same title is not in tha
 Structure Assignments with the base, the insured wage and the allowances, is for the readers of the pay screens
 (`workspace.PAY_ROLES`) as long as the site's rules let them read that DocType and its level 8; anyone else gets null, which does
 not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. The screen
-writes nothing: HR gets links to the Employee form and to a new assignment in the Desk, one new row for each change of pay. It
+writes nothing: HR gets links to the Employee form and to the newest assignment in the Desk, to duplicate for each change of pay
+(the copy keeps the structure and every allowance; a new form starts with blank ones, which count as 0). From the cutover on it
+also links to a new Employee Transfer, the hrms document that sets department, title, branch, manager and leave approver in one
+step on or after its date and writes the row of the internal work history. A submitted transfer or promotion cannot be
+cancelled (`guards.refuse_cancel_of_position_change`): hrms would delete history rows by value, those of other people too. So one is refused
+when it asks for a new employee number or company, starts before the cutover (the nightly import would write over it), or gives a
+position that starts before the newest one or before the person joined (`guards.refuse_position_change_that_cannot_be_undone`).
+An Employee with a submitted transfer is set to Left, not deleted. It
 also says how long a change still belongs in the Lark Base. Positions: until the day before the cutover (`positions_lark_until`),
 because the nightly profile import replaces the position rows. Pay: until the last pay copy, in the evening of 30/12/2026
 (`pay_lark_until`, `lark_map.LAST_PAY_COPY`); from 31/12/2026 a pay row is added in ERP, because no later copy brings it.

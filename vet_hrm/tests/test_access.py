@@ -263,6 +263,11 @@ class TestAccess(IntegrationTestCase):
 			("HR User", 7, RW),
 		}
 		self.assertEqual(access.current_rules(A.GRIEVANCE), grievance)
+		# The statement of a leaver has a row for each withheld slip.
+		self.assertEqual(
+			access.current_rules("Full and Final Statement"),
+			{("HR Manager", 0, HR_MANAGER), ("HR Manager", 8, RW)},
+		)
 		for doctype in A.FULL_RULES:
 			roles = {p.role for p in frappe.get_meta(doctype).permissions}
 			self.assertFalse(roles & {"Employee", "Employee Self Service", "System Manager"}, doctype)
@@ -346,6 +351,7 @@ class TestAccess(IntegrationTestCase):
 		for user in (HR, VIEWER):
 			frappe.set_user(user)
 			self.assertFalse(frappe.has_permission("Salary Withholding", "read"), user)
+			self.assertFalse(frappe.has_permission("Full and Final Statement", "read"), user)
 			response = getdoc_response("Salary Slip", slip)
 			self.assertIn(str(self.amount), response, user)
 			rows = json.dumps(self.listed("Salary Slip", fields=["net_pay", *told]), default=str)

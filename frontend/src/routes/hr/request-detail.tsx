@@ -210,7 +210,7 @@ const Chevron = ({ d }: { d: string }) => (
 /** Of a leave over two years: what each year is asked and has left. */
 const yearsText = (years: NonNullable<NonNullable<RequestDetail['annual_leave']>['years']>): string =>
   years
-    .map(({ year, asked, balance }) => `Năm ${year}: xin ${formatNumber(asked)} ngày, ${balance === null ? 'chưa mở phép' : `còn ${formatNumber(balance)} ngày`}.`)
+    .map(({ year, asked, balance }) => `Năm ${year}: xin ${formatNumber(asked)} ngày, ${balance === null ? 'chưa có phép' : `còn ${formatNumber(balance)} ngày`}.`)
     .join(' ')
 
 /** The closed year a request takes days of, with those days: its balance may hold days that the next year has too. */
@@ -234,9 +234,9 @@ function AnnualNotice({ doc }: { doc: RequestDetail }) {
     const why =
       missing > Number(todayInVietnam().slice(0, 4))
         ? `Phép năm ${missing} mở từ ngày 01/01/${missing}, nên chưa đối chiếu được. Bạn vẫn duyệt được.`
-        : `Chưa đối chiếu được số phép còn lại. Báo HR mở phép năm ${missing}; bạn vẫn duyệt được.`
+        : 'Phép được cộng tự động theo tháng sau khi có hợp đồng chính thức, nên hiện chưa có số để đối chiếu. Bạn vẫn duyệt được.'
     return (
-      <Notice tone="warn" title={`Đơn xin ${formatNumber(asked)} ngày phép năm, nhưng ERP chưa mở phép năm ${missing} của người này`}>
+      <Notice tone="warn" title={`Đơn xin ${formatNumber(asked)} ngày phép năm, nhưng người này chưa có phép năm ${missing}`}>
         {`${each}${why}`}
       </Notice>
     )

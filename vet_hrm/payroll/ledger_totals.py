@@ -16,9 +16,9 @@ from vet_erp.contract.payroll import ROLE as LEDGER_ROLE
 from vet_hrm import access_fields as A
 from vet_hrm.attendance import calendar
 from vet_hrm.errors import VetHrmError, safe_error
+from vet_hrm.payroll import kpi_rules, stray_slips
 from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.payroll import month as payroll_month
-from vet_hrm.payroll import stray_slips
 
 # The ledger role of vet_erp and the payroll reader; the Administrator passes `only_for` too. System Manager is not in the
 # list on purpose: the app keeps it away from pay. A role that does not exist on a site never matches.
@@ -63,6 +63,62 @@ def monthly_totals(month: str, through: str | None = None) -> dict:
 	)
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 	return result
+
+
+@frappe.whitelist(methods=["GET"])
+def kpi_totals(month: str) -> dict:
+	"""The totals of the KPI payments (`payroll.kpi`) of the KPI month `month`, for a journal of their own beside the one of
+	the salary: {"payments": [{payment, pay_date, rows: [{department, line_group, amount, rows}]}], "open": count}. Only a
+	finished payment is given, so its figures no longer change; `open` counts the approved ones still being paid. The groups
+	are `bonus` (the KPI before tax), `pit_base` (the tax withheld) and `net_pay`: the first is the sum of the other two."""
+	frappe.only_for(ROLES)
+	try:
+		calendar.month_bounds(month)
+	except ValueError:
+		raise VetHrmError("month is written YYYY-MM") from None
+	try:
+		result = _kpi_totals(month)
+	except Exception as error:
+		raise safe_error(error, A.KPI) from None
+	make_access_log(
+		doctype=A.KPI, method="KPI payment totals", report_name="KPI payment totals", filters={"month": month}
+	)
+	frappe.local.response_headers["Cache-Control"] = "private, no-store"
+	return result
+
+
+def _kpi_totals(month: str) -> dict:
+	found = frappe.get_all(
+		A.KPI,
+		{"month": month, "status": ["in", kpi_rules.DECIDED]},
+		["name", "pay_date", "status"],
+		order_by="name asc",
+	)
+	done = [row for row in found if row.status == kpi_rules.PAID]
+	totals: dict[str, dict[tuple[str, str], list[int]]] = {row.name: {} for row in done}
+	for line in frappe.get_all(
+		A.KPI_LINE,
+		{"parenttype": A.KPI, "parent": ["in", list(totals) or [""]], "state": kpi_rules.SENT},
+		["parent", "department", "kpi", "tax", "net"],
+	):
+		for group, amount in ((R.BONUS, line.kpi), (R.PIT, line.tax), (R.NET, line.net)):
+			total = totals[line.parent].setdefault((line.department or "", group), [0, 0])
+			total[0] += amount
+			total[1] += 1
+	return {
+		"payments": [
+			{
+				"payment": row.name,
+				"pay_date": str(row.pay_date),
+				"rows": [
+					{"department": department, "line_group": group, "amount": amount, "rows": count}
+					for (department, group), (amount, count) in sorted(totals[row.name].items())
+				],
+			}
+			for row in done
+		],
+		"open": len(found) - len(done),
+	}
 
 
 def _totals(months: list[str]) -> dict:

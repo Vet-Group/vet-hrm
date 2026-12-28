@@ -294,6 +294,15 @@ class TestCheckin(IntegrationTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "đường nhận chấm công"):
 			checkin.assert_trusted_ingress()
 
+	def test_a_save_that_moves_the_office_is_refused_as_it_would_close_check_in(self):
+		open_ingress(self)
+		place = frappe.get_doc("Shift Location", checkin.LOCATION)
+		place.save()  # the registered values pass
+		for field, value in (("checkin_radius", 300), ("latitude", NEAR[0]), ("longitude", 0)):
+			with self.subTest(field), self.assertRaisesRegex(frappe.ValidationError, "đóng chấm công"):
+				frappe.get_doc("Shift Location", checkin.LOCATION).update({field: value}).save()
+		self.assertEqual(checkin.ingress_problems(), [])
+
 	def test_go_live_needs_geolocation_tracking_once_the_ingress_is_open(self):
 		checkin.assign_all(apply=1)
 		open_ingress(self)

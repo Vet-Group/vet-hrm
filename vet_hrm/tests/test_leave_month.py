@@ -133,7 +133,26 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.made(self.by_hr, 9, "HR's own")
 		report = self.run_month()
 		self.assertIn(self.by_hr, report["allocation_of_hr"])
+		self.night("2027-03-20")
+		self.assertEqual(self.to_check(), {})  # more than was earned: nothing for HR to do
 		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
+
+	def test_hr_is_told_while_an_allocation_of_theirs_holds_less_than_was_earned(self):
+		self.made(self.by_hr, 1, "HR's own")
+		self.night("2027-03-20")
+		self.assertEqual(self.to_check(), {"short_by_hr": {self.by_hr}})
+		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 1.0)
+		frappe.db.set_value("Leave Allocation", self.allocation(self.by_hr).name, "new_leaves_allocated", 3)
+		self.night("2027-03-21")
+		self.assertEqual(self.to_check(), {})
+
+	def test_days_hr_added_by_an_adjustment_count_for_an_allocation_of_theirs(self):
+		self.made(self.by_hr, 1, "HR's own")
+		self.night("2027-03-20")
+		self.assertEqual(self.to_check(), {"short_by_hr": {self.by_hr}})
+		self.adjust_2027("Allocate", 2, on="2027-03-20", employee=self.by_hr)
+		self.night("2027-03-21")
+		self.assertEqual(self.to_check(), {})
 
 	def test_an_employee_without_annual_leave_gets_none_until_the_box_is_cleared(self):
 		frappe.db.set_value("Employee", self.long_official, "custom_no_annual_leave", 1)
@@ -456,14 +475,17 @@ class TestLeaveMonth(IntegrationTestCase):
 		logged.assert_called_once()
 		self.assertEqual(frappe.db.get_value("Employee", self.by_hr, "first_name"), "Month HR")
 
-	def adjust_2027(self, kind: str, days: float, on: str = "2028-01-02") -> None:
-		"""A Leave Adjustment HR submits on the day `on` on the 2027 allocation of `long_official`."""
-		allocation = self.allocation(self.long_official)
+	def adjust_2027(
+		self, kind: str, days: float, on: str = "2028-01-02", employee: str | None = None
+	) -> None:
+		"""A Leave Adjustment HR submits on the day `on` on the 2027 allocation of `employee` (`long_official`)."""
+		employee = employee or self.long_official
+		allocation = self.allocation(employee)
 		with self.freeze_time(f"{on} 08:00:00"):
 			frappe.get_doc(
 				{
 					"doctype": "Leave Adjustment",
-					"employee": self.long_official,
+					"employee": employee,
 					"leave_type": ANNUAL_LEAVE,
 					"leave_allocation": allocation.name,
 					"posting_date": "2027-12-31",

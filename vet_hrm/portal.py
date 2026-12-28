@@ -192,13 +192,14 @@ def _home(employee: str, now) -> dict:
 	opened = _is_open()
 	way, no_credit, refresh_at = _way(now, punches)
 	not_working = _not_working(employee, today)
+	shift = _shift(employee, today)
 	card = {
 		"active": not not_working,
 		"past_last_day": not_working == "past_last_day",
 		"open": opened,
 		"way": way,
-		"no_credit": no_credit,
-		"shift": _shift(employee, today),
+		"no_credit": no_credit if shift else None,  # a day without hours (a holiday) has no credit to lose
+		"shift": shift,
 		"refresh_at": _stamp(refresh_at),
 		"consent": consent,
 		"punches": [

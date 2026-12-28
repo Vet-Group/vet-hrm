@@ -42,7 +42,7 @@ from vet_hrm.requests.self_service import _closed
 JOB = "vet_hrm:leave_month"
 ALLOCATION = "Leave Allocation"
 # What the last night left to HR, the most pressing first. A row of the database: it goes with a restore of the site.
-TO_CHECK = ("errors", "year_closed", "open_again", "added_by_hand", "more_than_earned")
+TO_CHECK = ("errors", "year_closed", "open_again", "added_by_hand", "more_than_earned", "short_by_hr")
 CHECK, MARKS = "to_check", "vet_hrm_leave_month"
 
 
@@ -93,6 +93,7 @@ def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict
 		"update": [],
 		"unchanged": [],
 		"allocation_of_hr": [],
+		"short_by_hr": [],
 		"not_official": [],
 		"no_annual_leave": [],
 		"more_than_earned": [],
@@ -159,6 +160,21 @@ def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict
 		allocation = existing.get(e.name)
 		if allocation and (e.name in of_hr or allocation.description != leave_opening.note(year)):
 			counts["allocation_of_hr"].append(e.name)
+			# The month adds nothing to it: HR is told while it holds less than was earned, and only in its own year.
+			held_days = sum(flt(row.new_leaves_allocated) for row in held[e.name])
+			if not closing and e.status == "Active" and held_days < target:
+				# Days HR added by an "Allocate" Leave Adjustment stand beside `new_leaves_allocated`, not in it.
+				added = frappe.get_all(
+					"Leave Adjustment",
+					{
+						"leave_allocation": ["in", [row.name for row in held[e.name]]],
+						"adjustment_type": "Allocate",
+						"docstatus": 1,
+					},
+					pluck="leaves_to_adjust",
+				)
+				if held_days + sum(map(flt, added)) < target:
+					counts["short_by_hr"].append(e.name)
 		elif allocation:
 			if flt(allocation.new_leaves_allocated) == target:
 				counts["unchanged"].append(e.name)

@@ -20,7 +20,9 @@
   "decision_notices",
   "approver_notices",
   "leave_payout_reminder",
-  "monthly_confirm_notices"
+  "monthly_confirm_notices",
+  "pay_section",
+  "kpi_payment_enabled"
  ],
  "fields": [
   {
@@ -130,11 +132,23 @@
    "fieldname": "monthly_confirm_notices",
    "fieldtype": "Check",
    "label": "Báo xác nhận công và lương hằng tháng"
+  },
+  {
+   "fieldname": "pay_section",
+   "fieldtype": "Section Break",
+   "label": "Lương"
+  },
+  {
+   "default": "0",
+   "description": "Bật màn hình Lương KPI: nhập KPI trước thuế, ERP tính thuế, người khác duyệt, xuất file ngân hàng. Tắt thì chưa ai lập được đợt trả KPI.",
+   "fieldname": "kpi_payment_enabled",
+   "fieldtype": "Check",
+   "label": "Trả lương KPI thành đợt riêng"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-28 08:30:00.000000",
+ "modified": "2026-12-28 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET HR Settings",

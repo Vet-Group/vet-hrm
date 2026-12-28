@@ -38,8 +38,20 @@ SAVE_GUARDS = {
 		"on_trash": ("vet_hrm.guards.refuse_deleting_the_only_slip",),
 	},
 	# The rows of a promotion or transfer keep the old and new value of an Employee field at level 0.
-	"Employee Promotion": {"validate": ("vet_hrm.guards.refuse_restricted_property",)},
-	"Employee Transfer": {"validate": ("vet_hrm.guards.refuse_restricted_property",)},
+	"Employee Promotion": {
+		"validate": (
+			"vet_hrm.guards.refuse_restricted_property",
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
+		),
+		"before_cancel": ("vet_hrm.guards.refuse_cancel_of_position_change",),
+	},
+	"Employee Transfer": {
+		"validate": (
+			"vet_hrm.guards.refuse_restricted_property",
+			"vet_hrm.guards.refuse_position_change_that_cannot_be_undone",
+		),
+		"before_cancel": ("vet_hrm.guards.refuse_cancel_of_position_change",),
+	},
 	# vet_erp skips `validate` and `before_save` of a stored check-in and forbids them here: a stored punch is guarded in
 	# `before_validate`.
 	"Employee Checkin": {
@@ -47,6 +59,7 @@ SAVE_GUARDS = {
 		"before_validate": ("vet_hrm.checkin.refuse_punch_change",),
 		"on_trash": ("vet_hrm.checkin.refuse_punch_delete",),
 	},  # check-in
+	"Shift Location": {"validate": ("vet_hrm.checkin.refuse_moving_the_office",)},
 }
 
 # Where a check-in may be made: vet_erp measures the position of a new check-in against these offices in the save,
@@ -261,6 +274,8 @@ RESTRICTED_HISTORY = {
 	"VET Lark Payslip Line": ("value",),
 	"VET Payroll Rehearsal Line": ("lark_value", "erp_value", "difference"),
 	"VET Payroll Month": ("report", "payment_record"),
+	"VET KPI Payment": ("note", "file", "file_on", "file_by"),
+	"VET KPI Payment Line": ("regime", "kpi", "tax", "net", "reason", "state", "paid_on"),
 	# The free-text reason HR gives for forcing a month's insurance on or off (a child table of VET Payroll Month).
 	"VET Insurance Override": ("reason",),
 }

@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router-dom'
 import { Badge, PageHeader, QueryState, formatDate, formatVnd } from '@vet/ui'
 import { monthInText, monthLabel, useMyIncome } from '../../lib/hr-api'
-import type { ConfirmState, IncomePayslip, MyIncome } from '../../types/hr'
+import type { ConfirmState, IncomePayslip, MyIncome, PaidKpi } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
 import { Headline, MyPayslips2026, Row, SlipLines } from './my-2026-pay'
 import { PaidDays, PayWhy, netChange } from './pay-why'
@@ -62,6 +62,25 @@ function NoEmployee() {
   )
 }
 
+/** The KPI of the month, paid on a day of its own after the salary, and what both come to. */
+function PaidKpiRows({ salary, rows }: { salary: number; rows: PaidKpi[] }) {
+  if (!rows.length) return null
+  return (
+    <div className="flex flex-col gap-2 border-t border-divider pt-2">
+      {rows.map((row, index) => (
+        <div key={index} className="flex flex-col gap-1">
+          <Headline label={`Lương KPI, trả ${formatDate(row.paid_on)}`} value={row.net} />
+          <dl className="m-0 flex flex-col">
+            <Row label="KPI trước thuế" value={formatVnd(row.kpi)} />
+            <Row label="Thuế TNCN trên KPI" value={formatVnd(row.tax)} />
+          </dl>
+        </div>
+      ))}
+      <Headline label="Tổng lương và KPI thực nhận" value={rows.reduce((sum, row) => sum + row.net, salary)} />
+    </div>
+  )
+}
+
 function Months({ data, year, month: only, reload }: { data: MyIncome; year: string; month: string | null; reload: () => void }) {
   const months = [...new Set(data.slips.map((slip) => slip.month))].filter((month) => month.startsWith(only ?? year))
   if (!months.length)
@@ -94,6 +113,8 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
               </div>
             ))}
             <ConfirmBar kind="payslip" month={month} state={monthState(slips)} reload={reload} />
+            {/* below the confirmation, which is about the payslip alone */}
+            <PaidKpiRows salary={slips.reduce((sum, slip) => sum + (slip.net ?? 0), 0)} rows={(data.kpi ?? []).filter((row) => row.month === month)} />
           </section>
         )
       })}
