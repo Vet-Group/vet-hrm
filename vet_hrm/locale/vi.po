@@ -668,9 +668,6 @@ msgstr "Đợt trả KPI {0} đã có file ngân hàng hoặc đã có người 
 msgid "A bank file of this payment is not decided yet. Say first whether it was sent."
 msgstr "Đợt này còn một file ngân hàng chưa chốt. Cho biết file đó đã gửi ngân hàng hay chưa."
 
-msgid "The tax was worked out for a payment in {0}. Take the people left off this payment and pay them with a new one."
-msgstr "Thuế được tính cho lần trả trong tháng {0}. Bỏ những người còn lại khỏi đợt này rồi lập đợt mới để trả."
-
 msgid "Nobody left to pay has a complete bank account."
 msgstr "Những người còn phải trả đều chưa có đủ tài khoản ngân hàng."
 
@@ -688,7 +685,6 @@ msgstr "Đợt trả KPI chỉ thay đổi qua các bước trên màn hình Lư
 
 msgid "Only a draft or cancelled KPI payment can be deleted."
 msgstr "Chỉ xoá được đợt trả KPI còn nháp hoặc đã huỷ."
-||||||| 836816c
 
 msgid "{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile and its work history row, or make a new transfer."
 msgstr "Không huỷ được {0}: huỷ sẽ xoá cả dòng quá trình công tác của người khác. Hãy sửa hồ sơ nhân viên và dòng lịch sử công việc trong đó, hoặc lập phiếu chuyển mới."
@@ -698,3 +694,12 @@ msgstr "Phiếu chuyển giữ nguyên mã nhân viên và công ty. Hãy bỏ c
 
 msgid "This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."
 msgstr "Người này đã có vị trí tính từ ngày {0}. Hãy chọn ngày đó hoặc ngày sau đó, hoặc sửa bảng lịch sử công việc trong hồ sơ nhân viên."
+
+msgid "Nothing is left to pay after the tax on everything paid in the month of the pay date: {0}. Take these people off, or choose a pay date in a later month."
+msgstr "Không còn gì để trả sau khi trừ thuế của mọi khoản đã trả trong tháng của ngày trả: {0}. Bỏ những người này khỏi đợt, hoặc chọn ngày trả ở tháng sau."
+
+msgid "The KPI payment {0} changed since you opened it. Reload the page and read it again."
+msgstr "Đợt trả KPI {0} đã thay đổi từ lúc bạn mở. Tải lại trang và xem lại."
+
+msgid "The tax was worked out for a payment in {0}. Take the people left off this payment, or send it back when nobody was paid, and pay them with a new pay date."
+msgstr "Thuế đã tính cho lần trả trong tháng {0}. Bỏ những người chưa trả khỏi đợt này, hoặc trả lại đợt nếu chưa ai được trả, rồi trả với ngày mới."

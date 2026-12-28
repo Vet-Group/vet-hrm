@@ -55,10 +55,13 @@ class TestKpiPayment(base.TestPayrollRun):
 		lines = self._typed(*people, reason=reason)
 		return self._as(self.typist, kpi.save_payment, MONTH, pay_date, lines, name)
 
+	def _approve(self, user: str, name: str) -> dict:
+		return self._as(user, kpi.approve_payment, name, kpi.payment(name)["version"])
+
 	def _approved(self, *people, reason: str = "") -> str:
 		name = self._save(*people, reason=reason)["name"]
 		self._as(self.typist, kpi.send_payment, name)
-		self._as(self.approver, kpi.approve_payment, name)
+		self._approve(self.approver, name)
 		return name
 
 	def _file(self, name: str | None = None):
@@ -67,10 +70,10 @@ class TestKpiPayment(base.TestPayrollRun):
 			return super()._file()
 		return frappe.db.get_value(kpi.DOCTYPE, name, "file")
 
-	def _sheet(self, name: str, replaces: str = "") -> dict[str, int]:
+	def _sheet(self, name: str) -> dict[str, int]:
 		frappe.local.response.clear()
 		frappe.local.response_headers.clear()
-		self._as(self.approver, kpi.download_file, name, replaces)
+		self._as(self.approver, kpi.download_file, name)
 		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
 		return {row[0]: row[4] for row in list(sheet.iter_rows(values_only=True))[1:]}
 
@@ -106,7 +109,7 @@ class TestKpiPayment(base.TestPayrollRun):
 
 		name = draft["name"]
 		self._as(self.typist, kpi.send_payment, name)
-		self._as(self.approver, kpi.approve_payment, name)
+		self._approve(self.approver, name)
 		self.assertEqual(self._sheet(name), {employee: line["net"] for employee, line in lines.items()})
 		self.assertEqual({line["state"] for line in self._lines(name).values()}, {K.IN_FILE})
 		self.assertEqual(ledger_totals.kpi_totals(MONTH), {"payments": [], "open": 1})
@@ -158,9 +161,9 @@ class TestKpiPayment(base.TestPayrollRun):
 		self._as(self.typist, kpi.send_payment, name)
 		for user in (self.typist, self.approver):
 			with self.assertRaises(frappe.PermissionError):
-				self._as(user, kpi.approve_payment, name)
+				self._approve(user, name)
 		other = make_user("kpi-other@example.test", ensure_role("HR Manager"))
-		self.assertEqual(self._as(other, kpi.approve_payment, name)["status"], K.APPROVED)
+		self.assertEqual(self._approve(other, name)["status"], K.APPROVED)
 
 	def test_nobody_else_reads_or_writes_a_payment(self):
 		self._paid()
@@ -173,7 +176,7 @@ class TestKpiPayment(base.TestPayrollRun):
 				(kpi.payment, name),
 				(kpi.save_payment, MONTH, PAY_DATE, self._typed(self.official)),
 				(kpi.send_payment, name),
-				(kpi.approve_payment, name),
+				(kpi.approve_payment, name, "x"),
 				(kpi.send_back, name, "x"),
 				(kpi.cancel_payment, name),
 				(kpi.download_file, name),
@@ -198,7 +201,13 @@ class TestKpiPayment(base.TestPayrollRun):
 		draft = self._as(reader, kpi.save_payment, MONTH, PAY_DATE, typed)
 		self.assertEqual((draft["can_pay"], draft["lines"][0]["no_bank"]), (False, False))
 		self._as(reader, kpi.send_payment, draft["name"])
-		self.assertEqual(self._as(self.typist, kpi.approve_payment, draft["name"])["status"], K.APPROVED)
+		self.assertEqual(self._approve(self.typist, draft["name"])["status"], K.APPROVED)
+		self._sheet(draft["name"])
+		opened = self._as(reader, kpi.payment, draft["name"])
+		self.assertEqual((opened["file"], opened["lines"][0]["state"]), (None, ""))
+		self._as(self.approver, kpi.decide_file, draft["name"], self._file(draft["name"]), 1, PAY_DATE)
+		opened = self._as(reader, kpi.payment, draft["name"])["lines"][0]
+		self.assertEqual((opened["state"], opened["paid_on"]), ("", None))
 
 	def test_the_switch_is_off_until_hr_turns_it_on(self):
 		self.assertEqual(
@@ -234,10 +243,65 @@ class TestKpiPayment(base.TestPayrollRun):
 		self._as(self.typist, kpi.send_payment, waiting)
 		frappe.db.set_value(kpi.LINE, {"parent": waiting}, "tax", 1)
 		with self.assertRaisesRegex(VetHrmError, self.official.employee):
-			self._as(self.approver, kpi.approve_payment, waiting)
+			self._approve(self.approver, waiting)
 		self._as(self.approver, kpi.send_back, waiting, "Again")
 		self._as(self.typist, kpi.send_payment, waiting)
-		self.assertEqual(self._as(self.approver, kpi.approve_payment, waiting)["status"], K.APPROVED)
+		self.assertEqual(self._approve(self.approver, waiting)["status"], K.APPROVED)
+
+	def test_only_the_payment_that_was_shown_is_approved(self):
+		self._paid()
+		name = self._save(self.official)["name"]
+		shown = self._as(self.typist, kpi.send_payment, name)["version"]
+		self._as(self.typist, kpi.send_back, name, "Another amount")
+		self._save(self.official, name=name)
+		self._as(self.typist, kpi.send_payment, name)
+		with self.assertRaisesRegex(VetHrmError, name):
+			self._as(self.approver, kpi.approve_payment, name, shown)
+		self.assertEqual(self._approve(self.approver, name)["status"], K.APPROVED)
+
+	def test_a_kpi_the_tax_of_the_month_takes_whole_is_refused(self):
+		self._paid()
+		# As when two salaries paid in one month each used the family deduction: too little was withheld for what was paid.
+		pay = {"parent": self._slip(self.official).name, "abbr": "LTC"}
+		frappe.db.set_value("Salary Detail", pay, "amount", 10**8)
+		typed = json.dumps([{"employee": self.official.employee, "kpi": 1000}])
+		with self.assertRaisesRegex(VetHrmError, self.official.employee):
+			self._as(self.typist, kpi.save_payment, MONTH, PAY_DATE, typed)
+
+	def test_without_a_salary_in_the_month_only_a_leaver_is_on_the_10_percent_rule(self):
+		self._paid()
+		with patch.object(kpi, "_paid_slips", return_value=[]):
+			self.assertFalse(self._save(self.official)["lines"][0]["flat"])
+			frappe.db.set_value("Employee", self.official.employee, "relieving_date", base.END)
+			line = self._save(self.official, reason="Again")["lines"][0]
+		self.assertTrue(line["flat"])
+		self.assertEqual(line["tax"], vn_pit.withholding_10(line["kpi"], False))
+
+	def test_two_lines_that_became_one_person_are_refused_and_a_paid_one_is_never_dropped(self):
+		self._paid()
+		draft = self._save(self.official, self.part_time)["name"]
+		one_person = {"parent": draft, "employee": self.part_time.employee}
+		frappe.db.set_value(kpi.LINE, one_person, "employee", self.official.employee)
+		with self.assertRaisesRegex(VetHrmError, self.official.employee):
+			self._as(self.typist, kpi.send_payment, draft)
+		self._as(self.typist, kpi.cancel_payment, draft)
+
+		name = self._approved(self.official, self.part_time)
+		frappe.db.set_value(
+			kpi.LINE,
+			{"parent": name, "employee": self.part_time.employee},
+			{"employee": self.official.employee, "state": K.SENT, "paid_on": PAY_DATE},
+		)
+		left = json.dumps([self.official.employee])
+		done = self._as(self.approver, kpi.drop_lines, name, left)
+		self.assertEqual(done["status"], K.PAID)
+		self.assertEqual({line["state"] for line in done["lines"]}, {K.SENT, K.DROPPED})
+
+	def test_payments_are_numbered_within_their_month(self):
+		self._paid()
+		names = [self._save(self.official)["name"], self._save(self.part_time)["name"]]
+		first, second = (int(name.removeprefix(f"KPI-{MONTH}-")) for name in names)
+		self.assertEqual(second, first + 1)
 
 	# ------------------------------------------------------------ the file
 
@@ -248,7 +312,8 @@ class TestKpiPayment(base.TestPayrollRun):
 		first = self._file(name)
 		with self.assertRaises(VetHrmError):
 			self._sheet(name)
-		self._sheet(name, replaces=first)
+		self._as(self.approver, kpi.decide_file, name, first, 0)
+		self._sheet(name)
 		with self.assertRaises(VetHrmError):
 			self._as(self.approver, kpi.decide_file, name, first, 1, PAY_DATE)
 		with self.assertRaises(VetHrmError):

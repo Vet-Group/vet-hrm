@@ -27,6 +27,7 @@ import { saveFile } from '../../lib/save-file'
 import type { KpiLine, KpiPayment, KpiPayments } from '../../types/kpi'
 import { ConfirmDialog } from './confirm-dialog'
 import { ErrorNotice } from './error-notice'
+import { LEAVE_QUESTION, useLeaveGuard } from './leave-guard'
 import { Empty, Panel, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
@@ -36,28 +37,45 @@ export function HrKpi() {
   const list = useKpiPayments()
   const [params, setParams] = useSearchParams()
   const chosen = params.get('dot')
-  const [typing, setTyping] = useState(false)
-  const open = (name: string) => {
-    setTyping(false)
-    setParams({ dot: name }, { replace: true })
-    list.reload()
-  }
+  const [editing, setEditing] = useState<{ months: string[]; draft?: KpiPayment } | null>(null)
+  // Alone on the page: nothing that reads again, or fails to, takes away what is being typed.
+  if (editing)
+    return (
+      <div className="flex min-w-0 flex-col gap-5">
+        <PageHeader title={editing.draft ? 'Sửa đợt trả KPI' : 'Lập đợt trả KPI'} />
+        <Editor
+          {...editing}
+          onSaved={(name) => {
+            setEditing(null)
+            setParams({ dot: name }, { replace: true })
+            list.reload()
+          }}
+          onClose={() => setEditing(null)}
+        />
+      </div>
+    )
+  const months = list.data?.months ?? []
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <PageHeader title="Lương KPI" />
+      <PageHeader
+        title="Lương KPI"
+        actions={
+          list.data?.enabled && months.length ? (
+            <Button size="touch" onClick={() => setEditing({ months })}>
+              Lập đợt trả KPI
+            </Button>
+          ) : null
+        }
+      />
       <QueryState query={list}>
         {(data) => {
           const name = chosen ?? data.payments[0]?.name ?? null
           return (
             <>
               {data.enabled ? null : <SwitchedOff />}
-              {data.payments.length ? <Payments data={data} current={typing ? null : name} onPick={() => setTyping(false)} /> : null}
-              {data.enabled && !typing ? <NewPayment data={data} onNew={() => setTyping(true)} /> : null}
-              {typing ? (
-                <Editor months={data.months} onSaved={open} onClose={() => setTyping(false)} />
-              ) : name ? (
-                <Payment key={name} name={name} months={data.months} enabled={data.enabled} onChanged={list.reload} />
-              ) : null}
+              {data.payments.length ? <Payments data={data} current={name} /> : null}
+              {data.enabled && !name ? <NoPayment months={data.months} /> : null}
+              {name ? <Payment key={name} name={name} enabled={data.enabled} onEdit={(draft) => setEditing({ months, draft })} onChanged={list.reload} /> : null}
             </>
           )
         }}
@@ -82,14 +100,13 @@ function SwitchedOff() {
   )
 }
 
-function Payments({ data, current, onPick }: { data: KpiPayments; current: string | null; onPick: () => void }) {
+function Payments({ data, current }: { data: KpiPayments; current: string | null }) {
   return (
     <nav aria-label="Các đợt trả KPI" className="flex flex-wrap gap-2">
       {data.payments.map((row) => (
         <Link
           key={row.name}
           to={`${KPI_PATH}?dot=${encodeURIComponent(row.name)}`}
-          onClick={onPick}
           aria-current={row.name === current ? 'page' : undefined}
           className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
         >
@@ -101,21 +118,15 @@ function Payments({ data, current, onPick }: { data: KpiPayments; current: strin
   )
 }
 
-function NewPayment({ data, onNew }: { data: KpiPayments; onNew: () => void }) {
-  if (!data.months.length)
-    return (
-      <Panel label="Lập đợt trả KPI">
-        <Empty>Chưa có tháng nào lập được đợt trả KPI: lương của tháng phải được đánh dấu đã trả trước.</Empty>
-      </Panel>
-    )
-  return (
-    <div>
-      <Button size="touch" onClick={onNew}>
-        Lập đợt trả KPI
-      </Button>
-    </div>
-  )
-}
+const NoPayment = ({ months }: { months: string[] }) => (
+  <Panel label="Các đợt trả KPI">
+    <Empty>
+      {months.length
+        ? 'Chưa có đợt trả KPI nào.'
+        : 'Chưa có tháng nào lập được đợt trả KPI: lương của tháng phải được đánh dấu đã trả trước.'}
+    </Empty>
+  </Panel>
+)
 
 /** Types a payment, or a draft again: one person per line, as a sheet pastes them. */
 function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?: KpiPayment; onSaved: (name: string) => void; onClose: () => void }) {
@@ -123,6 +134,9 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
   const [month, setMonth] = useState(draft?.month ?? months[0] ?? '')
   const [payDate, setPayDate] = useState(draft?.pay_date ?? todayInVietnam())
   const [text, setText] = useState(draft ? writeLines(draft.lines) : '')
+  const [first] = useState(text)
+  const dirty = text !== first && text.trim() !== ''
+  useLeaveGuard(dirty)
   const [error, setError] = useState<UiError | null>(null)
   const { lines, bad } = readLines(text)
   const submit = async () => {
@@ -166,7 +180,7 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
         <Button type="submit" variant="primary" size="touch" loading={save.busy} disabled={!lines.length || bad.length > 0 || !month || !payDate}>
           Tính thuế và lưu nháp
         </Button>
-        <Button size="touch" disabled={save.busy} onClick={onClose}>
+        <Button size="touch" disabled={save.busy} onClick={() => (!dirty || window.confirm(LEAVE_QUESTION)) && onClose()}>
           Đóng
         </Button>
       </div>
@@ -174,27 +188,15 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
   )
 }
 
-function Payment({ name, months, enabled, onChanged }: { name: string; months: string[]; enabled: boolean; onChanged: () => void }) {
+function Payment({ name, enabled, onEdit, onChanged }: { name: string; enabled: boolean; onEdit: (draft: KpiPayment) => void; onChanged: () => void }) {
   const query = useKpiPayment(name)
-  const [editing, setEditing] = useState(false)
   const reload = () => {
     query.reload()
     onChanged()
   }
   return (
     <QueryState query={query}>
-      {(data) =>
-        editing ? (
-          <Editor
-            months={months}
-            draft={data}
-            onSaved={() => {
-              setEditing(false)
-              reload()
-            }}
-            onClose={() => setEditing(false)}
-          />
-        ) : (
+      {(data) => (
           <section aria-label={`KPI ${monthInText(data.month)}`} className="flex min-w-0 flex-col gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="m-0 text-[16px] font-semibold">{`KPI ${monthInText(data.month)}, trả ${formatDate(data.pay_date)}`}</h2>
@@ -206,10 +208,9 @@ function Payment({ name, months, enabled, onChanged }: { name: string; months: s
             </p>
             {data.note ? <Notice tone="warn" title="Bị trả lại">{data.note}</Notice> : null}
             <Lines data={data} />
-            {enabled ? <Actions data={data} onEdit={() => setEditing(true)} onChanged={reload} /> : null}
+            {enabled ? <Actions data={data} onEdit={() => onEdit(data)} onChanged={reload} /> : null}
           </section>
-        )
-      }
+      )}
     </QueryState>
   )
 }
@@ -368,7 +369,7 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
     return (
       <div className="flex flex-wrap items-center gap-2">
         {data.can_approve ? (
-          <Step label="Duyệt" method={KPI_METHOD.approve} args={name} primary onDone={onChanged}>
+          <Step label="Duyệt" method={KPI_METHOD.approve} args={{ ...name, version: data.version }} primary onDone={onChanged}>
             {summary}
             <p className="m-0">Sau khi duyệt, HR tải được file chuyển khoản.</p>
           </Step>
@@ -383,7 +384,7 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
   return (
     <div className="flex flex-col gap-3">
       {data.can_pay ? <Money data={data} onChanged={onChanged} /> : <p className="m-0 text-[13px] text-muted">HR Manager tải file ngân hàng và ghi nhận đã chuyển.</p>}
-      {untouched ? (
+      {data.can_pay && untouched ? (
         <div>
           <SendBack name={data.name} onDone={onChanged} />
         </div>

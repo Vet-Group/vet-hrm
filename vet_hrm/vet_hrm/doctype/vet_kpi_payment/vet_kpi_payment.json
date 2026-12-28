@@ -1,6 +1,5 @@
 {
  "actions": [],
- "autoname": "format:KPI-{month}-{##}",
  "creation": "2026-12-28 10:00:00.000000",
  "description": "Đợt trả lương KPI riêng, sau ngày trả lương của tháng. Chỉ các bước trên màn hình Lương KPI ghi được chứng từ này.",
  "doctype": "DocType",
@@ -137,7 +136,7 @@
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET KPI Payment",
- "naming_rule": "Expression",
+ "naming_rule": "By script",
  "owner": "Administrator",
  "permissions": [
   {

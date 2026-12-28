@@ -25,6 +25,8 @@ export interface KpiLine {
 
 export interface KpiPayment {
   name: string
+  /** Of this content: the approval names it, so that nothing else is approved. */
+  version: string
   month: string
   pay_date: string
   status: KpiStatus

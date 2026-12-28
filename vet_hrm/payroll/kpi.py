@@ -36,7 +36,7 @@ DOCTYPE, LINE = "VET KPI Payment", "VET KPI Payment Line"
 SETTINGS, SWITCH = "VET HR Settings", "kpi_payment_enabled"
 # HR and the accountants who read pay type and approve; only `run.PAYMENT_ROLES` handle the bank file.
 ROLES = (*run.PAYMENT_ROLES, "VET Payroll Reader")
-FIGURES = ("regime", "department", "tax", "net")
+FIGURES = ("regime", "tax", "net")
 
 
 # ---------------------------------------------------------------- shared
@@ -102,6 +102,9 @@ def _refuse(problems: dict[str, list[str]]) -> None:
 		"no_slip": _("No submitted payslip in the month of the KPI: {0}."),
 		"salary_unpaid": _("The salary is not recorded as paid yet: {0}."),
 		"reason": _("KPI of the month is already on the payslip or in another KPI payment, so say why: {0}."),
+		"nothing_left": _(
+			"Nothing is left to pay after the tax on everything paid in the month of the pay date: {0}. Take these people off, or choose a pay date in a later month."
+		),
 	}
 	told = [text.format(", ".join(problems[key])) for key, text in texts.items() if problems.get(key)]
 	if told:
@@ -196,13 +199,21 @@ def _decided_lines(pay_month: str, employees: list[str], but: str | None) -> lis
 
 
 def _figures(doc) -> dict[str, dict]:
-	"""employee -> the `FIGURES` of their line, worked out from what is recorded now. Refuses the lines that cannot be paid."""
+	"""employee -> the `FIGURES` and the department of their line, worked out from what is recorded now. Refuses the lines
+	that cannot be paid."""
 	pay_date = getdate(doc.pay_date)
+	if calendar.month_of(pay_date) < calendar.month_of(getdate(nowdate())):
+		frappe.throw(_("The pay date is after the month of the KPI and not in a past month."), VetHrmError)
+	# Two Employees merged since the lines were typed are two lines of one person.
+	_refuse(K.line_problems([{"employee": line.employee, "kpi": line.kpi} for line in doc.lines]))
 	pay_month, employees = calendar.month_of(pay_date), [line.employee for line in doc.lines]
 	salary = _salary_month(doc.month)
 	last = previous_month(pay_date)
 	paid_months = [salary] if last == doc.month else [salary, _salary_month(last)]
-	still_unpaid = {employee for month in paid_months for employee in run.unpaid(month) or []}
+	still_unpaid = set()
+	for month in paid_months:
+		unpaid = run.unpaid(month)
+		still_unpaid |= set(employees if unpaid is None else unpaid)  # None: nobody can say who was paid
 
 	slips = frappe.get_all(
 		run.SLIP,
@@ -290,6 +301,7 @@ def _figures(doc) -> dict[str, dict]:
 			"tax": tax,
 			"net": line.kpi - tax,
 		}
+	_refuse({"nothing_left": [employee for employee, figures in out.items() if figures["net"] <= 0]})
 	return out
 
 
@@ -358,23 +370,25 @@ def save_payment(month: str, pay_date: str, lines: str, name: str = "") -> dict:
 	problem = K.month_problem(month, day) if day else "pay_date"
 	if problem == "month":
 		frappe.throw(_("Choose a month from {0} on.").format(run._month_text(K.FIRST_MONTH)), VetHrmError)
-	if problem or calendar.month_of(day) < calendar.month_of(getdate(nowdate())):
+	if problem:
 		frappe.throw(_("The pay date is after the month of the KPI and not in a past month."), VetHrmError)
 
 	def make() -> str:
 		typed = _lines(lines)
-		_refuse(K.line_problems(typed))
 		ids = [line["employee"] for line in typed]
 		if unknown := sorted(set(ids) - set(frappe.get_all("Employee", {"name": ["in", ids]}, pluck="name"))):
 			frappe.throw(_("There is no employee {0}.").format(", ".join(unknown)), VetHrmError)
 		if name:
+			# Two calendar months are locked in the order of their names, as a rename locks them (`run.rename_in_payments`).
+			for when in sorted({day, frappe.db.get_value(DOCTYPE, name, "pay_date") or day}):
+				_lock_pay_month(when)
 			doc = _open(name, K.DRAFT)
-			_lock_pay_month(day)
 		else:
 			_lock_pay_month(day)
 			doc = frappe.new_doc(DOCTYPE)
 		doc.update({"month": month, "pay_date": day, "company": _salary_month(month).company})
 		doc.set("lines", typed)
+		# User ids as text: a user renamed by a System Manager is another person here.
 		doc.typed_by = "\n".join(sorted({*(doc.typed_by or "").split(), frappe.session.user}))
 		_work_out(doc)
 		_write(doc)
@@ -398,12 +412,20 @@ def send_payment(name: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def approve_payment(name: str) -> dict:
-	"""Approve a payment typed by others. Refused when a figure is no longer the one that was sent: a salary or another KPI
-	of the calendar month was recorded since."""
+def approve_payment(name: str, version: str) -> dict:
+	"""Approve a payment typed by others, as it was shown: `version` is that of `payment`. Refused when it was sent back and
+	sent again since, and when a figure is no longer the one that was sent: a salary or another KPI of the calendar month
+	was recorded since."""
 
 	def make() -> None:
 		doc = _open(name, K.PENDING)
+		if version != str(doc.modified):
+			frappe.throw(
+				_(
+					"The KPI payment {0} changed since you opened it. Reload the page and read it again."
+				).format(name),
+				VetHrmError,
+			)
 		if frappe.session.user in (doc.typed_by or "").split():
 			frappe.throw(
 				_("You typed this KPI payment, so somebody else has to approve it."), frappe.PermissionError
@@ -474,13 +496,13 @@ def _settle(doc) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
-def download_file(name: str, replaces: str = "") -> None:
+def download_file(name: str) -> None:
 	"""The bank transfer sheet of everybody still to be paid with a complete bank account, as an .xlsx that is never stored.
-	While a file is not decided another is refused, unless `replaces` is its id: that says it was not sent to the bank."""
+	While a file is not decided another is refused."""
 
 	def make() -> bytes:
 		doc = _open(name, K.APPROVED, roles=run.PAYMENT_ROLES)
-		if _file_undecided(doc) and replaces != doc.file:
+		if _file_undecided(doc):
 			frappe.throw(
 				_("A bank file of this payment is not decided yet. Say first whether it was sent."),
 				VetHrmError,
@@ -488,11 +510,11 @@ def download_file(name: str, replaces: str = "") -> None:
 		if calendar.month_of(getdate(nowdate())) != calendar.month_of(getdate(doc.pay_date)):
 			frappe.throw(
 				_(
-					"The tax was worked out for a payment in {0}. Take the people left off this payment and pay them with a new one."
+					"The tax was worked out for a payment in {0}. Take the people left off this payment, or send it back when nobody was paid, and pay them with a new pay date."
 				).format(run._month_text(calendar.month_of(getdate(doc.pay_date)))),
 				VetHrmError,
 			)
-		waiting = [line for line in doc.lines if line.state in (K.OPEN, K.IN_FILE)]
+		waiting = [line for line in doc.lines if line.state == K.OPEN]
 		rows, _problems = run._bank_transfers(
 			[frappe._dict(employee=line.employee, net_pay=line.net) for line in waiting]
 		)
@@ -565,7 +587,7 @@ def drop_lines(name: str, employees: str) -> dict:
 				_("Only people who are still to be paid can be taken off. Reload the page."), VetHrmError
 			)
 		for line in doc.lines:
-			if line.employee in chosen:
+			if line.state == K.OPEN and line.employee in chosen:
 				line.state = K.DROPPED
 		_settle(doc)
 		_write(doc)
@@ -612,6 +634,9 @@ def payment(name: str) -> dict:
 	frappe.only_for(ROLES)
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 
+	# Who was paid, and by which file, is of the bank level.
+	bank = bool({*run.PAYMENT_ROLES} & {*frappe.get_roles()})
+
 	def make() -> dict:
 		doc = frappe.get_doc(DOCTYPE, name)
 		ids = [line.employee for line in doc.lines]
@@ -626,6 +651,7 @@ def payment(name: str) -> dict:
 		make_access_log(doctype=DOCTYPE, document=name, file_type="json", method="KPI payment read")
 		return {
 			"name": doc.name,
+			"version": str(doc.modified),
 			"month": doc.month,
 			"pay_date": str(doc.pay_date),
 			"status": doc.status,
@@ -634,13 +660,13 @@ def payment(name: str) -> dict:
 			"approved_by": frappe.utils.get_fullname(doc.approved_by) if doc.approved_by else None,
 			"can_approve": doc.status == K.PENDING
 			and frappe.session.user not in (doc.typed_by or "").split(),
-			"can_pay": bool({*run.PAYMENT_ROLES} & {*frappe.get_roles()}),
+			"can_pay": bank,
 			"file": {
 				"id": doc.file,
 				"on": str(doc.file_on),
 				"by": frappe.utils.get_fullname(doc.file_by),
 			}
-			if doc.file
+			if bank and doc.file
 			else None,
 			"lines": [
 				{
@@ -651,9 +677,9 @@ def payment(name: str) -> dict:
 					"net": line.net,
 					"flat": line.regime == K.FLAT,
 					"reason": line.reason or "",
-					"state": line.state or "",
-					"paid_on": str(line.paid_on) if line.paid_on else None,
-					"no_bank": line.employee not in banked,
+					"state": line.state if line.state and (bank or line.state == K.DROPPED) else "",
+					"paid_on": str(line.paid_on) if bank and line.paid_on else None,
+					"no_bank": bank and line.employee not in banked,
 				}
 				for line in doc.lines
 			],

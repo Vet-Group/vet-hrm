@@ -203,8 +203,6 @@ def _kpi(employee: str) -> list[dict]:
 		.limit(self_2026.MAX_ROWS)
 		.run(as_dict=True)
 	)
-	if rows:
-		make_access_log(doctype=A.KPI, document=employee, file_type="json", method="Own KPI read")
 	return [{**row, "paid_on": str(row.paid_on)} for row in rows]
 
 
