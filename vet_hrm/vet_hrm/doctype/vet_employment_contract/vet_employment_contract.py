@@ -12,22 +12,26 @@ class VETEmploymentContract(Document):
 			frappe.throw(_("The end date is before the start date."))
 
 
-def expire_ended() -> int:
-	"""Daily: a contract past its end date, or of a person past their last day, is no longer in force. Nobody sets this
-	by hand: the import only did it for the end date. Returns how many it changed."""
-	day = today()
-	active = {"status": CONTRACT_ACTIVE}
-	left = frappe.get_all(
+def left_people() -> list[str]:
+	"""Employees past their last day."""
+	return frappe.get_all(
 		"Employee",
-		filters={"status": "Left", "relieving_date": ["<", day]},
+		filters={"status": "Left", "relieving_date": ["<", today()]},
 		pluck="name",
 		limit_page_length=0,
 	)
-	names = set(frappe.get_all("VET Employment Contract", {**active, "end_date": ["<", day]}, pluck="name"))
-	if left:
-		names |= set(
-			frappe.get_all("VET Employment Contract", {**active, "employee": ["in", left]}, pluck="name")
-		)
+
+
+def expire_ended() -> int:
+	"""Daily: a contract past its end date, or of a person past their last day, is no longer in force. Nobody sets this
+	by hand: the import only did it for the end date. Returns how many it changed."""
+	active = ["status", "=", CONTRACT_ACTIVE]
+	# "is set" first: Frappe reads an empty date as year 1, and a contract without an end date is not over.
+	ended = [active, ["end_date", "is", "set"], ["end_date", "<", today()]]
+	names = set(frappe.get_all("VET Employment Contract", filters=ended, pluck="name"))
+	if left := left_people():
+		of_left = [active, ["employee", "in", left]]
+		names |= set(frappe.get_all("VET Employment Contract", filters=of_left, pluck="name"))
 	for name in sorted(names):
 		frappe.db.set_value("VET Employment Contract", name, "status", CONTRACT_EXPIRED)
 	return len(names)

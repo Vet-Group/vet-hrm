@@ -62,5 +62,8 @@ class TestContractStatus(IntegrationTestCase):
 
 		copy(end)
 		self.assertEqual(self.status(name), CONTRACT_EXPIRED)
-		copy(add_days(end, 30))  # a contract made longer on Lark is in force again
+		copy(add_days(end, 30))
+		self.assertEqual(self.status(name), CONTRACT_EXPIRED)
+		frappe.db.set_value("Employee", self.leaver, {"status": "Active", "relieving_date": None})
+		copy(end)  # marked as left by mistake: the contract is in force again
 		self.assertEqual(self.status(name), CONTRACT_ACTIVE)
