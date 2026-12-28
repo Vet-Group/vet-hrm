@@ -209,11 +209,12 @@ describe('an opened day', () => {
     expect(screen.getByText('Lần tính công tới sẽ ghi ngày này 0,9 công.')).toBeTruthy()
   })
 
-  it('explains a day before the cutover and sends its requests to Lark', () => {
-    day({ lark: true, sessions: [{ ...LATE, offers: [] }] })
+  it.each([false, true])('explains a day before the cutover, says that Lark counts and offers nothing (locked: %s)', (closed) => {
+    day({ lark: true, closed, sessions: [{ ...LATE, offers: [] }] })
     open('?day=2027-01-05')
     expect(screen.getByText('Vào lúc 07:45, giờ vào muộn nhất là 07:31.')).toBeTruthy()
-    expect(screen.getByText(/nộp đơn trên Lark hoặc báo HR/)).toBeTruthy()
+    expect(screen.getByText(/đến hết tháng 12\/2026 tính theo Lark/)).toBeTruthy()
+    expect(screen.queryByText(/đã chốt công/)).toBeNull()
     expect(screen.queryByText('Không có loại đơn nào làm tăng công của buổi này.')).toBeNull()
   })
 

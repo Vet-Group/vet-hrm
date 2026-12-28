@@ -77,8 +77,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
         </p>
       )}
       {day.off ? <p className={LINE}>{OFF_TEXT[day.off]}</p> : null}
-      {day.closed && missing ? <p className={LINE}>Tháng này đã chốt công nên không gửi đơn được nữa. Báo HR nếu bạn thấy số công chưa đúng.</p> : null}
-      {day.lark && !day.closed && missing ? <p className={LINE}>Công đến hết tháng 12/2026 tính theo Lark. Thấy chưa đúng thì nộp đơn trên Lark hoặc báo HR.</p> : null}
+      {day.closed && missing && !day.lark ? <p className={LINE}>Tháng này đã chốt công nên không gửi đơn được nữa. Báo HR nếu bạn thấy số công chưa đúng.</p> : null}
       {!day.closed && day.final !== null && day.final !== counted ? (
         <p className={LINE}>{`Lần tính công tới sẽ ghi ngày này ${formatNumber(day.final)} công.`}</p>
       ) : null}
@@ -119,6 +118,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
           </ul>
         </section>
       ) : null}
+      {day.lark && day.explained ? <p className={`${LINE} text-muted`}>Công và lương đến hết tháng 12/2026 tính theo Lark. Báo HR nếu bạn thấy số công chưa đúng.</p> : null}
     </div>
   )
 }

@@ -417,7 +417,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       <PreviewLine params={preview} excused={atOneTime && usesAnnualLeave ? kind?.name : undefined} />
       {firstDay && firstDay < '2027-01-01' ? (
         <p role="status" className="m-0 text-[13px] text-warn">
-          Công và lương đến hết tháng 12/2026 tính theo Lark. Đơn này không đổi lương tháng 12: nộp trên Lark hoặc báo HR.
+          Công và lương đến hết tháng 12/2026 tính theo Lark. Đơn này không đổi lương tháng 12: đến hết 31/12/2026 nộp trên Lark, sau đó báo HR.
         </p>
       ) : null}
 

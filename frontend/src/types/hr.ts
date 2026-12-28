@@ -657,7 +657,7 @@ export interface MyDay {
   explained: boolean
   /** It has nothing to say because HR has to review a check-in of the month. */
   review?: boolean
-  /** A day before the cutover: its requests are filed on Lark, none is offered here. */
+  /** A day before the cutover: Lark's credit is the one paid, so no request is offered. */
   lark?: boolean
   /** What HR wrote on the day for everyone. */
   note?: string | null

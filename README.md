@@ -1157,7 +1157,7 @@ no holiday, no day outside the employment dates, not today); a month before the 
 less than a full one is marked in words and the filter "Chưa đủ công (n)" (`short=1`) shows only those. A date opens the
 day (`day=YYYY-MM-DD` in the address, `my_day(date)`): its punches and what the engine made of each, why a session is short
 with the times of the rule in force, and its requests. A day of `2026-09` to `2026-12` is explained the same
-way, from the punches copied from Lark, but offers no request: those are filed on Lark. A month with a check-in HR has to
+way, from the punches copied from Lark, but offers no request and says that Lark's credit is the one paid. A month with a check-in HR has to
 review says so. The day also shows the note HR wrote for it in **VET HR Settings**
 (`day_notes`, one per date, seen by everyone), for example why the office was closed; a note never changes the credit. Under a short session stand the requests that repair it.
 `attendance/explain.py` names the candidates of a reason, and `engine.compute`, run once more with the request approved,

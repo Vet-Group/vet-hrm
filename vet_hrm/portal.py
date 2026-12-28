@@ -418,7 +418,7 @@ def _workday(employee: str, month: str) -> dict:
 			workday.DOCTYPE, {"employee": employee, "month": month}, ["lark", "lark_total"], as_dict=True
 		)
 		answer["lark_total"] = flt(values.lark_total) if values and values.lark else None
-	# A month before the cutover was worked by the rules of the Base: its rows stay as they are stored, and no day is judged.
+	# A month before the cutover was worked by the rules of the Base: its rows stay as they are stored, and none is marked short.
 	if answer["found"] and month >= str(CUTOVER)[:7] and not answer["totals"]["blocked"]:
 		answer["days"] = _marked_days(employee, month, answer["days"])
 	return answer
@@ -472,9 +472,9 @@ def my_day(date: str) -> dict:
 	"""One day ("YYYY-MM-DD") of the session user, explained from today's data: the punches with what the engine made of
 	each, the requests on the day, and, for a past day that counts less than it can, why each short session is short and
 	the requests that would raise it. `closed`: the month is locked, so nothing is offered. `explained` is false where the
-	engine has nothing to say (no punches or no rule in force); `review` when that is a check-in of the month HR has to
-	review. `lark`: the day is before the cutover, so its requests are filed on Lark and none is offered. `note` is what HR
-	wrote on the day for everyone. Writes nothing."""
+	engine has nothing to say (a month before `PUNCH_FROM`, no rule in force); `review` when that is a check-in of the
+	month HR has to review. `lark`: the day is before the cutover, so Lark's credit is the one paid and no request is
+	offered. `note` is what HR wrote on the day for everyone. Writes nothing."""
 	employee = _own()
 	try:
 		day = datetime.strptime(date, "%Y-%m-%d").date() if DAY.fullmatch(date) else None
