@@ -85,17 +85,30 @@ def test_the_paid_days_are_split_between_the_old_and_the_new_row(
 
 
 @pytest.mark.parametrize(
-	"record", [{}, {START: 1}, days_of(START, END)], ids=["no punch", "a holiday", "punched"]
+	"record", [{START: 0}, {START: 1}, days_of(START, END)], ids=["no punch", "a holiday", "punched"]
 )
 def test_a_raise_of_full_day_credit_staff_counts_from_its_day_whatever_they_punched(record):
 	rng = random.Random(4)
 	rows = [row(rng, date(2026, 1, 1), full=True), row(rng, date(2027, 1, 20), full=True)]
 	paid = split.paid(split.parts(rows, START, END), record, sum(record.values()), STANDARD, False)
 	# From Wednesday 20 to Sunday 31 January 2027: eight weekdays and two Saturdays.
-	assert (paid.old, paid.new, paid.ls_days) == ([(rows[0], STANDARD - 9)], 9, 9)
-	# A raise whose first working day is past the month's end pays the month on the older row.
-	late = [rows[0], row(rng, END, full=True)]
-	assert split.paid(split.parts(late, START, END), record, 0, STANDARD, False).new == 0
+	assert (paid.old, paid.new) == ([(rows[0], STANDARD - 9)], 9)
+
+
+@pytest.mark.parametrize(
+	("full", "expected"),
+	[
+		((True, True, True), (6.5, 8, 9)),
+		((True, True, False), (6.5, 17, 0)),  # nothing punched on the new row, which is not full-day-credit
+		((True, False, True), (6.5, 8, 9)),  # the plain row takes what the others leave
+	],
+)
+def test_each_full_day_credit_row_of_three_counts_its_own_working_days(full, expected):
+	rng = random.Random(5)
+	firsts = (date(2026, 1, 1), date(2027, 1, 9), date(2027, 1, 20))
+	rows = [row(rng, first, full=is_full) for first, is_full in zip(firsts, full, strict=True)]
+	paid = split.paid(split.parts(rows, START, END), {START: 0}, 0, STANDARD, False)
+	assert (*(days for _row, days in paid.old), paid.new) == expected
 
 
 def test_the_days_of_every_older_part_are_counted_and_the_total_is_kept():

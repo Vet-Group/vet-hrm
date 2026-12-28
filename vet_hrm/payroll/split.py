@@ -62,6 +62,15 @@ def paid_split(month_total: float, new_raw: float, standard: float, old_full: bo
 	return total - new, new
 
 
+def _raw(part: Part, days: dict) -> float:
+	"""The days of PART before any cap: those of the workday record, or the working days of the calendar on a
+	"full-day-credit" row. Whoever has such a row need not punch, so the record does not say how long it was in force."""
+	if not part.row.custom_vn_full_cong:
+		return days_in(days, part.first, part.last)
+	span = range((part.last - part.first).days + 1)
+	return sum(calendar.standard_credit(part.first + timedelta(days=n)) for n in span)
+
+
 def _allocate(paid: float, raws: list[float]) -> list[float]:
 	"""Share `paid` days over the older parts, the oldest first; what the raw days do not cover goes to the last."""
 	left, shares = paid, []
@@ -74,29 +83,23 @@ def _allocate(paid: float, raws: list[float]) -> list[float]:
 
 
 def paid(month_parts: list[Part], days: dict, month_total: float, standard: float, joiner: bool) -> Paid:
-	"""The days paid on each part of a month, from the days of the workday record (`days`: date to the day's credit). A
-	month whose rows are all "full-day-credit" is shared by the working days of the calendar: whoever has such rows need
-	not punch, so their record says nothing of when the raise counts."""
+	"""The days paid on each part of a month, from the days of the workday record (`days`: date to the day's credit)."""
 	newest = month_parts[-1]
-	if len(month_parts) > 1 and all(part.row.custom_vn_full_cong for part in month_parts):
-		span = (newest.last - month_parts[0].first).days + 1
-		days = {
-			day: calendar.standard_credit(day)
-			for day in (month_parts[0].first + timedelta(days=n) for n in range(span))
-		}
 	started = month_parts[0].row.from_date if joiner else newest.first
 	ls_days = days_in(days, started, newest.last) if joiner or len(month_parts) > 1 else 0
 	if len(month_parts) == 1:
 		return Paid([], None, ls_days)
 	older = month_parts[:-1]
+	old_full = any(part.row.custom_vn_full_cong for part in older)
 	old_days, new_days = paid_split(
 		month_total,
-		days_in(days, newest.first, newest.last),
+		# the total less the days recorded since the raise are the older rows' unless one of them is full-day-credit
+		_raw(newest, days) if old_full else days_in(days, newest.first, newest.last),
 		standard,
-		any(part.row.custom_vn_full_cong for part in older),
+		old_full,
 		bool(newest.row.custom_vn_full_cong),
 	)
-	shares = _allocate(old_days, [days_in(days, part.first, part.last) for part in older])
+	shares = _allocate(old_days, [_raw(part, days) for part in older])
 	return Paid([(part.row, share) for part, share in zip(older, shares, strict=True)], new_days, ls_days)
 
 

@@ -915,16 +915,30 @@ class TestPayrollRun(IntegrationTestCase):
 
 	def test_a_raise_inside_the_month_is_paid_in_parts_on_the_two_rows(self):
 		rows = self._raise_on(self.official, date(2027, 1, 20))
+		own = {"employee": self.official.employee}
+		frappe.db.set_value("Salary Structure Assignment", own, "custom_vn_full_cong", 0)
 		stub, days = self._credit_of_working_days()
 		self._month()
+		run.lock_workdays(MONTH)
+		frappe.db.set_value(run.WORKDAY, own | {"month": MONTH}, "month_total", sum(days.values()))
 		with stub:
-			self._go(rules.DRAFTED)
+			run.prepare_inputs(MONTH)
+			run.draft_slips(MONTH)
+		self._assert_paid_in_parts(rows, split.days_in(days, date(2027, 1, 20), date(2027, 1, 31)))
+
+	def test_a_raise_of_full_day_credit_staff_counts_from_its_day_without_a_punch(self):
+		rows = self._raise_on(self.official, date(2027, 1, 20))
+		self._month()
+		self._go(rules.DRAFTED)
+		since = (date(2027, 1, n) for n in range(20, 32))
+		self._assert_paid_in_parts(rows, sum(map(calendar.standard_credit, since)))
+
+	def _assert_paid_in_parts(self, rows, new_days: float):
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
 		self.assertEqual(report["problems"], {})
 		self.assertEqual(report["slips"], {"draft": 2, "submitted": 0})
 		month_days = calendar.standard_days(MONTH)
 		standard = vn_payroll.standard_days(month_days, "CT")
-		new_days = split.days_in(days, date(2027, 1, 20), date(2027, 1, 31))
 		slip = self._slip(self.official)
 		# The slip is the new row's, from the day of the raise; the days before it are earnings of the run.
 		self.assertEqual(slip.start_date, date(2027, 1, 20))
@@ -950,6 +964,15 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(holiday(), 1.0)  # the record, not the profile of today
 		workday.recompute(MONTH)
 		self.assertEqual(holiday(), 0)
+
+	def test_staff_without_a_stage_code_are_named_for_hr(self):
+		employee = self.official.employee
+		frappe.db.set_value("Employee", employee, "employment_type", None)
+		self._month()
+		self._go(rules.DRAFTED)
+		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
+		self.assertEqual(report["problems"].get("no_employment_stage"), [employee])
+		self.assertEqual(self._slip(self.official).custom_vn_insured, 0)
 
 	def test_a_raise_without_day_rows_gets_no_slip(self):
 		self._raise_on(self.official, date(2027, 1, 20))

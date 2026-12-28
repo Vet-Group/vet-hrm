@@ -223,7 +223,7 @@ def month_steps(month: str) -> dict:
 	can_mark = can_pay and all(problem["code"] != "slips_not_submitted" for problem in blockers)
 	counts = run._slip_counts(doc)
 	may_start = {
-		"mark_paid": can_mark,
+		"mark_paid": can_mark and bool(counts["submitted"]),
 		"submit_slips": can_run and bool(counts["draft"]),
 		"back_to_inputs": can_run and not counts["submitted"],
 	}
