@@ -15,6 +15,7 @@ export const PAYRUN_METHOD = {
   recordTransfer: `${RUN}.record_transfer`,
   recordStatementPayment: `${RUN}.record_statement_payment`,
   fileNotSent: `${RUN}.file_not_sent`,
+  releaseHold: `${RUN}.release_hold`,
 } as const
 
 export const PAYRUN_PATH = {
@@ -123,6 +124,12 @@ export const UNPAID_LABEL: Record<string, string> = {
   slip_not_submitted: 'Phiếu lương chưa chốt',
   no_bank: 'Chưa có tài khoản ngân hàng',
   '': 'Chưa rõ lý do',
+}
+
+/** Why the payer cannot tick a person yet: HR acts first. */
+export const WAITS_FOR_HR: Record<string, string> = {
+  withheld: 'chờ HR bỏ lệnh giữ lương',
+  slip_not_submitted: 'chờ HR chốt phiếu',
 }
 
 /** What `bank_file_check` found, in words; `{percent}` is the server's. */

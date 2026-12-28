@@ -139,8 +139,8 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   that and the entry hrms drafts leaves salary slips out. `record_statement_payment` of the payer records that the one
   submitted statement that holds the slip paid it (day, user, statement), and releases the hold as `record_transfer`
   does. The slip must be one row of the payables, at its net pay. The record counts only while that statement is
-  submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. Then only a
-  payer who is also HR Manager can pay them, and names them in `not_paid` to confirm that they were not paid.
+  submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. The payer
+  then names them in `not_paid` to confirm that they were not paid before paying them.
   `file_not_sent` of the payer drops the undecided file of a paid
   or closed month. A slip submitted after its person was paid (amended, or a second one) leaves a difference that no screen records:
   the month page names them (`slip_after_transfer`), comparing the slip with the time of the recorded transfer (the end of its
@@ -153,8 +153,12 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   of an employee in the month cannot be deleted. A cancelled one can: cancelling and then deleting a slip says there is
   no pay for that month, and the person is no longer listed. Unless the payment record holds them: who was recorded as
   paid, or is in the file not yet decided, keeps their only slip, to be amended (a file that was not sent is first
-  replaced, or the payer says that it was not sent). A payer who is not also HR Manager can neither make a file that
-  pays somebody whose pay is withheld now nor record a transfer of it: HR Manager cancels the withholding first. `mark_paid` leaves a hold that also covers another month as it is and names
+  replaced, or the payer says that it was not sent). Only HR Manager lifts a salary hold: a payer who is not also
+  HR Manager can neither make a file that pays somebody whose pay is withheld now nor record it as paid (a transfer, a
+  statement, a sent file of `mark_paid`) until HR Manager has released it with `release_hold` ("Bỏ lệnh giữ lương" on the
+  pay month screen). That releases the month's cycle in a confirmed, paid or closed month and records no transfer; a
+  hold made before the slip was submitted is linked by it and cannot be cancelled instead. A hold that also covers another
+  month is not released. `mark_paid` leaves a hold that also covers another month as it is and names
   the people: HR cancels it and makes one for the other month. A raise made by amending a slip after the transfer is not
   named, as the person is recorded as paid. When the bank rejects one person
   of a file that was recorded, the record keeps them as paid: the payer sends that transfer again outside ERP and notes it on the
@@ -500,8 +504,9 @@ KPI pay can go out on a day of its own after the salary, as a `VET KPI Payment`:
   `download_file` -> `decide_file`. Nobody approves a payment they typed or one with their own KPI on it
   (`Employee.user_id`), nor does a login without a confirmed employee (a shared account), and an approval counts only for the content that was on the
   screen (`version`). HR Manager, `VET Payroll Payer` and
-  `VET Payroll Reader` type and approve; only `VET Payroll Payer` makes and decides the bank file. HR Manager and the
-  payer may send an approved payment back or take the unpaid off it (`can_correct`). The screen is listed under erp's
+  `VET Payroll Reader` type, approve and may send a payment back; only `VET Payroll Payer` makes and decides the bank
+  file, and only HR Manager and the payer take the unpaid off an approved payment (`can_correct`; the screen offers them
+  alone to send an approved one back). The screen is listed under erp's
   key `hr.kpi`, which holds the same three roles.
 - Tax (`payroll/kpi_rules.py`): the tax of everything paid to the person in the calendar month of the pay date, less what was
   withheld in it (Decree 253/2026/ND-CP Article 46 clause 3 and Article 50 clause 1), so the salary and the KPI of one

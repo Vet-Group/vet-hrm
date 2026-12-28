@@ -11,6 +11,8 @@ export interface PayrunRow {
 /** Who is still to be paid. */
 export interface UnpaidRow extends PayrunRow {
   reason: string
+  /** HR withholds their pay, also when `reason` names something else: HR Manager releases the hold first. */
+  withheld?: boolean
   /** The submitted leaver statement that holds their slip, for HR Manager and the payroll payer. */
   statement?: string | null
   /** A leaver statement recorded as paying them was cancelled since: they may have the money. */

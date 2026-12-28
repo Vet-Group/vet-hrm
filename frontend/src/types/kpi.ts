@@ -36,7 +36,8 @@ export interface KpiPayment {
   /** Why the reader may not approve it, empty when they may. */
   approve_block: '' | 'typed' | 'own' | 'no employee'
   can_pay: boolean
-  /** May send an approved payment back or take the unpaid off it (HR Manager, the payroll payer). */
+  /** May take the unpaid off an approved payment (HR Manager, the payroll payer); the screen offers them "send back" too,
+   *  which the server lets every KPI role do. */
   can_correct: boolean
   file: { id: string; on: string; by: string } | null
   lines: KpiLine[]

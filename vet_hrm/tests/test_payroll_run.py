@@ -1772,7 +1772,7 @@ class TestPayrollRun(IntegrationTestCase):
 		everybody = sorted((self.official.employee, self.part_time.employee))
 		self.assertEqual(self._unpaid(), {one: "" for one in everybody})
 		payer = make_user("payroll-sent-payer@example.test", ensure_role(PAYER))
-		self._download(payer)  # the payer's file, marked by HR
+		self._download(payer)  # the payer's file, marked by Administrator
 		self.assertEqual(frappe.local.response["filename"], f"bank-transfer-{MONTH}.xlsx")
 		opened = self._file()
 		self.assertEqual((opened["employees"], opened["by"]), (everybody, payer))
@@ -2043,7 +2043,7 @@ class TestPayrollRun(IntegrationTestCase):
 		hold = self._paid(self.part_time)[self.part_time.employee]
 		self._as("payroll-payer-held@example.test", PAYER)
 		for call in (self._file_for, self._record):
-			self.assertIn("cancel the salary withholding", self._refused(call, self.part_time))
+			self.assertIn("release the salary hold", self._refused(call, self.part_time))
 		self.assertEqual((self._file(), self._paid_to()[1:]), (None, []))
 		self._as("payroll-both-held@example.test", "HR Manager", PAYER)
 		self.assertEqual(self._file_for(self.part_time), [self.part_time.employee])
@@ -2053,11 +2053,96 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertEqual(self._file_for(self.part_time), [self.part_time.employee])
 		self.assertEqual(self._record(self.part_time), {"recorded": 1})
 
+	def test_pay_held_before_the_slips_waits_until_hr_manager_releases_the_hold(self):
+		self._month()
+		self._go(rules.INPUTS)
+		held = self._hold(self.part_time)
+		for step in (run.draft_slips, run.publish, run.confirm):
+			step(MONTH)
+		self._bank_records()
+		run.submit_slips(MONTH)
+		self.assertEqual(self._slip(self.part_time).status, "Withheld")
+		# Why the step exists: the submitted slip links the hold, so nobody can cancel it.
+		frappe.db.savepoint("held")
+		with self.assertRaises(frappe.LinkExistsError):
+			self._cancel(held)
+		frappe.db.rollback(save_point="held")
+		self._download("Administrator", self.part_time.employee)
+		self._mark_paid()
+		ids = json.dumps([self.part_time.employee])
+		self._as("payroll-held-payer@example.test", PAYER)
+		for call in (self._file_for, self._record, self._by_statement):
+			with self.subTest(call=call.__name__):
+				self.assertIn("release the salary hold", self._refused(call, self.part_time))
+		with self.assertRaises(frappe.PermissionError):
+			run.release_hold(MONTH, ids)
+		self._as("payroll-held-hr@example.test", "HR Manager")
+		paid = self._paid_to()
+		self.assertEqual(run.release_hold(MONTH, ids), {"released": 1})
+		self.assertEqual((self._paid_to(), self._file()), (paid, None))  # no transfer is recorded
+		self.assertEqual(self._slip(self.part_time).status, "Submitted")
+		self.assertEqual(frappe.db.get_value("Salary Withholding", held, "status"), "Released")
+		self.assertIn("on hold", self._refused(run.release_hold, MONTH, ids))
+		# Who is named on the Salary Withholding, which is HR's, and only counted on the month.
+		said = {"content": ["like", "%salary hold%"]}
+		self.assertEqual(frappe.db.count("Comment", {**said, "reference_name": held}), 1)
+		note = frappe.db.get_value("Comment", {**said, "reference_name": MONTH}, "content")
+		self.assertIn("1 employees", note)
+		self.assertNotIn(self.part_time.employee, note)
+		self._as("payroll-held-payer-after@example.test", PAYER)
+		self.assertEqual(self._file_for(self.part_time), [self.part_time.employee])
+		self.assertEqual(self._record(self.part_time), {"recorded": 1})
+		self.assertEqual(payrun.month_steps(MONTH)["unpaid"], [])
+
+	def test_a_hold_released_before_the_slips_are_submitted_leaves_the_month_payable(self):
+		self._month()
+		self._go(rules.INPUTS)
+		held = self._hold(self.part_time)
+		for step in (run.draft_slips, run.publish, run.confirm):
+			step(MONTH)
+		self._bank_records()
+		self._as("payroll-early-hr@example.test", "HR Manager")
+		self.assertEqual(run.release_hold(MONTH, json.dumps([self.part_time.employee])), {"released": 1})
+		run.submit_slips(MONTH)
+		self.assertEqual(self._slip(self.part_time).status, "Submitted")
+		self.assertEqual(frappe.db.get_value("Salary Withholding", held, "status"), "Released")
+		self._as("payroll-early-payer@example.test", PAYER)
+		self.assertNotIn("withheld", [row["reason"] for row in payrun.month_steps(MONTH)["unpaid"]])
+		self._download(frappe.session.user)
+
+	def test_a_hold_made_after_the_file_stops_the_payer_marking_it_paid(self):
+		self._submitted_month()
+		self._download("Administrator")
+		self._hold(self.part_time)
+		self._as("payroll-late-payer@example.test", PAYER)
+		self.assertIn("release the salary hold", self._refused(self._mark_paid))
+		self.assertEqual(frappe.db.get_value(run.DOCTYPE, MONTH, "status"), rules.CONFIRMED)
+		self.assertTrue(self._file())
+		row = next(r for r in payrun.month_steps(MONTH)["unpaid"] if r["id"] == self.part_time.employee)
+		self.assertEqual((row["reason"], row["withheld"]), ("withheld", True))
+		self._as("payroll-late-hr@example.test", "HR Manager")
+		run.release_hold(MONTH, json.dumps([self.part_time.employee]))
+		self._as("payroll-late-payer-after@example.test", PAYER)
+		self._mark_paid()
+		self.assertEqual(payrun.month_steps(MONTH)["unpaid"], [])
+
+	def test_a_hold_that_covers_another_month_is_not_released_and_does_not_stop_the_mark(self):
+		self._submitted_month()
+		self._download("Administrator")
+		held = self._hold(self.part_time, first=add_days(calendar.month_bounds(MONTH)[0], 9))
+		self._as("payroll-wider-hr@example.test", "HR Manager")
+		ids = json.dumps([self.part_time.employee])
+		self.assertIn("also covers days outside", self._refused(run.release_hold, MONTH, ids))
+		self._as("payroll-wider-payer@example.test", PAYER)
+		self.assertEqual(self._mark_paid()["wider"], [self.part_time.employee])
+		self.assertNotEqual(frappe.db.get_value("Salary Withholding", held, "status"), "Released")
+
 	def test_the_ids_a_request_names_are_in_no_error_log(self):
 		self._paid(self.part_time)
 		ids = json.dumps([self.part_time.employee])
 		request = SimpleNamespace(method="POST", path="/api/method/made-up", referrer=None)
 		for call, inside, form in (
+			(lambda: run.release_hold(MONTH, ids), (run, "_withheld"), {"employees": ids}),
 			(
 				lambda: run.download_bank_file(MONTH, employees=ids),
 				(bank_file, "workbook_bytes"),
@@ -2212,11 +2297,12 @@ class TestPayrollRun(IntegrationTestCase):
 			run.record_statement_payment,
 			run.mark_paid,
 			run.file_not_sent,
+			run.release_hold,
 		):
 			self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[method]), ["POST"])
 
 	def test_the_payment_of_the_people_still_to_be_paid_is_kept_for_its_roles(self):
-		# Lifted: while the pay is withheld only HR Manager makes the file.
+		# Lifted: a payer who is not HR Manager pays nothing that is held.
 		self._cancel(self._paid(self.part_time)[self.part_time.employee])
 		for number, role in enumerate(("Employee", "HR User", "VET HR Viewer", "System Manager")):
 			self._as(f"payroll-unpaid-denied-{number}@example.test", role)
@@ -2543,7 +2629,7 @@ class TestPayrollRun(IntegrationTestCase):
 		self._by_statement(self.part_time)
 		self.assertEqual(self._unpaid(), {})
 
-	def test_who_a_cancelled_statement_may_have_paid_is_paid_by_a_payer_who_is_also_hr_manager(self):
+	def test_who_a_cancelled_statement_may_have_paid_is_paid_by_the_payer_who_confirms_it(self):
 		leaver = self.part_time.employee
 		self._paid(self.part_time)
 		statement = self._submit_statement(self._statement(self.part_time))
@@ -2555,10 +2641,6 @@ class TestPayrollRun(IntegrationTestCase):
 		self._by_statement(self.part_time)
 		statement.cancel()
 		frappe.set_user(payer)
-		for not_paid in ((), (leaver,)):
-			told = self._refused(self._file_for, self.part_time, not_paid=not_paid)
-			self.assertIn("both the HR Manager and the VET Payroll Payer roles", told)
-		self._as("payroll-undone-both@example.test", "HR Manager", PAYER)
 		for refused in (self._file_for, self._record):
 			self.assertIn("confirm that they were not paid", self._refused(refused, self.part_time))
 		self.assertIsNone(self._file())
@@ -3243,6 +3325,15 @@ class TestPayrollRun(IntegrationTestCase):
 			frappe.set_user(user)
 			got = payrun.month_steps(MONTH)
 			self.assertEqual((got["can_run"], got["can_download_bank_file"]), (False, may))
+
+	def test_the_stepper_offers_the_mark_only_once_no_slip_is_a_draft(self):
+		self._month()
+		self._go(rules.CONFIRMED)
+		self._as("payroll-mark-payer@example.test", ensure_role(PAYER))
+		self.assertEqual(payrun.month_steps(MONTH)["actions"], [])
+		frappe.set_user("Administrator")
+		run.submit_slips(MONTH)
+		self.assertIn("mark_paid", payrun.month_steps(MONTH)["actions"])
 
 	def test_hr_manager_is_refused_every_step_that_pays_and_still_reads_what_is_left(self):
 		self._submitted_month()

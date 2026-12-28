@@ -261,7 +261,7 @@ FIELDS = {
 	EMPLOYEE_BANK: {BANK: ("bank", "bank_account_no", "account_holder")},
 	KPI: {PAY: ("note",), BANK: ("file", "file_on", "file_by")},
 	KPI_LINE: {PAY: ("regime", "kpi", "tax", "net", "reason"), BANK: ("state", "paid_on")},
-	# Who was and was not paid. The payer reads nothing of the month itself and gets it through the checked methods.
+	# Who was and was not paid: HR Manager and the payer read it, not the other readers of the month.
 	"VET Payroll Month": {BANK: ("payment_record",)},
 }
 

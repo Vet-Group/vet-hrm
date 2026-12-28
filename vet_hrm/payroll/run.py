@@ -6,7 +6,8 @@ lock_workdays -> prepare_inputs -> draft_slips -> publish -> confirm -> submit_s
 and for the payment `bank_file_check` (GET), then `download_bank_file` (POST). The month's `payment_record` (level 9)
 keeps the file that is not yet decided and every transfer the payer recorded (`mark_paid`, then `record_transfer` for anybody
 left, or `record_statement_payment` for pay a leaver's statement paid); who is still to be paid is computed from that
-(`unpaid`), never kept. `file_not_sent` drops the undecided file of a paid month. `back_to_inputs` discards the draft slips.
+(`unpaid`), never kept. `file_not_sent` drops the undecided file of a paid month. `release_hold` (HR Manager) lifts a salary hold, which every
+record that pay went out waits for. `back_to_inputs` discards the draft slips.
 A step refuses a month no reviewed policy covers, runs only in its status and can be run again. No step writes a
 hook on Salary Slip: the slips are inserted here, with every slip field set before `insert()`, in VND, and `submit_slips`
 submits each one itself. There is no Payroll Entry and nothing is posted to the ledger: accounting posts one total journal
@@ -1234,7 +1235,8 @@ def mark_paid(month: str, file: str = "", sent: int | None = None) -> dict:
 	"""The payer marks the month as paid: every slip must be submitted. `file` is the id of the bank file that is not yet decided
 	(`download_bank_file`), empty when there is none, and `sent` says whether it was sent to the bank (1) or not (0). Only
 	the people of a file that was sent are recorded as paid, today; refused while a Full and Final Statement holds the slip
-	of one of them, as it would pay them again. Everybody else stays listed as still to be paid.
+	of one of them, as it would pay them again, and for a payer who is not HR Manager while HR withholds the pay of one of
+	them (`release_hold`). Everybody else stays listed as still to be paid.
 	`wider` in the answer: who was recorded while a hold that also covers another month stays on them."""
 	doc = _open(month, rules.CONFIRMED, roles=PAYMENT_ROLES)
 	_refuse_while_renamed(doc)
@@ -1250,19 +1252,20 @@ def mark_paid(month: str, file: str = "", sent: int | None = None) -> dict:
 	opened = _file_read(doc, file)
 	if opened and sent is None:
 		frappe.throw(_("Say whether the bank file was sent to the bank."), VetHrmError)
+	people, holds, wider = set(), [], set()
 	if opened and sent:
-		where = {**rules.month_slips(doc.company, doc.month), "employee": ["in", opened["employees"]]}
+		people = set(opened["employees"])
+		where = {**rules.month_slips(doc.company, doc.month), "employee": ["in", [*people]]}
 		_refuse_in_statement(doc, frappe.get_all(SLIP, {**where, "docstatus": 1}, pluck="name"), sent=True)
+		# A hold that also covers another month stays as it is, and stops nothing here: hrms releases a cycle whole.
+		holds, wider = _holds(doc, people, for_update=True)
+		_refuse_held(doc, people - wider)
 	problems = _input_problems(doc)
 	_move(doc, rules.PAID, {"slips": counts, **({"problems": problems} if problems else {})})
 	payments = {"transfers": [], **_payments(doc)}
 	if not (opened and sent):  # a sent file is taken off by `_record`, which keeps when it was made
 		payments.pop("file", None)
-	wider = set()
 	if opened and sent:
-		people = set(opened["employees"])
-		# A hold that also covers another month stays as it is: hrms releases a cycle whole.
-		holds, wider = _holds(doc, people, for_update=True)
 		_record(doc, payments, people, nowdate(), holds)
 	_keep(doc, payments)
 	return counts | ({"wider": sorted(wider)} if wider else {})
@@ -1272,6 +1275,41 @@ def mark_paid(month: str, file: str = "", sent: int | None = None) -> dict:
 def close(month: str) -> None:
 	doc = _open(month, rules.PAID)
 	_move(doc, rules.CLOSED)
+
+
+@frappe.whitelist(methods=["POST"])
+def release_hold(month: str, employees: str) -> dict:
+	"""HR Manager lifts the salary hold on the pay of the month for the employees of the JSON list `employees`, in a
+	confirmed, paid or closed month: the cycle is released as `_record` does and the slip leaves "Withheld". No transfer is
+	recorded: the payer pays them afterwards. A slip submitted after the hold was made links to it, so that Salary
+	Withholding can no longer be cancelled. Refused: a hold that also covers another month."""
+	frappe.form_dict.pop("employees", None)  # as in `download_bank_file`: not into an Error Log
+	doc = _open(month, *FILE_STATUSES)
+	_refuse_while_renamed(doc)
+	chosen = _chosen(employees)
+	if free := chosen - set(_withheld(doc)):
+		frappe.throw(
+			_("Employees {0} have no pay of {1} on hold. Reload the page and choose again.").format(
+				", ".join(sorted(free)), _month_text(doc.name)
+			),
+			VetHrmError,
+		)
+	holds, wider = _holds(doc, chosen, for_update=True)
+	_refuse_wider(doc, wider)
+	_release(doc, chosen, holds)
+	# Who was held is HR's alone: named on the Salary Withholding, only counted on the month, which more people read.
+	for withholding in {hold.name: hold for hold, _cycle in holds}.values():
+		withholding.add_comment(
+			"Info",
+			_("The salary hold of {0} was released by {1}.").format(
+				_month_text(doc.name), frappe.session.user
+			),
+		)
+	doc.add_comment(
+		"Info",
+		_("The salary hold of {0} employees was released by {1}.").format(len(chosen), frappe.session.user),
+	)
+	return {"released": len(chosen)}
 
 
 # ---------------------------------------------------------------- payment file
@@ -1333,7 +1371,7 @@ def raised_after_transfer(doc) -> list[str]:
 	amended or a second slip made since): the difference is paid to nobody, and `unpaid` does not list them."""
 	sent = {}
 	for transfer in _payments(doc).get("transfers", []):
-		# Recorded on a later day than HR says the money went: a slip made after that day was not in it. Only the day is
+		# Recorded on a later day than the payer says the money went: a slip made after that day was not in it. Only the day is
 		# known, so a slip made between a transfer and its record of the same day is not named.
 		at = get_datetime(
 			transfer.get("as_of") or min(transfer["on"], f"{transfer['paid_on']} 23:59:59.999999")
@@ -1353,7 +1391,7 @@ def raised_after_transfer(doc) -> list[str]:
 def still_to_pay(doc) -> dict[str, dict] | None:
 	"""`unpaid`, each with the `reason` known now: "in_statement", "withheld", "slip_not_submitted", "no_bank" or "" for none.
 	Who is on a statement stays listed when hrms calls it "Paid": any journal entry that names the statement does that, and
-	the entry hrms drafts leaves the salary slips out. the payer records it (`record_statement_payment`); `statement` names the one
+	the entry hrms drafts leaves the salary slips out. The payer records it (`record_statement_payment`); `statement` names the one
 	submitted statement that would be recorded, for `BANK_ROLES` only. `statement_cancelled`: a statement recorded so was
 	cancelled since, whatever the reason is now, and the money may have gone out."""
 	if (people := unpaid(doc)) is None:
@@ -1385,6 +1423,8 @@ def still_to_pay(doc) -> dict[str, dict] | None:
 	return {
 		employee: {
 			"reason": reason,
+			# A statement is the reason shown before a hold: HR Manager still has to release it (`release_hold`).
+			"withheld": employee in held,
 			"statement": named.get(employee),
 			"statement_cancelled": employee in undone,
 		}
@@ -1650,7 +1690,7 @@ def _bank_workbook(
 def download_bank_file(
 	month: str, left_out: str = "[]", employees: str = "[]", replaces: str = "", not_paid: str = "[]"
 ) -> None:
-	"""The bank transfer sheet as an .xlsx, for HR Manager and the payroll payer only, kept in the payment record as the file that
+	"""The bank transfer sheet as an .xlsx, for the payroll payer only, kept in the payment record as the file that
 	is not yet decided. While one is, another is refused unless `replaces` is its id, which says it was not sent to the
 	bank. A POST: it writes, and no URL holds an employee id.
 
@@ -1661,8 +1701,8 @@ def download_bank_file(
 	somebody on it has a row by now. A sheet of its own names the withheld pay.
 
 	A paid or closed month has a file for the employees of the JSON list `employees` only, each of them still to be paid.
-	A payer who is not also HR Manager is refused for somebody whose pay is withheld now, and for somebody a cancelled Full
-	and Final Statement was recorded as paying; `not_paid` is the JSON list of those the person with both roles confirms it
+	A payer who is not also HR Manager is refused for somebody whose pay is withheld now (`release_hold`). For somebody a
+	cancelled Full and Final Statement was recorded as paying, `not_paid` is the JSON list of those the payer confirms it
 	did not pay. After the transfer: `record_transfer`."""
 	# Frappe writes the form of a request into every Error Log: the ids of people must not be in it.
 	for key in ("employees", "left_out", "not_paid"):
@@ -1855,10 +1895,10 @@ def _check_payable(
 	"""The holds to release once the `chosen` employees of a paid or closed month are paid. Refused: a month that does not
 	say who was paid, an employee who is not still to be paid or has no submitted slip, a slip a Full and Final Statement
 	pays, and a hold that reaches into another month, as hrms releases a cycle whole and so would release that month's pay
-	too. Asked before the file as well, so nobody is sent money that cannot be recorded. `sent`: the money has gone out and
+	too; for a payer who is not HR Manager, pay still withheld (`_refuse_held`). Asked before the file as well, so nobody is
+	sent money that cannot be recorded. `sent`: the money has gone out and
 	is being recorded, so the holds are locked. `by_statement`: a statement paid it (`_paying_statements`). Somebody whose
-	recorded statement was cancelled may have the money: only a payer who is also HR Manager pays them, and names them in
-	`not_paid`."""
+	recorded statement was cancelled may have the money: the payer names them in `not_paid` to confirm they were not paid."""
 	if (people := unpaid(doc)) is None:
 		frappe.throw(
 			_(
@@ -1883,32 +1923,36 @@ def _check_payable(
 			),
 			VetHrmError,
 		)
+	_refuse_held(doc, chosen)
 	if not by_statement:
-		# Lifting a hold is HR's decision: a payer who is not HR Manager pays it only once the hold is cancelled.
-		if HR_MANAGER not in frappe.get_roles() and (held := chosen & set(_withheld(doc))):
-			frappe.throw(
-				_(
-					"Employees {0} have their pay withheld. HR Manager has to cancel the salary withholding before they are paid."
-				).format(", ".join(sorted(held))),
-				VetHrmError,
-			)
 		_refuse_in_statement(doc, [slip.name for slip in slips], sent)
 		undone = chosen & _recorded(doc)[1]
-		if undone and HR_MANAGER not in frappe.get_roles():
-			frappe.throw(
-				_(
-					"The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Only a person with both the HR Manager and the VET Payroll Payer roles can pay them."
-				).format(", ".join(sorted(undone))),
-				VetHrmError,
-			)
 		if undone - not_paid:
 			frappe.throw(
 				_(
-					"The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Reload the page and check it. If it paid them, amend it and record the payment on the new one. If not, confirm that they were not paid."
+					"The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Reload the page and check it. If it paid them, ask HR Manager to amend it, then record the payment on the new one. If not, confirm that they were not paid."
 				).format(", ".join(sorted(undone - not_paid))),
 				VetHrmError,
 			)
 	holds, wider = _holds(doc, chosen, for_update=sent)
+	_refuse_wider(doc, wider)
+	return holds
+
+
+def _refuse_held(doc, people: set[str]) -> None:
+	"""Lifting a hold is HR Manager's step (`release_hold`): a payer who is not HR Manager pays nobody whose pay is still
+	withheld, by a file, a transfer, a statement or a sent file of `mark_paid`."""
+	if HR_MANAGER not in frappe.get_roles() and (held := people & set(_withheld(doc))):
+		frappe.throw(
+			_(
+				"Employees {0} have their pay withheld. HR Manager has to release the salary hold on the pay month screen first."
+			).format(", ".join(sorted(held))),
+			VetHrmError,
+		)
+
+
+def _refuse_wider(doc, wider: set[str]) -> None:
+	"""`wider`: whose hold also covers another month (`_holds`)."""
 	if wider:
 		frappe.throw(
 			_(
@@ -1916,7 +1960,16 @@ def _check_payable(
 			).format(", ".join(sorted(wider)), _month_text(doc.name)),
 			VetHrmError,
 		)
-	return holds
+
+
+def _release(doc, people: set[str], holds: list[tuple]) -> None:
+	"""Release the `holds` (`_holds`) as the bank entry of hrms would, and take the slips of `people` off "Withheld"."""
+	for withholding, cycle in holds:
+		cycle.db_set("is_salary_released", 1)
+		withholding.set_status(update=True)
+	# By month and person, not by cycle: the slip of a hold cancelled since must not stay "Withheld".
+	where = {**rules.month_slips(doc.company, doc.month), "employee": ["in", [*people]]}
+	frappe.db.set_value(SLIP, {**where, "docstatus": 1, "status": "Withheld"}, "status", "Submitted")
 
 
 def _record(
@@ -1925,12 +1978,7 @@ def _record(
 	"""Keep in `payments` that `people` were transferred the pay of the month on `day`, by the Full and Final Statement
 	`statement` if there is one, and no longer wait for them with the undecided file. Their `holds` are released as the bank
 	entry of hrms would, and their slips leave "Withheld", so that no (other) statement pays them again. No ledger entry."""
-	for withholding, cycle in holds:
-		cycle.db_set("is_salary_released", 1)
-		withholding.set_status(update=True)
-	# By month and person, not by cycle: the slip of a hold cancelled since must not stay "Withheld".
-	where = {**rules.month_slips(doc.company, doc.month), "employee": ["in", [*people]]}
-	frappe.db.set_value(SLIP, {**where, "docstatus": 1, "status": "Withheld"}, "status", "Submitted")
+	_release(doc, people, holds)
 	entry = {"paid_on": day, "by": frappe.session.user, "on": now()}
 	if statement:
 		entry["statement"] = statement
@@ -1949,7 +1997,7 @@ def _record(
 
 
 def _paid_day(doc, paid_on: str) -> str:
-	"""The day of a payment as HR entered it: from the first day of the month to today."""
+	"""The day of a payment as the payer entered it: from the first day of the month to today."""
 	try:
 		day = date.fromisoformat(paid_on)
 	except ValueError:

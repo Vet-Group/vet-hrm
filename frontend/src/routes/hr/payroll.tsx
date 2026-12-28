@@ -39,6 +39,7 @@ import {
   peopleIn,
   runConsequence,
   UNPAID_LABEL,
+  WAITS_FOR_HR,
   toLookAt,
   useBankFileCheck,
   usePayrunMonth,
@@ -161,6 +162,23 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
       <BankFile month={data.month} ready={fileReady} file={data.file} pays={data.can_download_bank_file} onDownloaded={query.reload} />
     ) : null
   const stillToPay = (data.status === 'Paid' || data.status === 'Closed') && follows ? <StillToPay data={data} onChanged={query.reload} /> : null
+  // A paid month lists who is held under "Còn phải trả"; a confirmed one waits for the release here before it is marked.
+  const held = data.status === 'Confirmed' && data.can_run ? (data.unpaid ?? []).filter((row) => row.withheld) : []
+  const holds = held.length ? (
+    <Panel label="Đang giữ lương">
+      <div className="flex flex-col gap-3 p-4">
+        <h2 className="m-0 text-[14px] font-semibold">Đang giữ lương</h2>
+        <ul className="m-0 list-none p-0">
+          {held.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-center gap-3">
+              <p className="m-0 py-1 text-[13.5px]">{`${row.name} (${row.id})`}</p>
+              <ReleaseHold month={data.month} row={row} onChanged={query.reload} />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Panel>
+  ) : null
   // The panel of the payment file names who has no account, no pay or a pay withheld, as of now: the page counts them once.
   const counted = bankFile && fileReady ? ['no_bank_account', 'no_net_pay', 'withheld'] : []
   const warnings = data.warnings.filter((problem) => !counted.includes(problem.code))
@@ -186,6 +204,7 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
       <Problems month={data.month} steps={data.steps} warnings={warnings} />
       {phone ? bankFile : actions}
       {phone ? stepper : bankFile}
+      {holds}
       {stillToPay}
       <Milestones data={data} onSaved={query.reload} />
       {phone ? create : null}
@@ -394,7 +413,7 @@ function ActionButton({
       const result = await call.run(pay?.file ? { month, file: pay.file.id, sent: sent ? 1 : 0 } : { month })
       setAsking(false)
       const held = (result?.wider ?? []).map((id) => pay?.unpaid?.find((row) => row.id === id)?.name ?? id)
-      const warning = held.length ? `Khoản giữ lương của ${held.join(', ')} vẫn còn mở dù lương tháng này đã chuyển: huỷ nó rồi tạo khoản giữ mới cho tháng còn lại.` : undefined
+      const warning = held.length ? `Khoản giữ lương của ${held.join(', ')} vẫn còn mở dù lương tháng này đã chuyển: nhờ HR huỷ nó rồi tạo khoản giữ mới cho tháng còn lại.` : undefined
       onDone(`Đã chạy: ${step.label}`, Boolean(result?.queued), warning)
     } catch (failure) {
       setError(failure as UiError)
@@ -541,6 +560,49 @@ function FileNote({ file }: { file: NonNullable<PayrunMonth['file']> }) {
   return <p className="m-0 text-[13.5px]">{`Đã tải tệp lúc ${formatServerDayTime(file.on)} (${file.by}) cho ${formatNumber(file.employees.length)} người, chưa ghi nhận.`}</p>
 }
 
+/** HR Manager lifts the salary hold of one person, after a question: accounting can then pay them. */
+function ReleaseHold({ month, row, onChanged }: { month: string; row: { id: string; name: string }; onChanged: () => void }) {
+  const release = useMutation<{ month: string; employees: string }, { released: number }>(PAYRUN_METHOD.releaseHold)
+  const [asking, setAsking] = useState(false)
+  const [error, setError] = useState<UiError | null>(null)
+  const run = async () => {
+    setError(null)
+    try {
+      await release.run({ month, employees: JSON.stringify([row.id]) })
+      setAsking(false)
+      onChanged()
+    } catch (failure) {
+      setError(failure as UiError)
+      onChanged()
+    }
+  }
+  return (
+    <>
+      <Button
+        size="touch"
+        onClick={() => {
+          setError(null)
+          setAsking(true)
+        }}
+      >
+        Bỏ lệnh giữ lương
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        title={`Bỏ lệnh giữ lương: ${row.name}?`}
+        confirmLabel="Bỏ lệnh giữ lương"
+        busy={release.busy}
+        error={error}
+        onConfirm={() => void run()}
+        onClose={() => setAsking(false)}
+      >
+        <p className="m-0 font-medium">{`Lương ${monthInText(month)} của ${row.name} (${row.id}) sẽ không còn bị giữ.`}</p>
+        <p className="m-0">Bước này không ghi là đã trả: kế toán chuyển lương sau.</p>
+      </ConfirmDialog>
+    </>
+  )
+}
+
 /** Who pays says that the file not yet decided was not sent to the bank, when no other file takes its place. */
 function FileNotSent({ month, file, onDone, onRefused }: { month: string; file: NonNullable<PayrunMonth['file']>; onDone: () => void; onRefused: () => void }) {
   const drop = useMutation<{ month: string; file: string }, null>(PAYRUN_METHOD.fileNotSent)
@@ -664,7 +726,7 @@ function MaybePaid({ rows }: { rows: PayrunRow[] }) {
   return rows.length ? (
     <div>
       <p className="m-0 font-medium">Bảng quyết toán đã ghi trả cho những người dưới đây đã bị huỷ, có thể họ đã nhận tiền. Chỉ tiếp tục khi chắc chắn tiền của bảng đó chưa chuyển.</p>
-      <p className="m-0">Nếu bảng đó đã trả họ, sửa đổi bảng (Amend) rồi ghi trả qua bảng mới.</p>
+      <p className="m-0">Nếu bảng đó đã trả họ, nhờ HR sửa đổi bảng (Amend) rồi ghi trả qua bảng mới.</p>
       <Rows rows={rows} />
     </div>
   ) : null
@@ -727,7 +789,10 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
   const markLabel = settled ? 'Đã trả qua quyết toán' : 'Đánh dấu đã chuyển'
   const pays = data.can_download_bank_file
   const unpaid = data.unpaid ?? []
-  const chosen = unpaid.filter((row) => picked.includes(row.id))
+  const waitFor = (row: (typeof unpaid)[number]) => (row.withheld ? WAITS_FOR_HR.withheld : WAITS_FOR_HR[row.reason])
+  // HR Manager who also pays may pay held pay: the server lets them.
+  const blocked = (row: (typeof unpaid)[number]) => pays && !data.can_run && Boolean(waitFor(row))
+  const chosen = unpaid.filter((row) => picked.includes(row.id) && !blocked(row))
   const ids = chosen.map((row) => row.id)
   const doubtful = chosen.filter((row) => row.statement_cancelled)
   // Sent only from a question that names them.
@@ -789,18 +854,19 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
         {unpaid.length ? (
           <>
             <p className="m-0 text-[13.5px]">{`Còn ${formatNumber(unpaid.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>
-            {pays ? null : <p className="m-0 text-[13.5px]">Kế toán chuyển lương cho những người này.</p>}
+            {pays || unpaid.some(waitFor) ? null : <p className="m-0 text-[13.5px]">Kế toán chuyển lương cho những người này.</p>}
             <ul className="m-0 list-none p-0">
               {unpaid.map((row) => {
                 const text = `${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}${
                   row.statement_cancelled ? ' · Bảng quyết toán đã ghi trả bị huỷ, kiểm tra tiền đã chuyển chưa' : ''
-                }`
+                }${blocked(row) ? `, ${waitFor(row)}` : ''}`
                 return (
-                  <li key={row.id}>
+                  <li key={row.id} className="flex flex-wrap items-center gap-x-3">
                     {pays ? (
                       <label className="flex min-h-9 items-center gap-2.5 text-[13.5px] mobile:min-h-11">
                         <Checkbox
-                          checked={picked.includes(row.id)}
+                          disabled={blocked(row)}
+                          checked={picked.includes(row.id) && !blocked(row)}
                           onCheckedChange={(on) => setPicked(on === true ? [...picked, row.id] : picked.filter((id) => id !== row.id))}
                         />
                         {text}
@@ -808,6 +874,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
                     ) : (
                       <p className="m-0 py-1 text-[13.5px]">{text}</p>
                     )}
+                    {data.can_run && row.withheld ? <ReleaseHold month={data.month} row={row} onChanged={onChanged} /> : null}
                   </li>
                 )
               })}

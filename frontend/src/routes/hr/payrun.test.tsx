@@ -482,7 +482,7 @@ describe('Tệp chuyển khoản lương', () => {
     actions: ['close'],
     unpaid: [
       { ...le, reason: 'no_bank' },
-      { ...hoa, reason: 'withheld' },
+      { ...hoa, reason: 'withheld', withheld: true },
     ],
   }
   it('shows HR Manager the check of a confirmed month and that accounting pays it, without the file or the mark', () => {
@@ -496,6 +496,43 @@ describe('Tệp chuyển khoản lương', () => {
     expect(download()).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Đánh dấu đã trả lương' })).toBeTruthy()
     expect(screen.queryByText('Kế toán chuyển lương và đánh dấu đã trả.')).toBeNull()
+  })
+
+  it('keeps the payer from ticking who HR must act on first', () => {
+    const unpaid = [
+      { ...le, reason: 'slip_not_submitted' },
+      { ...hoa, reason: 'in_statement', withheld: true },
+      { id: 'HR-EMP-9', name: 'Mau Van Thu', reason: 'no_bank' },
+    ]
+    open({}, { ...paidMonth, can_run: false, actions: [], unpaid })
+    const boxes = still().getAllByRole('checkbox') as HTMLButtonElement[]
+    expect(boxes.map((box) => box.disabled)).toEqual([true, true, false])
+    expect(still().getByText(/chờ HR chốt phiếu$/)).toBeTruthy()
+    expect(still().getByText(/chờ HR bỏ lệnh giữ lương$/)).toBeTruthy()
+    expect(still().queryByRole('button', { name: 'Bỏ lệnh giữ lương' })).toBeNull()
+  })
+
+  it('lets HR Manager lift a hold after a question, and says nothing about accounting while one waits', async () => {
+    const release = 'vet_hrm.payroll.run.release_hold'
+    vi.mocked(ui.useMutation).mockImplementation((method) => ({ run: method === release ? run : vi.fn(), busy: false }))
+    open({}, { ...paidMonth, can_download_bank_file: false })
+    expect(still().queryByText('Kế toán chuyển lương cho những người này.')).toBeNull()
+    fireEvent.click(still().getByRole('button', { name: 'Bỏ lệnh giữ lương' }))
+    expect(run).not.toHaveBeenCalled()
+    const question = within(screen.getByRole('dialog', { name: `Bỏ lệnh giữ lương: ${hoa.name}?` }))
+    fireEvent.click(question.getByRole('button', { name: 'Bỏ lệnh giữ lương' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ month: '2027-01', employees: '["HR-EMP-4"]' }))
+  })
+
+  it('offers HR Manager the release on a confirmed month, before it is marked as paid', () => {
+    const unpaid = [{ ...hoa, reason: 'withheld', withheld: true }, { ...le, reason: '' }]
+    open({}, { can_download_bank_file: false, actions: ['submit_slips'], unpaid })
+    const held = within(screen.getByRole('region', { name: 'Đang giữ lương' }))
+    expect(held.getAllByRole('listitem')).toHaveLength(1)
+    expect(held.getByRole('button', { name: 'Bỏ lệnh giữ lương' })).toBeTruthy()
+    cleanup()
+    open({}, { can_run: false, actions: ['mark_paid'], unpaid })
+    expect(screen.queryByRole('region', { name: 'Đang giữ lương' })).toBeNull()
   })
 
   const openFile = { id: 'mau-1', on: '2027-02-01 09:00:00.000000', by: 'mau@example.test', employees: ['HR-EMP-3'], changed: [] }
@@ -671,7 +708,7 @@ describe('Tệp chuyển khoản lương', () => {
     expect(still().getByRole('button', { name: 'Đánh dấu đã chuyển' })).toBeTruthy()
     cleanup()
     // HR Manager who does not pay: who is left and why, and whose job it is, without a control of the payment.
-    open({}, { ...paidMonth, can_download_bank_file: false, file: openFile })
+    open({}, { ...paidMonth, can_download_bank_file: false, file: openFile, unpaid: [{ ...le, reason: 'no_bank' }, { ...hoa, reason: '' }] })
     expect(still().getByText('Kế toán chuyển lương cho những người này.')).toBeTruthy()
     expect(still().getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       expect.stringContaining('HR-EMP-3'),

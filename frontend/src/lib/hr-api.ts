@@ -36,7 +36,7 @@ export const HR_FEATURE = 'hr.page'
 export const HR_SELF_FEATURE = 'hr.self'
 /** The feature key of HR's actions: file on behalf, post leave, the masters in the Desk. */
 export const HR_OPS_FEATURE = 'hr.ops'
-/** The pay screens (Kỳ lương, Bảng lương, the statutory rules): HR, the board and the accounting payroll readers. */
+/** The pay screens (Kỳ lương, Bảng lương, the statutory rules): HR, the board and accounting (payroll readers and the payer). */
 export const HR_PAY_FEATURE = 'hr.pay'
 /** The KPI pay screen: HR Manager, the payer and the accounting payroll readers, as `payroll/kpi.py` lets in. */
 export const HR_KPI_FEATURE = 'hr.kpi'
