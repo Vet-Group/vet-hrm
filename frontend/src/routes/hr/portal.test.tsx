@@ -80,6 +80,8 @@ describe('the frame of the portal', () => {
             <Route path="leave" element={<h1>screen leave</h1>} />
             <Route path="thu-nhap" element={<h1>screen thu nhap</h1>} />
             <Route path="2026" element={<h1>screen 2026</h1>} />
+            <Route path="duyet" element={<h1>screen duyet</h1>} />
+            <Route path="team" element={<h1>screen team</h1>} />
           </Route>
         </Routes>
       </MemoryRouter>,
@@ -87,6 +89,9 @@ describe('the frame of the portal', () => {
 
   it.each([
     ['/hr/my/home', 'Chấm công'],
+    // opened from the cards of the first tab
+    ['/hr/my/duyet', 'Chấm công'],
+    ['/hr/my/team', 'Chấm công'],
     ['/hr/my/cong', 'Công của tôi'],
     ['/hr/my/requests', 'Đơn từ của tôi'],
     ['/hr/my/requests/new', 'Đơn từ của tôi'],

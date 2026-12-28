@@ -13,8 +13,8 @@ function partsOf(totals: BoardTotals): [string, string][] {
     ['Công chấm', formatNumber(totals.punch_total)],
     ['Công đơn', formatNumber(totals.request_total)],
     ['Công lễ', formatNumber(totals.holiday_credit)],
-    ['HR thêm', formatNumber(totals.manual_extra)],
-    ['Ghi đè', totals.override_total === null ? '—' : formatNumber(totals.override_total)],
+    ...(totals.manual_extra ? [['HR thêm', formatNumber(totals.manual_extra)] as [string, string]] : []),
+    ...(totals.override_total === null ? [] : [['Ghi đè', formatNumber(totals.override_total)] as [string, string]]),
   ]
 }
 
