@@ -163,7 +163,18 @@ def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict
 			# The month adds nothing to it: HR is told while it holds less than was earned, and only in its own year.
 			held_days = sum(flt(row.new_leaves_allocated) for row in held[e.name])
 			if not closing and e.status == "Active" and held_days < target:
-				counts["short_by_hr"].append(e.name)
+				# Days HR added by an "Allocate" Leave Adjustment stand beside `new_leaves_allocated`, not in it.
+				added = frappe.get_all(
+					"Leave Adjustment",
+					{
+						"leave_allocation": ["in", [row.name for row in held[e.name]]],
+						"adjustment_type": "Allocate",
+						"docstatus": 1,
+					},
+					pluck="leaves_to_adjust",
+				)
+				if held_days + sum(map(flt, added)) < target:
+					counts["short_by_hr"].append(e.name)
 		elif allocation:
 			if flt(allocation.new_leaves_allocated) == target:
 				counts["unchanged"].append(e.name)
