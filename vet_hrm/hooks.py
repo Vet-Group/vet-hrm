@@ -116,5 +116,6 @@ doc_events = {
 		"before_validate": "vet_hrm.checkin.refuse_punch_change",
 		"on_trash": "vet_hrm.checkin.refuse_punch_delete",
 	},  # check-in
+	"Shift Location": {"validate": "vet_hrm.checkin.refuse_moving_the_office"},  # check-in
 }
 # --- save guards (end) ---

@@ -276,16 +276,33 @@ def ingress_problems() -> list[str]:
 	place = frappe.db.get_value(
 		"Shift Location", LOCATION, ["latitude", "longitude", "checkin_radius"], as_dict=True
 	)
-	if not (
+	if not _is_the_office(place, fence):
+		problems.append(f"Shift Location {LOCATION} differs from the registered geofence {fence['name']}")
+	return problems
+
+
+def _is_the_office(place, fence: dict) -> bool:
+	return bool(
 		place
 		and place.latitude
 		and place.longitude
 		and abs(place.latitude - fence["lat"]) < 1e-6
 		and abs(place.longitude - fence["lng"]) < 1e-6
 		and place.checkin_radius == fence["radius_m"]
-	):
-		problems.append(f"Shift Location {LOCATION} differs from the registered geofence {fence['name']}")
-	return problems
+	)
+
+
+@save_guard
+def refuse_moving_the_office(doc, method=None) -> None:
+	"""Shift Location: the office keeps the registered position and radius. Any other value there closes check-in for
+	everybody (`ingress_problems`), and nothing on that form says so."""
+	[fence] = vet_contract.CHECKIN_LOCATION["geofences"]
+	if doc.name == LOCATION and not doc.is_new() and not _is_the_office(doc, fence):
+		frappe.throw(
+			_(
+				"Vị trí và bán kính của {0} phải khớp bản cài đặt ({1} m). Lưu giá trị khác sẽ đóng chấm công của cả công ty. Cần đổi thì báo quản trị viên."
+			).format(LOCATION, fence["radius_m"])
+		)
 
 
 def _blocked(problems: list[str]) -> str:

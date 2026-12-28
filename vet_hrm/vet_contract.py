@@ -47,6 +47,7 @@ SAVE_GUARDS = {
 		"before_validate": ("vet_hrm.checkin.refuse_punch_change",),
 		"on_trash": ("vet_hrm.checkin.refuse_punch_delete",),
 	},  # check-in
+	"Shift Location": {"validate": ("vet_hrm.checkin.refuse_moving_the_office",)},
 }
 
 # Where a check-in may be made: vet_erp measures the position of a new check-in against these offices in the save,

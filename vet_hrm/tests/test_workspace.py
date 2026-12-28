@@ -298,6 +298,12 @@ class TestToday(RequestsCase):
 		self.assertNotIn(("board_queue", "2027-03"), work)
 		self.assertNotIn(("board_queue", "2027-04"), work)
 
+	def test_closed_check_in_is_the_first_piece_of_work_and_goes_once_it_is_open(self):
+		for opened, expected in ((False, 1), (True, 0)):
+			with self.subTest(opened), patch("vet_hrm.portal._is_open", return_value=opened):
+				entry = self.work().get(("checkin_closed", None), {"count": 0, "urgent": True})
+				self.assertEqual((entry["count"], entry["urgent"]), (expected, True))
+
 	def test_the_complaints_hr_has_not_closed_are_counted(self):
 		before = self.work().get(("complaints", None), {}).get("count", 0)
 		for status in ("Open", "Investigated", "Invalid"):

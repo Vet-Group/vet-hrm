@@ -775,6 +775,12 @@ def _leave_work(_today) -> list[dict]:
 	return _work("leave_to_submit", len(rows), from_date=rows[0]["from_date"] if rows else None)
 
 
+def _checkin_work(_today) -> list[dict]:
+	from vet_hrm import portal
+
+	return _work("checkin_closed", int(not portal._is_open()), urgent=True)
+
+
 def _complaint_work(_today) -> list[dict]:
 	"""The complaints (of workdays or a payslip, `confirm.py`) HR has not closed: the count alone."""
 	return _work(
@@ -789,6 +795,7 @@ def _advances_work(_today) -> list[dict]:
 # The most urgent first. A viewer decides requests (the board's step) and only reads the rest, which is HR's work.
 REQUESTS_WORK = {"requests": _requests_work}
 HR_WORK = {
+	"checkin_closed": _checkin_work,
 	"attendance": _attendance_work,
 	"left_active": _left_active_work,
 	"contract": _contract_work,
