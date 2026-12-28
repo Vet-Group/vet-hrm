@@ -3,10 +3,11 @@ whole run, and the parts filed before it are decided and submitted as they were 
 chain, none of them passes. January 2027, the 4th is a Monday."""
 
 from contextlib import contextmanager
+from unittest.mock import patch
 
 import frappe
 
-from vet_hrm.requests import approval, rules
+from vet_hrm.requests import approval, guards, rules
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_request_screens import HR_POSTER, ScreensCase
 from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, REQUEST, REQUESTER
@@ -212,3 +213,53 @@ class TestAdjoiningLeave(ScreensCase):
 		leave = self.leave_of(moved)
 		leave.from_date = leave.to_date = "2027-01-05"
 		self.refused(leave.save)
+
+	def unseen(self):
+		"""What runs in here sees no leave beside its own, as one of two requests at the same moment."""
+		return patch.object(guards, "_run", lambda doc, *_: (0.0, []))
+
+	def refused_at_every_step(self, *requests: str) -> None:
+		for request in requests:
+			with self.one(request):
+				self.refused(self.as_user, MANAGER, approval.approve, REQUEST, request)
+				with self.unseen():
+					self.as_user(MANAGER, approval.approve, REQUEST, request)
+				leave = self.leave_of(request)
+				leave.status = "Approved"
+				self.refused(leave.submit)
+
+	def test_a_long_leave_beside_two_short_ones_that_missed_each_other_covers_neither(self):
+		"""Taken back once both are approved, it would leave four days in a row on the chain of the short type."""
+		first = self.ask(SHORT, TO_THURSDAY)
+		with self.unseen():
+			second = self.ask(SHORT, ("2027-01-08", "2027-01-08"))
+		self.refused_at_every_step(first, second)
+		long = self.ask(LONG, MONDAY)
+		self.refused_at_every_step(first, second)
+		self.decide_and_submit(long)
+		self.refused_at_every_step(first, second)
+
+	def test_a_long_leave_beside_two_short_ones_a_later_holiday_joined_covers_neither(self):
+		first, second = self.ask(SHORT, TO_THURSDAY), self.ask(SHORT, ("2027-01-11", "2027-01-11"))
+		holidays = frappe.get_doc("Holiday List", fake.HOLIDAY_LIST)
+		for day in ("2027-01-08", "2027-01-09"):
+			holidays.append("holidays", {"holiday_date": day, "description": "made up"})
+		holidays.save(ignore_permissions=True)
+		self.ask(LONG, MONDAY)
+		self.refused_at_every_step(first, second)
+
+	def test_two_half_days_that_missed_each_other_are_not_covered_by_a_short_leave(self):
+		first = self.ask(HALF, MONDAY, rules.AFTERNOON)
+		with self.unseen():
+			second = self.ask(HALF, ("2027-01-05", "2027-01-05"), rules.MORNING)
+		self.ask(SHORT, ("2027-01-06", "2027-01-06"))
+		self.refused_at_every_step(first, second)
+
+	def test_half_a_day_stands_on_its_own_once_the_leave_beside_it_is_taken_back(self):
+		half = self.ask(HALF, MONDAY, rules.AFTERNOON)
+		short = self.ask(SHORT, ("2027-01-05", "2027-01-05"))
+		self.ask(LONG, ("2027-01-06", "2027-01-08"))
+		with self.one("beside both"):
+			self.decide_and_submit(half)
+		self.as_user(REQUESTER, approval.cancel, REQUEST, short)
+		self.decide_and_submit(half)
