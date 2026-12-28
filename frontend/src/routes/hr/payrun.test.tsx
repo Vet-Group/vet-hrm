@@ -402,7 +402,7 @@ describe('Tệp chuyển khoản lương', () => {
     expect(shared[0]).toMatch(/HR-EMP-1.*HR-EMP-2/)
     expect(shared[1]).toMatch(/HR-EMP-3.*HR-EMP-4/)
     expect(look.getAllByRole('group')).toHaveLength(3)
-    expect(names('Thực lĩnh đổi từ 12% trở lên so với tháng trước')).toEqual(['Le Van Mau (HR-EMP-3)'])
+    expect(names('Thực nhận đổi từ 12% trở lên so với tháng trước')).toEqual(['Le Van Mau (HR-EMP-3)'])
     expect(logged).not.toHaveBeenCalled() // two entries of one key
     expect(download().disabled).toBe(false)
     expect(panel().queryByText('Không có điểm nào cần xem lại.')).toBeNull()
@@ -440,7 +440,7 @@ describe('Tệp chuyển khoản lương', () => {
     expect(panel().queryByRole('region', { name: 'Nên xem lại' })).toBeNull()
     expect(names('Thiếu tài khoản ngân hàng')).toEqual(['Nguyen Van Mau (HR-EMP-1)', 'Tran Thi Mau (HR-EMP-2)'])
     expect(names('Đang giữ lương')).toEqual(['Hoa Thi Mau (HR-EMP-4)'])
-    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng|Thực lĩnh bằng 0|Đang giữ lương/)).toHaveLength(3)
+    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng|Thực nhận bằng 0|Đang giữ lương/)).toHaveLength(3)
     expect(panel().queryByRole('button', { name: 'Tải tệp chuyển khoản' })).toBeNull()
 
     const ask = () => {
@@ -648,9 +648,9 @@ describe('Tệp chuyển khoản lương', () => {
     expect(question.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['HR-FNF-2: Hoa Thi Mau (HR-EMP-4)'])
     fireEvent.change(question.getByLabelText('Ngày chuyển khoản'), { target: { value: '2027-02-05' } })
     // Refused: the dialog stays open and says why.
-    run.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Số tiền khác thực lĩnh', detail: null })
+    run.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Số tiền khác thực nhận', detail: null })
     fireEvent.click(question.getByRole('button', { name: 'Đã trả qua quyết toán' }))
-    expect(await question.findByText('Số tiền khác thực lĩnh')).toBeTruthy()
+    expect(await question.findByText('Số tiền khác thực nhận')).toBeTruthy()
     fireEvent.click(question.getByRole('button', { name: 'Đã trả qua quyết toán' }))
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
     expect(run).toHaveBeenLastCalledWith({ month: '2027-01', employees: '["HR-EMP-4"]', paid_on: '2027-02-05', statements: '["HR-FNF-2"]' })
@@ -862,13 +862,13 @@ describe('Bảng lương', () => {
     expect(screen.getByText('Không đổi')).toBeTruthy()
     expect(screen.getAllByText(/^(Tăng \d|Giảm|Không đổi)/)).toHaveLength(3)
     if (!small) fireEvent.click(screen.getByRole('button', { name: 'Nguyen Van Mau' }))
-    expect(screen.getByText('Thực lĩnh tháng trước: 10.000.000 ₫')).toBeTruthy()
+    expect(screen.getByText('Thực nhận tháng trước: 10.000.000 ₫')).toBeTruthy()
   })
 
   it('filters to the slips whose net pay moved a lot', () => {
     vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet(compared())))
     page(<HrPayrollSheet />)
-    fireEvent.click(screen.getByRole('button', { name: /Thực lĩnh đổi nhiều/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Thực nhận đổi nhiều/ }))
     const table = screen.getByRole('table', { name: 'Bảng lương' })
     expect(within(table).getByText('Cộng: 1 phiếu')).toBeTruthy()
     expect(within(table).getByText('Nguyen Van Mau')).toBeTruthy()

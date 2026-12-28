@@ -447,7 +447,7 @@ msgid "The inputs or amounts of the slip of employee {0} changed since it was dr
 msgstr "Đầu vào hoặc số tiền trên phiếu lương của nhân viên {0} đã đổi so với lúc lập nên chưa chốt phiếu nào. Quay lại đầu vào rồi lập lại phiếu."
 
 msgid "The net pay of employees {0} is below zero, so no slip was submitted. Go back to the inputs and correct it."
-msgstr "Thực lĩnh của nhân viên {0} đang âm nên chưa chốt phiếu nào. Quay lại đầu vào để sửa."
+msgstr "Thực nhận của nhân viên {0} đang âm nên chưa chốt phiếu nào. Quay lại đầu vào để sửa."
 
 msgid "{0} slips of {1} are not submitted yet. Submit the slips first, then mark the month as paid."
 msgstr "Còn {0} phiếu lương của tháng {1} chưa chốt. Chốt phiếu trước rồi mới đánh dấu đã trả."
@@ -510,7 +510,7 @@ msgid "Salary component {1} has an amount in {0} that is not in whole dong."
 msgstr "Khoản lương {1} có số tiền trong tháng {0} không tròn đồng."
 
 msgid "A salary slip of {0} does not add up to its net pay, so no total is given."
-msgstr "Có phiếu lương tháng {0} cộng các khoản không khớp thực lĩnh, nên không trả số tổng."
+msgstr "Có phiếu lương tháng {0} cộng các khoản không khớp thực nhận, nên không trả số tổng."
 
 msgid "The bank records of employees are not installed. Ask the administrator to update the app."
 msgstr "ERP chưa có phần lưu tài khoản ngân hàng của nhân viên. Nhờ người quản trị cập nhật ứng dụng."
@@ -588,7 +588,7 @@ msgid "The salary slip of {1} of employees {0} is not on exactly one Full and Fi
 msgstr "Phiếu lương tháng {1} của nhân viên {0} phải nằm trong đúng một bảng quyết toán nghỉ việc đã xác nhận. Xác nhận bảng đã trả phiếu này, bỏ phiếu khỏi bảng khác hoặc huỷ bảng khác đó, rồi thử lại."
 
 msgid "The Full and Final Statement of employees {0} does not pay their salary slip of {1}: the slip is not among the payables, or the amount differs from its net pay. Cancel the statement and correct it, then try again."
-msgstr "Bảng quyết toán nghỉ việc của nhân viên {0} không trả đúng phiếu lương tháng {1}: phiếu không nằm ở phần phải trả, hoặc số tiền khác thực lĩnh của phiếu. Huỷ bảng và sửa lại rồi thử lại."
+msgstr "Bảng quyết toán nghỉ việc của nhân viên {0} không trả đúng phiếu lương tháng {1}: phiếu không nằm ở phần phải trả, hoặc số tiền khác thực nhận của phiếu. Huỷ bảng và sửa lại rồi thử lại."
 
 msgid "The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Reload the page and check it. If it paid them, ask HR Manager to amend it, then record the payment on the new one. If not, confirm that they were not paid."
 msgstr "Bảng quyết toán nghỉ việc đã ghi trả lương cho nhân viên {0} đã bị huỷ, nên có thể họ đã nhận tiền. Tải lại trang và kiểm tra. Nếu bảng đó đã trả, nhờ HR Manager sửa đổi bảng (Amend) rồi ghi trả qua bảng mới. Nếu chưa, xác nhận họ chưa được trả."
@@ -730,7 +730,6 @@ msgstr "Phiếu lương nháp của nhân viên {0} không còn khớp bảng c�
 
 msgid "Payslip {0} was deleted or cancelled, so its link was removed."
 msgstr "Phiếu lương {0} đã bị xoá hoặc huỷ nên liên kết đã được gỡ."
-||||||| 63f349a
 
 msgid "Nothing is left to pay after the tax on everything paid in the month of the pay date: {0}. Take these people off, or choose a pay date in a later month."
 msgstr "Không còn gì để trả sau khi trừ thuế của mọi khoản đã trả trong tháng của ngày trả: {0}. Bỏ những người này khỏi đợt, hoặc chọn ngày trả ở tháng sau."
@@ -752,3 +751,189 @@ msgstr "Tài khoản này chưa gắn với hồ sơ nhân viên nên không duy
 
 msgid "Employees {0} have no MISA code. Add it on their employee record, then try again."
 msgstr "Nhân viên {0} chưa có mã MISA. Thêm mã trên hồ sơ nhân viên rồi thử lại."
+
+msgid "Property"
+msgstr "Thuộc tính"
+
+msgid "Employee Property History"
+msgstr "Lịch sử thay đổi thông tin nhân viên"
+
+msgid "Company"
+msgstr "Công ty"
+
+msgid "Additional Terms"
+msgstr "Điều khoản bổ sung"
+
+msgid "Allow Leave Application After (Calendar Days)"
+msgstr "Cho xin nghỉ sau khi vào làm (số ngày lịch)"
+
+msgid "Annual Gross Earning"
+msgstr "Tổng thu nhập năm"
+
+msgid "Application Web Form Route"
+msgstr "Đường dẫn biểu mẫu ứng tuyển"
+
+msgid "Assignment Starts From"
+msgstr "Áp dụng từ ngày"
+
+msgid "Base, Variable & Leave Encashment"
+msgstr "Lương cơ bản, biến đổi và quy đổi ngày phép"
+
+msgid "Boarding Status"
+msgstr "Trạng thái tiếp nhận"
+
+msgid "CTC Break-up"
+msgstr "Chi tiết chi phí công ty trả (CTC)"
+
+msgid "Calculate Component Amount From"
+msgstr "Tính số tiền khoản lương từ"
+
+msgid "Compensation"
+msgstr "Lương và phúc lợi"
+
+msgid "Costing Details"
+msgstr "Chi tiết chi phí"
+
+msgid "Document Number"
+msgstr "Số giấy tờ"
+
+msgid "Employee Company"
+msgstr "Công ty của nhân viên"
+
+msgid "Employer Contributions"
+msgstr "Phần công ty đóng"
+
+msgid "Employment Policy"
+msgstr "Chính sách làm việc"
+
+msgid "Enable Multi-Currency Expense Claims"
+msgstr "Cho phép đề nghị thanh toán nhiều loại tiền"
+
+msgid "Expenses Settings"
+msgstr "Cài đặt chi phí"
+
+msgid "Fixed Components"
+msgstr "Khoản cố định"
+
+msgid "Has a Number"
+msgstr "Có số giấy tờ"
+
+msgid "Has an Expiry Date"
+msgstr "Có ngày hết hạn"
+
+msgid "Holiday List End"
+msgstr "Ngày kết thúc danh sách ngày nghỉ"
+
+msgid "Holiday List Start"
+msgstr "Ngày bắt đầu danh sách ngày nghỉ"
+
+msgid "Interview Type Name"
+msgstr "Tên loại phỏng vấn"
+
+msgid "Is Summary"
+msgstr "Là dòng tổng"
+
+msgid "Leave & Holidays"
+msgstr "Nghỉ phép và ngày lễ"
+
+msgid "Leave Policy Name"
+msgstr "Tên chính sách nghỉ phép"
+
+msgid "Leave Settings"
+msgstr "Cài đặt nghỉ phép"
+
+msgid "Leave for optional holiday"
+msgstr "Nghỉ cho ngày lễ tuỳ chọn"
+
+msgid "Letter Body"
+msgstr "Nội dung thư"
+
+msgid "Letter Date"
+msgstr "Ngày thư"
+
+msgid "Liability Account"
+msgstr "Tài khoản phải trả"
+
+msgid "New Bank Details"
+msgstr "Thông tin ngân hàng mới"
+
+msgid "Notice Period (Days)"
+msgstr "Thời gian báo trước (ngày)"
+
+msgid "Notice Period During Probation (Days)"
+msgstr "Thời gian báo trước khi thử việc (ngày)"
+
+msgid "Offer Valid Till"
+msgstr "Đề nghị có hiệu lực đến"
+
+msgid "Open Resume in New Tab"
+msgstr "Mở sơ yếu lý lịch trong tab mới"
+
+msgid "Pay Details"
+msgstr "Chi tiết lương"
+
+msgid "Pay via Payment Entry"
+msgstr "Trả qua phiếu chi"
+
+msgid "Per Cycle"
+msgstr "Mỗi kỳ"
+
+msgid "Prevent Duplicate Applications"
+msgstr "Chặn ứng tuyển trùng"
+
+msgid "Print & Email"
+msgstr "In và gửi email"
+
+msgid "Probation Period (Days)"
+msgstr "Thời gian thử việc (ngày)"
+
+msgid "Proof"
+msgstr "Minh chứng"
+
+msgid "Public Holidays"
+msgstr "Ngày lễ"
+
+msgid "Rejection Reason"
+msgstr "Lý do từ chối"
+
+msgid "Required from Every Employee"
+msgstr "Bắt buộc với mọi nhân viên"
+
+msgid "Role & Joining"
+msgstr "Vị trí và ngày vào làm"
+
+msgid "Section Type"
+msgstr "Loại mục"
+
+msgid "Shift and Attendance"
+msgstr "Ca làm và chấm công"
+
+msgid "Show Organizational Chart to All Employees"
+msgstr "Cho mọi nhân viên xem sơ đồ tổ chức"
+
+msgid "Sign to show on appointment letter"
+msgstr "Chữ ký trên thư bổ nhiệm"
+
+msgid "Sign to show on offer letter"
+msgstr "Chữ ký trên thư đề nghị tuyển dụng"
+
+msgid "Terms of Appointment"
+msgstr "Điều khoản bổ nhiệm"
+
+msgid "Total Cost To Company (CTC)"
+msgstr "Tổng chi phí công ty trả (CTC)"
+
+msgid "Total Cost to Company (CTC)"
+msgstr "Tổng chi phí công ty trả (CTC)"
+
+msgid "Verified On"
+msgstr "Ngày xác minh"
+
+msgid "Appointment Letter"
+msgstr "Thư bổ nhiệm"
+
+msgid "Appointment Letter Template"
+msgstr "Mẫu thư bổ nhiệm"
+
+msgid "Appointment Letter content"
+msgstr "Nội dung thư bổ nhiệm"

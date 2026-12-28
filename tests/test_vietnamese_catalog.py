@@ -51,6 +51,18 @@ def shape(text: str):
 	)
 
 
+def test_every_line_belongs_to_the_catalog():
+	"""A merge marker left in the file passes every other test: the parser of the build only warns about it."""
+	lines = CATALOG.read_text(encoding="utf-8").splitlines()
+	assert [
+		line for line in lines if line.strip() and not line.startswith("#") and not ENTRY.match(line)
+	] == []
+
+
+def test_no_sentence_is_translated_twice():
+	assert [source for source, times in Counter(source for source, _ in entries()).items() if times > 1] == []
+
+
 def test_translations_keep_the_placeholders():
 	assert [source for source, text in entries() if text and shape(source) != shape(text)] == []
 

@@ -105,8 +105,8 @@ export const PROBLEM_LABEL: Record<string, string> = {
   mid_month_without_day_rows: 'Đổi dòng lương nhưng không có công từng ngày',
   new_salary_row_without_paid_days: 'Dòng lương mới chưa có công',
   additional_salary_before_new_row: 'Khoản thêm đề ngày trước dòng lương mới',
-  negative_net_pay: 'Thực lĩnh âm',
-  no_net_pay: 'Thực lĩnh bằng 0 nhưng không có đơn nghỉ trọn tháng',
+  negative_net_pay: 'Thực nhận âm',
+  no_net_pay: 'Thực nhận bằng 0 nhưng không có đơn nghỉ trọn tháng',
   advance_without_slip: 'Ứng lương của người không có phiếu',
   overtime_without_slip: 'Tăng ca của người không có phiếu',
   sunday_trip_without_slip: 'Công tác Chủ nhật của người không có phiếu',
@@ -136,12 +136,12 @@ export const WAITS_FOR_HR: Record<string, string> = {
 const BANK_FILE_LABEL: Record<string, string> = {
   no_bank: 'Thiếu tài khoản ngân hàng',
   duplicate_bank: 'Có hai tài khoản, cần chọn một',
-  no_net_pay: 'Thực lĩnh bằng 0 nhưng không có đơn nghỉ trọn tháng',
+  no_net_pay: 'Thực nhận bằng 0 nhưng không có đơn nghỉ trọn tháng',
   on_leave: 'Nghỉ trọn tháng theo đơn đã duyệt, không có lương để chuyển',
   account_changed: 'Tài khoản đổi từ lần trả trước',
   shared_account: 'Dùng chung một số tài khoản',
   odd_account: 'Số tài khoản có ký tự lạ',
-  net_changed: 'Thực lĩnh đổi từ {percent} trở lên so với tháng trước',
+  net_changed: 'Thực nhận đổi từ {percent} trở lên so với tháng trước',
   first_pay: 'Nhận lương lần đầu, hoặc tháng trước không có phiếu lương',
   no_slip: 'Làm việc trong tháng nhưng chưa có phiếu đã chốt',
   unconfirmed: 'Chưa xác nhận phiếu lương',
@@ -184,7 +184,7 @@ export const FLAG_LABEL: Record<string, string> = {
   raise: 'Tăng lương',
   no_bank: 'Thiếu tài khoản ngân hàng',
   no_misa_code: 'Thiếu mã MISA',
-  net_changed: 'Thực lĩnh đổi nhiều',
+  net_changed: 'Thực nhận đổi nhiều',
 }
 
 /** How the net pay of a person moved from the month before, in words; null when that month has no slip to compare. */
