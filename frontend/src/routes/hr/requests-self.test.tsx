@@ -248,7 +248,7 @@ describe('the request form', () => {
       expect(seen).toHaveLength(2)
       fireEvent.click(send)
       await screen.findByText('Lỗi máy chủ.')
-      expect(seen).toHaveLength(3)
+      await waitFor(() => expect(seen).toHaveLength(3)) // the scroll is an effect: it can run after the text shows
       expect(seen[2]?.textContent).toContain('Lỗi máy chủ.')
     } finally {
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
