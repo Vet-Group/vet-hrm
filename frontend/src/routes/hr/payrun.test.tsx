@@ -194,6 +194,48 @@ describe('Kỳ lương', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('asks before the lock while leave is not submitted or requests still wait, also once the month is over', () => {
+    const warnings = [{ code: 'requests_waiting', count: 1, rows: [{ id: 'HR-EMP-00001', name: 'Nhân viên A' }] }]
+    expect(payrun.runConsequence('lock_workdays', '2027-01', '2027-02-01', warnings)).toMatch(/^Còn đơn chờ duyệt/)
+    expect(payrun.runConsequence('lock_workdays', '2027-01', '2027-02-01', [{ ...warnings[0]!, code: 'leave_not_submitted' }])).toBeTruthy()
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ month: '2020-01', status: 'Draft', actions: ['lock_workdays'], warnings })))
+    page(<HrPayroll />)
+    expect(screen.getByText(/Đơn của tháng còn chờ duyệt/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Khoá công' }))
+    expect(within(screen.getByRole('dialog', { name: /^Khoá công: / })).getByText(/^Còn đơn chờ duyệt/)).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Published', true],
+    ['Confirmed', true],
+    ['Slips drafted', false],
+  ])('going back to the inputs from %s says whether published slips and confirmations are removed: %s', (status, removed) => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ status, actions: ['back_to_inputs'] })))
+    page(<HrPayroll />)
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại đầu vào' }))
+    const question = within(screen.getByRole('dialog', { name: /^Quay lại đầu vào: / }))
+    expect(question.queryByText(/các xác nhận của nhân viên bị xoá/) !== null).toBe(removed)
+  })
+
+  it('says in words what was decided too late, what no longer matches and what was paid before its slip', () => {
+    const rows = [{ id: 'HR-EMP-00001', name: 'Nhân viên A' }]
+    const codes = [
+      'workday_changed',
+      'leave_not_submitted',
+      'requests_waiting',
+      'overtime_after_inputs',
+      'design_overtime_after_inputs',
+      'sunday_trip_after_inputs',
+      'advance_after_inputs',
+      'slip_after_transfer',
+    ]
+    expect(codes.filter((code) => !payrun.PROBLEM_LABEL[code])).toEqual([])
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ warnings: [{ code: 'slip_after_transfer', count: 1, rows }] })))
+    page(<HrPayroll />)
+    expect(screen.getByText(/Phiếu lương lập sau lần chuyển khoản đã ghi/)).toBeTruthy()
+  })
+
   it('chooses a new month from a list in words and sends it as the server writes months', async () => {
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ actions: [] })))
     page(<HrPayroll />)

@@ -138,7 +138,9 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   does. The slip must be one row of the payables, at its net pay. The record counts only while that statement is
   submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. Then only HR
   Manager can pay them, and names them in `not_paid` to confirm that they were not paid. `file_not_sent` of HR Manager drops the undecided file of a paid
-  or closed month. When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
+  or closed month. A slip submitted after its person was paid (amended, or a second one) leaves a difference that no screen records:
+  the month page names them (`slip_after_transfer`), comparing the slip with the time of the recorded transfer, or of the
+  bank file it came from (`as_of`). When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
   run, a month that names the old id refuses every file, `mark_paid`, `record_transfer` and `record_statement_payment`. If the refusal stays, the job
   failed: run it again with
   `bench --site <site> execute vet_hrm.payroll.run.rename_in_payments --kwargs "{'old': '<old id>', 'new': '<new id>', 'merge': 0}"`
@@ -793,7 +795,7 @@ A fourth switch, `monthly_confirm_notices`, carries the cards of the confirmatio
 full-days assignment), tried at 07:30 and then each hour: it goes once the nightly recompute of that month has run that
 day, or at 12:00 anyway, with a note to HR Manager that the recompute was not done; when HR publishes a payroll month and on the 5th at 09:00 the payslip card, on the 6th at 09:30
 a reminder to those who have not confirmed and the count of them to the payer and HR Manager roles, and once, when the
-last slip of a month is confirmed, a note to the same roles. Each goes once a month, names the kind of thing and the
+last slip of a month is confirmed, a note to the same roles. Each goes once a month (the payslip card and reminders again after a return to the inputs), names the kind of thing and the
 month only (no workday total, no amount), and opens the portal page of the record.
 
 A fifth switch, `approver_notices`, tells a person that a request waits for their decision: one push when
@@ -811,9 +813,14 @@ published shows nothing). `my_confirm_workday` is allowed for a finished month t
 blocked; `my_confirm_payslip` while the month is Published or Confirmed and the slip is not submitted. Each sets one
 field (`employee_confirmed_on`, `custom_vn_confirmed_on`) and nothing else is frozen: HR still locks the month and
 submits the slips. HR's edit of a confirmed workday month that changes its total needs a new reason and voids the
-confirmation; a recompute that changes the total voids it too. `my_file_complaint` files an hrms Employee Grievance
+confirmation; a recompute that changes the total voids it too. A payslip confirmation counts only for the slip it was
+made on: Desk's Amend copies the time onto the new slip, so a time older than the slip does not count
+(`confirm_rules.confirmed`). `my_file_complaint` files an hrms Employee Grievance
 (types "Chấm công" and "Phiếu lương", made on first use) that names the record, only before confirming and once per
-record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts). No slip of a payroll month is submitted with other amounts than its draft, or with an Additional Salary cancelled since, confirmed or not. `payroll.run.confirm` answers the employees who have not confirmed, and the
+record; Employee Grievance is HR's alone. A draft slip the employee confirmed is not edited (a save guard of Salary Slip: go back to the inputs, which discards the drafts; from a published month it removes the published slips and their
+confirmations, and the payslip card and reminders of the month go out again when it is published again). A complaint
+whose slip was deleted or cancelled cannot be saved, as Frappe checks the link before any hook: when HR opens it in Desk
+the link is taken off and a comment says so (`complaints.unlink_gone_slip`). No slip of a payroll month is submitted with other amounts than its draft, or with an Additional Salary cancelled since, confirmed or not. `payroll.run.confirm` answers the employees who have not confirmed, and the
 bank file gets a second sheet "Chưa xác nhận" with their ids (it blocks nothing; HR decides). An employee with a submitted, unreleased
 Salary Withholding that touches the month has no row in the file of the month; its sheet "Đang giữ lương" names them.
 
@@ -1123,7 +1130,12 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   them once), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
   marked) and the steps HR Manager may
-  start, which are the whitelisted steps of `payroll/run.py` called as they are. `create_month` makes a month in Draft.
+  start, which are the whitelisted steps of `payroll/run.py` called as they are. It also warns, by name: in Draft, of
+  approved leave HR has not submitted and requests of the month still waiting (the screen asks again before the workdays
+  are locked); from Inputs ready to Confirmed, of overtime, designer overtime, Sunday trips and advances decided or
+  changed after the inputs were prepared, until the inputs run again; of draft slips that no longer match the workday
+  record or whose month is unlocked (`workday_changed`, a blocker once Confirmed, and `submit_slips` refuses); and after
+  a payment, of a slip newer than the transfer. `create_month` makes a month in Draft.
   Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
   lương" while the month is Confirmed, and "Còn phải trả" once it is Paid or Closed. Somebody with only the role VET Payroll Payer cannot open this screen today:
   `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, for the same people and

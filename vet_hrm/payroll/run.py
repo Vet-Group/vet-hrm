@@ -25,7 +25,7 @@ import frappe
 from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.query_builder.functions import Abs
-from frappe.utils import format_datetime, getdate, now, nowdate
+from frappe.utils import flt, format_datetime, get_datetime, getdate, now, nowdate
 
 from vet_hrm import confirm_rules, vn_payroll
 from vet_hrm.access_fields import BANK, PAYER
@@ -72,6 +72,16 @@ WITHHOLDING = "Salary Withholding"
 STATEMENT, STATEMENT_ROW = "Full and Final Statement", "Full and Final Outstanding Statement"
 # The unit prices of designer overtime: read here only (level 8), never by the request or its approvers.
 PRICE = "VET Designer OT Price"
+# When the inputs of a month were last prepared, kept beside the month (`late_approvals`).
+INPUTS_SINCE, MARKS = "vet_hrm_inputs_since_{}", "vet_hrm_payroll"
+# The slip fields the workday record decides (`month.slip_fields`), compared by `changed_workdays`.
+WORKDAY_FIELDS = (
+	"custom_vn_month_days",
+	"custom_vn_standard_days",
+	"custom_vn_paid_days",
+	"custom_vn_new_ls_days",
+	"custom_vn_insured",
+)
 
 
 # ---------------------------------------------------------------- shared
@@ -290,7 +300,9 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 	workdays = {
 		r.employee: r
 		for r in frappe.get_all(
-			WORKDAY, {"month": doc.month}, ["name", "employee", "month_total", "locked", "blocked"]
+			WORKDAY,
+			{"month": doc.month},
+			["name", "employee", "month_total", "locked", "blocked", "modified"],
 		)
 	}
 	staff = []
@@ -517,6 +529,8 @@ def prepare_inputs(month: str) -> dict:
 	limits, `TCVG` above them) and approved salary advances (`TU`, `TUT`). Bonuses, one-offs and clawbacks are entered by
 	HR as Additional Salary and stay as they are. Refused while HR's own rows hold a component this step owns."""
 	doc = _open(month, rules.LOCKED, rules.INPUTS)
+	# Noted before anything is read: what is approved from here on is listed until the inputs run again.
+	frappe.db.set_default(INPUTS_SINCE.format(doc.name), now(), MARKS)
 	start, end = calendar.month_bounds(doc.month)
 	staff, problems = _staff(doc)
 	rows = _owned_rows(doc, start, end)
@@ -615,6 +629,17 @@ def prepare_inputs(month: str) -> dict:
 	return report
 
 
+def late_approvals(doc) -> dict[str, list[str]]:
+	"""Who has a request or an advance of the month that was approved after its inputs were last prepared, so they do not
+	hold it (problem -> employee ids). Empty for a month of 2026 and for one prepared before this was noted."""
+	where = {"parent": MARKS, "defkey": INPUTS_SINCE.format(doc.name)}
+	since = frappe.db.get_value("DefaultValue", where, "defvalue")
+	if doc.parallel or not since:
+		return {}
+	changed = requests_api.month_changed_since(doc.month, since)
+	return {f"{kind}_after_inputs": ids for kind, ids in changed.items()}
+
+
 # ---------------------------------------------------------------- 3. slips
 
 
@@ -708,9 +733,8 @@ def _submit_past(slip, problems: dict) -> None:
 	_submit_quietly(slip)
 
 
-def _check_old_parts(doc, staff: list, month_days: float) -> None:
-	"""The older parts of a split month were paid as inputs; a salary row added or cancelled since leaves them out of date
-	(the part unpaid, or paid twice): the inputs step runs again."""
+def _stale_old_parts(doc, staff: list, month_days: float) -> set[str]:
+	"""Who has inputs for the older parts of a split month that are not what would be made now."""
 	made = {}
 	for row in frappe.get_all(
 		ADDITIONAL,
@@ -735,12 +759,17 @@ def _check_old_parts(doc, staff: list, month_days: float) -> None:
 			made.pop((person.employee, COMPONENT[rules.OLD_LUNCH]), 0),
 		):
 			stale.append(person.employee)
-	stale += [employee for employee, _component in made]
-	if stale:
+	return {*stale, *(employee for employee, _component in made)}
+
+
+def _check_old_parts(doc, staff: list, month_days: float) -> None:
+	"""The older parts of a split month were paid as inputs; a salary row added or cancelled since leaves them out of date
+	(the part unpaid, or paid twice): the inputs step runs again."""
+	if stale := _stale_old_parts(doc, staff, month_days):
 		frappe.throw(
 			_(
 				"The inputs of the older salary rows are out of date for employees {0}. Run the step that prepares the inputs again."
-			).format(", ".join(sorted(set(stale)))),
+			).format(", ".join(sorted(stale))),
 			VetHrmError,
 		)
 
@@ -789,6 +818,53 @@ def _negative_net_pay(doc) -> list[str]:
 	return sorted(frappe.get_all(SLIP, where, pluck="employee"))
 
 
+def _insurance(doc) -> dict[str, bool]:
+	return rules.insurance_flags((row.employee, row.mode) for row in doc.insurance_overrides)
+
+
+def _slip_fields(doc, person, month_days: float, insurance: dict, stage: str | None) -> dict:
+	"""The fields of a slip of the month that come from the workday record of `person`: drafting writes them and
+	`changed_workdays` compares them."""
+	return rules.slip_fields(
+		doc.month,
+		month_days,
+		stage,
+		person.workday.month_total,
+		bool(person.assignment.custom_vn_full_cong),
+		person.paid.ls_days,
+		person.joiner,
+		hr_flag=insurance.get(person.employee),
+		split=None
+		if person.paid.new is None
+		else (sum(days for _row, days in person.paid.old), person.paid.new),
+	)
+
+
+def changed_workdays(doc) -> list[str]:
+	"""Who has a draft slip that no longer says what their workday record does: the record is not locked now, or it changed
+	after the draft and drafting would write other days. Going back to the inputs drafts those slips again. A record not
+	touched since the draft is left alone, so that a position changed for a later month does not send this one back."""
+	where = {**rules.month_slips(doc.company, doc.month), "docstatus": 0}
+	drafts = frappe.get_all(SLIP, where, ["employee", "creation", *WORKDAY_FIELDS])
+	if doc.parallel or not drafts:
+		return []
+	staff, _problems = _staff(doc)
+	people = {person.employee: person for person in staff}
+	month_days, insurance = calendar.standard_days(doc.month), _insurance(doc)
+	older = _stale_old_parts(doc, staff, month_days)
+	changed = set()
+	for slip in drafts:
+		person = people.get(slip.employee)
+		record = person and person.workday
+		if not record or not record.locked or record.blocked:
+			changed.add(slip.employee)
+		elif record.modified > slip.creation:
+			fields = _slip_fields(doc, person, month_days, insurance, person.stage)
+			if slip.employee in older or any(flt(slip[f], 6) != flt(fields[f], 6) for f in WORKDAY_FIELDS):
+				changed.add(slip.employee)
+	return sorted(changed)
+
+
 def _draft(doc) -> dict:
 	start, end = calendar.month_bounds(doc.month)
 	month_days = calendar.standard_days(doc.month)
@@ -832,7 +908,7 @@ def _draft(doc) -> dict:
 	)
 	currency = _currency(doc)
 	have = set(frappe.get_all(SLIP, {**where, "docstatus": ["<", 2]}, pluck="employee"))
-	insurance = rules.insurance_flags((row.employee, row.mode) for row in doc.insurance_overrides)
+	insurance = _insurance(doc)
 	dependants = dependants_run.slip_counts([person.employee for person in staff], doc.month)
 	if not past:
 		_check_old_parts(doc, staff, month_days)
@@ -844,19 +920,7 @@ def _draft(doc) -> dict:
 		if past:
 			regime = rehearsal_rules.regime_of(person.assignment.salary_structure)
 			stage = rehearsal_rules.stage_in_month(regime, person.stage)
-		fields = rules.slip_fields(
-			doc.month,
-			month_days,
-			stage,
-			person.workday.month_total,
-			bool(person.assignment.custom_vn_full_cong),
-			person.paid.ls_days,
-			person.joiner,
-			hr_flag=insurance.get(person.employee),
-			split=None
-			if person.paid.new is None
-			else (sum(days for _row, days in person.paid.old), person.paid.new),
-		)
+		fields = _slip_fields(doc, person, month_days, insurance, stage)
 		values = {
 			"doctype": SLIP,
 			"employee": person.employee,
@@ -1039,6 +1103,13 @@ def submit_slips(month: str) -> dict:
 			).format(", ".join(negative)),
 			VetHrmError,
 		)
+	if changed := without_values(lambda: changed_workdays(doc), "the draft slips", DOCTYPE, doc.name):
+		frappe.throw(
+			_(
+				"The draft slips of employees {0} no longer match their workdays, so no slip was submitted. Lock the workdays of the month, then go back to the inputs and draft the slips again."
+			).format(", ".join(changed)),
+			VetHrmError,
+		)
 	drafts = frappe.get_all(
 		SLIP,
 		{**rules.month_slips(doc.company, doc.month), "docstatus": 0},
@@ -1112,7 +1183,8 @@ def mark_paid(month: str, file: str = "", sent: int | None = None) -> dict:
 	problems = _input_problems(doc)
 	_move(doc, rules.PAID, {"slips": counts, **({"problems": problems} if problems else {})})
 	payments = {"transfers": [], **_payments(doc)}
-	payments.pop("file", None)
+	if not (opened and sent):  # a sent file is taken off by `_record`, which keeps when it was made
+		payments.pop("file", None)
 	wider = set()
 	if opened and sent:
 		people = set(opened["employees"])
@@ -1181,6 +1253,24 @@ def unpaid(doc) -> list[str] | None:
 	payable = frappe.get_all(SLIP, {**submitted, "net_pay": [">", 0]}, pluck="employee")
 	nothing = set(frappe.get_all(SLIP, submitted, pluck="employee")) - set(payable)
 	return sorted(set(slipped) - nothing - paid)
+
+
+def raised_after_transfer(doc) -> list[str]:
+	"""Who has a submitted slip of the month newer than the figures of the last recorded transfer that paid them (an
+	amended or a second slip made since): the difference is paid to nobody, and `unpaid` does not list them."""
+	sent = {}
+	for transfer in _payments(doc).get("transfers", []):
+		at = get_datetime(transfer.get("as_of") or transfer["on"])
+		for employee in transfer["employees"]:
+			sent[employee] = max(at, sent.get(employee, at))
+	paid, _undone = _recorded(doc)
+	where = {
+		**rules.month_slips(doc.company, doc.month),
+		"docstatus": 1,
+		"employee": ["in", [*paid] or [""]],
+	}
+	slips = frappe.get_all(SLIP, where, ["employee", "creation"])
+	return sorted({slip.employee for slip in slips if slip.creation > sent[slip.employee]})
 
 
 def still_to_pay(doc) -> dict[str, dict] | None:
@@ -1763,8 +1853,12 @@ def _record(
 	entry = {"employees": sorted(people), "paid_on": day, "by": frappe.session.user, "on": now()}
 	if statement:
 		entry["statement"] = statement
+	file = payments.pop("file", None)
+	# Money sent with a bank file has the figures of the day the file was made (`raised_after_transfer`).
+	if file and people <= set(file["employees"]):
+		entry["as_of"] = file["on"]
 	payments["transfers"] = [*payments.get("transfers", []), entry]
-	if file := payments.pop("file", None):
+	if file:
 		if left := [employee for employee in file["employees"] if employee not in people]:
 			payments["file"] = file | {"employees": left}
 

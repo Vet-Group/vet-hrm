@@ -265,6 +265,23 @@ def month_design_overtime(month) -> list[dict]:
 	return rows
 
 
+def month_changed_since(month, since) -> dict[str, list[str]]:
+	"""Per kind the payroll inputs pay, who has an approved record of the month that was approved after `since`, or saved
+	again since (HR types the Sunday credit of a trip after its approval). Employee ids only."""
+	first, last = R.month_bounds(month)
+	in_month = {"status": R.APPROVED, "start_at": ["between", [f"{first} 00:00:00", f"{last} 23:59:59"]]}
+	kinds = {
+		"overtime": (REQUEST, _approved_overtime(month)),
+		"design_overtime": (REQUEST, in_month | {"request_type": R.DESIGN_OVERTIME}),
+		"sunday_trip": (REQUEST, in_month | {"request_type": R.BUSINESS_TRIP, "sunday_cong": [">", 0]}),
+		"advance": (ADVANCE, {"status": R.APPROVED, "advance_date": ["between", [first, last]]}),
+	}
+	return {
+		kind: sorted(set(frappe.get_all(doctype, filters | {"modified": [">", since]}, pluck="employee")))
+		for kind, (doctype, filters) in kinds.items()
+	}
+
+
 def month_advance_amounts(month) -> list[dict]:
 	"""Approved salary advances dated in the month, of everyone: employee, kind and amount. Pay data, for the payroll run."""
 	first, last = R.month_bounds(month)

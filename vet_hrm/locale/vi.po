@@ -606,5 +606,8 @@ msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}
 msgid "The annual leave of {0} of this person is not opened in ERP yet."
 msgstr "ERP chưa mở phép năm {0} của người này."
 
+msgid "The draft slips of employees {0} no longer match their workdays, so no slip was submitted. Lock the workdays of the month, then go back to the inputs and draft the slips again."
+msgstr "Phiếu lương nháp của nhân viên {0} không còn khớp bảng công nên chưa chốt phiếu nào. Khoá công của tháng, rồi quay lại đầu vào và lập lại phiếu."
+
 msgid "Payslip {0} was deleted or cancelled, so its link was removed."
 msgstr "Phiếu lương {0} đã bị xoá hoặc huỷ nên liên kết đã được gỡ."
