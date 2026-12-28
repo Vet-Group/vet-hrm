@@ -933,6 +933,15 @@ class TestPayrollRun(IntegrationTestCase):
 		since = (date(2027, 1, n) for n in range(20, 32))
 		self._assert_paid_in_parts(rows, sum(map(calendar.standard_credit, since)))
 
+	def test_the_calendar_days_of_a_raise_end_with_the_employment(self):
+		self._raise_on(self.official, date(2027, 1, 20))
+		frappe.db.set_value("Employee", self.official.employee, "relieving_date", date(2027, 1, 22))
+		self._month()
+		self._go(rules.LOCKED)
+		staff, _problems = run._staff(frappe.get_doc(run.DOCTYPE, MONTH))
+		person = next(person for person in staff if person.employee == self.official.employee)
+		self.assertEqual(person.paid.new, 3)
+
 	def _assert_paid_in_parts(self, rows, new_days: float):
 		report = json.loads(frappe.db.get_value(run.DOCTYPE, MONTH, "report"))
 		self.assertEqual(report["problems"], {})
