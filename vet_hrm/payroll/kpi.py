@@ -26,6 +26,7 @@ from frappe.utils import cint, getdate, now_datetime, nowdate
 from vet_hrm import vn_payroll
 from vet_hrm.attendance import calendar
 from vet_hrm.errors import VetHrmError, without_values
+from vet_hrm.identity import employee_of
 from vet_hrm.notice_rules import previous_month
 from vet_hrm.payroll import bank_file, dependants_run, run
 from vet_hrm.payroll import kpi_rules as K
@@ -52,12 +53,12 @@ def _gate(roles: tuple = ROLES) -> None:
 
 def _approve_block(doc) -> str:
 	"""Why the caller may not approve the payment, empty when they may: they typed it, their own KPI is on it, or their
-	login is no employee's (a shared account), so nobody can tell whose KPI it would approve."""
+	login has no confirmed employee (a shared account), so nobody can tell whose KPI it would approve."""
 	if frappe.session.user in (doc.typed_by or "").split():
 		return "typed"
-	mine = frappe.get_all("Employee", {"user_id": frappe.session.user}, pluck="name")
-	if not mine:
+	if not employee_of(frappe.session.user):
 		return "no employee"
+	mine = frappe.get_all("Employee", {"user_id": frappe.session.user}, pluck="name")
 	return "own" if {*mine} & {line.employee for line in doc.lines} else ""
 
 

@@ -6,11 +6,13 @@ import json
 from unittest.mock import patch
 
 import frappe
+from frappe.utils import now_datetime
 from openpyxl import load_workbook
 
 from vet_hrm import confirm, identity, vn_pit
 from vet_hrm.access_fields import PAYER
 from vet_hrm.errors import VetHrmError
+from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
 from vet_hrm.payroll import kpi, ledger_totals
 from vet_hrm.payroll import kpi_rules as K
 from vet_hrm.payroll import ledger_totals_rules as R
@@ -40,19 +42,19 @@ class TestKpiPayment(base.TestPayrollRun):
 	# ------------------------------------------------------------ helpers
 
 	def _linked(self, user: str) -> str:
-		"""USER as the login of an employee who is not on the payroll."""
+		"""USER as the confirmed login of an employee who joins after the month."""
 		employee = frappe.get_doc(
 			{
 				"doctype": "Employee",
 				"first_name": user.split("@")[0],
 				"gender": "Female",
 				"date_of_birth": "1990-01-01",
-				"date_of_joining": "2026-01-05",
+				"date_of_joining": "2027-12-01",
 				"company": base.COMPANY,
 				"status": "Active",
 			}
 		).insert(ignore_permissions=True)
-		employee.db_set({"user_id": user, "status": "Left"})
+		employee.db_set({"user_id": user, CONFIRMED_USER: user, CONFIRMED: now_datetime()})
 		return user
 
 	def _as(self, user: str, step, *args, **kwargs):
@@ -178,7 +180,7 @@ class TestKpiPayment(base.TestPayrollRun):
 		for user in (self.typist, self.approver):
 			with self.assertRaises(frappe.PermissionError):
 				self._approve(user, name)
-		other = make_user("kpi-other@example.test", ensure_role("HR Manager"))
+		other = self._linked(make_user("kpi-other@example.test", ensure_role("HR Manager")))
 		self.assertEqual(self._approve(other, name)["status"], K.APPROVED)
 
 	def test_nobody_else_reads_or_writes_a_payment(self):
@@ -319,6 +321,9 @@ class TestKpiPayment(base.TestPayrollRun):
 		with self.assertRaisesRegex(frappe.PermissionError, "not linked to an employee"):
 			self._approve(shared, name)
 		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), K.PENDING)
+		# nor does the record of an earlier employment stand for the person
+		frappe.db.set_value("Employee", {"user_id": self.approver}, "status", "Left")
+		self.assertEqual(self._as(self.approver, kpi.payment, name)["approve_block"], "no employee")
 
 	def test_two_lines_that_became_one_person_are_refused_and_a_paid_one_is_never_dropped(self):
 		self._paid()
