@@ -50,10 +50,15 @@ def _gate(roles: tuple = ROLES) -> None:
 		)
 
 
-def _own_line(doc) -> bool:
-	"""Whether the KPI of the caller is on the payment."""
-	ids = [line.employee for line in doc.lines]
-	return bool(ids and frappe.db.exists("Employee", {"name": ["in", ids], "user_id": frappe.session.user}))
+def _approve_block(doc) -> str:
+	"""Why the caller may not approve the payment, empty when they may: they typed it, their own KPI is on it, or their
+	login is no employee's (a shared account), so nobody can tell whose KPI it would approve."""
+	if frappe.session.user in (doc.typed_by or "").split():
+		return "typed"
+	mine = frappe.get_all("Employee", {"user_id": frappe.session.user}, pluck="name")
+	if not mine:
+		return "no employee"
+	return "own" if {*mine} & {line.employee for line in doc.lines} else ""
 
 
 def _open(name: str, *allowed: str, roles: tuple = ROLES):
@@ -424,7 +429,7 @@ def send_payment(name: str) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def approve_payment(name: str, version: str) -> dict:
-	"""Approve a payment typed by others and without the KPI of the approver, as it was shown: `version` is that of `payment`. Refused when it was sent back and
+	"""Approve a payment as it was shown, typed by others and without the KPI of the approver: `version` is that of `payment`. Refused when it was sent back and
 	sent again since, and when a figure is no longer the one that was sent: a salary or another KPI of the calendar month
 	was recorded since."""
 
@@ -437,13 +442,15 @@ def approve_payment(name: str, version: str) -> dict:
 				).format(name),
 				VetHrmError,
 			)
-		if frappe.session.user in (doc.typed_by or "").split():
+		if block := _approve_block(doc):
 			frappe.throw(
-				_("You typed this KPI payment, so somebody else has to approve it."), frappe.PermissionError
-			)
-		if _own_line(doc):
-			frappe.throw(
-				_("Your own KPI is on this payment, so somebody else has to approve it."),
+				{
+					"typed": _("You typed this KPI payment, so somebody else has to approve it."),
+					"own": _("Your own KPI is on this payment, so somebody else has to approve it."),
+					"no employee": _(
+						"This login is not linked to an employee, so it cannot approve a KPI payment. Use your own login."
+					),
+				}[block],
 				frappe.PermissionError,
 			)
 		now = _figures(doc)
@@ -664,7 +671,6 @@ def payment(name: str) -> dict:
 		banked = frappe.get_all(
 			run.BANK_DOCTYPE, {"employee": ["in", ids or [""]], **complete}, pluck="employee"
 		)
-		own = _own_line(doc)
 		make_access_log(doctype=DOCTYPE, document=name, file_type="json", method="KPI payment read")
 		return {
 			"name": doc.name,
@@ -675,10 +681,7 @@ def payment(name: str) -> dict:
 			"note": doc.note or "",
 			"typed_by": [frappe.utils.get_fullname(user) for user in (doc.typed_by or "").split()],
 			"approved_by": frappe.utils.get_fullname(doc.approved_by) if doc.approved_by else None,
-			"can_approve": doc.status == K.PENDING
-			and not own
-			and frappe.session.user not in (doc.typed_by or "").split(),
-			"own": own,
+			"approve_block": _approve_block(doc),
 			"can_pay": bank,
 			"file": {
 				"id": doc.file,

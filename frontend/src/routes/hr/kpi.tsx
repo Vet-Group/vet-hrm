@@ -31,6 +31,11 @@ import { LEAVE_QUESTION, useLeaveGuard } from './leave-guard'
 import { Empty, Panel, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
+const APPROVE_BLOCK = {
+  typed: 'Bạn đã nhập đợt này nên cần người khác duyệt.',
+  own: 'Đợt này có KPI của bạn nên cần người khác duyệt.',
+  'no employee': 'Tài khoản này chưa gắn với hồ sơ nhân viên nên không duyệt được. Dùng tài khoản riêng của bạn.',
+}
 
 /** "Lương KPI": the KPI pay that goes out after the salary, typed before tax, approved by somebody else, paid by a file of its own. */
 export function HrKpi() {
@@ -368,13 +373,13 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
   if (data.status === 'Pending')
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {data.can_approve ? (
+        {!data.approve_block ? (
           <Step label="Duyệt" method={KPI_METHOD.approve} args={{ ...name, version: data.version }} primary onDone={onChanged}>
             {summary}
             <p className="m-0">Sau khi duyệt, HR tải được file chuyển khoản.</p>
           </Step>
         ) : (
-          <p className="m-0 text-[13px] text-muted">{`${data.own ? 'Đợt này có KPI của bạn' : 'Bạn đã nhập đợt này'} nên cần người khác duyệt.`}</p>
+          <p className="m-0 text-[13px] text-muted">{APPROVE_BLOCK[data.approve_block]}</p>
         )}
         <SendBack name={data.name} onDone={onChanged} />
         <Cancel name={data.name} onDone={onChanged} />

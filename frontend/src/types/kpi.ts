@@ -33,9 +33,8 @@ export interface KpiPayment {
   note: string
   typed_by: string[]
   approved_by: string | null
-  can_approve: boolean
-  /** The KPI of the reader is on the payment. */
-  own: boolean
+  /** Why the reader may not approve it, empty when they may. */
+  approve_block: '' | 'typed' | 'own' | 'no employee'
   can_pay: boolean
   file: { id: string; on: string; by: string } | null
   lines: KpiLine[]

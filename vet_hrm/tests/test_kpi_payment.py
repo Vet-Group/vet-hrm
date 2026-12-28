@@ -34,10 +34,26 @@ class TestKpiPayment(base.TestPayrollRun):
 		today.start()
 		self.addCleanup(today.stop)
 		self.addCleanup(frappe.set_user, "Administrator")
-		self.typist = make_user("kpi-typist@example.test", ensure_role("HR Manager"))
-		self.approver = make_user("kpi-approver@example.test", ensure_role(PAYER))
+		self.typist = self._linked(make_user("kpi-typist@example.test", ensure_role("HR Manager")))
+		self.approver = self._linked(make_user("kpi-approver@example.test", ensure_role(PAYER)))
 
 	# ------------------------------------------------------------ helpers
+
+	def _linked(self, user: str) -> str:
+		"""USER as the login of an employee who is not on the payroll."""
+		employee = frappe.get_doc(
+			{
+				"doctype": "Employee",
+				"first_name": user.split("@")[0],
+				"gender": "Female",
+				"date_of_birth": "1990-01-01",
+				"date_of_joining": "2026-01-05",
+				"company": base.COMPANY,
+				"status": "Active",
+			}
+		).insert(ignore_permissions=True)
+		employee.db_set({"user_id": user, "status": "Left"})
+		return user
 
 	def _as(self, user: str, step, *args, **kwargs):
 		frappe.set_user(user)
@@ -282,25 +298,27 @@ class TestKpiPayment(base.TestPayrollRun):
 		frappe.db.set_value("Employee", self.official.employee, "user_id", self.approver)
 		name = self._save(self.official, self.part_time)["name"]
 		self._as(self.typist, kpi.send_payment, name)
-		shown = self._as(self.approver, kpi.payment, name)
-		self.assertEqual((shown["own"], shown["can_approve"]), (True, False))
-		with self.assertRaises(frappe.PermissionError):
+		self.assertEqual(self._as(self.approver, kpi.payment, name)["approve_block"], "own")
+		with self.assertRaisesRegex(frappe.PermissionError, "Your own KPI"):
 			self._approve(self.approver, name)
-		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), "Pending")
-		other = make_user("kpi-approver-2@example.test", ensure_role(PAYER))
-		shown = self._as(other, kpi.payment, name)
-		self.assertEqual((shown["own"], shown["can_approve"]), (False, True))
-		self._approve(other, name)
-		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), "Approved")
-
-	def test_an_approver_with_no_kpi_on_the_payment_still_approves(self):
-		self._paid()
-		frappe.db.set_value("Employee", self.official.employee, "user_id", self.approver)
-		name = self._save(self.part_time)["name"]
+		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), K.PENDING)
+		other = self._linked(make_user("kpi-approver-2@example.test", ensure_role(PAYER)))
+		self.assertEqual(self._as(other, kpi.payment, name)["approve_block"], "")
+		self.assertEqual(self._approve(other, name)["status"], K.APPROVED)
+		# a payment without their KPI they still approve
+		name = self._save(self.part_time, reason="More")["name"]
 		self._as(self.typist, kpi.send_payment, name)
-		self.assertTrue(self._as(self.approver, kpi.payment, name)["can_approve"])
-		self._approve(self.approver, name)
-		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), "Approved")
+		self.assertEqual(self._approve(self.approver, name)["status"], K.APPROVED)
+
+	def test_a_login_of_no_employee_does_not_approve(self):
+		self._paid()
+		name = self._save(self.official)["name"]
+		self._as(self.typist, kpi.send_payment, name)
+		shared = make_user("kpi-shared@example.test", ensure_role("HR Manager"))
+		self.assertEqual(self._as(shared, kpi.payment, name)["approve_block"], "no employee")
+		with self.assertRaisesRegex(frappe.PermissionError, "not linked to an employee"):
+			self._approve(shared, name)
+		self.assertEqual(frappe.db.get_value(kpi.DOCTYPE, name, "status"), K.PENDING)
 
 	def test_two_lines_that_became_one_person_are_refused_and_a_paid_one_is_never_dropped(self):
 		self._paid()

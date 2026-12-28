@@ -112,8 +112,9 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
                 <PayWhy slip={slip} change={index ? null : netChange(data.slips, month)} />
               </div>
             ))}
-            <PaidKpiRows salary={slips.reduce((sum, slip) => sum + (slip.net ?? 0), 0)} rows={(data.kpi ?? []).filter((row) => row.month === month)} />
             <ConfirmBar kind="payslip" month={month} state={monthState(slips)} reload={reload} />
+            {/* below the confirmation, which is about the payslip alone */}
+            <PaidKpiRows salary={slips.reduce((sum, slip) => sum + (slip.net ?? 0), 0)} rows={(data.kpi ?? []).filter((row) => row.month === month)} />
           </section>
         )
       })}
