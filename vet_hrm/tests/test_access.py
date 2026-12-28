@@ -295,6 +295,20 @@ class TestAccess(IntegrationTestCase):
 		self.assertEqual((meta.track_views, meta.is_submittable), (1, 0))
 		self.assertEqual(frappe.get_meta(A.EMPLOYEE_BANK).track_changes, 1)
 
+	def test_hr_manager_picks_a_bank_and_changes_none(self):
+		rights = {
+			right
+			for role, level, rights in access.current_rules("Bank")
+			if (role, level) == ("HR Manager", 0)
+			for right in rights
+		}
+		self.assertIn("read", rights)
+		self.assertFalse(rights & {"write", "create", "delete", "export"})
+		# The rules of accounting, whose list it is, are kept.
+		standard = access.current_rules("Bank", "DocPerm")
+		self.assertIn("Accounts User", {role for role, _level, _rights in standard})
+		self.assertLessEqual(standard, access.current_rules("Bank"))
+
 	def test_a_bank_account_is_read_by_hr_manager_and_the_payer_only(self):
 		bank = raw_insert(
 			{

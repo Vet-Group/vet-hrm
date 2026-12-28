@@ -73,8 +73,9 @@ OWN_PAY_DOCTYPES = (PAYSLIP, EMPLOYEE_BANK, REHEARSAL, KPI)
 READ_ONLY = (PAYSLIP, REHEARSAL, KPI)
 # Listed levels that the payroll steps alone write: HR reads them.
 READ_LEVELS = ("VET Payroll Month",)
-# (DocType outside `RULE_DOCTYPES`, role) the baseline lets read at level 0: the payer opens the pay month.
-READERS = (("VET Payroll Month", PAYER),)
+# (DocType outside `RULE_DOCTYPES`, role) the baseline lets read at level 0: the payer opens the pay month, and HR picks
+# the bank of an employee's account.
+READERS = (("VET Payroll Month", PAYER), ("Bank", "HR Manager"))
 FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, APPRAISAL_CYCLE, *OWN_PAY_DOCTYPES)
 # Frappe's Tag Link is read by the role All, per DocType and not per document: `document_name` is a Dynamic Link, so no
 # User Permission narrows it, and each row keeps the title of its document. A staff user would list the ids, names and
