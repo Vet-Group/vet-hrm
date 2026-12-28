@@ -5,7 +5,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, formatdate, getdate
 from vet_erp.contract.guards import save_guard
 
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
@@ -139,6 +139,43 @@ def refuse_restricted_property(doc, method=None):
 	}
 	if found := sorted(named & property_refused_fields()):
 		raise VetHrmError(f"{doc.doctype} {doc.name}: {', '.join(found)} cannot be a property of this record")
+
+
+@save_guard
+def refuse_transfer_that_cannot_be_undone(doc, method=None):
+	"""A transfer stays (`refuse_cancel_of_position_change`), so it never makes a second Employee of the person or moves the
+	joining date, and hrms closes the row before a new position by its place in the table: never one that starts earlier."""
+	if doc.create_new_employee_id or (doc.new_company and doc.new_company != doc.company):
+		raise VetHrmError(
+			_(
+				"A transfer keeps the employee number and the company. Clear the new employee number and the new company."
+			)
+		)
+	if not {row.fieldname for row in doc.transfer_details} & {"department", "designation", "branch"}:
+		return
+	newest = frappe.db.get_value(
+		"Employee Internal Work History",
+		{"parent": doc.employee, "parenttype": "Employee"},
+		"from_date",
+		order_by="from_date desc",
+	)
+	if newest and doc.transfer_date and getdate(doc.transfer_date) < newest:
+		raise VetHrmError(
+			_(
+				"This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."
+			).format(formatdate(newest))
+		)
+
+
+@save_guard
+def refuse_cancel_of_position_change(doc, method=None):
+	"""hrms (`delete_employee_work_history`) deletes the work history rows of a cancelled promotion or transfer by their
+	values, not by employee: the rows of everybody who moved on the same date go too."""
+	raise VetHrmError(
+		_(
+			"{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile and its work history row, or make a new transfer."
+		).format(doc.name)
+	)
 
 
 def _amounts(slip) -> tuple:
