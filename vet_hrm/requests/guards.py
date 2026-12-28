@@ -226,8 +226,10 @@ def _asked(leave) -> bool:
 def _chain_is_beside(doc, beside: list, days: float) -> bool:
 	"""The rule: the type of a live annual leave covers the `days` of its whole run. The one exception is a leave that was
 	live before and is the same now, while a leave `beside` it was asked for under a type that covers the whole run: the
-	long chain is walked there, and nobody can change the type of a leave that waits. Everything else counts in full: a
-	leave that is new, reopened, changed, or without a live approval of its own, and leave carried over from Lark.
+	long chain is walked there, and nobody can change the type of a leave that waits. That leave may still be refused or
+	taken back, so the exception holds only where the rule does without it too: whichever leaves go, no run is left that
+	the types in it do not cover. Everything else counts in full: a leave that is new, reopened, changed, or without a
+	live approval of its own, and leave carried over from Lark.
 	What it was before is the row in the database, which a save has not written yet."""
 	from vet_hrm.leave_ledger import DAY_FIELDS  # it reaches this module on import
 
@@ -235,16 +237,27 @@ def _chain_is_beside(doc, beside: list, days: float) -> bool:
 	before = frappe.db.get_value(
 		"Leave Application", _LIVE_LEAVE | {"name": doc.name or ""}, fields, as_dict=True
 	)
-	unchanged = before and leave_fingerprint(before) == leave_fingerprint(doc) and _asked(doc)
-	return bool(unchanged) and any(
-		not R.too_long(other.custom_request_type, days) and _asked(other) for other in beside
-	)
+	if not before or leave_fingerprint(before) != leave_fingerprint(doc) or not _asked(doc):
+		return False
+	gone = set()
+	while R.too_long(doc.custom_request_type, days):
+		covering = {
+			other.name
+			for other in beside
+			if not R.too_long(other.custom_request_type, days) and _asked(other)
+		}
+		if not covering:
+			return False
+		gone |= covering
+		days, beside = _run(doc, gone)
+	return True
 
 
-def _run(doc) -> tuple[float, list]:
+def _run(doc, without=()) -> tuple[float, list]:
 	"""The leave days of `doc` plus those of the live Leave Applications of the same Leave Type that run on from it, and
 	these applications: they touch it, or only Sundays and holidays lie between. A draft counts once it has a live
-	approval, so a forgotten draft cannot push a new leave over the limit of its type."""
+	approval, so a forgotten draft cannot push a new leave over the limit of its type. The leaves named in `without` are left
+	out."""
 	from vet_hrm.leave_ledger import DAY_FIELDS, days_taken  # it reaches this module on import
 
 	start, end, total = getdate(doc.from_date), getdate(doc.to_date), days_taken(doc)
@@ -256,7 +269,7 @@ def _run(doc) -> tuple[float, list]:
 			# Annual-leave types only (this limit is theirs), whether the leave takes annual leave or goes unpaid.
 			"custom_request_type": ["in", list(R.ANNUAL_LEAVE_TYPES)],
 			**_LIVE_LEAVE,
-			"name": ["!=", doc.name or ""],
+			"name": ["not in", [doc.name or "", *without]],
 			"from_date": ["<=", window[1]],
 			"to_date": [">=", window[0]],
 		},
