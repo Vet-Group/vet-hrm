@@ -997,7 +997,8 @@ Where the app differs from the Base on purpose:
   locked) instead of turning into unpaid absence; the others are still computed. Off-site punches retain class 0. Coordinates are not read.
 - Both recompute and lock call `vet_hrm.checkin.assert_trusted_ingress()`. It refuses (fail closed) unless vet_erp's
   `assert_location_ingress()` passes with this app's registration and the registered office equals Shift Location DD01
-  (`checkin.ingress_problems()`). There is no setting bypass.
+  (`checkin.ingress_problems()`). There is no setting bypass. A save of DD01 with another position or radius is refused,
+  because it would close check-in for everybody; while check-in is closed the HR home says so first.
 - A public holiday and a paid request cannot credit the same date twice.
 
 Integration status: the request API, trusted-ingress assertion and holidays are stubbed in this branch's bench tests.

@@ -133,6 +133,7 @@ class TestLeaveMonth(IntegrationTestCase):
 		self.made(self.by_hr, 9, "HR's own")
 		report = self.run_month()
 		self.assertIn(self.by_hr, report["allocation_of_hr"])
+		self.night("2027-03-20")
 		self.assertEqual(self.to_check(), {"allocation_of_hr": {self.by_hr}})
 		self.assertEqual(flt(self.allocation(self.by_hr).new_leaves_allocated), 9.0)
 
