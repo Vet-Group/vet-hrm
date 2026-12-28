@@ -39,6 +39,7 @@ WAITING_SECONDS = 300
 WAITING_LATER = "vet_hrm:waiting_later"
 # Pages of the Workspace (a push links inside /workspace/): the punch card of the home page, a request, HR's overview.
 HOME, OVERVIEW = "/workspace/hr/my/home", "/workspace/hr/overview"
+PAY_MONTH = "/workspace/hr/payroll"  # who pays and HR Manager both open it
 WORKDAY_PAGE, INCOME_PAGE = "/workspace/hr/my/cong", "/workspace/hr/my/thu-nhap"
 
 
@@ -438,7 +439,7 @@ def send_payslip_notice(month: str, kind: str) -> int:
 	if kind == "day6" and (left := len(_unconfirmed(month, False))):
 		count = _("{0} nhân viên chưa xác nhận phiếu lương.").format(left)
 		for user in _holders(PAYER, "HR Manager"):
-			tell(user, _("Xác nhận lương tháng {0}").format(label), count, OVERVIEW)
+			tell(user, _("Xác nhận lương tháng {0}").format(label), count, f"{PAY_MONTH}?month={month}")
 	return sent
 
 
@@ -453,4 +454,6 @@ def send_all_confirmed(month: str) -> int:
 		return 0
 	title = _("Xác nhận lương tháng {0}").format(N.month_label(month))
 	body = _("Tất cả nhân viên đã xác nhận phiếu lương.")
-	return sum(tell(user, title, body, OVERVIEW) for user in _holders(PAYER, "HR Manager"))
+	return sum(
+		tell(user, title, body, f"{PAY_MONTH}?month={month}") for user in _holders(PAYER, "HR Manager")
+	)

@@ -18,7 +18,7 @@ const run = vi.fn()
 
 const line = (over: Partial<KpiLine> = {}): KpiLine => ({ employee: 'T-01', employee_name: 'Nguyen Van A', kpi: 3000, tax: 300, net: 2700, flat: false, reason: '', state: '', paid_on: null, no_bank: false, ...over })
 const payment = (over: Partial<KpiPayment> = {}): KpiPayment => ({
-  name: 'KPI-2027-01-01', version: 'v7', month: '2027-01', pay_date: '2027-02-10', status: 'Draft', note: '', typed_by: ['Tran B'], approved_by: null, approve_block: 'typed', can_pay: true, file: null,
+  name: 'KPI-2027-01-01', version: 'v7', month: '2027-01', pay_date: '2027-02-10', status: 'Draft', note: '', typed_by: ['Tran B'], approved_by: null, approve_block: 'typed', can_pay: true, can_correct: true, file: null,
   lines: [line(), line({ employee: 'T-02', employee_name: 'Le C', kpi: 5000, tax: 500, net: 4500 })],
   ...over,
 })
@@ -122,8 +122,19 @@ describe('Lương KPI', () => {
   })
 
   it('leaves the bank file to who may pay', () => {
+    show(payment({ status: 'Approved', can_pay: false, can_correct: false }))
+    expect(button('Tải file ngân hàng')).toBeNull()
+    expect(button('Trả lại')).toBeNull()
+    cleanup()
+    // HR Manager: no file and no record, but still sends it back.
     show(payment({ status: 'Approved', can_pay: false }))
     expect(button('Tải file ngân hàng')).toBeNull()
+    expect(button('Trả lại')).toBeTruthy()
+    expect(screen.getByText('Kế toán tải file ngân hàng và ghi nhận đã chuyển.')).toBeTruthy()
+    cleanup()
+    show(payment({ status: 'Approved', can_pay: false, file: { id: 'f1', on: '2027-02-10 10:00:00', by: 'Tran B' }, lines: [line({ state: 'In file' })] }))
+    expect(screen.getByText(/\(Tran B\), có 1 người\./)).toBeTruthy()
+    expect(button('Chưa gửi, bỏ file')).toBeNull()
     cleanup()
     show(payment({ status: 'Approved' }))
     expect(button('Tải file ngân hàng')).toBeTruthy()
@@ -135,6 +146,36 @@ describe('Lương KPI', () => {
     expect(button('Tải file ngân hàng')).toBeNull()
     await confirm('Chưa gửi, bỏ file')
     await waitFor(() => expect(run).toHaveBeenCalledWith({ name: 'KPI-2027-01-01', file: 'f1', sent: 0 }))
+  })
+
+  it('names whose bank account changed since the last pay, before the bank file', () => {
+    show(payment({ status: 'Approved', lines: [line({ account_changed: { on: '2027-02-03 14:20:00', by: 'Tran B' } })] }))
+    expect(screen.getByText(/\(T-01\): tài khoản đổi lúc .*03\/02\/2027.* \(Tran B\)/)).toBeTruthy()
+    cleanup()
+    show(payment({ status: 'Approved', file: { id: 'f1', on: '2027-02-10 10:00:00', by: 'Tran B' }, lines: [line({ state: 'In file', account_changed: { on: '2027-02-03 14:20:00', by: 'Tran B' } })] }))
+    expect(screen.getByText('Tài khoản đổi từ lần trả trước')).toBeTruthy()
+    expect(screen.queryByText(/còn tài khoản cũ/)).toBeNull()
+    cleanup()
+    show(payment({ status: 'Approved' }))
+    expect(screen.queryByText('Tài khoản đổi từ lần trả trước')).toBeNull()
+  })
+
+  it('says that the file holds the old account when the change came after it, also to who may not pay', () => {
+    const file = { id: 'f1', on: '2027-02-10 10:00:00.123456', by: 'Tran B' }
+    const later = { on: '2027-02-10 10:00:05', by: 'Tran B' }
+    const lines = [line({ state: 'In file', account_changed: later, no_bank: true }), line({ employee: 'T-02', employee_name: 'Le C', account_changed: later })]
+    show(payment({ status: 'Approved', can_pay: false, file, lines }))
+    expect(screen.getAllByText(/bản đã tải còn tài khoản cũ, nếu chưa gửi ngân hàng thì tải lại/).map((row) => row.textContent)).toEqual([expect.stringContaining('(T-01)')])
+    expect(screen.queryByRole('button', { name: 'Đã chuyển khoản' })).toBeNull()
+    expect(screen.getAllByText(/Thiếu tài khoản ngân hàng/).length).toBeGreaterThan(0)
+  })
+
+  it('gives the file for MISA of a paid payment only, to whoever reads it', () => {
+    show(payment({ status: 'Paid', can_pay: false, can_correct: false, lines: [line({ state: '' })] }))
+    expect(button('Tải file nhập MISA')).toBeTruthy()
+    cleanup()
+    show(payment({ status: 'Approved' }))
+    expect(button('Tải file nhập MISA')).toBeNull()
   })
 
   it('takes only the people still to be paid off the payment', async () => {

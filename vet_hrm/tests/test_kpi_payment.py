@@ -13,7 +13,7 @@ from vet_hrm import confirm, identity, vn_pit
 from vet_hrm.access_fields import PAYER
 from vet_hrm.errors import VetHrmError
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
-from vet_hrm.payroll import kpi, ledger_totals
+from vet_hrm.payroll import account_changes, kpi, ledger_totals
 from vet_hrm.payroll import kpi_rules as K
 from vet_hrm.payroll import ledger_totals_rules as R
 from vet_hrm.tests import fake_payroll as fake
@@ -200,6 +200,7 @@ class TestKpiPayment(base.TestPayrollRun):
 				(kpi.download_file, name),
 				(kpi.decide_file, name, "x", 0),
 				(kpi.drop_lines, name, "[]"),
+				(kpi.download_misa, name),
 			):
 				if role == "VET Payroll Reader" and step not in money:
 					continue
@@ -211,6 +212,19 @@ class TestKpiPayment(base.TestPayrollRun):
 			self.assertFalse(frappe.has_permission(kpi.DOCTYPE, "create", user=user))
 		with self.assertRaises(frappe.ValidationError):
 			frappe.get_doc(kpi.DOCTYPE, name).save(ignore_permissions=True)
+
+	def test_hr_manager_corrects_a_payment_but_makes_and_decides_no_bank_file(self):
+		self._paid()
+		name = self._approved(self.official)
+		seen = self._as(self.typist, kpi.payment, name)
+		self.assertEqual((seen["can_pay"], seen["can_correct"]), (False, True))
+		for step, args in ((kpi.download_file, (name,)), (kpi.decide_file, (name, "0000000000", 0))):
+			with self.subTest(step=step.__name__), self.assertRaises(frappe.PermissionError):
+				self._as(self.typist, step, *args)
+		seen = self._as(self.approver, kpi.payment, name)
+		self.assertEqual((seen["can_pay"], seen["can_correct"]), (True, True))
+		done = self._as(self.typist, kpi.drop_lines, name, json.dumps([self.official.employee]))
+		self.assertEqual(done["lines"][0]["state"], K.DROPPED)
 
 	def test_an_accountant_who_reads_pay_types_but_does_not_touch_the_bank_file(self):
 		self._paid()
@@ -374,6 +388,52 @@ class TestKpiPayment(base.TestPayrollRun):
 				self._as(self.approver, kpi.decide_file, name, self._file(name), 1, day)
 		self._as(self.approver, kpi.decide_file, name, self._file(name), 0)
 		self.assertEqual(self._lines(name)[self.official.employee]["state"], K.OPEN)
+
+	def test_an_account_changed_since_the_last_pay_is_named_before_the_kpi_file(self):
+		self._paid()
+		official = self.official.employee
+		name = self._approved(self.official)
+		self.assertIsNone(self._lines(name)[official]["account_changed"])
+		self._change_account(self.official)
+		self.assertEqual(set(self._lines(name)[official]["account_changed"]), {"on", "by"})
+		reader = make_user("kpi-account-reader@example.test", "VET Payroll Reader")
+		(line,) = self._as(reader, kpi.payment, name)["lines"]
+		self.assertIsNone(line["account_changed"])
+		with self._bank_locks() as locks:
+			self._sheet(name)
+		self.assertIn(True, locks)
+		# Named until the payer says whether the file was sent: the money has not gone yet.
+		self.assertIsNotNone(self._lines(name)[official]["account_changed"])
+		# Paid to the account of the file, not to the one typed after it.
+		self._change_account(self.official)
+		self._as(self.approver, kpi.decide_file, name, self._file(name), 1, PAY_DATE)
+		self.assertEqual(set(account_changes.since_last_pay([official])), {official})
+
+	def test_the_sheet_for_misa_holds_who_was_paid_by_misa_code(self):
+		self._paid()
+		name = self._approved(self.official, self.part_time)
+		# Nobody is paid before the payment is finished, and a person taken off it is not in the sheet.
+		with self.assertRaisesRegex(VetHrmError, "no longer at the step"):
+			self._as(self.typist, kpi.download_misa, name)
+		frappe.db.delete("VET Employee Bank", {"employee": self.part_time.employee})
+		self._sheet(name)
+		self._as(self.approver, kpi.decide_file, name, self._file(name), 1, PAY_DATE)
+		self._as(self.typist, kpi.drop_lines, name, json.dumps([self.part_time.employee]))
+		frappe.db.set_value("Employee", self.official.employee, "custom_misa_code", None)
+		with self.assertRaisesRegex(VetHrmError, f"{self.official.employee} have no MISA code"):
+			self._as(self.typist, kpi.download_misa, name)
+		frappe.db.set_value("Employee", self.official.employee, "custom_misa_code", "VET901")
+		frappe.local.response.clear()
+		reader = make_user("kpi-misa-reader@example.test", "VET Payroll Reader")
+		self._as(reader, kpi.download_misa, name)
+		sheet = load_workbook(io.BytesIO(frappe.local.response["filecontent"])).active
+		header, *rows = sheet.iter_rows(values_only=True)
+		self.assertEqual(header, kpi.MISA_COLUMNS)
+		line = self._lines(name)[self.official.employee]
+		self.assertEqual(rows, [("VET901", line["employee_name"], line["kpi"], line["tax"], line["net"])])
+		self.assertTrue(
+			frappe.db.exists("Access Log", {"reference_document": name, "method": "KPI sheet for MISA"})
+		)
 
 	def test_who_has_no_account_stays_and_can_be_paid_with_a_new_payment(self):
 		self._paid()

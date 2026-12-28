@@ -63,8 +63,9 @@ PAYROLL_FIELDS = ("name", "month", "status")
 EMPLOYEE_FIELDS = ("name", "employee_name", "department", "designation", "status", "date_of_joining")
 # The roles behind erp's `hr.page` key: the methods refuse anyone else, not only hide the screens.
 SPACE_ROLES = (*access_fields.HR, access_fields.VIEWER)
-# The pay screens (erp's `hr.pay` key) also open to the accounting payroll readers, who see nothing else of the space.
-PAY_ROLES = (*SPACE_ROLES, "VET Payroll Reader")
+# The pay screens (erp's `hr.pay` key) also open to accounting, the payroll readers and the payer, who see nothing else
+# of the space.
+PAY_ROLES = (*SPACE_ROLES, "VET Payroll Reader", access_fields.PAYER)
 # An absence is a request of a type with a Leave Type: the person is off the whole day. Remote work, trips and training
 # count as workdays, and "Nghỉ việc" is a resignation, so none of them is "away".
 ABSENCE_TYPES = tuple(t["request_type"] for t in rules.REQUEST_TYPES if t["leave_type"])

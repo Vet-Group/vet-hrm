@@ -542,8 +542,20 @@ msgstr "Gửi danh sách mã nhân viên."
 msgid "Full and Final Statement {0} is submitted with a salary slip of {1} of a chosen employee, so the statement pays it. Choose again without them."
 msgstr "Bảng quyết toán nghỉ việc {0} đã xác nhận và có phiếu lương tháng {1} của người được chọn, nên bảng đó trả phiếu này. Chọn lại và bỏ người đó ra."
 
-msgid "Employees {0} have their pay withheld. Only HR Manager can make a bank file that pays them."
-msgstr "Nhân viên {0} đang bị giữ lương. Chỉ HR Manager mới tạo được tệp chuyển khoản trả cho họ."
+msgid "Employees {0} have their pay withheld. HR Manager has to release the salary hold on the pay month screen first."
+msgstr "Nhân viên {0} đang bị giữ lương. HR Manager cần bỏ lệnh giữ lương trên màn hình Kỳ lương trước."
+
+msgid "Employees {0} have no pay of {1} on hold. Reload the page and choose again."
+msgstr "Nhân viên {0} không bị giữ lương tháng {1}. Tải lại trang rồi chọn lại."
+
+msgid "The salary hold of {0} was released by {1}."
+msgstr "{1} đã bỏ lệnh giữ lương của tháng {0}."
+
+msgid "The salary hold of {0} employees was released by {1}."
+msgstr "{1} đã bỏ lệnh giữ lương của {0} nhân viên."
+
+msgid "{0} confirmed that the cancelled Full and Final Statement had not paid {1} employees."
+msgstr "{0} đã xác nhận bảng quyết toán bị huỷ chưa trả {1} nhân viên."
 
 msgid "Full and Final Statement {0} holds a salary slip of {1} of an employee of this payment. Take the slip out of it or cancel it, then try again."
 msgstr "Bảng quyết toán nghỉ việc {0} đang có phiếu lương tháng {1} của người trong lần trả này. Bỏ phiếu lương khỏi bảng đó hoặc huỷ bảng rồi thử lại."
@@ -578,11 +590,8 @@ msgstr "Phiếu lương tháng {1} của nhân viên {0} phải nằm trong đú
 msgid "The Full and Final Statement of employees {0} does not pay their salary slip of {1}: the slip is not among the payables, or the amount differs from its net pay. Cancel the statement and correct it, then try again."
 msgstr "Bảng quyết toán nghỉ việc của nhân viên {0} không trả đúng phiếu lương tháng {1}: phiếu không nằm ở phần phải trả, hoặc số tiền khác thực nhận của phiếu. Huỷ bảng và sửa lại rồi thử lại."
 
-msgid "The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Only HR Manager can pay them."
-msgstr "Bảng quyết toán nghỉ việc đã ghi trả lương cho nhân viên {0} đã bị huỷ, nên có thể họ đã nhận tiền. Chỉ HR Manager mới trả được cho họ."
-
-msgid "The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Reload the page and check it. If it paid them, amend it and record the payment on the new one. If not, confirm that they were not paid."
-msgstr "Bảng quyết toán nghỉ việc đã ghi trả lương cho nhân viên {0} đã bị huỷ, nên có thể họ đã nhận tiền. Tải lại trang và kiểm tra. Nếu bảng đó đã trả, sửa đổi bảng (Amend) rồi ghi trả qua bảng mới. Nếu chưa, xác nhận họ chưa được trả."
+msgid "The Full and Final Statement recorded as paying employees {0} was cancelled, so they may have the money already. Reload the page and check it. If it paid them, ask HR Manager to amend it, then record the payment on the new one. If not, confirm that they were not paid."
+msgstr "Bảng quyết toán nghỉ việc đã ghi trả lương cho nhân viên {0} đã bị huỷ, nên có thể họ đã nhận tiền. Tải lại trang và kiểm tra. Nếu bảng đó đã trả, nhờ HR Manager sửa đổi bảng (Amend) rồi ghi trả qua bảng mới. Nếu chưa, xác nhận họ chưa được trả."
 
 msgid "The Full and Final Statements of the chosen employees changed since this page was read. Reload the page and look again."
 msgstr "Bảng quyết toán nghỉ việc của người được chọn đã đổi từ lúc mở trang này. Tải lại trang và kiểm tra lại."
@@ -739,6 +748,9 @@ msgstr "Đợt này có KPI của bạn nên cần người khác duyệt."
 
 msgid "This login is not linked to an employee, so it cannot approve a KPI payment. Use your own login."
 msgstr "Tài khoản này chưa gắn với hồ sơ nhân viên nên không duyệt được đợt trả KPI. Dùng tài khoản riêng của bạn."
+
+msgid "Employees {0} have no MISA code. Add it on their employee record, then try again."
+msgstr "Nhân viên {0} chưa có mã MISA. Thêm mã trên hồ sơ nhân viên rồi thử lại."
 
 msgid "Property"
 msgstr "Thuộc tính"

@@ -275,7 +275,7 @@ RESTRICTED_HISTORY = {
 	"VET Payroll Rehearsal Line": ("lark_value", "erp_value", "difference"),
 	"VET Payroll Month": ("report", "payment_record"),
 	"VET KPI Payment": ("note", "file", "file_on", "file_by"),
-	"VET KPI Payment Line": ("regime", "kpi", "tax", "net", "reason", "state", "paid_on"),
+	"VET KPI Payment Line": ("regime", "kpi", "tax", "net", "reason", "state", "paid_on", "filed_on"),
 	# The free-text reason HR gives for forcing a month's insurance on or off (a child table of VET Payroll Month).
 	"VET Insurance Override": ("reason",),
 }

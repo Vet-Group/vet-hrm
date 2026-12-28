@@ -22,7 +22,8 @@ import {
   type UiError,
 } from '@vet/ui'
 import { monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
-import { KPI_FILE_URL, KPI_METHOD, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
+import { KPI_FILE_URL, KPI_METHOD, KPI_MISA_URL, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
+import { accountChangeText } from '../../lib/payrun'
 import { saveFile } from '../../lib/save-file'
 import type { KpiLine, KpiPayment, KpiPayments } from '../../types/kpi'
 import { ConfirmDialog } from './confirm-dialog'
@@ -235,7 +236,7 @@ function lineNotes(line: KpiLine): string[] {
     line.state === 'Paid' && line.paid_on ? `Đã trả ${formatDate(line.paid_on)}` : '',
     line.state === 'In file' ? 'Trong file chưa chốt' : '',
     line.state === 'Dropped' ? 'Đã bỏ khỏi đợt' : '',
-    line.state === '' && line.no_bank ? 'Thiếu tài khoản ngân hàng' : '',
+    (line.state === '' || line.state === 'In file') && line.no_bank ? 'Thiếu tài khoản ngân hàng' : '',
   ].filter(Boolean)
 }
 
@@ -384,7 +385,7 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
         {!data.approve_block ? (
           <Step label="Duyệt" method={KPI_METHOD.approve} args={{ ...name, version: data.version }} primary onDone={onChanged}>
             {summary}
-            <p className="m-0">Sau khi duyệt, HR tải được file chuyển khoản.</p>
+            <p className="m-0">Sau khi duyệt, kế toán tải được file chuyển khoản.</p>
           </Step>
         ) : (
           <p className="m-0 text-[13px] text-muted">{APPROVE_BLOCK[data.approve_block]}</p>
@@ -393,11 +394,13 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
         <Cancel name={data.name} onDone={onChanged} />
       </div>
     )
+  if (data.status === 'Paid') return <MisaFile name={data.name} />
   if (data.status !== 'Approved') return null
   return (
     <div className="flex flex-col gap-3">
-      {data.can_pay ? <Money data={data} onChanged={onChanged} /> : <p className="m-0 text-[13px] text-muted">HR Manager tải file ngân hàng và ghi nhận đã chuyển.</p>}
-      {data.can_pay && untouched ? (
+      {data.can_pay ? null : <p className="m-0 text-[13px] text-muted">Kế toán tải file ngân hàng và ghi nhận đã chuyển.</p>}
+      {data.can_correct ? <Money data={data} onChanged={onChanged} /> : null}
+      {data.can_correct && untouched ? (
         <div>
           <SendBack name={data.name} onDone={onChanged} />
         </div>
@@ -437,7 +440,27 @@ function SendBack({ name, onDone }: { name: string; onDone: () => void }) {
   )
 }
 
-/** The bank file of an approved payment, then whether it was sent. */
+/** The KPI, tax and net of everybody paid, for accounting to type into MISA. */
+function MisaFile({ name }: { name: string }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<UiError | null>(null)
+  const download = async () => {
+    setSaving(true)
+    setError(null)
+    await saveFile(KPI_MISA_URL, new URLSearchParams({ name })).catch((failure) => setError(failure as UiError))
+    setSaving(false)
+  }
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <Button size="touch" loading={saving} onClick={() => void download()}>
+        Tải file nhập MISA
+      </Button>
+      {error ? <ErrorNotice error={error} /> : null}
+    </div>
+  )
+}
+
+/** The bank file of an approved payment, then whether it was sent, for who pays; HR Manager takes the unpaid off it. */
 function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void }) {
   const [paidOn, setPaidOn] = useState(() => todayInVietnam())
   const [saving, setSaving] = useState(false)
@@ -445,6 +468,17 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
   const { file } = data
   const left = data.lines.filter((line) => line.state === '')
   const inFile = data.lines.filter((line) => line.state === 'In file')
+  // Also of a file not yet decided: an account can change between this read and the file.
+  const moved = data.lines.flatMap((line) => (line.account_changed ? { line, change: line.account_changed } : []))
+  const changes = moved.length ? (
+    <Notice tone="warn" title="Tài khoản đổi từ lần trả trước">
+      <ul className="m-0 list-none p-0">
+        {moved.map(({ line, change }) => (
+          <li key={line.employee}>{`${line.employee_name} (${line.employee}): ${accountChangeText(change, line.state === 'In file' ? file?.on : null)}`}</li>
+        ))}
+      </ul>
+    </Notice>
+  ) : null
   const download = async () => {
     setSaving(true)
     setError(null)
@@ -454,31 +488,42 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
   }
   if (file) {
     const answer = { name: data.name, file: file.id }
+    const loaded = `Tải lúc ${formatServerDayTime(file.on)} (${file.by}), có ${formatNumber(inFile.length)} người.`
     return (
-      <Notice tone="warn" title="File đã gửi ngân hàng chưa?">
-        <div className="flex flex-col gap-3">
-          <p className="m-0">{`Tải lúc ${formatServerDayTime(file.on)} (${file.by}), có ${formatNumber(inFile.length)} người.`}</p>
-          <div className="flex flex-wrap gap-2">
-            <Step label="Đã chuyển khoản" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 1, paid_on: paidOn }} primary disabled={!paidOn} onDone={onChanged}>
-              <p className="m-0">{`${formatNumber(inFile.length)} người được ghi là đã trả và thấy KPI ở mục Thu nhập.`}</p>
-              <Field label="Ngày chuyển" className="w-44">
-                <Input type="date" value={paidOn} max={todayInVietnam()} onChange={(event) => setPaidOn(event.target.value)} />
-              </Field>
-            </Step>
-            <Step label="Chưa gửi, bỏ file" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 0 }} onDone={onChanged}>
-              <p className="m-0">Chỉ chọn khi chắc chắn ngân hàng chưa nhận file này, nếu không nhân viên có thể được trả hai lần.</p>
-            </Step>
-          </div>
-        </div>
-      </Notice>
+      <div className="flex flex-col gap-3">
+        {changes}
+        {data.can_pay ? (
+          <Notice tone="warn" title="File đã gửi ngân hàng chưa?">
+            <div className="flex flex-col gap-3">
+              <p className="m-0">{loaded}</p>
+              <div className="flex flex-wrap gap-2">
+                <Step label="Đã chuyển khoản" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 1, paid_on: paidOn }} primary disabled={!paidOn} onDone={onChanged}>
+                  <p className="m-0">{`${formatNumber(inFile.length)} người được ghi là đã trả và thấy KPI ở mục Thu nhập.`}</p>
+                  <Field label="Ngày chuyển" className="w-44">
+                    <Input type="date" value={paidOn} max={todayInVietnam()} onChange={(event) => setPaidOn(event.target.value)} />
+                  </Field>
+                </Step>
+                <Step label="Chưa gửi, bỏ file" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 0 }} onDone={onChanged}>
+                  <p className="m-0">Chỉ chọn khi chắc chắn ngân hàng chưa nhận file này, nếu không nhân viên có thể được trả hai lần.</p>
+                </Step>
+              </div>
+            </div>
+          </Notice>
+        ) : (
+          <p className="m-0 text-[13.5px]">{loaded}</p>
+        )}
+      </div>
     )
   }
   return (
     <div className="flex flex-col gap-3">
+      {changes}
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
-          Tải file ngân hàng
-        </Button>
+        {data.can_pay ? (
+          <Button variant="primary" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
+            Tải file ngân hàng
+          </Button>
+        ) : null}
         {left.length < data.lines.length ? (
           <Step label="Bỏ người chưa trả" method={KPI_METHOD.drop} args={{ name: data.name, employees: JSON.stringify(left.map((line) => line.employee)) }} onDone={onChanged}>
           <p className="m-0">{`${formatNumber(left.length)} người chưa được trả sẽ ra khỏi đợt này. Lập đợt mới để trả cho họ.`}</p>
