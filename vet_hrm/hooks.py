@@ -94,7 +94,10 @@ doc_events = {
 		"before_cancel": "vet_hrm.guards.refuse_cancel_of_position_change",
 	},
 	"Employee Transfer": {
-		"validate": "vet_hrm.guards.refuse_restricted_property",  # access and secrecy
+		"validate": [
+			"vet_hrm.guards.refuse_restricted_property",  # access and secrecy
+			"vet_hrm.guards.refuse_transfer_that_cannot_be_undone",
+		],
 		"before_cancel": "vet_hrm.guards.refuse_cancel_of_position_change",
 	},
 	"Leave Allocation": {"validate": "vet_hrm.requests.guards.no_annual_allocation"},  # requests

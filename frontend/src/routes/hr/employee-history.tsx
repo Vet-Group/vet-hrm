@@ -63,7 +63,7 @@ function History({ history: { employee, positions, pay, positions_lark_until, pa
         title="Quá trình công tác"
         empty="Chưa có dòng nào."
         lark={ops && positions_lark_until ? `Đến chiều ${formatDate(positions_lark_until)}, đổi vị trí trong Lark Base; sửa ở ERP sẽ bị ghi đè mỗi đêm.` : null}
-        hint={ops ? 'Đổi vị trí ở ERP bằng một phiếu Chuyển nhân viên (Employee Transfer): thêm từng thay đổi vào bảng chi tiết, rồi bấm Ghi sổ (Submit) từ ngày bắt đầu trở đi; hồ sơ và dòng lịch sử tự đổi theo. Đổi phòng ban thì đổi luôn quản lý trực tiếp và người duyệt phép. Phiếu đã ghi sổ không huỷ được.' : null}
+        hint={ops ? 'Đổi vị trí ở ERP bằng một phiếu Chuyển nhân viên (Employee Transfer): bấm Thêm thuộc tính nhân viên (Add Employee Property) cho từng thay đổi, rồi bấm Ghi sổ (Submit) từ ngày bắt đầu trở đi; hồ sơ và dòng lịch sử tự đổi theo. Đổi phòng ban thì đổi luôn quản lý trực tiếp và người duyệt phép. Phiếu đã ghi sổ không huỷ được.' : null}
         action={
           ops && !positions_lark_until ? (
             <Button size="touch" asChild>

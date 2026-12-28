@@ -606,5 +606,11 @@ msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}
 msgid "The annual leave of {0} of this person is not opened in ERP yet."
 msgstr "ERP chưa mở phép năm {0} của người này."
 
-msgid "{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile, or make a new transfer."
-msgstr "Không huỷ được {0}: huỷ sẽ xoá cả dòng quá trình công tác của người khác. Hãy sửa trong hồ sơ nhân viên, hoặc lập phiếu chuyển mới."
+msgid "{0} cannot be cancelled: it would delete work history of other employees too. Correct the employee profile and its work history row, or make a new transfer."
+msgstr "Không huỷ được {0}: huỷ sẽ xoá cả dòng quá trình công tác của người khác. Hãy sửa hồ sơ nhân viên và dòng lịch sử công việc trong đó, hoặc lập phiếu chuyển mới."
+
+msgid "A transfer keeps the employee number and the company. Clear the new employee number and the new company."
+msgstr "Phiếu chuyển giữ nguyên mã nhân viên và công ty. Hãy bỏ chọn tạo mã nhân viên mới và để trống công ty mới."
+
+msgid "This person already has a position from {0}. Choose that day or a later one, or correct the work history in the employee profile."
+msgstr "Người này đã có vị trí tính từ ngày {0}. Hãy chọn ngày đó hoặc ngày sau đó, hoặc sửa bảng lịch sử công việc trong hồ sơ nhân viên."

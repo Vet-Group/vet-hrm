@@ -43,7 +43,10 @@ SAVE_GUARDS = {
 		"before_cancel": ("vet_hrm.guards.refuse_cancel_of_position_change",),
 	},
 	"Employee Transfer": {
-		"validate": ("vet_hrm.guards.refuse_restricted_property",),
+		"validate": (
+			"vet_hrm.guards.refuse_restricted_property",
+			"vet_hrm.guards.refuse_transfer_that_cannot_be_undone",
+		),
 		"before_cancel": ("vet_hrm.guards.refuse_cancel_of_position_change",),
 	},
 	# vet_erp skips `validate` and `before_save` of a stored check-in and forbids them here: a stored punch is guarded in

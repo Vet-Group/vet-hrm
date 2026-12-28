@@ -9,7 +9,7 @@ from frappe.permissions import add_user_permission
 from frappe.utils import getdate
 
 from vet_hrm import access_fields as A
-from vet_hrm import staff_history
+from vet_hrm import guards, staff_history
 from vet_hrm.errors import VetHrmError
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.fake_pay import fake_amount
@@ -348,6 +348,44 @@ class TestStaffHistory(RequestsCase):
 				("2026-01-01", "2026-05-31", self.department, self.title("Made-up title 2"), None),
 			],
 		)
+
+	def test_a_transfer_of_the_department_alone_keeps_the_title_and_the_branch(self):
+		self.titled(self.requester)
+		other = frappe.db.get_value("Department", {"name": ["!=", self.department], "is_group": 0})
+		title = self.title("Made-up title 3")
+		self.transfer(self.requester, "2026-12-01", designation=title)
+		with patch.object(staff_history, "CUTOVER", getdate("2026-12-01")):
+			self.transfer(self.requester, "2026-12-10", department=other)
+			self.assertEqual(
+				self.held(self.read(HR_MANAGER))[:2],
+				[
+					("2026-12-10", "None", other, title, None),
+					("2026-12-01", "2026-12-09", self.department, title, None),
+				],
+			)
+			# A correction on the same day names the title only and keeps the new department.
+			self.transfer(self.requester, "2026-12-10", designation=self.title("Made-up title 4"))
+			self.assertEqual(
+				self.held(self.read(HR_MANAGER))[:2],
+				[
+					("2026-12-10", "None", other, "Made-up title 4", None),
+					("2026-12-01", "2026-12-09", self.department, title, None),
+				],
+			)
+
+	def test_a_transfer_that_could_not_be_undone_is_refused(self):
+		self.titled(self.requester)
+		title = self.title("Made-up title 3")
+		with self.assertRaisesRegex(VetHrmError, "already has a position"):
+			self.transfer(self.requester, "2025-12-31", designation=title)
+		for field, value in (("create_new_employee_id", 1), ("new_company", "Another made-up company")):
+			doc = frappe.new_doc("Employee Transfer")
+			doc.update({"employee": self.requester, "company": fake.COMPANY, field: value})
+			with self.assertRaisesRegex(VetHrmError, "keeps the employee number", msg=field):
+				guards.refuse_transfer_that_cannot_be_undone(doc)
+		# A new manager is no position: any day will do.
+		self.transfer(self.requester, "2025-12-31", reports_to=self.other)
+		self.assertEqual(frappe.db.get_value("Employee", self.requester, "reports_to"), self.other)
 
 	def test_a_transfer_or_promotion_cannot_be_cancelled(self):
 		"""hrms deletes the work history by value and not by employee: the rows of others with the same date go too."""

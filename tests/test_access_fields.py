@@ -48,7 +48,10 @@ def test_the_save_guards_stay_hooked_and_declared():
 		),
 		("Employee Promotion", "validate"): ("vet_hrm.guards.refuse_restricted_property",),
 		("Employee Promotion", "before_cancel"): ("vet_hrm.guards.refuse_cancel_of_position_change",),
-		("Employee Transfer", "validate"): ("vet_hrm.guards.refuse_restricted_property",),
+		("Employee Transfer", "validate"): (
+			"vet_hrm.guards.refuse_restricted_property",
+			"vet_hrm.guards.refuse_transfer_that_cannot_be_undone",
+		),
 		("Employee Transfer", "before_cancel"): ("vet_hrm.guards.refuse_cancel_of_position_change",),
 	}
 	for (doctype, event), paths in guards.items():
