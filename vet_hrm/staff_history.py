@@ -12,13 +12,14 @@ from frappe.utils import getdate, nowdate
 
 from vet_hrm import access_fields
 from vet_hrm.errors import without_values
-from vet_hrm.lark_map import CUTOVER
+from vet_hrm.lark_map import CUTOVER, LAST_PAY_COPY, _kept
 from vet_hrm.payroll.fields import SSA_FIELDS
 from vet_hrm.workspace import EMPLOYEE, PAY_ROLES, SPACE_ROLES
 
 ASSIGNMENT = "Salary Structure Assignment"
 # Everything `Employee Internal Work History` holds.
-POSITION_FIELDS = ("from_date", "to_date", "department", "designation", "branch")
+PLACE = ("department", "designation", "branch")
+POSITION_FIELDS = ("from_date", "to_date", *PLACE)
 AMOUNTS = ("base", *(field["fieldname"] for field in SSA_FIELDS if field["fieldtype"] == "Currency"))
 PAY_FIELDS = ("name", "from_date", *AMOUNTS)
 
@@ -51,18 +52,55 @@ def _pay(employee: str) -> list[dict]:
 	)
 
 
+def _positions(rows: list) -> list[dict]:
+	"""The positions held, oldest first. The Lark Base keeps position and pay in one table, so a row that only changes the
+	pay leaves cells empty or repeats the row before it: `_kept` fills the cells and equal neighbours become one position.
+	That also keeps the dates of pay from who may not read it."""
+	rows = sorted(rows, key=lambda row: str(row.get("from_date") or ""))
+	held = []
+	for index, row in enumerate(rows):
+		place = {field: _kept(rows[: index + 1], field) for field in PLACE}
+		if held and row.get("from_date") and held[-1]["from_date"] == row.get("from_date"):
+			held.pop()  # Replaced on the day it started.
+		if held and all(held[-1][field] == place[field] for field in PLACE):
+			held[-1]["to_date"] = row.get("to_date")
+		else:
+			held.append({"from_date": row.get("from_date"), "to_date": row.get("to_date"), **place})
+	return held
+
+
+def _with_ends(rows: list[dict], left_on) -> list[dict]:
+	"""`rows` (oldest first) newest first, each with its last day, so that one row at most reads as the current one, and
+	whether it is still to start. A row without an end ends the day before the next; the last one when the person left."""
+	today = getdate(nowdate())
+	for index, row in enumerate(rows):
+		start, end = row["from_date"], row.get("to_date")
+		if index + 1 < len(rows):
+			following = rows[index + 1]["from_date"]
+			end = end or (following and following - timedelta(days=1))
+		elif left_on and (not start or start <= left_on):
+			end = min(end or left_on, left_on)
+		row.update(to_date=end, upcoming=bool(start and start > today))
+	return rows[::-1]
+
+
 @frappe.whitelist(methods=["GET"])
 def employee_history(employee: str) -> dict:
 	"""The positions and the pay of one employee, newest first. `pay` is None for who may not read pay, which says nothing of
-	whether there is any. `lark_until`: the last day changes are still made in the Lark Base, None from the cutover on."""
+	whether there is any. `positions_lark_until` and `pay_lark_until`: the last day such a change is still made in the Lark
+	Base, None after it; the one of pay is None too for who may not read pay."""
 	frappe.only_for(SPACE_ROLES)
 	doc = frappe.get_doc(EMPLOYEE, employee)
 	doc.check_permission("read")
-	positions = [{field: row.get(field) for field in POSITION_FIELDS} for row in doc.internal_work_history]
+	doc.apply_fieldlevel_read_permissions()
+	left_on = doc.get("relieving_date") if doc.get("status") == "Left" else None
+	pay = _pay(doc.name) if _may_read_pay() else None
+	today = getdate(nowdate())
 	return {
 		"employee": doc.name,
-		"employee_name": doc.employee_name,
-		"positions": sorted(positions, key=lambda row: str(row["from_date"] or ""), reverse=True),
-		"pay": _pay(doc.name) if _may_read_pay() else None,
-		"lark_until": CUTOVER - timedelta(days=1) if getdate(nowdate()) < CUTOVER else None,
+		"employee_name": doc.get("employee_name"),
+		"positions": _with_ends(_positions(doc.get("internal_work_history") or []), left_on),
+		"pay": None if pay is None else _with_ends(pay[::-1], left_on),
+		"positions_lark_until": CUTOVER - timedelta(days=1) if today < CUTOVER else None,
+		"pay_lark_until": LAST_PAY_COPY if pay is not None and today <= LAST_PAY_COPY else None,
 	}

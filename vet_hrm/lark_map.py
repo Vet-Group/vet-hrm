@@ -22,6 +22,8 @@ TZ = timezone(timedelta(hours=7), "Asia/Bangkok")
 MAX_DUMP_AGE = timedelta(hours=48)
 # ERP becomes the master of HR data: Lark imports stop, unless this site config flag says otherwise.
 CUTOVER = date(2027, 1, 1)
+# The pay is copied for the last time in the evening of this day; a pay row made later is added in ERP.
+LAST_PAY_COPY = date(2026, 12, 30)
 CUTOVER_FLAG = "vet_hrm_import_after_cutover"
 # The Base closes the payroll of December in January: only that month's attendance and payslips may still be copied.
 DECEMBER, DECEMBER_UNTIL = "2026-12", date(2027, 1, 31)

@@ -4,10 +4,13 @@ amount or a hint of one, and who is refused. Made-up people and amounts; each te
 from unittest.mock import patch
 
 import frappe
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+from frappe.permissions import add_user_permission
 from frappe.utils import getdate
 
 from vet_hrm import access_fields as A
 from vet_hrm import staff_history
+from vet_hrm.errors import VetHrmError
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.fake_pay import fake_amount
 from vet_hrm.tests.test_requests import BOARD, REQUESTER, RequestsCase
@@ -26,21 +29,34 @@ class TestStaffHistory(RequestsCase):
 		fake.make_user(HR_USER, "HR User")
 		self.addCleanup(frappe.clear_cache, doctype=staff_history.ASSIGNMENT)
 		self.addCleanup(frappe.clear_cache, doctype="Employee")
-		doc = frappe.get_doc("Employee", self.requester)
-		self.department = doc.department
-		doc.append(
-			"internal_work_history",
-			{"from_date": "2025-01-01", "to_date": "2025-12-31", "department": self.department},
+		self.department = frappe.db.get_value("Employee", self.requester, "department")
+		self.positions(
+			("2025-01-01", "2025-12-31", self.department, "Made-up title 1", None),
+			("2026-01-01", None, self.department, "Made-up title 2", None),
 		)
-		doc.append("internal_work_history", {"from_date": "2026-01-01", "department": self.department})
-		doc.save(ignore_permissions=True)
 		self.old, self.new, self.lunch = fake_amount(), fake_amount(), fake_amount()
-		self.assignment(self.requester, "2025-01-01", base=self.old)
+		# The later one first: the order of the answer is not the one they were made in.
 		self.assignment(self.requester, "2026-01-01", base=self.new, custom_vn_lunch=self.lunch)
+		self.assignment(self.requester, "2025-01-01", base=self.old)
 		self.hidden = [fake_amount() for _ in range(3)]
 		self.assignment(self.requester, "2025-06-01", docstatus=2, base=self.hidden[0])
 		self.assignment(self.requester, "2026-06-01", docstatus=0, base=self.hidden[1])
 		self.assignment(self.other, "2026-01-01", base=self.hidden[2])
+
+	def positions(self, *rows: tuple) -> None:
+		doc = frappe.get_doc("Employee", self.requester)
+		doc.set(
+			"internal_work_history",
+			[dict(zip(staff_history.POSITION_FIELDS, row, strict=True)) for row in rows],
+		)
+		doc.flags.ignore_links = True  # Made-up departments, titles and branches.
+		doc.save(ignore_permissions=True)
+
+	def held(self, answer: dict) -> list[tuple]:
+		return [
+			(str(row["from_date"]), str(row["to_date"]), *(row[field] for field in staff_history.PLACE))
+			for row in answer["positions"]
+		]
 
 	def assignment(self, employee: str, from_date: str, docstatus: int = 1, **pay) -> None:
 		doc = frappe.get_doc(
@@ -90,25 +106,29 @@ class TestStaffHistory(RequestsCase):
 		text = frappe.as_json(answer)
 		for amount in (self.old, self.new, self.lunch, *self.hidden):
 			self.assertNotIn(str(amount), text)
-		self.assertEqual(set(answer), {"employee", "employee_name", "positions", "pay", "lark_until"})
+		self.assertEqual(
+			set(answer),
+			{"employee", "employee_name", "positions", "pay", "positions_lark_until", "pay_lark_until"},
+		)
+		self.assertIsNone(answer["pay_lark_until"])
 		self.assertEqual(len(answer["positions"]), 2)
 
 	def test_hr_reads_the_positions_and_the_submitted_pay_newest_first(self):
 		for user in (HR_MANAGER, HR_USER):
 			answer = self.read(user)
 			self.assertEqual(
-				[(row["from_date"], row["to_date"], row["department"]) for row in answer["positions"]],
+				self.held(answer),
 				[
-					(getdate("2026-01-01"), None, self.department),
-					(getdate("2025-01-01"), getdate("2025-12-31"), self.department),
+					("2026-01-01", "None", self.department, "Made-up title 2", None),
+					("2025-01-01", "2025-12-31", self.department, "Made-up title 1", None),
 				],
 			)
-			self.assertEqual(set(answer["positions"][0]), set(staff_history.POSITION_FIELDS))
+			self.assertEqual(set(answer["positions"][0]), {*staff_history.POSITION_FIELDS, "upcoming"})
 			self.assertEqual(
 				[(row["from_date"], row["base"], row["custom_vn_lunch"]) for row in answer["pay"]],
 				[(getdate("2026-01-01"), self.new, self.lunch), (getdate("2025-01-01"), self.old, 0)],
 			)
-			self.assertEqual(set(answer["pay"][0]), set(staff_history.PAY_FIELDS))
+			self.assertEqual(set(answer["pay"][0]), {*staff_history.PAY_FIELDS, "to_date", "upcoming"})
 
 	def test_a_read_of_pay_is_logged_and_not_cached_and_one_without_pay_is_not_logged(self):
 		reads = {"reference_document": self.requester, "method": "Pay history read"}
@@ -144,6 +164,118 @@ class TestStaffHistory(RequestsCase):
 		self.assert_no_pay(self.read(HR_USER))
 		self.assertEqual(len(self.read(HR_MANAGER)["pay"]), 2)
 
+	def test_hr_without_the_doctype_but_with_its_pay_level_gets_no_amount(self):
+		self.drop_rules("HR User", (0,))
+		self.assertTrue(
+			frappe.db.exists(
+				"Custom DocPerm",
+				{"parent": staff_history.ASSIGNMENT, "role": "HR User", "permlevel": A.PAY, "read": 1},
+			)
+		)
+		self.assert_no_pay(self.read(HR_USER))
+
+	def test_a_user_permission_narrows_the_pay_or_the_whole_person(self):
+		add_user_permission("Employee", self.other, HR_USER, applicable_for=staff_history.ASSIGNMENT)
+		answer = self.read(HR_USER)
+		self.assertEqual((len(answer["positions"]), answer["pay"]), (2, []))
+		add_user_permission("Employee", self.other, HR_MANAGER)
+		with self.assertRaises(frappe.PermissionError):
+			self.read(HR_MANAGER)
+
+	def test_a_failing_read_of_pay_tells_no_amount(self):
+		get_list = frappe.get_list
+
+		# Only the read of pay fails: Frappe itself lists the User Permissions.
+		def failing(doctype, *args, **kwargs):
+			if doctype == staff_history.ASSIGNMENT:
+				raise Exception(f"row ({self.requester}, {self.new})")
+			return get_list(doctype, *args, **kwargs)
+
+		with (
+			patch.object(staff_history.frappe, "get_list", failing),
+			self.assertRaises(VetHrmError) as raised,
+		):
+			self.read(HR_MANAGER)
+		self.assertEqual(str(raised.exception), f"Exception on Employee {self.requester}")
+		self.assertEqual((raised.exception.__cause__, raised.exception.__context__), (None, None))
+
+	def test_a_position_value_above_the_level_of_the_reader_is_left_out(self):
+		child = "Employee Internal Work History"
+		self.addCleanup(frappe.clear_cache, doctype=child)
+		make_property_setter(child, "designation", "permlevel", A.PII, "Int")
+		fake.make_user(STAFF_READER, STAFF_ROLE)
+		self.rule("Employee", STAFF_ROLE)
+		with patch.object(staff_history, "SPACE_ROLES", (*staff_history.SPACE_ROLES, STAFF_ROLE)):
+			answer = self.read(STAFF_READER)
+		self.assertNotIn("Made-up title", frappe.as_json(answer))
+		self.assertEqual({row["department"] for row in answer["positions"]}, {self.department})
+
+	def test_a_row_that_only_changes_the_pay_is_part_of_its_position(self):
+		one, two = self.department, "Made-up department 2"
+		self.positions(
+			("2025-01-01", "2025-06-30", one, "Title 1", "Branch 1"),
+			("2025-07-01", "2025-12-31", one, None, None),  # Pay only, the cells left empty.
+			("2026-01-01", "2026-03-31", one, "Title 1", "Branch 1"),  # Pay only, all cells filled.
+			("2026-04-01", "2026-06-30", one, "Title 2", None),
+			(
+				"2026-07-01",
+				None,
+				two,
+				None,
+				None,
+			),  # Another department: the title and the branch are not known.
+		)
+		self.drop_rules("HR User", (A.PAY,))
+		answer = self.read(HR_USER)
+		self.assertEqual(
+			self.held(answer),
+			[
+				("2026-07-01", "None", two, None, None),
+				("2026-04-01", "2026-06-30", one, "Title 2", "Branch 1"),
+				("2025-01-01", "2026-03-31", one, "Title 1", "Branch 1"),
+			],
+		)
+		# The day the pay changed shows nowhere for who may not read pay.
+		self.assertIsNone(answer["pay"])
+		self.assertNotRegex(frappe.as_json(answer), "2025-0[67]|2025-12|2026-01")
+
+	def test_a_row_replaced_on_the_day_it_started_was_never_held(self):
+		self.positions(
+			("2025-01-01", "2025-12-31", self.department, "Title 1", None),
+			("2026-01-01", "2025-12-31", self.department, "Title 2", None),
+			("2026-01-01", None, self.department, "Title 3", None),
+		)
+		self.assertEqual(
+			self.held(self.read(HR_MANAGER)),
+			[
+				("2026-01-01", "None", self.department, "Title 3", None),
+				("2025-01-01", "2025-12-31", self.department, "Title 1", None),
+			],
+		)
+
+	def test_one_row_at_most_reads_as_the_current_one(self):
+		self.positions(
+			("2025-01-01", None, self.department, "Title 1", None),
+			("2026-01-01", None, self.department, "Title 2", None),
+		)
+
+		def days(today: str) -> list:
+			with patch.object(staff_history, "nowdate", return_value=today):
+				answer = self.read(HR_MANAGER)
+			shown = [
+				[(str(row["from_date"]), str(row["to_date"]), row["upcoming"]) for row in answer[block]]
+				for block in ("positions", "pay")
+			]
+			self.assertEqual(*shown)
+			return shown[0]
+
+		first = ("2025-01-01", "2025-12-31", False)
+		self.assertEqual(days("2025-12-31"), [("2026-01-01", "None", True), first])
+		self.assertEqual(days("2026-01-01"), [("2026-01-01", "None", False), first])
+		leaving = {"status": "Left", "relieving_date": "2026-03-31"}
+		frappe.db.set_value("Employee", self.requester, leaving)
+		self.assertEqual(days("2026-05-01"), [("2026-01-01", "2026-03-31", False), first])
+
 	def test_who_is_outside_the_space_or_may_not_read_the_employee_is_refused(self):
 		reader = fake.make_user("history-payroll-reader@example.test", "VET Payroll Reader")
 		# The person themselves, a pay reader who does not open the space, and the board, which reads no Employee.
@@ -155,7 +287,13 @@ class TestStaffHistory(RequestsCase):
 		answer = self.read(HR_MANAGER, self.manager)
 		self.assertEqual((answer["positions"], answer["pay"]), ([], []))
 
-	def test_changes_are_made_in_lark_until_the_day_before_the_cutover(self):
-		for today, until in (("2026-12-31", getdate("2026-12-31")), ("2027-01-01", None)):
+	def test_pay_moves_to_erp_after_its_last_copy_and_positions_at_the_cutover(self):
+		position, pay = getdate("2026-12-31"), getdate("2026-12-30")
+		for today, expected in (
+			("2026-12-30", (position, pay)),
+			("2026-12-31", (position, None)),
+			("2027-01-01", (None, None)),
+		):
 			with patch.object(staff_history, "nowdate", return_value=today):
-				self.assertEqual(self.read(HR_MANAGER)["lark_until"], until)
+				answer = self.read(HR_MANAGER)
+				self.assertEqual((answer["positions_lark_until"], answer["pay_lark_until"]), expected)

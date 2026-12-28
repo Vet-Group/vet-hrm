@@ -31,10 +31,12 @@ export function HrEmployees() {
       { replace: !employee || open !== null, state: employee && (!open || opened) ? { panel: true } : null },
     )
   }
-  // However the panel closes, the keyboard goes on from the row it was opened from.
+  // However the panel closes, the keyboard goes on from the row it was opened from, or from the search box when the filters no
+  // longer list the person.
   const last = useRef(open)
+  const box = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    if (!open && last.current) document.getElementById(rowId(last.current))?.focus()
+    if (!open && last.current) (document.getElementById(rowId(last.current)) ?? box.current)?.focus()
     last.current = open
   }, [open])
   // The open panel stays. Its history entry loses `panel`, so closing it no longer goes back to the older filters.
@@ -58,7 +60,7 @@ export function HrEmployees() {
           actions={
             <>
               <Field label="Tìm theo tên">
-                <Input value={search} onChange={(event) => set('q', event.target.value || null)} />
+                <Input ref={box} value={search} onChange={(event) => set('q', event.target.value || null)} />
               </Field>
               <Field label="Trạng thái">
                 <Select value={status} onChange={(event) => set('status', event.target.value === 'Active' ? null : event.target.value)}>

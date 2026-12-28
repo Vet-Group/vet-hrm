@@ -169,8 +169,10 @@ export interface EmployeeHistory {
   positions: PositionRow[]
   /** null: the reader may not read pay, whether or not there is any. */
   pay: PayRow[] | null
-  /** The last day changes are made in the Lark Base; null from the cutover on. */
-  lark_until: string | null
+  /** The last day a change of position is made in the Lark Base; null after it. */
+  positions_lark_until: string | null
+  /** The same for a change of pay; null too when `pay` is. */
+  pay_lark_until: string | null
 }
 
 export interface PositionRow {
@@ -179,6 +181,8 @@ export interface PositionRow {
   department: string | null
   designation: string | null
   branch: string | null
+  /** Starts after today. */
+  upcoming: boolean
 }
 
 export type PayField =
@@ -191,7 +195,7 @@ export type PayField =
   | 'custom_vn_responsibility'
 
 /** One submitted Salary Structure Assignment. */
-export type PayRow = { name: string; from_date: string } & Record<PayField, number | null>
+export type PayRow = { name: string; from_date: string; to_date: string | null; upcoming: boolean } & Record<PayField, number | null>
 
 /** One row of "Đơn từ của tôi" (`vet_hrm.requests.self_service.my_requests`): a request or an advance, never an amount. */
 export interface MyRequestRow {

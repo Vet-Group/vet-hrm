@@ -22,6 +22,8 @@ const person = (name: string, employee_name: string): EmployeeRow => ({ name, em
 const pay = (name: string, from_date: string, amounts: Partial<PayRow> = {}): PayRow => ({
   name,
   from_date,
+  to_date: null,
+  upcoming: false,
   base: 1000,
   custom_vn_si_base: 800,
   custom_vn_lunch: 300,
@@ -35,11 +37,12 @@ const history = (extra: Partial<EmployeeHistory> = {}): EmployeeHistory => ({
   employee: 'HR-EMP-1',
   employee_name: 'Người A',
   positions: [
-    { from_date: '2026-01-01', to_date: null, department: 'Phòng Hai', designation: 'Trưởng nhóm', branch: null },
-    { from_date: '2025-01-01', to_date: '2025-12-31', department: 'Phòng Một', designation: 'Nhân viên', branch: 'Chi nhánh Mẫu' },
+    { from_date: '2026-01-01', to_date: null, department: 'Phòng Hai', designation: 'Trưởng nhóm', branch: null, upcoming: false },
+    { from_date: '2025-01-01', to_date: '2025-12-31', department: 'Phòng Một', designation: 'Nhân viên', branch: 'Chi nhánh Mẫu', upcoming: false },
   ],
-  pay: [pay('SSA-2', '2026-01-01', { base: 1500, custom_vn_lunch: 200 }), pay('SSA-1', '2025-01-01')],
-  lark_until: '2026-12-31',
+  pay: [pay('SSA-2', '2026-01-01', { base: 1500, custom_vn_lunch: 200 }), pay('SSA-1', '2025-01-01', { to_date: '2025-12-31' })],
+  positions_lark_until: '2026-12-31',
+  pay_lark_until: '2026-12-30',
   ...extra,
 })
 
@@ -93,6 +96,26 @@ describe('the address of the open person', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Người A' }))
   })
 
+  it.each(['Đóng', 'Back'])('closed with %s after a filter took the person off the list, leaves the keyboard in the search box', async (way) => {
+    vi.mocked(api.useHrEmployees).mockImplementation((status) => answer({ rows: status === 'Left' ? [person('HR-EMP-2', 'Người B')] : [person('HR-EMP-1', 'Người A')], total: 1 }))
+    const router = page('/hr/employees?status=Left')
+    fireEvent.click(screen.getByRole('button', { name: 'Người B' }))
+    await waitFor(() => expect(router.state.location.search).toBe('?status=Left&open=HR-EMP-2'))
+    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'Active' } })
+    await waitFor(() => expect(router.state.location.search).toBe('?open=HR-EMP-2'))
+    if (way === 'Đóng') {
+      fireEvent.click(within(screen.getByRole('complementary', { name: 'Người A' })).getByRole('button', { name: 'Đóng' }))
+      // The new filter stays, and the person is not on its list.
+      await waitFor(() => expect(router.state.location.search).toBe(''))
+      expect(document.activeElement).toBe(screen.getByLabelText('Tìm theo tên'))
+    }
+    // Back is the list as it was before the panel, with the person on it.
+    await act(() => router.navigate(-1))
+    expect([router.state.location.pathname, router.state.location.search]).toEqual(['/hr/employees', '?status=Left'])
+    expect(screen.queryByRole('complementary')).toBeNull()
+    if (way === 'Back') expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Người B' }))
+  })
+
   it('opens from the card of a phone, as a dialog that Escape closes', async () => {
     screenWidth(true)
     page()
@@ -112,18 +135,38 @@ describe('the history', () => {
     page('/hr/employees?open=HR-EMP-1')
     expect(texts('Quá trình công tác')).toEqual(['Từ 01/01/2026Phòng Hai · Trưởng nhóm', 'Từ 01/01/2025 đến 31/12/2025Phòng Một · Nhân viên · Chi nhánh Mẫu'])
     const [latest, first] = texts('Lịch sử lương')
-    expect(latest).toContain('Từ 01/01/2026')
-    expect(latest).toContain('So với dòng trước: Lương cơ bản +500 ₫; Phụ cấp ăn trưa -100 ₫.')
-    expect(first).toContain('Dòng lương đầu tiên.')
+    expect(latest).toMatch(/^Từ 01\/01\/2026Lương gross/)
+    expect(latest).toContain('So với dòng trước: Lương gross +500 ₫; Phụ cấp ăn trưa -100 ₫.')
+    expect(first).toContain('Từ 01/01/2025 đến 31/12/2025')
+    expect(first).toContain('Dòng đầu tiên có trên ERP.')
     // An allowance nobody gets has no line.
     expect(first).not.toContain('Phụ cấp nhà ở')
     expect(screen.getByRole('link', { name: 'Mở hồ sơ trong Desk' }).getAttribute('href')).toBe('/desk/employee/HR-EMP-1')
     expect(screen.getByRole('link', { name: 'Thêm dòng lương trong Desk' }).getAttribute('href')).toBe('/desk/salary-structure-assignment/new?employee=HR-EMP-1')
-    expect(screen.getByText('Đến hết 31/12/2026, sửa trong Lark Base')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Lịch sử lương' }).textContent).toContain('Dòng chỉ có hiệu lực sau khi bấm Ghi sổ (Submit).')
+    expect(panel()!.textContent).not.toContain('Sắp áp dụng')
+  })
+
+  it('says at each block until when its change is made in the Lark Base', () => {
+    const lark = () => ['Quá trình công tác', 'Lịch sử lương'].map((name) => /Đến hết [^,]+, .+? trong Lark Base/.exec(screen.getByRole('region', { name }).textContent!)?.[0])
+    page('/hr/employees?open=HR-EMP-1')
+    expect(lark()).toEqual(['Đến hết 31/12/2026, đổi vị trí trong Lark Base', 'Đến hết 30/12/2026, thêm dòng lương trong Lark Base'])
+    expect(screen.getByRole('region', { name: 'Lịch sử lương' }).textContent).toContain('từ 31/12/2026, thêm ở ERP.')
+    cleanup()
+    vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ pay_lark_until: null })))
+    page('/hr/employees?open=HR-EMP-1')
+    expect(lark()).toEqual(['Đến hết 31/12/2026, đổi vị trí trong Lark Base', undefined])
+  })
+
+  it('marks a position and a pay row that are still to start', () => {
+    const { positions, pay: rows } = history()
+    vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ positions: [{ ...positions[0]!, upcoming: true }, positions[1]!], pay: [{ ...rows![0]!, upcoming: true }, rows![1]!] })))
+    page('/hr/employees?open=HR-EMP-1')
+    for (const region of ['Quá trình công tác', 'Lịch sử lương']) expect(texts(region).map((text) => text!.includes('Sắp áp dụng'))).toEqual([true, false])
   })
 
   it('has no word of pay for who may not read it', () => {
-    vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ pay: null })))
+    vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ pay: null, pay_lark_until: null })))
     page('/hr/employees?open=HR-EMP-1')
     expect(texts('Quá trình công tác')).toHaveLength(2)
     expect(panel()!.textContent).not.toMatch(/lương|₫/i)
@@ -139,10 +182,10 @@ describe('the history', () => {
   })
 
   it('says when there is no row, and stops naming the Lark Base from the cutover on', () => {
-    vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ positions: [], pay: [], lark_until: null })))
+    vi.mocked(api.useEmployeeHistory).mockReturnValue(answer(history({ positions: [], pay: [], positions_lark_until: null, pay_lark_until: null })))
     page('/hr/employees?open=HR-EMP-1')
     expect(screen.getByText('Chưa có dòng nào.')).toBeTruthy()
-    expect(screen.getByText('Chưa có dòng lương nào.')).toBeTruthy()
+    expect(screen.getByText('Không có dòng lương nào bạn được xem.')).toBeTruthy()
     expect(panel()!.textContent).not.toContain('Lark Base')
   })
 
@@ -167,6 +210,6 @@ describe('the difference of a pay row', () => {
   })
   it('says when no amount moved, and which row is the first', () => {
     expect(payChange(pay('b', '2026-01-01', { custom_vn_housing: 0 }), pay('a', '2025-01-01'))).toBe('Số tiền không đổi so với dòng trước.')
-    expect(payChange(pay('a', '2025-01-01'), undefined)).toBe('Dòng lương đầu tiên.')
+    expect(payChange(pay('a', '2025-01-01'), undefined)).toBe('Dòng đầu tiên có trên ERP.')
   })
 })
