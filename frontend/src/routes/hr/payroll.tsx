@@ -168,7 +168,7 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
     <Panel label="Đang giữ lương">
       <div className="flex flex-col gap-3 p-4">
         <h2 className="m-0 text-[14px] font-semibold">Đang giữ lương</h2>
-        <ul className="m-0 list-none p-0">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {held.map((row) => (
             <li key={row.id} className="flex flex-wrap items-center gap-3">
               <p className="m-0 py-1 text-[13.5px]">{`${row.name} (${row.id})`}</p>
@@ -855,7 +855,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
           <>
             <p className="m-0 text-[13.5px]">{`Còn ${formatNumber(unpaid.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>
             {pays || unpaid.some(waitFor) ? null : <p className="m-0 text-[13.5px]">Kế toán chuyển lương cho những người này.</p>}
-            <ul className="m-0 list-none p-0">
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {unpaid.map((row) => {
                 const text = `${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}${
                   row.statement_cancelled ? ' · Bảng quyết toán đã ghi trả bị huỷ, kiểm tra tiền đã chuyển chưa' : ''

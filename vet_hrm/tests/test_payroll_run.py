@@ -2646,6 +2646,16 @@ class TestPayrollRun(IntegrationTestCase):
 		self.assertIsNone(self._file())
 		self.assertEqual(self._file_for(self.part_time, not_paid=(leaver,)), [leaver])
 		self.assertEqual(self._record(self.part_time, not_paid=(leaver,)), {"recorded": 1})
+		self.assertTrue(
+			frappe.db.exists(
+				"Comment",
+				{
+					"reference_doctype": "VET Payroll Month",
+					"reference_name": MONTH,
+					"content": ["like", "%had not paid 1 employees%"],
+				},
+			)
+		)
 		self.assertEqual((self._unpaid(), self._maybe_paid()), ({}, []))
 
 	def _rename(self, old: str, new: str, merge: bool = False) -> None:

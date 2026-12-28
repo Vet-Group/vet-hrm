@@ -1259,7 +1259,7 @@ def mark_paid(month: str, file: str = "", sent: int | None = None) -> dict:
 		_refuse_in_statement(doc, frappe.get_all(SLIP, {**where, "docstatus": 1}, pluck="name"), sent=True)
 		# A hold that also covers another month stays as it is, and stops nothing here: hrms releases a cycle whole.
 		holds, wider = _holds(doc, people, for_update=True)
-		_refuse_held(doc, people - wider)
+		_refuse_held(doc, {withholding.employee for withholding, _cycle in holds})
 	problems = _input_problems(doc)
 	_move(doc, rules.PAID, {"slips": counts, **({"problems": problems} if problems else {})})
 	payments = {"transfers": [], **_payments(doc)}
@@ -2024,6 +2024,15 @@ def record_transfer(month: str, employees: str, paid_on: str, not_paid: str = "[
 	chosen = _chosen(employees)
 	day = _paid_day(doc, paid_on)
 	holds = _check_payable(doc, chosen, sent=True, not_paid=_ids(not_paid))
+	if (
+		confirmed := chosen & _recorded(doc)[1]
+	):  # the payer's word that a cancelled statement had not paid them
+		doc.add_comment(
+			"Info",
+			_("{0} confirmed that the cancelled Full and Final Statement had not paid {1} employees.").format(
+				frappe.session.user, len(confirmed)
+			),
+		)
 	payments = _payments(doc)
 	_record(doc, payments, chosen, day, holds)
 	_keep(doc, payments)

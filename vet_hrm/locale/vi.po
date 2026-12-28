@@ -554,6 +554,9 @@ msgstr "{1} đã bỏ lệnh giữ lương của tháng {0}."
 msgid "The salary hold of {0} employees was released by {1}."
 msgstr "{1} đã bỏ lệnh giữ lương của {0} nhân viên."
 
+msgid "{0} confirmed that the cancelled Full and Final Statement had not paid {1} employees."
+msgstr "{0} đã xác nhận bảng quyết toán bị huỷ chưa trả {1} nhân viên."
+
 msgid "Full and Final Statement {0} holds a salary slip of {1} of an employee of this payment. Take the slip out of it or cancel it, then try again."
 msgstr "Bảng quyết toán nghỉ việc {0} đang có phiếu lương tháng {1} của người trong lần trả này. Bỏ phiếu lương khỏi bảng đó hoặc huỷ bảng rồi thử lại."
 
