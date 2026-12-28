@@ -654,6 +654,17 @@ describe('the annual leave', () => {
     }
   })
 
+  it.each([
+    ['2027-01-04', /mở sau khi trả xong lương tháng 12\/2026/],
+    ['2027-02-04', /báo HR xem lại hồ sơ/],
+  ])('on %s says why the year has no annual leave, and sends to HR only after January', (day, text) => {
+    vi.setSystemTime(new Date(`${day}T03:00:00Z`))
+    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ ...MyLeaveSpec, year: 2027, balance: null }))
+    render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+    expect(screen.getByText(text)).toBeTruthy()
+    vi.useRealTimers()
+  })
+
   it('opens the request form on a leave request, and only for an account with an employee', () => {
     vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>(MyLeaveSpec))
     render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
