@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { cn } from '@vet/ui'
 import { HR_PATH } from '../../lib/hr-api'
 
@@ -10,6 +10,10 @@ const TABS = [
   { label: 'Phép năm', to: HR_PATH.myLeave },
   { label: 'Thu nhập', to: HR_PATH.myIncome },
 ] as const
+
+/** The pages a direct manager opens from the cards of the first tab, which stays lit on them. */
+const FROM_HOME: readonly string[] = [HR_PATH.toDecide, HR_PATH.myTeam]
+const isCurrent = (to: string, pathname: string) => pathname === to || pathname.startsWith(`${to}/`) || (to === HR_PATH.myHome && FROM_HOME.includes(pathname))
 
 const TAB =
   'inline-flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-3 text-[13.5px] text-fg-2 no-underline hover:text-fg aria-[current=page]:border-fg aria-[current=page]:font-medium aria-[current=page]:text-fg'
@@ -86,9 +90,9 @@ export function PortalFrame() {
         className="hidden gap-1 overflow-x-auto border-b border-divider mobile:flex"
       >
         {TABS.map((tab) => (
-          <NavLink key={tab.to} to={tab.to} className={TAB}>
+          <Link key={tab.to} to={tab.to} aria-current={isCurrent(tab.to, pathname) ? 'page' : undefined} className={TAB}>
             {tab.label}
-          </NavLink>
+          </Link>
         ))}
       </nav>
       <Outlet />

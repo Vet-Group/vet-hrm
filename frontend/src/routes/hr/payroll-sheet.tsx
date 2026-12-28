@@ -105,7 +105,7 @@ function Missing({ people }: { people: PayrunRow[] }) {
 /** One chip per flag with how many slips carry it: the chip filters the table to exactly those slips. */
 function Flags({ sheet, flag, onFlag }: { sheet: PayrollSheet; flag: string | null; onFlag: (flag: string | null) => void }) {
   return (
-    <nav aria-label="Cờ bất thường" className="flex flex-wrap gap-2">
+    <nav aria-label="Cần xem" className="flex flex-wrap gap-2">
       <FlagChip label="Tất cả" n={sheet.totals.slips} active={flag === null} onClick={() => onFlag(null)} />
       {Object.entries(FLAG_LABEL).map(([key, label]) => (
         <FlagChip key={key} label={label} n={sheet.totals.flags[key] ?? 0} active={flag === key} onClick={() => onFlag(key)} />
@@ -174,10 +174,10 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
             <th rowSpan={2} className={`${TH} text-right`}>{GROUP_LABEL.income}</th>
             <th colSpan={DEDUCTIONS.length} className={`${TH} border-l border-divider text-center`}>Khấu trừ</th>
             <th rowSpan={2} className={`${TH} border-l border-divider text-right`}>
-              Thực lĩnh
+              Thực nhận
               <span className="block font-normal">so với tháng trước</span>
             </th>
-            <th rowSpan={2} className={TH}>Cờ</th>
+            <th rowSpan={2} className={TH}>Cần xem</th>
           </tr>
           <tr>
             {DEDUCTIONS.map((group, index) => (
@@ -279,7 +279,7 @@ function Lines({ row }: { row: SheetRow }) {
           </section>
         ) : null
       })}
-      {row.previous_net === null ? null : <p className="col-span-full m-0 text-[13px]">{`Thực lĩnh tháng trước: ${formatVnd(row.previous_net)}`}</p>}
+      {row.previous_net === null ? null : <p className="col-span-full m-0 text-[13px]">{`Thực nhận tháng trước: ${formatVnd(row.previous_net)}`}</p>}
     </div>
   )
 }
@@ -315,7 +315,7 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
                   <dd className={`m-0 ${NUM}`}>{formatVnd(row.sums[group])}</dd>
                 </Fragment>
               ))}
-              <dt className="font-medium">Thực lĩnh</dt>
+              <dt className="font-medium">Thực nhận</dt>
               <dd className={`m-0 ${NUM} font-medium`}>{formatVnd(row.net)}</dd>
               {row.net_change === null ? null : (
                 <>
@@ -332,7 +332,7 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
         ))}
       </ul>
       <p className="m-0 text-[13.5px] font-medium">
-        {`Cộng: ${formatNumber(total.slips)} phiếu, thực lĩnh `}
+        {`Cộng: ${formatNumber(total.slips)} phiếu, thực nhận `}
         <span className="whitespace-nowrap">{formatVnd(total.net)}</span>
       </p>
     </section>
