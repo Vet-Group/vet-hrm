@@ -305,7 +305,9 @@ class TestAccess(IntegrationTestCase):
 		self.assertIn("read", rights)
 		self.assertFalse(rights & {"write", "create", "delete", "export"})
 		# The rules of accounting, whose list it is, are kept.
-		self.assertTrue(any("write" in rights for role, _level, rights in access.current_rules("Bank")))
+		standard = access.current_rules("Bank", "DocPerm")
+		self.assertIn("Accounts User", {role for role, _level, _rights in standard})
+		self.assertLessEqual(standard, access.current_rules("Bank"))
 
 	def test_a_bank_account_is_read_by_hr_manager_and_the_payer_only(self):
 		bank = raw_insert(
