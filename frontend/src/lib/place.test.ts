@@ -139,6 +139,19 @@ describe('reading the position', () => {
     expect(read.place).toMatchObject({ state: 'ready' })
   })
 
+  it('does not take time limits that ran out behind the open question for a GPS that failed', async () => {
+    const { quick, gps } = device('prompt')
+    const read = start()
+    await after(0)
+    quick.fails()
+    gps.fails()
+    await after(0)
+    expect(read.place).toBeUndefined()
+    gps.says(NEAR)
+    await after(0)
+    expect(read.place).toMatchObject({ lat: 1.0003 })
+  })
+
   it('gives a GPS that came back its whole time to improve', async () => {
     const { quick, gps } = device()
     const read = start()

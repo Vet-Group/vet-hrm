@@ -86,7 +86,9 @@ export function readPlace(
 
     const known = (): Place => best ?? quickAway ?? { state: 'failed' }
     const endWhenBothDone = () => {
-      if (quickDone && gpsDone) end(known())
+      // Chrome counts its time limits while its question is still open: running out of time then says nothing about the GPS.
+      const unanswered = !best && !quickAway && permission?.state === 'prompt'
+      if (quickDone && gpsDone && !unanswered) end(known())
     }
     const keep = ({ coords }: GeolocationPosition): Measured => {
       const here = { lat: coords.latitude, lng: coords.longitude }

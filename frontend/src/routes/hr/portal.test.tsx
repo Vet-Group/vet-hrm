@@ -564,6 +564,24 @@ describe('the check-in card', () => {
     await enabled()
   })
 
+  it('tells the next card about a press that the person left behind', async () => {
+    const asked = device()
+    card(home())
+    await act(async () => asked[0]?.ok(1.0003))
+    const press = new MouseEvent('click', { bubbles: true })
+    Object.defineProperty(press, 'timeStamp', { value: performance.now() + 100_000 })
+    fireEvent(button(), press)
+    await waitFor(() => expect(asked).toHaveLength(2))
+    cleanup()
+    await act(async () => asked[1]?.ok(1.0003))
+    expect(run).not.toHaveBeenCalled()
+    card(home())
+    expect(screen.getByText('Chưa chấm công')).toBeTruthy()
+    cleanup()
+    card(home())
+    expect(screen.queryByText('Chưa chấm công')).toBeNull()
+  })
+
   it('stops the read that still waits for the person when the button asks again', async () => {
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(Object.assign(new EventTarget(), { state: 'prompt' })) } })
     vi.useFakeTimers()
