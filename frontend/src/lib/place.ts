@@ -146,11 +146,10 @@ const lengthText = (metres: number): string => (metres < 1_000 ? `${formatNumber
 
 export type Device = 'lark' | 'ios' | 'android' | 'computer'
 
-/** What the person holds, from the user agent: it only picks the words of the help. */
+/** What the person holds, from the user agent (Lark on a computer is a computer: it has no GPS either): it only picks the words of the help. */
 export function deviceOf(userAgent: string): Device {
-  if (/\b(Lark|Feishu)\b/i.test(userAgent)) return 'lark'
-  if (/iPhone|iPad|iPod/.test(userAgent)) return 'ios'
-  return userAgent.includes('Android') ? 'android' : 'computer'
+  const phone = /iPhone|iPad|iPod/.test(userAgent) ? 'ios' : userAgent.includes('Android') ? 'android' : 'computer'
+  return phone !== 'computer' && /\b(Lark|Feishu)\b/i.test(userAgent) ? 'lark' : phone
 }
 
 /** The same page in the phone's or the computer's own browser: the two parameters are the documented ones of Lark. */
@@ -189,7 +188,9 @@ const BLOCKED_TITLE = {
 function blockedSteps(by: 'question' | 'page' | 'device' | 'unknown', device: Device): string[] {
   if (device === 'lark') return [OPEN_BROWSER, ALLOW_DEVICE.lark]
   if (by === 'question') return ['Bấm Hỏi lại quyền vị trí, rồi chọn Cho phép.', `Không thấy câu hỏi hiện ra? ${ALLOW_DEVICE[device]}`]
-  if (by === 'page') return [ALLOW_PAGE, 'Quay lại đây và bấm Đọc lại vị trí.']
+  if (device === 'computer') return [by === 'device' ? ALLOW_DEVICE.computer : ALLOW_PAGE, 'Hoặc mở trang này trên điện thoại để chấm công.']
+  // A phone whose location is off as a whole may also report the site as blocked.
+  if (by === 'page') return [ALLOW_PAGE, `Vẫn bị chặn? ${ALLOW_DEVICE[device]}`, 'Quay lại đây và bấm Đọc lại vị trí.']
   if (by === 'device') return [ALLOW_DEVICE[device], 'Quay lại đây và bấm Đọc lại vị trí.']
   return [ALLOW_PAGE, ALLOW_DEVICE[device], 'Quay lại đây và bấm Đọc lại vị trí.']
 }

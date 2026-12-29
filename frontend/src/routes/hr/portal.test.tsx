@@ -513,7 +513,7 @@ describe('the check-in card', () => {
       card(home())
       expect(await screen.findByText('Trang này đang bị chặn vị trí')).toBeTruthy()
       expect(reason()).toContain('đang bị chặn vị trí')
-      expect(screen.getAllByRole('listitem').map((step) => step.textContent)).toEqual([expect.stringContaining('chọn Cho phép'), 'Quay lại đây và bấm Đọc lại vị trí.'])
+      expect(screen.getAllByRole('listitem').map((step) => step.textContent)).toEqual([expect.stringContaining('chọn Cho phép'), 'Hoặc mở trang này trên điện thoại để chấm công.'])
       expect(screen.getByRole('link', { name: 'nộp đơn Giải trình công cho hôm nay' }).getAttribute('href')).toBe(`/hr/my/requests/new?${new URLSearchParams({ type: 'Giải trình công', day: '2027-01-04' })}`)
       at(1.0003, 100)
       permission.state = 'granted'

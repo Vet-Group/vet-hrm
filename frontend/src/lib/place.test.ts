@@ -166,6 +166,7 @@ describe('the line about the position', () => {
     expect(words({ state: 'blocked', by: 'question' }, 'ios')).toContain('Bấm Hỏi lại quyền vị trí')
     expect(words({ state: 'blocked', by: 'page' })).toContain('cạnh địa chỉ trang')
     expect(words({ state: 'blocked', by: 'device' }, 'ios')).toContain('Dịch vụ định vị')
+    expect(words({ state: 'blocked', by: 'page' }, 'computer')).toContain('Hoặc mở trang này trên điện thoại')
     for (const by of ['question', 'page', 'device', 'unknown'] as const) expect(placeLine({ state: 'blocked', by }, FENCE, 'lark').steps?.[0]).toContain('Mở bằng trình duyệt')
   })
 
@@ -174,6 +175,7 @@ describe('the line about the position', () => {
     ['Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1', 'ios'],
     ['Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36', 'android'],
     ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36', 'computer'],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36 Lark/7.40.0', 'computer'],
   ])('knows the device of %s', (agent, device) => {
     expect(deviceOf(agent)).toBe(device)
   })

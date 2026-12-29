@@ -59,16 +59,16 @@ export function PlacePanel({
       ) : null}
       {good || (tone === 'reading' && device !== 'lark') ? null : (
         <div className="flex flex-wrap gap-2">
-          {tone === 'reading' ? null : (
-            <Button size="touch" onClick={onRead}>
-              {place.state === 'blocked' && place.by === 'question' ? 'Hỏi lại quyền vị trí' : 'Đọc lại vị trí'}
-            </Button>
-          )}
           {device === 'lark' ? (
             <Button size="touch" asChild>
               <a href={inBrowser(window.location.href)} target="_blank" rel="noopener">Mở bằng trình duyệt</a>
             </Button>
           ) : null}
+          {tone === 'reading' ? null : (
+            <Button size="touch" onClick={onRead}>
+              {place.state === 'blocked' && place.by === 'question' ? 'Hỏi lại quyền vị trí' : 'Đọc lại vị trí'}
+            </Button>
+          )}
         </div>
       )}
       {tone === 'stuck' ? (
