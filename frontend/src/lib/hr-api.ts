@@ -1,6 +1,8 @@
-import { formatDate, formatNumber, formatServerDayTime, hasFeature, useBoot, useQuery, type Query } from '@vet/ui'
+import { useEffect, useState } from 'react'
+import { formatDate, formatNumber, formatServerDayTime, hasFeature, todayInVietnam, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
   LinkOptions,
+  ManagerOptions,
   Absences,
   DayOffer,
   EmployeeHistory,
@@ -36,8 +38,10 @@ export const HR_FEATURE = 'hr.page'
 export const HR_SELF_FEATURE = 'hr.self'
 /** The feature key of HR's actions: file on behalf, post leave, the masters in the Desk. */
 export const HR_OPS_FEATURE = 'hr.ops'
-/** The pay screens (Kỳ lương, Bảng lương, the statutory rules): HR, the board and the accounting payroll readers. */
+/** The pay screens (Kỳ lương, Bảng lương, the statutory rules): HR, the board and accounting (payroll readers and the payer). */
 export const HR_PAY_FEATURE = 'hr.pay'
+/** The KPI pay screen: HR Manager, the payer and the accounting payroll readers, as `payroll/kpi.py` lets in. */
+export const HR_KPI_FEATURE = 'hr.kpi'
 
 const API = 'vet_hrm.workspace'
 
@@ -58,6 +62,12 @@ export const HR_METHOD = {
 export const LINK_METHOD = {
   options: 'vet_hrm.identity.link_options',
   link: 'vet_hrm.identity.link_account',
+} as const
+
+/** The direct manager of a person (`vet_hrm/managers.py`): HR's roles only. */
+export const MANAGER_METHOD = {
+  options: 'vet_hrm.managers.manager_options',
+  set: 'vet_hrm.managers.set_manager',
 } as const
 
 const SELF = 'vet_hrm.requests.self_service'
@@ -143,6 +153,9 @@ export const newLeavePath = `${HR_PATH.newRequest}?${new URLSearchParams({ type:
 export const dayRequestPath = (day: string, { type, session, annual }: DayOffer): string =>
   `${HR_PATH.newRequest}?${new URLSearchParams({ type, day, session, ...(annual ? { annual: '1' } : {}) })}`
 
+/** The request form opened on an explanation of a day (`EXPLANATION` of `vet_hrm/requests/rules.py`): the person could not punch in. */
+export const explainDayPath = (day: string): string => `${HR_PATH.newRequest}?${new URLSearchParams({ type: 'Giải trình công', day })}`
+
 /** The page of one request: the requester's own, or the page its deciders and HR open. */
 export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
 
@@ -219,8 +232,10 @@ export const waitedLabel = (days: number): string => (days < 1 ? 'Dưới 1 ngà
 
 export const usePayrollMonths = (): Query<PayrollMonths> => useQuery(HR_METHOD.payroll, undefined)
 
-export const useHrEmployees = (status: string, search: string): Query<EmployeeList> =>
-  useQuery(HR_METHOD.employees, { status, ...(search ? { search } : {}) }, true, { keepPrevious: true })
+export const useHrEmployees = (status: string, search: string, noManager = false): Query<EmployeeList> =>
+  useQuery(HR_METHOD.employees, { status, ...(search ? { search } : {}), ...(noManager ? { no_manager: 1 } : {}) }, true, { keepPrevious: true })
+
+export const useManagerOptions = (employee: string): Query<ManagerOptions> => useQuery(MANAGER_METHOD.options, { employee })
 
 export const useEmployeeHistory = (employee: string | null): Query<EmployeeHistory> =>
   useQuery(HR_METHOD.employeeHistory, { employee: employee ?? '' }, employee !== null)
@@ -252,9 +267,24 @@ export const useMyLeave = (year: string | null): Query<MyLeave> =>
 /** The holidays, half Saturdays and own requests between two days (at most 92). */
 export const useMyCalendar = (from: string, to: string): Query<MyCalendar> => useQuery(PORTAL_METHOD.calendar, { from_date: from, to_date: to })
 
-/** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). */
-export const useRequestPreview = (params: Record<string, unknown> | null): Query<RequestPreview> =>
-  useQuery(PORTAL_METHOD.preview, params ?? undefined, params !== null, { keepPrevious: true })
+/** How long the values of a request stand still before the server is asked about them. */
+const PREVIEW_DELAY_MS = 300
+
+/** A year still being typed (0002, 0202) is no date to ask about: requests are for this year and the ones beside it. */
+const nearThisYear = (at: unknown): boolean => Math.abs(Number(String(at).slice(0, 4)) - Number(todayInVietnam().slice(0, 4))) <= 1
+
+/** What a request would count, asked once its dates are chosen (`params` null: nothing to ask yet). Until the server
+ *  answers for these very values the query is `loading`, with the answer before them. */
+export function useRequestPreview(params: Record<string, unknown> | null): Query<RequestPreview> {
+  const wanted = params && nearThisYear(params.start_at) && nearThisYear(params.end_at) ? JSON.stringify(params) : null
+  const [asked, setAsked] = useState<string | null>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(wanted), PREVIEW_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [wanted])
+  const query = useQuery<RequestPreview>(PORTAL_METHOD.preview, asked ? (JSON.parse(asked) as Record<string, unknown>) : undefined, asked !== null, { keepPrevious: true })
+  return wanted ? { ...query, loading: query.loading || asked !== wanted } : { ...query, data: null, loading: false }
+}
 
 export const useMyIncome = (): Query<MyIncome> => useQuery(CONFIRM_METHOD.payslips, undefined)
 

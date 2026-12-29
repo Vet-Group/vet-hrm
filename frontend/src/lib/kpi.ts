@@ -14,6 +14,7 @@ export const KPI_METHOD = {
   drop: `${KPI}.drop_lines`,
 } as const
 export const KPI_FILE_URL = `/api/method/${KPI}.download_file`
+export const KPI_MISA_URL = `/api/method/${KPI}.download_misa`
 export const KPI_PATH = '/hr/kpi'
 
 export const KPI_STATUS: Record<KpiStatus, { label: string; tone: 'neutral' | 'warn' | 'info' | 'success' }> = {

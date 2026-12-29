@@ -1,17 +1,26 @@
 /** The answers of `vet_hrm/payroll/payrun.py`: the stepper of a month, its sheet and the statutory rules. */
 
+/** Who last changed a bank account since the last recorded pay, and when: never the account. */
+export interface AccountChange {
+  on: string
+  by: string
+}
+
 /** A row a problem opens: an employee, or the month itself. */
 export interface PayrunRow {
   id: string
   name: string
   /** Days of annual leave left, for `leaver_with_leave_left`. */
   days?: number
+  account_changed?: AccountChange | null
 }
 
 /** Who is still to be paid. */
 export interface UnpaidRow extends PayrunRow {
   reason: string
-  /** The submitted leaver statement that holds their slip, for HR Manager only. */
+  /** HR withholds their pay, also when `reason` names something else: HR Manager releases the hold first. */
+  withheld?: boolean
+  /** The submitted leaver statement that holds their slip, for HR Manager and the payroll payer. */
   statement?: string | null
   /** A leaver statement recorded as paying them was cancelled since: they may have the money. */
   statement_cancelled?: boolean
@@ -53,9 +62,9 @@ export interface PayrunMonth {
   milestones: PayrunMilestone[]
   /** Whether the person may start the steps and edit the dates (HR Manager). */
   can_run: boolean
-  /** The steps of `vet_hrm.payroll.run` HR Manager may start in this status. */
+  /** The steps of `vet_hrm.payroll.run` the person may start in this status: `mark_paid` for the payroll payer, the others for HR Manager. */
   actions: string[]
-  /** Whether the month is confirmed, paid or closed and the person may have a payment file (HR Manager, the payroll payer). */
+  /** Whether the month is confirmed, paid or closed and the person may make and record the payment (the payroll payer). HR Manager, `can_run`, still reads the check and who is left. */
   can_download_bank_file: boolean
   /** Who of a confirmed, paid or closed month is still to be paid; null for a paid month that did not record who was. */
   unpaid: UnpaidRow[] | null

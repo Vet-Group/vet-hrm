@@ -876,6 +876,22 @@ def test_the_employee_list_says_how_many_match_with_the_same_filters(workspace):
 	assert counted["filters"] == listed["filters"]
 
 
+def test_the_employee_list_names_the_direct_manager_and_not_the_record(workspace):
+	def rows(kwargs):
+		if kwargs["fields"][0] != "name":
+			return [{"n": 2}]
+		if kwargs["fields"] == ["name", "employee_name"]:
+			assert kwargs["filters"] == [["name", "in", ["boss"]]]
+			return [{"name": "boss", "employee_name": "Boss Mau"}]
+		return [{"name": "a", "reports_to": "boss"}, {"name": "b", "reports_to": None}]
+
+	workspace.frappe.rows = rows
+	assert workspace.employee_list()["rows"] == [
+		{"name": "a", "manager_name": "Boss Mau"},
+		{"name": "b", "manager_name": None},
+	]
+
+
 def _dependant(employee, end, start=date(2026, 1, 1), name="Secret Child"):
 	return {
 		"parent": employee,

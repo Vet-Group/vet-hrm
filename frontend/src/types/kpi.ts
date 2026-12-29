@@ -1,3 +1,5 @@
+import type { AccountChange } from './payrun'
+
 /** The KPI payments of `vet_hrm.payroll.kpi`. */
 export type KpiStatus = 'Draft' | 'Pending' | 'Approved' | 'Paid' | 'Cancelled'
 
@@ -21,6 +23,8 @@ export interface KpiLine {
   state: '' | 'In file' | 'Paid' | 'Dropped'
   paid_on: string | null
   no_bank: boolean
+  /** For who reads the bank level, of an approved payment. */
+  account_changed?: AccountChange | null
 }
 
 export interface KpiPayment {
@@ -36,6 +40,9 @@ export interface KpiPayment {
   /** Why the reader may not approve it, empty when they may. */
   approve_block: '' | 'typed' | 'own' | 'no employee'
   can_pay: boolean
+  /** May take the unpaid off an approved payment (HR Manager, the payroll payer); the screen offers them "send back" too,
+   *  which the server lets every KPI role do. */
+  can_correct: boolean
   file: { id: string; on: string; by: string } | null
   lines: KpiLine[]
 }

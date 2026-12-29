@@ -65,6 +65,11 @@ describe('the overview, the work of today', () => {
     expect(panel.queryByRole('link')).toBeNull()
   })
 
+  it('tells HR when nobody punched in through the office network, with the number who punched in', () => {
+    const panel = show([{ key: 'office_network', count: 14, urgent: false }])
+    expect(panel.getByRole('list', { name: 'Việc hôm nay' }).textContent).toMatch(/14.*Người đã chấm công, không ai qua mạng văn phòng.*Báo IT/i)
+  })
+
   it('has a row for each piece of work, in the order of the server, and the whole row opens where it is done', () => {
     const panel = show([
       { key: 'requests', count: 7, urgent: true, overdue: 2, overdue_days: 3, oldest_days: 6 },
@@ -73,6 +78,7 @@ describe('the overview, the work of today', () => {
       { key: 'contract', count: 4, urgent: true, ended: 1, no_end: 1, days: 20 },
       { key: 'no_contract', count: 2, urgent: false },
       { key: 'leave_check', count: 1, urgent: false },
+      { key: 'no_manager', count: 13, urgent: false },
       { key: 'probation', count: 1, urgent: false, days: 5 },
       { key: 'no_bank', count: 3, urgent: false, month: '2026-11' },
       { key: 'no_misa_code', count: 2, urgent: false, month: '2026-11' },
@@ -88,6 +94,7 @@ describe('the overview, the work of today', () => {
       ['4 Hết hợp đồng Gấp 1 đã hết · 1 thiếu ngày kết thúc · gần nhất còn 20 ngày→', '#han-contract'],
       ['2 Đang làm nhưng chưa có hợp đồng →', '#han-no_contract'],
       ['1 Phép năm cần xem lại →', '#han-leave_check'],
+      ['13 Chưa có quản lý trực tiếp →', '/hr/employees?manager=none'],
       ['1 Hết thử việc Gần nhất còn 5 ngày→', '#han-probation'],
       ['3 Thiếu tài khoản ngân hàng Bảng lương tháng 11/2026→', '/hr/pay-sheet?month=2026-11&flag=no_bank'],
       ['2 Thiếu mã MISA Bảng lương tháng 11/2026→', '/hr/pay-sheet?month=2026-11&flag=no_misa_code'],
@@ -598,16 +605,19 @@ describe('the requests', () => {
 describe('the employees', () => {
   it('lists an employee, starting with the working ones', () => {
     const rows: EmployeeRow[] = [
-      { name: 'HR-EMP-00001', employee_name: 'Tran Thi Mau', department: 'Phòng Mẫu', designation: null, status: 'Active', date_of_joining: '2024-03-01' },
+      { name: 'HR-EMP-00001', employee_name: 'Tran Thi Mau', department: 'Phòng Mẫu', designation: null, status: 'Active', date_of_joining: '2024-03-01', manager_name: 'Le Van Quan Ly' },
     ]
     vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows, total: 1 }))
     page(<HrEmployees />)
-    expect(api.useHrEmployees).toHaveBeenLastCalledWith('Active', '')
+    expect(api.useHrEmployees).toHaveBeenLastCalledWith('Active', '', false)
     const table = screen.getByRole('table', { name: 'Nhân viên' })
     expect(within(table).getByRole('button', { name: 'Tran Thi Mau' })).toBeTruthy()
     expect(within(table).getByText('01/03/2024')).toBeTruthy()
+    expect(within(table).getByText('Le Van Quan Ly')).toBeTruthy()
     expect(within(table).getByText('Đang làm')).toBeTruthy()
     expect(screen.getByRole('status').textContent).toBe('Hiện 1 trong 1 người.')
+    fireEvent.change(screen.getByLabelText('Quản lý trực tiếp'), { target: { value: 'none' } })
+    expect(api.useHrEmployees).toHaveBeenLastCalledWith('Active', '', true)
   })
 
   it('offers a new employee only to who does the HR work', () => {
@@ -624,7 +634,7 @@ describe('the employees', () => {
   it('reads the filters of the address, says how many of how many, and clears them', () => {
     vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows: [], total: 0 }))
     page(<HrEmployees />, '/hr/employees?status=Left&q=Mau')
-    expect(api.useHrEmployees).toHaveBeenLastCalledWith('Left', 'Mau')
+    expect(api.useHrEmployees).toHaveBeenLastCalledWith('Left', 'Mau', false)
     fireEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     expect((screen.getByLabelText('Trạng thái') as HTMLSelectElement).value).toBe('Active')
     expect((screen.getByLabelText('Tìm theo tên') as HTMLInputElement).value).toBe('')

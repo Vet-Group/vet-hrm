@@ -229,11 +229,11 @@ function AnnualNotice({ doc }: { doc: RequestDetail }) {
   const { asked, balance, years } = leave
   const each = years ? `${yearsText(years)} ` : ''
   if (balance === null) {
-    // A year opens on its 1 January: before that HR has nothing to do about it.
+    // A year opens once December's salary is paid, usually within January: until then HR has nothing to do about it.
     const missing = years?.find((year) => year.balance === null)?.year ?? Number(doc.start?.slice(0, 4))
     const why =
-      missing > Number(todayInVietnam().slice(0, 4))
-        ? `Phép năm ${missing} mở từ ngày 01/01/${missing}, nên chưa đối chiếu được. Bạn vẫn duyệt được.`
+      `${missing}-01` >= todayInVietnam().slice(0, 7)
+        ? `Phép năm ${missing} mở sau khi trả xong lương tháng 12/${missing - 1}, nên chưa đối chiếu được. Bạn vẫn duyệt được.`
         : 'Phép được cộng tự động theo tháng sau khi có hợp đồng chính thức, nên hiện chưa có số để đối chiếu. Bạn vẫn duyệt được.'
     return (
       <Notice tone="warn" title={`Đơn xin ${formatNumber(asked)} ngày phép năm, nhưng người này chưa có phép năm ${missing}`}>

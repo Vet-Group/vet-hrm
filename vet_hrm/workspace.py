@@ -63,8 +63,9 @@ PAYROLL_FIELDS = ("name", "month", "status")
 EMPLOYEE_FIELDS = ("name", "employee_name", "department", "designation", "status", "date_of_joining")
 # The roles behind erp's `hr.page` key: the methods refuse anyone else, not only hide the screens.
 SPACE_ROLES = (*access_fields.HR, access_fields.VIEWER)
-# The pay screens (erp's `hr.pay` key) also open to the accounting payroll readers, who see nothing else of the space.
-PAY_ROLES = (*SPACE_ROLES, "VET Payroll Reader")
+# The pay screens (erp's `hr.pay` key) also open to accounting, the payroll readers and the payer, who see nothing else
+# of the space.
+PAY_ROLES = (*SPACE_ROLES, "VET Payroll Reader", access_fields.PAYER)
 # An absence is a request of a type with a Leave Type: the person is off the whole day. Remote work, trips and training
 # count as workdays, and "Nghỉ việc" is a resignation, so none of them is "away".
 ABSENCE_TYPES = tuple(t["request_type"] for t in rules.REQUEST_TYPES if t["leave_type"])
@@ -405,22 +406,56 @@ def payroll_list(limit: int = 36) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def employee_list(status: str = "Active", search: str = "", limit: int = MAX_LIMIT) -> dict:
-	"""Employees by name, optionally of one status (empty: any) and with a text in the name, and how many match."""
+def employee_list(
+	status: str = "Active", search: str = "", limit: int = MAX_LIMIT, no_manager: bool = False
+) -> dict:
+	"""Employees by name with their direct manager, optionally of one status (empty: any), with a text in the name and
+	without a manager, and how many match."""
 	frappe.only_for(SPACE_ROLES)
 	filters = []
 	if status_filter := _status(status, EMPLOYEE_STATUSES):
 		filters.append(status_filter)
 	if search.strip():
 		filters.append(["employee_name", "like", f"%{search.strip()}%"])
+	if no_manager:
+		filters.append(["name", "in", _without_manager(filters) or [""]])
 	rows = frappe.get_list(
 		EMPLOYEE,
 		filters=filters,
-		fields=list(EMPLOYEE_FIELDS),
+		fields=[*EMPLOYEE_FIELDS, "reports_to"],
 		order_by="employee_name asc",
 		limit_page_length=_limit(limit),
 	)
+	managers = {row["reports_to"] for row in rows} - {None, ""}
+	names = {}
+	if managers:
+		found = frappe.get_list(
+			EMPLOYEE,
+			filters=[["name", "in", sorted(managers)]],
+			fields=["name", "employee_name"],
+			limit_page_length=0,
+		)
+		names = {row["name"]: row["employee_name"] for row in found}
+	for row in rows:
+		row["manager_name"] = names.get(row.pop("reports_to"))
 	return {"rows": rows, "total": _count(EMPLOYEE, filters)}
+
+
+def _without_manager(filters: list) -> list[str]:
+	"""Who of `filters` has no direct manager and should have one: the board (`VET HR Viewer`) answers to nobody."""
+	rows = frappe.get_list(
+		EMPLOYEE,
+		filters=[*filters, ["reports_to", "is", "not set"]],
+		fields=["name", "user_id"],
+		limit_page_length=0,
+	)
+	users = [row["user_id"] for row in rows if row["user_id"]]
+	board = frappe.get_all(
+		"Has Role",
+		filters={"role": access_fields.VIEWER, "parenttype": "User", "parent": ["in", users or [""]]},
+		pluck="parent",
+	)
+	return [row["name"] for row in rows if row["user_id"] not in board]
 
 
 def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict] | None:
@@ -756,6 +791,10 @@ def _leave_check_work(today) -> list[dict]:
 	return _work("leave_check", len(_leave_check(today) or []))
 
 
+def _no_manager_work(_today) -> list[dict]:
+	return _work("no_manager", len(_without_manager([["status", "=", "Active"]])))
+
+
 def _probation_work(today) -> list[dict]:
 	rows = _probation(today) or []
 	days = rows[0]["days"] if rows else None
@@ -811,6 +850,26 @@ def _checkin_work(_today) -> list[dict]:
 	return _work("checkin_closed", int(not portal._is_open()), urgent=True)
 
 
+# So many people punched today and none through the office network: it is down, or its address is no longer the listed one.
+NETWORK_UNSEEN_FROM = 10
+
+
+def _office_network_work(today) -> list[dict]:
+	from vet_hrm import checkin
+
+	if not frappe.conf.get(checkin.NETWORKS):
+		return []
+	punches = frappe.get_all(
+		"Employee Checkin",
+		filters={"time": [">=", today], "custom_vet_source": "self"},
+		fields=["employee", checkin.BY_NETWORK],
+	)
+	if any(punch[checkin.BY_NETWORK] for punch in punches):
+		return []
+	people = len({punch.employee for punch in punches})
+	return _work("office_network", people if people >= NETWORK_UNSEEN_FROM else 0)
+
+
 def _complaint_work(_today) -> list[dict]:
 	"""The complaints (of workdays or a payslip, `confirm.py`) HR has not closed: the count alone."""
 	return _work(
@@ -826,11 +885,13 @@ def _advances_work(_today) -> list[dict]:
 REQUESTS_WORK = {"requests": _requests_work}
 HR_WORK = {
 	"checkin_closed": _checkin_work,
+	"office_network": _office_network_work,
 	"attendance": _attendance_work,
 	"left_active": _left_active_work,
 	"contract": _contract_work,
 	"no_contract": _no_contract_work,
 	"leave_check": _leave_check_work,
+	"no_manager": _no_manager_work,
 	"probation": _probation_work,
 	"pay": _pay_work,
 	"holiday_list": _holiday_work,

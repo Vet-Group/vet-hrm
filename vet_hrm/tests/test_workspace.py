@@ -10,7 +10,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import add_days, add_months, get_last_day, getdate, now_datetime, nowdate
 
-from vet_hrm import leave_month, workspace
+from vet_hrm import checkin, leave_month, workspace
 from vet_hrm.attendance import board, workday
 from vet_hrm.payroll import payrun
 from vet_hrm.requests import approval, rules
@@ -300,6 +300,34 @@ class TestToday(RequestsCase):
 				entry = self.work().get(("checkin_closed", None), {"count": 0, "urgent": True})
 				self.assertEqual((entry["count"], entry["urgent"]), (expected, True))
 
+	def test_an_office_network_nobody_punched_through_today_is_work_from_ten_people_on(self):
+		punch = lambda number, by_network=0: frappe._dict(  # noqa: E731
+			{"employee": f"MAU-{number}", checkin.BY_NETWORK: by_network}
+		)
+		ten = [punch(number) for number in range(10)]
+		for listed, punches, expected in (
+			(["8.8.8.8"], [*ten, punch(0)], 10),
+			(["8.8.8.8"], [*ten[1:], punch(1)], None),
+			(["8.8.8.8"], [*ten, punch(10, 1)], None),
+			(None, ten, None),
+		):
+			with (
+				self.subTest(listed=listed, punches=len(punches)),
+				patch.dict(frappe.local.conf, {checkin.NETWORKS: listed}),
+				patch("vet_hrm.workspace.frappe.get_all", return_value=punches) as read,
+			):
+				work = workspace._office_network_work(date(2027, 1, 4))
+				self.assertEqual(work[0]["count"] if work else None, expected)
+				self.assertEqual(read.call_count, int(listed is not None))
+				if listed:
+					self.assertEqual(
+						read.call_args.kwargs["filters"],
+						{"time": [">=", date(2027, 1, 4)], "custom_vet_source": "self"},
+					)
+		# The question itself, on the real table.
+		with patch.dict(frappe.local.conf, {checkin.NETWORKS: ["8.8.8.8"]}):
+			self.assertEqual(workspace._office_network_work(date(2099, 1, 1)), [])
+
 	def test_the_complaints_hr_has_not_closed_are_counted(self):
 		before = self.work().get(("complaints", None), {}).get("count", 0)
 		for status in ("Open", "Investigated", "Invalid"):
@@ -444,5 +472,6 @@ class TestToday(RequestsCase):
 			f"queries of today: {few} with 1 person and {many} with 10 from empty caches, {warm} after that"
 		)
 		self.assertLessEqual(many, few)
-		# One read per kind of work, the open complaints included, and two for whether check-in is open.
-		self.assertLessEqual(warm, 28)
+		# One read per kind of work, the open complaints included, two for who has no manager (the people, then who of them is
+		# the board) and two for whether check-in is open.
+		self.assertLessEqual(warm, 30)

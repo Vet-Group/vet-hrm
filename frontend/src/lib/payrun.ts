@@ -1,5 +1,5 @@
-import { formatPercent, formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
-import type { BankFileCheck, PayrollSheet, PayrunMonth, PayrunProblem, SheetRow, StatutoryRow } from '../types/payrun'
+import { formatPercent, formatServerDayTime, formatVnd, todayInVietnam, useQuery, type Query } from '@vet/ui'
+import type { AccountChange, BankFileCheck, PayrollSheet, PayrunMonth, PayrunProblem, SheetRow, StatutoryRow } from '../types/payrun'
 
 const API = 'vet_hrm.payroll.payrun'
 const RUN = 'vet_hrm.payroll.run'
@@ -15,6 +15,7 @@ export const PAYRUN_METHOD = {
   recordTransfer: `${RUN}.record_transfer`,
   recordStatementPayment: `${RUN}.record_statement_payment`,
   fileNotSent: `${RUN}.file_not_sent`,
+  releaseHold: `${RUN}.release_hold`,
 } as const
 
 export const PAYRUN_PATH = {
@@ -99,6 +100,7 @@ export const PROBLEM_LABEL: Record<string, string> = {
   slips_not_submitted: 'Phiếu lương chưa chốt',
   no_bank_account: 'Thiếu tài khoản ngân hàng',
   no_salary_assignment: 'Không có dòng lương, không có phiếu',
+  no_employment_stage: 'Loại hợp đồng trống hoặc chưa gắn giai đoạn: phiếu không đóng bảo hiểm, trừ khi HR đã chọn có đóng',
   mid_month_structure_change: 'Đổi cấu trúc lương giữa tháng',
   mid_month_salary_row: 'Có thêm dòng lương giữa tháng',
   mid_month_without_day_rows: 'Đổi dòng lương nhưng không có công từng ngày',
@@ -122,7 +124,13 @@ export const UNPAID_LABEL: Record<string, string> = {
   withheld: 'Đang giữ lương',
   slip_not_submitted: 'Phiếu lương chưa chốt',
   no_bank: 'Chưa có tài khoản ngân hàng',
-  '': 'Chưa rõ lý do',
+  '': 'Chưa chuyển',
+}
+
+/** Why the payer cannot tick a person yet: HR acts first. */
+export const WAITS_FOR_HR: Record<string, string> = {
+  withheld: 'chờ HR bỏ lệnh giữ lương',
+  slip_not_submitted: 'chờ HR chốt phiếu',
 }
 
 /** What `bank_file_check` found, in words; `{percent}` is the server's. */
@@ -131,6 +139,7 @@ const BANK_FILE_LABEL: Record<string, string> = {
   duplicate_bank: 'Có hai tài khoản, cần chọn một',
   no_net_pay: 'Thực nhận bằng 0 nhưng không có đơn nghỉ trọn tháng',
   on_leave: 'Nghỉ trọn tháng theo đơn đã duyệt, không có lương để chuyển',
+  account_changed: 'Tài khoản đổi từ lần trả trước',
   shared_account: 'Dùng chung một số tài khoản',
   odd_account: 'Số tài khoản có ký tự lạ',
   net_changed: 'Thực nhận đổi từ {percent} trở lên so với tháng trước',
@@ -140,6 +149,13 @@ const BANK_FILE_LABEL: Record<string, string> = {
   withheld: 'Đang giữ lương',
   in_statement: 'Phiếu lương nằm trong bảng quyết toán nghỉ việc',
 }
+
+/** `filedOn`: when the undecided file that pays this person was made. A later change is not in it. Both are server times of one format. */
+export const accountChangeText = ({ on, by }: AccountChange, filedOn?: string | null): string =>
+  `tài khoản đổi lúc ${formatServerDayTime(on)} (${by})${filedOn && on > filedOn ? ', sau khi tải: bản đã tải còn tài khoản cũ, nếu chưa gửi ngân hàng thì tải lại' : ''}`
+
+/** When the undecided salary file that pays this person was made, or null. */
+export const fileTimeOf = (file: PayrunMonth['file'], employee: string): string | null => (file?.employees.includes(employee) ? file.on : null)
 
 export const bankFileLabel = (code: string, percent: number): string =>
   (BANK_FILE_LABEL[code] ?? code).replace('{percent}', formatPercent(percent))

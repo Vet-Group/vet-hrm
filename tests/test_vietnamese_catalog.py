@@ -88,6 +88,9 @@ def test_every_refusal_of_the_bank_file_is_said_in_vietnamese():
 		"_throw_undecided",
 		"_paying_statements",
 		"_check_payable",
+		"_refuse_held",
+		"_refuse_wider",
+		"release_hold",
 		"record_statement_payment",
 	)
 	assert len(said) > 10

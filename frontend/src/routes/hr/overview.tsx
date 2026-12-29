@@ -121,6 +121,8 @@ function describe(work: TodayWork): { label: string; fact?: string; to?: string;
     case 'no_contract':
     case 'leave_check':
       return { label: UPCOMING_TITLE[work.key], href: `#${groupId(work.key)}` }
+    case 'no_manager':
+      return { label: 'Chưa có quản lý trực tiếp', to: `${HR_PATH.employees}?manager=none` }
     case 'probation':
       return { label: UPCOMING_TITLE.probation, fact: nextIn(work.days), href: `#${groupId(work.key)}` }
     case 'no_bank':
@@ -132,6 +134,8 @@ function describe(work: TodayWork): { label: string; fact?: string; to?: string;
       return { label: 'Phép chờ ghi sổ', fact: `sớm nhất nghỉ từ ${formatDate(work.from_date)}`, to: HR_PATH.leaveToSubmit }
     case 'checkin_closed':
       return { label: 'Chấm công đang đóng', fact: 'nhân viên không chấm được, báo quản trị viên' }
+    case 'office_network':
+      return { label: 'Người đã chấm công, không ai qua mạng văn phòng', fact: 'báo IT xem mạng có mất hay vừa đổi địa chỉ IP' }
     case 'complaints':
       // The complaints have no screen of their own here: the Desk list, narrowed to the open ones.
       return { label: 'Khiếu nại chờ xử lý', href: deskList('employee-grievance', { status: JSON.stringify(['in', ['Open', 'Investigated']]) }) }
@@ -151,11 +155,13 @@ const PART_LABEL: Record<string, string> = {
   contract: 'hợp đồng',
   no_contract: 'người chưa có hợp đồng',
   leave_check: 'phép năm cần xem lại',
+  no_manager: 'người chưa có quản lý trực tiếp',
   probation: 'thử việc',
   pay: 'bảng lương',
   holiday_list: 'lịch nghỉ lễ',
   leave_to_submit: 'phép chờ ghi sổ',
   checkin_closed: 'trạng thái chấm công',
+  office_network: 'mạng văn phòng',
   complaints: 'khiếu nại',
   advances: 'ứng lương',
 }

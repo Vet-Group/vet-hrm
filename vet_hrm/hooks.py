@@ -52,6 +52,8 @@ scheduler_events = {
 		"vet_hrm.attendance.workday.nightly",  # workday engine
 		"vet_hrm.leave_ledger.nightly",  # leave: derived ledger rows, the net of the approval hooks
 		"vet_hrm.leave_month.nightly",  # leave: monthly accrual and the missing allocations
+		# contracts past their end or of people who left
+		"vet_hrm.vet_hrm.doctype.vet_employment_contract.vet_employment_contract.expire_ended",
 	],
 	# Staff notices that replace Base workflows: the check-in reminders (30.A1-A4, cron lines of `notice_rules.cron`)
 	# and the leave payout reminder of 25 March (26.A1). Each checks its own switch of VET HR Settings (off by default)

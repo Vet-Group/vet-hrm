@@ -26,7 +26,8 @@ personal data. HR can turn them back on in HR Settings; a later migrate leaves t
 migrate (hrms re-syncs its standard records on migrate, its Employee Self Service rules among them):
 
 - Roles `VET HR Viewer` (reads pay amounts, level 8) and `VET Payroll Payer` (bank fields, level 9), given to nobody
-  until the owner decides who reads pay and who pays.
+  by this app. Accounting pays all salaries: only `VET Payroll Payer` makes a bank file and records that pay went out;
+  the role also reads the pay screens and `VET Payroll Month`.
 - The full permission rules of the pay DocTypes (Salary Slip, Salary Structure Assignment, Additional Salary, Payroll
   Entry, Employee Advance, Leave Encashment, Employee Incentive, Retention Bonus, Arrear, Payroll Correction, Salary
   Withholding) and Employee Grievance: HR Manager and HR User, plus `VET HR Viewer` read-only on pay. Salary Withholding
@@ -124,21 +125,23 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).
 - Who has been paid is kept, who has not is computed. The month's `payment_record` holds the bank file that is not yet
-  decided (`file`) and every recorded transfer (`transfers`). It is at the bank level (9): only HR Manager reads the
-  field, and the payroll payer gets the names through the payment methods. Everybody with a slip of the month who is in no transfer is listed
+  decided (`file`) and every recorded transfer (`transfers`). It is at the bank level (9): HR Manager and the
+  payroll payer read it. Only the payer makes a file and records a payment (`run.PAYMENT_ROLES`); HR Manager reads the
+  check of the file and who is still to be paid (`run.BANK_ROLES`). Everybody with a slip of the month who is in no transfer is listed
   as still to be paid, unless their submitted net pay is zero or less. A download keeps its file; `mark_paid` asks whether
   that file was sent to the bank and records its people only if it was. Another file is refused until this one is
-  recorded, or HR confirms it was not sent. Pay that HR withholds (`Salary Withholding`) is left out of the file of the
+  recorded, or the payer confirms it was not sent. Pay that HR withholds (`Salary Withholding`) is left out of the file of the
   month. In a paid or closed month the payroll screen makes a file for chosen people who are still to be paid, and
-  `record_transfer` of HR Manager records the transfer (day, user), releases their cycles of the month and takes their
+  `record_transfer` of the payroll payer records the transfer (day, user), releases their cycles of the month and takes their
   slips off "Withheld". Both refuse a live cycle that also covers another month. A slip that a draft or submitted Full and
   Final Statement holds is in no file and in no transfer, and `mark_paid` refuses a sent file with one: the person stays
   listed as on a leaver's statement, also when hrms calls the statement "Paid", as any journal entry that names it does
-  that and the entry hrms drafts leaves salary slips out. `record_statement_payment` of HR Manager records that the one
+  that and the entry hrms drafts leaves salary slips out. `record_statement_payment` of the payer records that the one
   submitted statement that holds the slip paid it (day, user, statement), and releases the hold as `record_transfer`
   does. The slip must be one row of the payables, at its net pay. The record counts only while that statement is
-  submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. Then only HR
-  Manager can pay them, and names them in `not_paid` to confirm that they were not paid. `file_not_sent` of HR Manager drops the undecided file of a paid
+  submitted: once it is cancelled the person is listed again, marked as somebody who may have the money. The payer
+  then names them in `not_paid` to confirm that they were not paid before paying them.
+  `file_not_sent` of the payer drops the undecided file of a paid
   or closed month. A slip submitted after its person was paid (amended, or a second one) leaves a difference that no screen records:
   the month page names them (`slip_after_transfer`), comparing the slip with the time of the recorded transfer (the end of its
   day of payment when recorded later), or of the bank file it came from (`as_of`). When an Employee is renamed or merged, a job puts the new id into every payment record. Until it has
@@ -150,13 +153,23 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
   of an employee in the month cannot be deleted. A cancelled one can: cancelling and then deleting a slip says there is
   no pay for that month, and the person is no longer listed. Unless the payment record holds them: who was recorded as
   paid, or is in the file not yet decided, keeps their only slip, to be amended (a file that was not sent is first
-  replaced, or HR says that it was not sent). The payroll payer cannot make a file that pays somebody
-  whose pay is withheld now; HR Manager can. `mark_paid` leaves a hold that also covers another month as it is and names
+  replaced, or the payer says that it was not sent). Only HR Manager lifts a salary hold: a payer who is not also
+  HR Manager can neither make a file that pays somebody whose pay is withheld now nor record it as paid (a transfer, a
+  statement, a sent file of `mark_paid`) until HR Manager has released it with `release_hold` ("Bỏ lệnh giữ lương" on the
+  pay month screen). That releases the month's cycle in a confirmed, paid or closed month and records no transfer; a
+  hold made before the slip was submitted is linked by it and cannot be cancelled instead. A hold that also covers another
+  month is not released. `mark_paid` leaves a hold that also covers another month as it is and names
   the people: HR cancels it and makes one for the other month. A raise made by amending a slip after the transfer is not
   named, as the person is recorded as paid. When the bank rejects one person
-  of a file that was recorded, the record keeps them as paid: HR sends that transfer again outside ERP and notes it on the
+  of a file that was recorded, the record keeps them as paid: the payer sends that transfer again outside ERP and notes it on the
   month. A month marked as paid before this record lists nobody. No ledger entry is made: the amount stays in payroll
   payable (334) until accounting books the bank transfer.
+- HR keeps the bank accounts and accounting pays, so the check before the salary file, the people still to be paid and an
+  approved KPI payment name whose account changed since ERP last recorded paying them, with who changed it and when, never
+  the account (`payroll/account_changes.py`). It blocks nothing. It stays while a file is not decided, unless a later pay
+  of the person is recorded, and says when the change came after the file, which then holds the old account. The changes
+  come from the restricted history of vet_erp: a value written straight to the database is not in it. For who was never
+  paid on ERP, every change on record counts.
 - A slip in the month that the run did not make (duplicated in Desk, or made by a Payroll Entry) has no payroll month. It
   stops drafting, submitting, the bank file, the MISA file and `mark_paid`, with its name. Correct a cancelled slip with
   Amend, which keeps the month, not with Duplicate. The `base_*` amounts of a slip are the VND figures: do not read them
@@ -497,7 +510,10 @@ KPI pay can go out on a day of its own after the salary, as a `VET KPI Payment`:
   `download_file` -> `decide_file`. Nobody approves a payment they typed or one with their own KPI on it
   (`Employee.user_id`), nor does a login without a confirmed employee (a shared account), and an approval counts only for the content that was on the
   screen (`version`). HR Manager, `VET Payroll Payer` and
-  `VET Payroll Reader` type and approve; only the first two make and decide the bank file.
+  `VET Payroll Reader` type, approve and may send a payment back; only `VET Payroll Payer` makes and decides the bank
+  file, and only HR Manager and the payer take the unpaid off an approved payment (`can_correct`; the screen offers them
+  alone to send an approved one back). The screen is listed under erp's
+  key `hr.kpi`, which holds the same three roles.
 - Tax (`payroll/kpi_rules.py`): the tax of everything paid to the person in the calendar month of the pay date, less what was
   withheld in it (Decree 253/2026/ND-CP Article 46 clause 3 and Article 50 clause 1), so the salary and the KPI of one
   payment month share one family deduction. Hence the salary paid in that month must be recorded as paid first, the
@@ -512,10 +528,11 @@ KPI pay can go out on a day of its own after the salary, as a `VET KPI Payment`:
   paid and the file at level 9, which `payment` leaves out for `VET Payroll Reader`. An employee sees their own paid KPI with the payslips (`confirm.my_payslips`).
 - `payroll.ledger_totals.kpi_totals(month)` (GET, the roles of `monthly_totals`) gives the totals of each finished payment
   per department (`bonus`, `pit_base`, `net_pay`) for a journal of its own, without names.
-- `mark_paid` records a salary on the day HR presses it, and that day decides the month of its tax: mark the salary paid in the
+- `mark_paid` records a salary on the day the payer presses it, and that day decides the month of its tax: mark the salary paid in the
   month it was sent.
 - Not covered: a salary recorded as paid after the KPI in the same calendar month is not taxed again with it (the yearly return
-  settles that; pay the KPI last), the KPI is not in the MISA AMIS payroll export, and no notice is sent when a payment waits for approval.
+  settles that; pay the KPI last), the KPI is not in the MISA AMIS payroll export of the salary (a paid KPI payment has a sheet of its own, `kpi.download_misa`: MISA
+  code, name, KPI, tax and net of everybody it paid, for the three roles that read the payment; not the layout of a MISA import template), and no notice is sent when a payment waits for approval.
 
 ### Monthly payroll totals for the ledger
 
@@ -851,7 +868,7 @@ A fourth switch, `monthly_confirm_notices`, carries the cards of the confirmatio
 full-days assignment), tried at 07:30 and then each hour: it goes once the nightly recompute of that month has run that
 day, or at 12:00 anyway, with a note to HR Manager that the recompute was not done; when HR publishes a payroll month and on the 5th at 09:00 the payslip card, on the 6th at 09:30
 a reminder to those who have not confirmed and the count of them to the payer and HR Manager roles, and once, when the
-last slip of a month is confirmed, a note to the same roles. Each goes once a month (the payslip card and reminders again after a return to the inputs), names the kind of thing and the
+last slip of a month is confirmed, a note to the same roles (both notes open the pay month screen). Each goes once a month (the payslip card and reminders again after a return to the inputs), names the kind of thing and the
 month only (no workday total, no amount), and opens the portal page of the record.
 
 A fifth switch, `approver_notices`, tells a person that a request waits for their decision: one push when
@@ -969,8 +986,16 @@ redirects there (`website_redirects`): it reads the position before the consent 
   and keeps a stored row fixed. This app keeps per-punch consent and no punching for a colleague (`before_insert`),
   HR-only saves of a stored punch with no change of who, when or which way (`before_validate`), and deletion only
   through `checkin.void` with a reason (`on_trash`).
-- The check-in card reads the position the quick way first (Wi-Fi and cell towers): enough when it lies inside the radius
-  with an error no larger than the radius. Otherwise GPS decides, which is slow inside a building. The server checks the radius again on every punch.
+- The check-in card (`frontend/src/lib/place.ts`) asks for a quick measure (Wi-Fi and cell towers) and GPS at the same
+  time, and the first one that is sure ends the read: inside the radius with an error no larger than it, or outside by
+  more than its error, which GPS alone may say (the quick one outside counts only when GPS gave nothing). A rough GPS
+  measure gets five seconds to improve; a read ends after 20 seconds at the latest, unless the browser still waits for
+  the person's answer, and at once when the page is hidden or left. While the card is on screen and the person is not inside, it reads again every minute, and at
+  once when the browser says the position was allowed. The server checks the radius again on every punch.
+- When the position cannot be used the card says which of these it is, with steps for the device in hand: nobody allowed
+  it yet, this site is blocked, the phone or computer blocks the browser, the device could not tell, or its error is too
+  large to know. Inside the Lark app it also offers the phone's own browser, through the address parameters Lark
+  documents for that (`lk_mobile_jump_to_browser`, `lk_jump_to_browser`), and it always links to the workday request of the day.
 - From the office's own network a person's punch needs no position: a desk computer has no GPS, and its browser guesses a
   place kilometres away. The site lists the offices' public addresses in its site config, `vet_hrm_office_networks` (a
   JSON list of addresses or ranges no wider than /29, or /56 for IPv6; `bench --site <site> set-config -p
@@ -978,7 +1003,9 @@ redirects there (`website_redirects`): it reads the position before the consent 
   (as the site's proxy saw it) with that list, stores no address, and marks the punch with `custom_vet_office_network`.
   Without the list, every punch needs a position within the radius. Use a fixed address: when the provider changes it,
   staff in the office need a position again, and the old address must leave the list at once, since whoever gets it next
-  counts as the office. The list says which network a device is on, not where its user is: a remote desktop or a VPN into
+  counts as the office. When the office loses power or its line, phones on mobile data still punch by position. HR's
+  overview says so when ten or more people punched today and none through the listed network. The list says which
+  network a device is on, not where its user is: a remote desktop or a VPN into
   the office also counts, so HR reviews the marked punches now and then. After setting it, open the check-in card from
   the office: it says that the office network is recognised.
 - `CHECKIN_LOCATION` registers the position and radius of DD01. While the Shift Location DD01 differs from it,
@@ -1156,8 +1183,13 @@ history of the Employee, where a row that only changes the pay in the Lark Base 
 the position it belongs to (a new "4M_LS" rank with the same title is not in that table, so it does not show). `pay`, the submitted Salary
 Structure Assignments with the base, the insured wage and the allowances, is for the readers of the pay screens
 (`workspace.PAY_ROLES`) as long as the site's rules let them read that DocType and its level 8; anyone else gets null, which does
-not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. The screen
-writes nothing: HR gets links to the Employee form and to the newest assignment in the Desk, to duplicate for each change of pay
+not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. Of the
+profile the screen writes one thing, the direct manager (`vet_hrm/managers.py`, POST, HR Manager and HR User): it sets `reports_to`
+and empties `leave_approver`, which would go before it (`requests.approval.first_approver`). Anyone who works here may be named but
+the person and those under them, and a change since the screen was read is refused. An empty choice takes the manager back, and a
+manager without an account is named with a warning: that person cannot send a payment request. The list shows the manager and filters who has
+none (`/hr/employees?manager=none`, the row "no_manager" of today's work; holders of `VET HR Viewer`, the board, are left out).
+For the rest HR gets links to the Employee form and to the newest assignment in the Desk, to duplicate for each change of pay
 (the copy keeps the structure and every allowance; a new form starts with blank ones, which count as 0). From the cutover on it
 also links to a new Employee Transfer, the hrms document that sets department, title, branch, manager and leave approver in one
 step on or after its date and writes the row of the internal work history. A submitted transfer or promotion cannot be
@@ -1194,8 +1226,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   hold the ones carried from the year before, which the report `VET Leave Payout` lists for the March payroll too: pay
   them once), the four milestone dates (`workday_notice_on`, `payslip_notice_on`,
   `cutoff_on`, `pay_on`, in that order as in the Base calendar, saved by HR Manager with `set_milestones`; an overdue one is
-  marked) and the steps HR Manager may
-  start, which are the whitelisted steps of `payroll/run.py` called as they are. It also warns, by name: in Draft, of
+  marked) and the steps the person may
+  start (HR Manager; `mark_paid` the payroll payer), which are the whitelisted steps of `payroll/run.py` called as they are. It also warns, by name: in Draft, of
   approved leave HR has not submitted and requests of the month still waiting (the screen asks again before the workdays
   are locked); from Inputs ready to Confirmed, of overtime, designer overtime, Sunday trips and advances that would
   now pay or deduct otherwise (approved, withdrawn or changed) than when the inputs were prepared, until the inputs run
@@ -1203,11 +1235,11 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   record or whose month is unlocked (`workday_changed`, a blocker once Confirmed, and `submit_slips` refuses; after a
   slip is submitted, HR cancels the submitted slips before going back to the inputs); and after
   a payment, of a slip newer than the transfer. `create_month` makes a month in Draft.
-  Who may have the bank file (HR Manager and VET Payroll Payer, `can_download_bank_file`) sees the panel "Tệp chuyển khoản
-  lương" while the month is Confirmed, and "Còn phải trả" once it is Paid or Closed. Somebody with only the role VET Payroll Payer cannot open this screen today:
-  `month_steps` asks for one of the pay roles. The panel reads `run.bank_file_check` (GET, for the same people and
+  HR Manager and VET Payroll Payer see the panel "Tệp chuyển khoản lương" while the month is Confirmed, and "Còn phải
+  trả" once it is Paid or Closed; only the payer (`can_download_bank_file`) gets their buttons, and HR Manager is told
+  that accounting pays. The panel reads `run.bank_file_check` (GET, for the same people and
   months as `run.download_bank_file`): how many of the people with a slip the file pays, and the total beside the month before (worked
-  out with the bank records of today; who pays without being HR Manager gets it only for a month that had a file). It names
+  out with the bank records of today; who is not HR Manager gets it only for a month that had a file). It names
   who has no row (no complete account, two records, nothing to pay, a leave without pay over the whole month, a pay HR
   withholds, a slip on a leaver's Full and Final Statement, who works in the month and has no submitted slip), and what only deserves a look: an account number given for
   several people (the digits are compared; one entry per account), an account number with anything but digits, spaces, dots
@@ -1226,8 +1258,8 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   joiner, a leaver, a raise, a missing bank record or a missing MISA code. Under each net pay stands how it moved
   from the submitted slips of the month before (that amount is beside the lines of the slip); a move of 10 % or more is
   flagged unless one of the first three flags explains it. Who had a slip the month before, is still employed on the last day of this one and has no slip now
-  is listed by name (`missing`), once the month has slips. Only HR Manager, HR User, VET HR Viewer and VET Payroll Reader
-  (`workspace.PAY_ROLES`; the ledger's own role reads totals only, through `ledger_totals`) may call it (`frappe.only_for` first, so any other role gets 403
+  is listed by name (`missing`), once the month has slips. Only HR Manager, HR User, VET HR Viewer, VET Payroll Reader
+  and VET Payroll Payer (`workspace.PAY_ROLES`; the ledger's own role reads totals only, through `ledger_totals`) may call it (`frappe.only_for` first, so any other role gets 403
   before any pay is read); each read writes one Access Log row (`Payroll sheet read`, naming the month before as well); the rows hold the fields of
   `payroll/sheet.py` only; the answer is `Cache-Control: private, no-store`.
 - "Thuế và bảo hiểm luật định" (`statutory_rules`, GET): the rows of `vn_pit.RULES`, `vn_payroll.RULES`, the overtime
@@ -1260,7 +1292,22 @@ request, a type the person may not file and a locked month get no button. The bu
 A month is shown as a calendar; `view=list` and the filter show the table. The date fields of the form for leave, late
 arrival and early leave are a calendar too (not when HR files for someone else). Both mark what `my_calendar(from_date, to_date)`
 answers (GET, 92 days at most): the public holidays of the person's own list, the half Saturdays, and the own requests that wait
-or are approved. The form offers the three types the person filed last as buttons (`recent` of `request_types`).
+or are approved.
+
+The form starts with a list of types to search: "Hay dùng" holds what the person filed last (`recent` of
+`request_types`), filled up with what the company files most (`common`: at least five requests of three people in a year,
+never a health type, a resignation or a suspended contract), and the rest keep the groups of the catalogue. A person files annual leave as one choice, "Nghỉ phép" (`rules.ANNUAL_CHOICE`): `file_request` stores the
+first of the three types `guards.leave_kind` takes for those days, the leave beside them included. The choice is never
+stored, and a call that names an exact type works as before; HR filing for someone else still names one.
+
+`my_request_preview` runs the checks of filing on the unsaved document (`self_service.if_filed`), so there is no second copy
+of a rule. It answers `refusal` (the server's sentence and the field to say it beside: `dates`, `session` or `annual`),
+`request_type` (the type it would be stored as) and `annual_years`: per year the days asked, left and pending, or `opening`
+while nobody's annual leave of that year is opened (`leave_ledger.year_opened`). `opening` never holds a request back, and
+sending runs every check again.
+
+Overtime takes several days at once. Each is a request of its own, sent one after the other: a refused day keeps its sentence
+and does not hold the others back, a lost connection stops the sending, and a day that was sent is never sent again.
 
 The punch is the one POST, `my_punch(latitude, longitude)`. It is refused for an account without an active Employee, without
 the agreement to the location notice (`VET Checkin Consent`), while punching is closed (`checkin.ingress_problems`, HR

@@ -50,7 +50,11 @@ const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, 
 function at(latitude: number, longitude: number) {
   Object.defineProperty(navigator, 'geolocation', {
     configurable: true,
-    value: { getCurrentPosition: (ok: (position: unknown) => void) => ok({ coords: { latitude, longitude, accuracy: 20 } }) },
+    value: {
+      getCurrentPosition: (ok: (position: unknown) => void) => ok({ coords: { latitude, longitude, accuracy: 20 } }),
+      watchPosition: (ok: (position: unknown) => void) => (ok({ coords: { latitude, longitude, accuracy: 20 } }), 1),
+      clearWatch: () => {},
+    },
   })
 }
 
@@ -323,13 +327,24 @@ describe('the check-in card', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  /** A device whose measures the test answers by hand, in the order they were asked. */
+  /** A device whose reads the test answers by hand, in the order they were asked: the quick measure, or both fail. */
+  const clearWatch = vi.fn()
   function device() {
+    clearWatch.mockClear()
     const asked: { ok: (latitude: number) => void; fail: () => void }[] = []
     const getCurrentPosition = (ok: (found: unknown) => void, fail: (failure: unknown) => void) => {
       asked.push({ ok: (latitude) => ok({ coords: { latitude, longitude: 100, accuracy: 20 } }), fail: () => fail({ code: 3, PERMISSION_DENIED: 1 }) })
     }
-    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+    const watchPosition = (_ok: unknown, fail: (failure: unknown) => void) => {
+      const read = asked.at(-1)!
+      const quick = read.fail
+      read.fail = () => {
+        quick()
+        fail({ code: 3, PERMISSION_DENIED: 1 })
+      }
+      return asked.length
+    }
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition, watchPosition, clearWatch } })
     return asked
   }
   const show = (state: DocumentVisibilityState = 'visible') => {
@@ -371,7 +386,6 @@ describe('the check-in card', () => {
     await enabled()
     show()
     await act(async () => asked[1]?.fail())
-    await act(async () => asked[2]?.fail())
     expect((button() as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -402,7 +416,6 @@ describe('the check-in card', () => {
     press(91_000)
     await waitFor(() => expect(asked).toHaveLength(2))
     await act(async () => asked[1]?.fail())
-    await act(async () => asked[2]?.fail())
     expect(run).toHaveBeenCalledOnce()
     expect(screen.getByText('Chưa chấm công')).toBeTruthy()
     expect(screen.queryByText(/Đã chấm công vào/)).toBeNull() // the answer of the earlier press
@@ -451,7 +464,6 @@ describe('the check-in card', () => {
     fireEvent.click(button())
     await waitFor(() => expect(run).toHaveBeenCalledWith({}))
     await act(async () => asked[1]?.fail())
-    await act(async () => asked[2]?.fail())
     expect(run).toHaveBeenCalledOnce()
     expect(screen.queryByText('Chưa chấm công')).toBeNull()
   })
@@ -487,11 +499,227 @@ describe('the check-in card', () => {
 
   it('says why when the device cannot say where it is, and when punching is not open', async () => {
     card(home())
-    expect(await screen.findByText(/không đọc được vị trí, nên không chấm công được/)).toBeTruthy()
+    expect(await screen.findByText('Trình duyệt này không đọc được vị trí')).toBeTruthy()
     cleanup()
     card(home({ checkin: checkin({ open: false, fence: undefined }) }))
     expect(reason()).toContain('Chấm công chưa mở')
     expect((button() as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows how to allow a blocked position, and reads again as soon as the browser says it is allowed', async () => {
+    const permission = Object.assign(new EventTarget(), { state: 'denied' })
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(permission) } })
+    const refused = (_ok: unknown, fail: (failure: unknown) => void) => (fail({ code: 1, PERMISSION_DENIED: 1 }), 1)
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: refused, watchPosition: refused, clearWatch: () => {} } })
+    try {
+      card(home())
+      expect(await screen.findByText('Trang này đang bị chặn vị trí')).toBeTruthy()
+      expect(reason()).toContain('đang bị chặn vị trí')
+      expect(screen.getAllByRole('listitem').map((step) => step.textContent)).toEqual([expect.stringContaining('chọn Cho phép'), 'Hoặc mở trang này trên điện thoại để chấm công.'])
+      expect(screen.getByRole('link', { name: 'nộp đơn Giải trình công cho hôm nay' }).getAttribute('href')).toBe(`/hr/my/requests/new?${new URLSearchParams({ type: 'Giải trình công', day: '2027-01-04' })}`)
+      at(1.0003, 100)
+      permission.state = 'granted'
+      act(() => void permission.dispatchEvent(new Event('change')))
+      await enabled()
+    } finally {
+      Reflect.deleteProperty(navigator, 'permissions')
+    }
+  })
+
+  it('reads nothing while the page is hidden, and stops GPS when it is hidden, left or on the office network', async () => {
+    const asked = device()
+    const at = (network: boolean) => <MemoryRouter><CheckinCard home={home({ checkin: checkin({ office_network: network }) })} reload={() => {}} /></MemoryRouter>
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { rerender, unmount } = render(at(false))
+    expect(asked).toHaveLength(0)
+    show()
+    expect(asked).toHaveLength(1)
+    show('hidden')
+    expect(clearWatch).toHaveBeenCalledTimes(1)
+    show()
+    rerender(at(true))
+    expect(clearWatch).toHaveBeenCalledTimes(2)
+    rerender(at(false))
+    expect(asked).toHaveLength(3)
+    unmount()
+    expect(clearWatch).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    ['the page was hidden while it read the position', (asked: ReturnType<typeof device>) => { show('hidden'); show(); asked[2]?.ok(1.0003) }, 100_000],
+    ['the position came long after it', (asked: ReturnType<typeof device>) => asked[1]?.ok(1.0003), 140_000],
+  ])('says that a press punched nothing when %s', async (_why, happens, answeredAt) => {
+    const asked = device()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    card(home())
+    await act(async () => asked[0]?.ok(1.0003))
+    const press = new MouseEvent('click', { bubbles: true })
+    Object.defineProperty(press, 'timeStamp', { value: 100_000 })
+    fireEvent(button(), press)
+    await waitFor(() => expect(asked).toHaveLength(2))
+    clock.mockReturnValue(answeredAt)
+    await act(async () => happens(asked))
+    expect(await screen.findByText('Chưa chấm công')).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+    await enabled()
+  })
+
+  it.each([
+    ['loads the page again on an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1', true],
+    ['reads in the same page on Android', 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36', false],
+  ])('after a refusal, asking again %s', async (_what, userAgent, loads) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (_ok: unknown, fail: (failure: unknown) => void) => fail({ code: 1, PERMISSION_DENIED: 1 }), watchPosition: () => 1, clearWatch: () => {} } })
+    card(home())
+    const again = await screen.findByText('Đọc lại vị trí')
+    expect(again.closest('a')?.getAttribute('href') ?? null).toBe(loads ? window.location.pathname + window.location.search : null)
+    expect(again.closest('button') === null).toBe(loads)
+  })
+
+  describe('a press that ended without a punch', () => {
+    const NOTICE = 'Chưa chấm công'
+    /** jsdom stamps an event with the date; a browser, like here, with the clock of `performance.now()`. */
+    const pressAt = (at: number) => {
+      const press = new MouseEvent('click', { bubbles: true })
+      Object.defineProperty(press, 'timeStamp', { value: at })
+      fireEvent(button(), press)
+    }
+    /** Presses with a position that is too old, so the press reads it again. */
+    const pressLate = async (asked: ReturnType<typeof device>, reads: number) => {
+      pressAt(performance.now() + 100_000)
+      await waitFor(() => expect(asked).toHaveLength(reads))
+    }
+    /** What the next card says, and that the one after it says nothing any more. */
+    const nextCard = () => {
+      cleanup()
+      card(home())
+      const told = screen.queryByText(NOTICE) !== null
+      cleanup()
+      card(home())
+      expect(screen.queryByText(NOTICE)).toBeNull()
+      return told
+    }
+
+    it('is told to the next card when the person left the page', async () => {
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await pressLate(asked, 2)
+      cleanup()
+      await act(async () => asked[1]?.ok(1.0003))
+      expect(run).not.toHaveBeenCalled()
+      expect(nextCard()).toBe(true)
+    })
+
+    it('is told after the hidden page was closed, but not twice when it was shown again', async () => {
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await pressLate(asked, 2)
+      await act(async () => show('hidden'))
+      show()
+      expect(screen.getByText(NOTICE)).toBeTruthy()
+      expect(nextCard()).toBe(false)
+      const later = device()
+      cleanup()
+      card(home())
+      await act(async () => later[0]?.ok(1.0003))
+      await pressLate(later, 2)
+      await act(async () => show('hidden'))
+      cleanup()
+      show()
+      expect(nextCard()).toBe(true)
+    })
+
+    it('says nothing when a later press did punch', async () => {
+      run.mockResolvedValue({ log_type: 'IN', time: '2027-01-04 07:20:00', late_minutes: 0, office_network: false })
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await act(async () => show())
+      await waitFor(() => expect(asked).toHaveLength(2))
+      await pressLate(asked, 3)
+      await act(async () => asked[1]?.ok(1.0003))
+      await enabled()
+      await act(async () => pressAt(performance.now()))
+      expect(run).toHaveBeenCalledTimes(1)
+      await act(async () => asked[2]?.ok(1.0003))
+      expect(nextCard()).toBe(false)
+    })
+  })
+
+  it('stops the read that still waits for the person when the button asks again', async () => {
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(Object.assign(new EventTarget(), { state: 'prompt' })) } })
+    vi.useFakeTimers()
+    try {
+      const asked = device()
+      card(home())
+      await act(() => vi.advanceTimersByTimeAsync(20_000))
+      expect(clearWatch).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Hỏi lại quyền vị trí' }))
+      expect(asked).toHaveLength(2)
+      expect(clearWatch).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+      Reflect.deleteProperty(navigator, 'permissions')
+    }
+  })
+
+  it('says it is reading as soon as the person allows the position, not that the browser still asks', async () => {
+    const permission = Object.assign(new EventTarget(), { state: 'prompt' })
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(permission) } })
+    try {
+      device()
+      card(home())
+      expect(await screen.findByText('Đang chờ quyền vị trí')).toBeTruthy()
+      permission.state = 'granted'
+      await act(async () => void permission.dispatchEvent(new Event('change')))
+      expect(screen.getByText('Đang đọc vị trí…')).toBeTruthy()
+    } finally {
+      Reflect.deleteProperty(navigator, 'permissions')
+    }
+  })
+
+  it('keeps the focus on the button while it reads again, whatever the server answers meanwhile', async () => {
+    const asked = device()
+    const at = (now: string) => <MemoryRouter><CheckinCard home={home({ now })} reload={() => {}} /></MemoryRouter>
+    const { rerender } = render(at('2027-01-04 09:30:00'))
+    await act(async () => asked[0]?.fail())
+    const again = screen.getByRole('button', { name: 'Đọc lại vị trí' })
+    again.focus()
+    fireEvent.click(again)
+    rerender(at('2027-01-04 09:30:03'))
+    expect(screen.getByLabelText('Giờ máy chủ').textContent).toBe('09:30:03')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Đọc lại vị trí' }))
+    expect(again.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(again)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('offers the browser inside Lark, and nowhere else', async () => {
+    at(1.01, 100)
+    card(home())
+    await screen.findByText(/ngoài phạm vi/)
+    expect(screen.queryByRole('link', { name: 'Mở bằng trình duyệt' })).toBeNull()
+    cleanup()
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Lark/7.40.0')
+    card(home())
+    expect((await screen.findByRole('link', { name: 'Mở bằng trình duyệt' })).getAttribute('href')).toContain('lk_mobile_jump_to_browser=true')
+  })
+
+  it('lights the button up when the person walks in with the page open', async () => {
+    vi.useFakeTimers()
+    try {
+      at(1.01, 100)
+      card(home())
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(reason()).toContain('ngoài phạm vi 200 m')
+      at(1.0003, 100)
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect((button() as HTMLButtonElement).disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says why for an account without an employee', () => {
@@ -652,6 +880,17 @@ describe('the annual leave', () => {
       expect(row!.textContent).toContain('Đã dùng 1 ngày · Chờ duyệt 0,5 ngày')
       cleanup()
     }
+  })
+
+  it.each([
+    ['2027-01-04', /mở sau khi trả xong lương tháng 12\/2026/],
+    ['2027-02-04', /báo HR xem lại hồ sơ/],
+  ])('on %s says why the year has no annual leave, and sends to HR only after January', (day, text) => {
+    vi.setSystemTime(new Date(`${day}T03:00:00Z`))
+    vi.mocked(api.useMyLeave).mockReturnValue(answer<MyLeave>({ ...MyLeaveSpec, year: 2027, balance: null }))
+    render(<MemoryRouter><HrMyLeave /></MemoryRouter>)
+    expect(screen.getByText(text)).toBeTruthy()
+    vi.useRealTimers()
   })
 
   it('opens the request form on a leave request, and only for an account with an employee', () => {

@@ -87,6 +87,9 @@ LARK_LABELS = {"Nghỉ phép (> 3 ngày)": OVER_3_DAYS}
 # The annual leave types of the Base, and the type of leave without pay a Lark leave request that does not use annual
 # leave is carried as (it is never deducted from annual leave).
 ANNUAL_LEAVE_TYPES = (HALF_DAY_LEAVE, SHORT_LEAVE, OVER_3_DAYS)
+# What the form files for all three: `guards.annual_type` names the one the days ask for. No type of the catalogue, and
+# never stored.
+ANNUAL_CHOICE = "Nghỉ phép"
 UNPAID_LEAVE = "Nghỉ việc riêng không hưởng lương"
 
 # Designer overtime: a product bonus (items and quantities on the request, unit prices only in `VET Designer OT Price`),

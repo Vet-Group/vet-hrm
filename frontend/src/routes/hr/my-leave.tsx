@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, Field, PageHeader, SERIES_FILL, Select, QueryState, cn, formatDate, formatNumber } from '@vet/ui'
+import { Button, Field, PageHeader, SERIES_FILL, Select, QueryState, cn, formatDate, formatNumber, todayInVietnam } from '@vet/ui'
 import { newLeavePath, useMyLeave } from '../../lib/hr-api'
 import type { LeaveBalance, MyLeave, MyLeaveBalance, MyLeaveEntry } from '../../types/hr'
 import { periodOf } from './period-filter'
@@ -68,7 +68,11 @@ function Leave({ data }: { data: MyLeave }) {
     return (
       <>
         <Panel label="Phép năm">
-          <Empty>{`Bạn chưa có phép năm ${data.year}. Người hưởng phép năm được tự cộng 1 ngày mỗi tháng sau khi có hợp đồng chính thức, ngay khi tháng đó đủ 14 công hoặc khi hết tháng. Hết tháng sau mà vẫn chưa có thì báo HR xem lại hồ sơ.`}</Empty>
+          <Empty>
+            {`${data.year}-01` >= todayInVietnam().slice(0, 7)
+              ? `Phép năm ${data.year} mở sau khi trả xong lương tháng 12/${data.year - 1}. Trong lúc chờ, bạn vẫn nộp đơn nghỉ như thường.`
+              : `Bạn chưa có phép năm ${data.year}. Người hưởng phép năm được tự cộng 1 ngày mỗi tháng sau khi có hợp đồng chính thức, ngay khi tháng đó đủ 14 công hoặc khi hết tháng. Hết tháng sau mà vẫn chưa có thì báo HR xem lại hồ sơ.`}
+          </Empty>
         </Panel>
         <OtherLeave balances={data.others} />
       </>

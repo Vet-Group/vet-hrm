@@ -949,7 +949,7 @@ class TestFilters(ScreensCase):
 class TestApproveMany(ScreensCase):
 	GONE, OPEN = "Đơn không còn chờ bạn duyệt.", "Cần mở đơn để duyệt riêng."
 	MINE, OVER = "Bạn đã duyệt đơn này rồi.", "Vượt phép năm còn lại."
-	OPENS = "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
+	OPENS = "The annual leave of {0} of this person is not opened yet: it opens after the pay of December is paid."
 	CLOSED = (
 		"The annual leave of {0} is closed, so this request takes no day of it. Reject or cancel the request; HR asks the "
 		"administrator to take the days off the annual leave of the next year."
@@ -1060,9 +1060,12 @@ class TestApproveMany(ScreensCase):
 			seen["years"],
 			[{"year": 2026, "balance": 5.0, "asked": 1.0}, {"year": 2027, "balance": None, "asked": 0.5}],
 		)
-		with patch.object(screens, "nowdate", return_value="2026-12-28"):
-			self.assertEqual(self.approve(MANAGER, name), {name: frappe._(self.OPENS).format(2027)})
-		# Once that year has started HR can open it.
+		# in January too, until the pay of December is paid
+		for today in ("2026-12-28", "2027-01-04"):
+			with patch.object(screens, "nowdate", return_value=today):
+				self.assertEqual(self.approve(MANAGER, name), {name: frappe._(self.OPENS).format(2027)})
+		# Opened for the others: this person was left out.
+		leave_ledger.set_opened(self.other, 2027)
 		with patch.object(screens, "nowdate", return_value="2027-01-04"):
 			self.assertEqual(
 				self.approve(MANAGER, name),

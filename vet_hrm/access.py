@@ -158,6 +158,26 @@ def level_rules_elsewhere() -> set[tuple[str, int]]:
 	return found
 
 
+def _add_readers() -> None:
+	"""The level 0 read of `READERS`, added when missing: the Custom DocPerm of a site replace the rules of the DocType's
+	own file, so a row there would not reach it."""
+	for doctype, role in A.READERS:
+		if not frappe.db.exists(_table(doctype), {"parent": doctype, "role": role, "permlevel": 0}):
+			access_restore.remember("Custom DocPerm", {"parent": doctype})
+			add_permission(doctype, role)
+			# A new Custom DocPerm has export on by default.
+			update_permission_property(doctype, role, 0, "export", 0)
+
+
+def _drop_writes() -> None:
+	"""Take the write of `NO_WRITE` out of its rules; the rest of the DocType's rules stays."""
+	for doctype, role in A.NO_WRITE:
+		rules = {"parent": doctype, "role": role, "write": 1}
+		for level in set(frappe.get_all(_table(doctype), filters=rules, pluck="permlevel")):
+			access_restore.remember("Custom DocPerm", {"parent": doctype})
+			update_permission_property(doctype, role, level, "write", 0)
+
+
 def _add_level_rules() -> None:
 	"""Rules for the levels of `level_rules_elsewhere`, added when missing (a rule HR changed since is left alone), for
 	the roles that read the DocType at level 0."""
@@ -328,7 +348,9 @@ def apply() -> None:
 			)
 	for doctype in A.RULE_DOCTYPES:
 		_write_rules(doctype)
+	_add_readers()
 	_add_level_rules()
+	_drop_writes()
 	# Rebuilding drops the rows that hold the fields just taken out (a child's: its parents').
 	for doctype in sorted(_properties()):
 		rebuild_for_doctype(doctype)
@@ -343,7 +365,11 @@ def apply() -> None:
 def managed_scopes() -> dict[str, set]:
 	"""The configuration scopes this baseline writes, which alone a rollback may write back."""
 	return {
-		"Custom DocPerm": {*A.RULE_DOCTYPES, *(doctype for doctype, _ in level_rules_elsewhere())},
+		"Custom DocPerm": {
+			*A.RULE_DOCTYPES,
+			*(doctype for doctype, _ in level_rules_elsewhere()),
+			*(doctype for doctype, _ in (*A.READERS, *A.NO_WRITE)),
+		},
 		"Property Setter": {(doctype, field, prop) for doctype, field, prop, _ in wanted_properties()},
 		"Custom Role": set(A.REPORT_ROLES),
 		"Has Role": set(_print_formats()),

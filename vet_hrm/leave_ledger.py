@@ -368,6 +368,12 @@ def opened(employee: str, year: int) -> bool:
 	return bool(frappe.db.exists(LEDGER, mark))
 
 
+def year_opened(year: int) -> bool:
+	"""Whether `year` is opened at all: the opening marked somebody. Before it, an allocation of the year holds at most
+	the seniority day the accrual gave, so it is nobody's balance."""
+	return bool(frappe.db.exists(LEDGER, {"transaction_name": _key(OPENED, str(year)), "docstatus": 1}))
+
+
 def set_opened(employee: str, year: int) -> None:
 	"""Mark that the opening of `year` settled the employee, once. Only `leave_opening` calls it, never the accrual."""
 	if not opened(employee, year):

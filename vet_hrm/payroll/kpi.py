@@ -3,8 +3,8 @@
 save_payment -> send_payment -> approve_payment -> download_file -> decide_file
 
 Somebody who reads pay (`ROLES`) types the employees and their KPI for a month whose salary is paid; ERP works out the tax
-to withhold (`payroll.kpi_rules`) and the net. Somebody else of the same roles approves. The bank file, for HR Manager and
-the payroll payer only as the one of the salary, pays the approved lines, and each line keeps for itself whether it is in a file nobody has decided yet, paid, or dropped: a renamed Employee
+to withhold (`payroll.kpi_rules`) and the net. Somebody else of the same roles approves. The bank file, for the payroll
+payer only as the one of the salary, pays the approved lines, and each line keeps for itself whether it is in a file nobody has decided yet, paid, or dropped: a renamed Employee
 needs no follow-up, as the line links to it.
 
 The tax pairs by the day of payment: every payslip and every KPI paid to the person in the calendar month of `pay_date`
@@ -24,20 +24,23 @@ from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.utils import cint, getdate, now_datetime, nowdate
 
 from vet_hrm import vn_payroll
+from vet_hrm.access_fields import PAYER
 from vet_hrm.attendance import calendar
 from vet_hrm.errors import VetHrmError, without_values
 from vet_hrm.identity import employee_of
 from vet_hrm.notice_rules import previous_month
-from vet_hrm.payroll import bank_file, dependants_run, run
+from vet_hrm.payroll import account_changes, bank_file, dependants_run, misa, run
 from vet_hrm.payroll import kpi_rules as K
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.rehearsal_rules import regime_of
 
 DOCTYPE, LINE = "VET KPI Payment", "VET KPI Payment Line"
 SETTINGS, SWITCH = "VET HR Settings", "kpi_payment_enabled"
-# HR and the accountants who read pay type and approve; only `run.PAYMENT_ROLES` handle the bank file.
-ROLES = (*run.PAYMENT_ROLES, "VET Payroll Reader")
+# HR and accounting (payroll readers and the payer) type and approve; only `run.PAYMENT_ROLES` handle the bank file.
+ROLES = (run.HR_MANAGER, PAYER, "VET Payroll Reader")
 FIGURES = ("regime", "tax", "net")
+# The sheet of `download_misa`: for accounting to enter into MISA; not the layout of a MISA import template.
+MISA_COLUMNS = ("Mã nhân viên", "Họ và tên", "Lương KPI", "Thuế TNCN", "Thực nhận")
 
 
 # ---------------------------------------------------------------- shared
@@ -539,14 +542,16 @@ def download_file(name: str) -> None:
 				VetHrmError,
 			)
 		waiting = [line for line in doc.lines if line.state == K.OPEN]
+		read_at = now_datetime()  # before the accounts are read
 		rows, _problems = run._bank_transfers(
-			[frappe._dict(employee=line.employee, net_pay=line.net) for line in waiting]
+			[frappe._dict(employee=line.employee, net_pay=line.net) for line in waiting], for_file=True
 		)
 		if not rows:
 			frappe.throw(_("Nobody left to pay has a complete bank account."), VetHrmError)
 		people = {row[bank_file.COLUMNS[0]] for row in rows}
 		for line in waiting:
 			line.state = K.IN_FILE if line.employee in people else K.OPEN
+			line.filed_on = read_at if line.employee in people else None
 		doc.update(
 			{
 				"file": frappe.generate_hash(length=10),
@@ -560,6 +565,52 @@ def download_file(name: str) -> None:
 
 	content = without_values(make, "the KPI bank file", DOCTYPE, name)
 	run._send(content, f"bank-transfer-{name}.xlsx")
+
+
+@frappe.whitelist(methods=["POST"])
+def download_misa(name: str) -> None:
+	"""The KPI, tax and net of everybody a finished payment paid, by MISA code, as an .xlsx that is never stored. Refused, with
+	the employee ids, while somebody has no MISA code."""
+
+	def make() -> bytes:
+		doc = _open(name, K.PAID)
+		sent = [line for line in doc.lines if line.state == K.SENT]
+		people = {
+			row.name: row
+			for row in frappe.get_all(
+				"Employee",
+				{"name": ["in", [line.employee for line in sent]]},
+				["name", "employee_name", "custom_misa_code"],
+			)
+		}
+		if missing := sorted(line.employee for line in sent if not people[line.employee].custom_misa_code):
+			frappe.throw(
+				_("Employees {0} have no MISA code. Add it on their employee record, then try again.").format(
+					", ".join(missing)
+				),
+				VetHrmError,
+			)
+		rows = [
+			dict(
+				zip(
+					MISA_COLUMNS,
+					(
+						people[line.employee].custom_misa_code,
+						people[line.employee].employee_name,
+						line.kpi,
+						line.tax,
+						line.net,
+					),
+					strict=True,
+				)
+			)
+			for line in sent
+		]
+		make_access_log(doctype=DOCTYPE, document=name, file_type="xlsx", method="KPI sheet for MISA")
+		return misa.workbook_bytes(rows, MISA_COLUMNS, "Lương KPI")
+
+	content = without_values(make, "the KPI sheet for MISA", DOCTYPE, name)
+	run._send(content, f"misa-kpi-{name}.xlsx")
 
 
 @frappe.whitelist(methods=["POST"])
@@ -604,7 +655,7 @@ def drop_lines(name: str, employees: str) -> dict:
 	frappe.form_dict.pop("employees", None)
 
 	def make() -> None:
-		doc = _open(name, K.APPROVED, roles=run.PAYMENT_ROLES)
+		doc = _open(name, K.APPROVED, roles=run.BANK_ROLES)
 		chosen = run._chosen(employees)
 		if chosen - {line.employee for line in doc.lines if line.state == K.OPEN}:
 			frappe.throw(
@@ -659,7 +710,8 @@ def payment(name: str) -> dict:
 	frappe.local.response_headers["Cache-Control"] = "private, no-store"
 
 	# Who was paid, and by which file, is of the bank level.
-	bank = bool({*run.PAYMENT_ROLES} & {*frappe.get_roles()})
+	bank = bool({*run.BANK_ROLES} & {*frappe.get_roles()})
+	pays = bool({*run.PAYMENT_ROLES} & {*frappe.get_roles()})
 
 	def make() -> dict:
 		doc = frappe.get_doc(DOCTYPE, name)
@@ -672,6 +724,10 @@ def payment(name: str) -> dict:
 		banked = frappe.get_all(
 			run.BANK_DOCTYPE, {"employee": ["in", ids or [""]], **complete}, pluck="employee"
 		)
+		# What to look at before the money goes: of who is still to be paid, and of who is in a file not yet decided, whose
+		# account may have changed after this was read and before the file was made.
+		waiting = [line.employee for line in doc.lines if line.state in (K.OPEN, K.IN_FILE)]
+		moved = account_changes.since_last_pay(waiting) if bank and doc.status == K.APPROVED else {}
 		make_access_log(doctype=DOCTYPE, document=name, file_type="json", method="KPI payment read")
 		return {
 			"name": doc.name,
@@ -683,7 +739,9 @@ def payment(name: str) -> dict:
 			"typed_by": [frappe.utils.get_fullname(user) for user in (doc.typed_by or "").split()],
 			"approved_by": frappe.utils.get_fullname(doc.approved_by) if doc.approved_by else None,
 			"approve_block": _approve_block(doc),
-			"can_pay": bank,
+			"can_pay": pays,
+			# May correct an approved payment: send it back, take the unpaid off it.
+			"can_correct": bank,
 			"file": {
 				"id": doc.file,
 				"on": str(doc.file_on),
@@ -703,6 +761,7 @@ def payment(name: str) -> dict:
 					"state": line.state if line.state and (bank or line.state == K.DROPPED) else "",
 					"paid_on": str(line.paid_on) if bank and line.paid_on else None,
 					"no_bank": bank and line.employee not in banked,
+					"account_changed": moved.get(line.employee),
 				}
 				for line in doc.lines
 			],

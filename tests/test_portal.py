@@ -37,6 +37,8 @@ _LEAVE_TYPE = types.SimpleNamespace(
 
 
 class _Frappe(types.ModuleType):
+	_dict = _Row
+
 	class ValidationError(Exception):
 		pass
 
@@ -206,8 +208,17 @@ def portal(monkeypatch):
 			"remaining_leaves": 2,
 		},
 	}
-	service.annual_left = lambda employee, figures=None: 5.5
+	service.annual_left = lambda employee, figures=None, day=None: (figures or {}).get(
+		"Phép năm", {"remaining_leaves": 5.5}
+	)["remaining_leaves"]
+	fake.closed_years = set()
+	service._closed = lambda employee, day: day.year in fake.closed_years
+	service._approved_not_posted = lambda doc, day: 0.0
 	service.to_decide_count = lambda: 3
+	fake.refusal, fake.asked = None, []
+	service.if_filed = lambda *asked: (
+		fake.asked.append(asked) or {"request_type": asked[1], "refusal": fake.refusal}
+	)
 	# Refuses nothing: the refusals of filing are tested on a bench.
 	service.leave_days_if_filed = lambda kind, employee, day, session, annual: (
 		0.0 if not annual else 0.25 if kind.name == "Đi trễ" else 1.0 if session == "Cả ngày" else 0.5
@@ -228,13 +239,15 @@ def portal(monkeypatch):
 	limiter.rate_limit = rate_limit
 	guards = types.ModuleType("vet_hrm.requests.guards")
 	guards.work_saturdays = lambda employee, leave_type, start, end: fake.saturdays(start, end)
-	guards.refuse_annual_leave = lambda *args, **kwargs: None  # tested on a bench
+
 	guards.NoAnnualLeave = type("NoAnnualLeave", (Exception,), {})
 	late = types.ModuleType("vet_hrm.late_early_leave")
 	late.DAY = 0.25
 	leave_ledger = types.ModuleType("vet_hrm.leave_ledger")
 	leave_ledger.leave_credit = lambda leave: 0.0  # tested on a bench
 	leave_ledger.PERIOD = "Leave Period"
+	fake.opened_years = {2027}
+	leave_ledger.year_opened = lambda year: year in fake.opened_years
 	stubs = {
 		"frappe": fake,
 		"frappe.utils": utils,
@@ -673,6 +686,35 @@ def test_the_request_preview_adds_no_workday_outside_the_employment_dates_and_te
 	assert preview(leave, 3, 3) == (0.0, 0.0, 0)
 
 
+def test_the_request_preview_reads_the_balance_on_the_first_day_of_the_request(portal, monkeypatch):
+	module, fake = portal
+	fake.types["Nghỉ phép (≤ 3 ngày)"] = types.SimpleNamespace(
+		**{**vars(fake.types["Nghỉ phép (≤ 3 ngày)"]), "may_use_annual_leave": 1}
+	)
+	fake.status = "2020-01-01"  # the one Employee value the double returns: here the joining date
+	allocation = {"from_date": "2027-01-01", "to_date": "2027-12-31"}
+	fake.rows = {"Leave Allocation": [allocation], "Leave Ledger Entry": []}
+	asked = []
+	monkeypatch.setattr(module, "leave_figures", lambda employee, day=None: asked.append(day) or {})
+	module.my_request_preview("Nghỉ phép (≤ 3 ngày)", "2027-05-10 00:00:00", "2027-05-11 23:59:59", "Cả ngày")
+	assert asked == ["2027-05-10"]
+	del asked[:]
+	module.my_leave()
+	assert asked == [str(NOW.date())]  # the leave screen goes on showing today
+
+
+def test_the_request_preview_refuses_annual_leave_of_a_closed_year(portal):
+	module, fake = portal
+	fake.closed_years = {2027}
+	days = ("Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-04 23:59:59", "Cả ngày")
+	answer = module.my_request_preview(*days)
+	assert answer["refusal"]["field"] == "annual" and "2027" in answer["refusal"]["message"]
+	assert answer["annual_years"] == [] and "closed_year" not in answer
+	assert module.my_request_preview(*days, 0)["refusal"] is None  # leave without pay takes no day of it
+	fake.refusal = {"message": "made up", "field": "dates"}
+	assert module.my_request_preview(*days)["refusal"] == fake.refusal
+
+
 def test_the_punch_reads_the_last_punch_under_a_lock_on_the_own_employee(portal):
 	module, fake = portal
 	module.my_punch(10.0, 100.0)
@@ -707,6 +749,60 @@ def test_the_preview_refuses_what_filing_refuses(portal):
 		)
 	with pytest.raises(fake.ValidationError, match="không hợp lệ"):
 		module.my_request_preview("Nghỉ phép (≤ 3 ngày)", "not a time", "2027-01-04 23:59:59")
+
+
+def test_the_preview_says_the_refusal_of_filing_and_still_counts(portal):
+	module, fake = portal
+	fake.refusal = {"message": "Trùng ngày với một đơn khác.", "field": "dates"}
+	asked = ("Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-05 23:59:59", "Cả ngày", 0)
+	answer = module.my_request_preview(*asked)
+	assert (answer["refusal"], answer["request_type"]) == (fake.refusal, asked[0])
+	assert answer["leave_days"] == 0.0 and "cong" in answer
+	assert fake.asked == [
+		(OWN, *asked)
+	]  # the check of filing gets the very values, and the employee of the session
+
+
+def test_the_one_choice_of_annual_leave_counts_like_its_types(portal):
+	module, fake = portal
+	fake.types["Nghỉ phép (trên 3 ngày)"] = fake.types["Nghỉ phép (≤ 3 ngày)"]
+	days = ("2027-01-08 00:00:00", "2027-01-11 23:59:59", "Cả ngày")
+	exact, chosen = (module.my_request_preview(kind, *days) for kind in ("Nghỉ phép (≤ 3 ngày)", "Nghỉ phép"))
+	assert (chosen["cong"], chosen["leave_days"]) == (exact["cong"], exact["leave_days"]) == (2.5, 2.5)
+	assert fake.asked[-1][1] == "Nghỉ phép"
+
+
+def test_the_days_left_are_the_leave_screens_and_none_while_the_year_is_not_opened(portal, monkeypatch):
+	module, fake = portal
+	fake.types["Nghỉ phép (≤ 3 ngày)"] = types.SimpleNamespace(
+		**{**vars(fake.types["Nghỉ phép (≤ 3 ngày)"]), "may_use_annual_leave": 1}
+	)
+	read = []
+	# A year not opened yet may hold the one day of five years of service: it is not read as a balance.
+	monkeypatch.setattr(
+		module,
+		"_leave",
+		lambda employee, year, day: (
+			read.append((employee, year, str(day))) or {"balance": {"left": 6.5, "pending": 1.0}}
+		),
+	)
+
+	def years(start, end):
+		return module.my_request_preview(
+			"Nghỉ phép (≤ 3 ngày)", f"{start} 00:00:00", f"{end} 23:59:59", "Cả ngày", 1
+		)["annual_years"]
+
+	opened = {"year": 2027, "asked": 3.0, "opening": False, "left": 6.5, "pending": 1.0}
+	assert years("2027-01-04", "2027-01-06") == [opened]
+	fake.opened_years, read[:] = set(), []
+	waiting = {"year": 2027, "asked": 3.0, "opening": True, "left": None, "pending": 0.0}
+	assert years("2027-01-04", "2027-01-06") == [waiting]
+	assert read == []
+	# Each year answers for its own days; 2026 was carried over from Lark and has no opening of its own.
+	old, new = years("2026-12-30", "2027-01-04")
+	assert (old["year"], old["asked"], old["opening"], old["left"]) == (2026, 2.0, False, 6.5)
+	assert (new["year"], new["opening"], new["left"]) == (2027, True, None)
+	assert read == [(OWN, 2026, "2026-12-30")]
 
 
 def test_the_punch_is_rate_limited_per_user_and_nothing_else_is(portal):

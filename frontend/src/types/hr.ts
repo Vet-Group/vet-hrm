@@ -99,7 +99,7 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'board_queue'; month: string; unverified: number }
   /** `days`: past the last working day, of who has waited longest. */
   | { key: 'left_active'; days: number }
-  | { key: 'no_contract' | 'leave_check' }
+  | { key: 'no_contract' | 'leave_check' | 'no_manager' }
   /** `days`: to the next one that ends; null when all have ended or lack the date. */
   | { key: 'contract'; ended: number; no_end: number; days: number | null }
   | { key: 'probation'; days: number }
@@ -107,7 +107,8 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'holiday_list'; year: number }
   | { key: 'leave_to_submit'; from_date: string }
   /** Nobody can punch in: the office's registration or the switch of HR Settings is off. */
-  | { key: 'complaints' | 'advances' | 'checkin_closed' }
+  /** `office_network`: people punched in today and none of them through the office network. */
+  | { key: 'complaints' | 'advances' | 'checkin_closed' | 'office_network' }
 )
 
 export interface HrToday {
@@ -180,6 +181,25 @@ export interface EmployeeRow {
   designation: string | null
   status: string
   date_of_joining: string | null
+  manager_name: string | null
+}
+
+/** A person who may be named as direct manager (`vet_hrm/managers.py`). */
+export interface ManagerCandidate {
+  name: string
+  employee_name: string
+  department: string | null
+  /** Without an account of ERP nobody can decide a request. */
+  has_account: boolean
+}
+
+/** `vet_hrm.managers.manager_options`: an empty `manager` is none. */
+export interface ManagerOptions {
+  manager: string
+  manager_name: string
+  /** Who gets the requests instead of the manager, by the leave approver on the profile; empty: nobody. */
+  other_approver: string
+  people: ManagerCandidate[]
 }
 
 /** One person's history (`vet_hrm.staff_history.employee_history`), newest first. */
@@ -273,6 +293,8 @@ export interface RequestTypes {
   design_items: string[]
   /** The types this employee filed last, newest first: the short cuts over the list. */
   recent?: string[]
+  /** The types the company files most, the most filed first (no health type). */
+  common?: string[]
 }
 
 export interface DesignItem {
@@ -775,4 +797,21 @@ export interface RequestPreview {
   leave_type?: string
   /** How many days of the request are before the joining date or after the relieving date: they add no workday. */
   outside_days?: number
+  /** The type the request would be stored as: the one choice of annual leave becomes the type its days ask for. */
+  request_type?: string | null
+  /** Why filing would refuse it, in the server's words, and the field to say it beside. */
+  refusal?: { message: string; field: 'dates' | 'session' | 'annual' } | null
+  /** The annual leave of each year the request takes days from; empty for a type that takes none. */
+  annual_years?: AnnualYear[]
+}
+
+export interface AnnualYear {
+  year: number
+  /** The days the request asks of it. */
+  asked: number
+  /** The year is not opened for anybody yet: there is no balance to tell, and leave is filed all the same. */
+  opening: boolean
+  /** Null while it is opening, or when the person has none. */
+  left: number | null
+  pending: number
 }

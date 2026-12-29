@@ -164,20 +164,20 @@ def missing_codes(slips: list[dict]) -> list[str]:
 	return sorted({slip["employee"] for slip in slips if not slip["misa_code"]})
 
 
-def workbook_bytes(rows: list[dict]) -> bytes:
-	"""An .xlsx with the headers of `COLUMNS` in row 1 and one row per entry of `rows`."""
+def workbook_bytes(rows: list[dict], columns: tuple[str, ...] = COLUMNS, title: str = SHEET) -> bytes:
+	"""An .xlsx with the headers of `columns` in row 1 and one row per entry of `rows`."""
 	from openpyxl import Workbook  # frappe ships it; the pure tests skip what needs it
 	from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 	book = Workbook()
 	sheet = book.active
-	sheet.title = SHEET
-	sheet.append(list(COLUMNS))
+	sheet.title = title
+	sheet.append(list(columns))
 	for values in rows:
 		sheet.append(
 			[
 				ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v
-				for v in (values[column] for column in COLUMNS)
+				for v in (values[column] for column in columns)
 			]
 		)
 	for cells in sheet.iter_rows(min_row=2):

@@ -21,9 +21,10 @@ WITHHELD_SHEET = "Đang giữ lương"
 BANK_PARTS = ("bank", "account", "holder")
 # The reasons of the check before the download, in the order a person reads them: who has no row until HR fixes it, then
 # what needs no fix but deserves a look. `on_leave`: nothing to pay, as an approved leave covers the whole month.
-# `in_statement`: the Full and Final Statement of a leaver holds the slip.
+# `account_changed`: the bank account changed since the last recorded pay. `in_statement`: the Full and Final Statement of a leaver holds the slip.
 BLOCKERS = ("no_bank", "duplicate_bank", "no_net_pay")
 WARNINGS = (
+	"account_changed",
 	"shared_account",
 	"odd_account",
 	"net_changed",

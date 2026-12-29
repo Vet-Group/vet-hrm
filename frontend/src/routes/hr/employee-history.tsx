@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Button, DetailPanel, QueryState, formatDate, formatVnd } from '@vet/ui'
 import { deskForm, newPayRow, newTransfer, useEmployeeHistory, useHrOps } from '../../lib/hr-api'
 import type { EmployeeHistory, PayField, PayRow, PositionRow } from '../../types/hr'
+import { DirectManager } from './direct-manager'
 import { Row } from './my-2026-pay'
 import { StatusBadge } from './table'
 
@@ -28,14 +29,16 @@ export function payChange(row: PayRow, before: PayRow | undefined): string {
 }
 
 /** The history of one person beside the list: the positions held and, for who may read it, the pay. */
-export function EmployeeHistoryPanel({ employee, onClose }: { employee: string | null; onClose: () => void }) {
+export function EmployeeHistoryPanel({ employee, onClose, onChanged }: { employee: string | null; onClose: () => void; onChanged: () => void }) {
   const query = useEmployeeHistory(employee)
+  const ops = useHrOps()
   return (
     <DetailPanel open={employee !== null} title={query.data?.employee_name ?? employee ?? ''} onClose={onClose}>
       <Focused>
         <Button size="touch" className="self-start" asChild>
           <a href={deskForm('employee', employee ?? '')}>Mở hồ sơ trong Desk</a>
         </Button>
+        {ops && employee ? <DirectManager employee={employee} onSaved={onChanged} /> : null}
         <QueryState query={query}>{(history) => <History history={history} />}</QueryState>
       </Focused>
     </DetailPanel>
