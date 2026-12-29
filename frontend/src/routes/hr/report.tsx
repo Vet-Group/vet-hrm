@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, PageHeader, QueryState, SERIES_FILL, Select, cn, formatNumber, percentOf, share, todayInVietnam } from '@vet/ui'
+import { Badge, Button, Field, PageHeader, QueryState, SERIES_FILL, Select, cn, formatNumber, percentOf, share, todayInVietnam, chipClass } from '@vet/ui'
 import { ATTENDANCE_PATH, askedMonth, monthOptions } from '../../lib/attendance-api'
 import { moveMonth } from '../../lib/calendar'
 import { PRIVATE_LABEL, REQUEST_STATUS_LABEL, monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
@@ -122,7 +122,7 @@ function Months({ months, chosen }: { months: ReportMonth[]; chosen: ReportMonth
             type="button"
             aria-pressed={key === figure}
             onClick={() => setFigure(key)}
-            className="inline-flex min-h-9 items-center rounded-pill border border-line bg-surface px-3 text-sm text-fg hover:bg-selected aria-pressed:border-fg aria-pressed:bg-selected aria-pressed:font-medium mobile:min-h-11"
+            className={chipClass(key === figure)}
           >
             {FIGURE_LABEL[key]}
           </button>

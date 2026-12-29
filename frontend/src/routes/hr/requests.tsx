@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Checkbox, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatNumber, onPlainClick, useMediaQuery } from '@vet/ui'
+import { Badge, Button, Checkbox, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatNumber, onPlainClick, useMediaQuery, chipClass } from '@vet/ui'
 import { HR_PATH, REQUEST_PAGE, REQUEST_STATUS_LABEL, itemsText, requestPath, spanText, statusLabel, useHrOps, useHrRequestFilters, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
 import type { HrRequestFilter, HrRequestRow, HrRequestSummary } from '../../types/hr'
 import { PersonAvatar } from './person'
@@ -8,7 +8,6 @@ import { ApproveBar, BulkResult, rowText, usePicked, type BulkOutcome } from './
 import { Empty, Panel, REQUEST_TONE, StatusBadge, TABLE, TD, TH } from './table'
 
 const CELL = cn(TD, 'align-middle')
-const CHIP = 'inline-flex items-center gap-1.5 rounded-pill border border-line px-3 py-1 text-sm text-fg no-underline hover:bg-selected mobile:min-h-11'
 
 /** The address of the list with `next` in it (an empty text takes a filter off), back on its first page. */
 function narrow(params: URLSearchParams, next: Record<string, string>): URLSearchParams {
@@ -173,7 +172,7 @@ function StatusChips({ params, counts }: { params: URLSearchParams; counts: HrRe
           to={`?${narrow(params, { status: value })}`}
           replace
           aria-current={value === status ? 'page' : undefined}
-          className={`${CHIP} aria-[current=page]:border-heading aria-[current=page]:bg-selected aria-[current=page]:font-medium`}
+          className={chipClass(value === status)}
         >
           {label}
           {n === null ? null : <span className="text-secondary">{n}</span>}

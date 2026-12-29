@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
+import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery, chipClass } from '@vet/ui'
 import { deskForm, monthInText, monthLabel, useHrPage, usePayrollMonths } from '../../lib/hr-api'
 import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, netChangeText, usePayrollSheet } from '../../lib/payrun'
 import type { PayrollSheet, PayrunRow, SheetGroup, SheetRow } from '../../types/payrun'
@@ -41,7 +41,7 @@ export function HrPayrollSheet() {
               key={row.name}
               to={`${PAYRUN_PATH.sheet}?month=${row.month}`}
               aria-current={row.month === month ? 'page' : undefined}
-              className="inline-flex min-h-9 items-center mobile:min-h-11 rounded-pill border border-line px-3 text-sm text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
+              className={chipClass(row.month === month)}
             >
               {monthLabel(row.month)}
             </Link>
@@ -120,7 +120,7 @@ function FlagChip({ label, n, active, onClick }: { label: string; n: number; act
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line bg-surface px-3 text-sm text-fg aria-pressed:border-fg aria-pressed:font-medium"
+      className={chipClass(active, 'gap-2')}
     >
       {label}
       <span className="tabular-nums text-muted">{formatNumber(n)}</span>

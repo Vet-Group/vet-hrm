@@ -22,6 +22,7 @@ import {
   useMutation,
   type Query,
   type UiError,
+  chipClass,
 } from '@vet/ui'
 import { ATTENDANCE_PATH } from '../../lib/attendance-api'
 import { PAYROLL_STATUS_LABEL, monthInText, monthLabel, statusLabel, useHrOps, useHrPage, usePayrollMonths } from '../../lib/hr-api'
@@ -72,7 +73,7 @@ export function HrPayroll() {
                   key={row.name}
                   to={`${PAYRUN_PATH.months}?month=${row.month}`}
                   aria-current={row.month === month ? 'page' : undefined}
-                  className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line px-3 text-sm text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
+                  className={chipClass(row.month === month, 'gap-2')}
                 >
                   {monthLabel(row.month)}
                   <span className="text-muted">{statusLabel(PAYROLL_STATUS_LABEL, row.status)}</span>

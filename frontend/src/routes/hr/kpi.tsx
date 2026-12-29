@@ -20,6 +20,7 @@ import {
   useMediaQuery,
   useMutation,
   type UiError,
+  chipClass,
 } from '@vet/ui'
 import { monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
 import { KPI_FILE_URL, KPI_METHOD, KPI_MISA_URL, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
@@ -122,7 +123,7 @@ function Payments({ data, current }: { data: KpiPayments; current: string | null
           key={row.name}
           to={`${KPI_PATH}?${withPayment(params, row.name)}`}
           aria-current={row.name === current ? 'page' : undefined}
-          className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line px-3 text-sm text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
+          className={chipClass(row.name === current, 'gap-2')}
         >
           {`KPI ${monthInText(row.month)}, trả ${formatDate(row.pay_date)}`}
           <span className="text-muted">{KPI_STATUS[row.status].label}</span>

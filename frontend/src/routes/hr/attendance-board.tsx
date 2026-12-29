@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, Input, Notice, PageHeader, QueryState, ReasonDialog, ReasonField, Select, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
+import { Badge, Button, Field, Input, Notice, PageHeader, QueryState, ReasonDialog, ReasonField, Select, formatDate, formatNumber, useMutation, type UiError, chipClass } from '@vet/ui'
 import { ATTENDANCE_METHOD, QUEUE_KIND_LABEL, REASON_LABEL, askedMonth, blankDaysText, filterBoard, monthOptions, useAttendanceBoard, type BoardFilter } from '../../lib/attendance-api'
 import { HR_PATH, monthInText, monthLabel, requestPath, spanText, useLeaveToSubmit } from '../../lib/hr-api'
 import type { AttendanceBoard, QueueRow } from '../../types/attendance'
@@ -206,7 +206,7 @@ function Toggle({ label, n, active, onClick }: { label: string; n: number; activ
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className="inline-flex min-h-9 items-center rounded-pill border border-line bg-surface px-3 text-sm text-fg hover:bg-selected aria-pressed:border-fg aria-pressed:bg-selected aria-pressed:font-medium mobile:min-h-11"
+      className={chipClass(active)}
     >
       {`${label} (${formatNumber(n)})`}
     </button>

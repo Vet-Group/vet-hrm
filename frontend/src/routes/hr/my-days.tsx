@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, PageHeader, QueryState, formatNumber } from '@vet/ui'
+import { Badge, PageHeader, QueryState, formatNumber, chipClass } from '@vet/ui'
 import { HR_PATH, monthInText, monthLabel, useMyDays, useMyWorkdays } from '../../lib/hr-api'
 import type { MyWorkdayMonth, WorkdayMonth } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
@@ -8,8 +8,6 @@ import { DayRows } from './day-table'
 import { PeriodFilter, dayOf, periodOf, withPeriod } from './period-filter'
 import { Empty, Panel } from './table'
 
-const PILL =
-  'inline-flex min-h-11 items-center rounded-pill border border-line bg-surface px-4 text-sm text-fg aria-pressed:border-fg aria-pressed:font-medium'
 
 const ASK_HR = 'Nếu bạn nghĩ dữ liệu bị thiếu, báo HR kèm tháng cần kiểm tra.'
 
@@ -181,12 +179,12 @@ function Month({
     <>
       <div className="flex flex-wrap gap-2">
         {data.days.length ? (
-          <button type="button" aria-pressed={list} onClick={() => onList(!list)} className={PILL}>
+          <button type="button" aria-pressed={list} onClick={() => onList(!list)} className={chipClass(list, 'px-4')}>
             Xem dạng bảng
           </button>
         ) : null}
         {short.length || shortOnly ? (
-          <button type="button" aria-pressed={shortOnly} onClick={() => onShortOnly(!shortOnly)} className={PILL}>
+          <button type="button" aria-pressed={shortOnly} onClick={() => onShortOnly(!shortOnly)} className={chipClass(shortOnly, 'px-4')}>
             {`Chưa đủ công (${formatNumber(short.length)})`}
           </button>
         ) : null}
