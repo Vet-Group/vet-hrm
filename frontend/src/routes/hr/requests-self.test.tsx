@@ -388,6 +388,20 @@ describe('the request form', () => {
     fireEvent.change(screen.getByLabelText('Nhân viên'), { target: { value: row.name } })
   }
 
+  it('keeps HR on the chosen person until the sending has ended', async () => {
+    let fail: (failure: unknown) => void = () => {}
+    run.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+    forSomeoneElse()
+    choose('type:Nghỉ phép nửa ngày')
+    fireEvent.change(screen.getByLabelText('Ngày nghỉ'), { target: { value: '2027-01-05' } })
+    const person = screen.getByLabelText('Nhân viên') as HTMLSelectElement
+    expect(person.disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    await waitFor(() => expect(person.disabled).toBe(true))
+    fail({ kind: 'offline', status: 0, title: 'Mất mạng', detail: null })
+    await waitFor(() => expect(person.disabled).toBe(false))
+  })
+
   it('lets HR file a half-day type for one day and one session, the morning first', async () => {
     run.mockResolvedValue({ name: 'VHR-00010' })
     forSomeoneElse()

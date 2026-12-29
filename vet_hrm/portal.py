@@ -29,6 +29,8 @@ from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import work_saturdays
 from vet_hrm.requests.self_service import (
 	MAX_ROWS,
+	_approved_not_posted,
+	_closed,
 	annual_left,
 	if_filed,
 	leave_days_if_filed,
@@ -695,10 +697,9 @@ def _open_credit(employee: str, allocation) -> float:
 	return sum(leave_ledger.leave_credit(leave) for leave in leaves)
 
 
-def _leave(employee: str, year: int) -> dict:
+def _leave(employee: str, year: int, day: date | None = None) -> dict:
 	today = getdate(nowdate())
-	this_year = year == today.year
-	day = today if this_year else date(year, 12, 31)
+	day = day or (today if year == today.year else date(year, 12, 31))
 	figures = leave_figures(employee, str(day))
 	years = {
 		getdate(start).year
@@ -770,7 +771,7 @@ def _leave(employee: str, year: int) -> dict:
 			"expired": flt(used.get("expired_leaves")),
 			"used": flt(used.get("leaves_taken")),
 			"pending": flt(used.get("leaves_pending_approval")) - _open_credit(employee, allocation),
-			"left": annual_left(employee, figures) if this_year else flt(used.get("remaining_leaves"), 2),
+			"left": annual_left(employee, figures, str(day)),
 		},
 		"ledger": [
 			{
@@ -811,8 +812,9 @@ def my_request_preview(
 	"""What a request of the session user would count if it were filed and approved: the workdays it adds and the days of
 	annual leave it takes. A day outside the employment dates adds no workday; `outside_days` counts them, and their leave
 	is told because the leave ledger takes it. Also what filing would answer (`self_service.if_filed`): the type it is
-	stored as and the refusal, if any; and for a type that may take annual leave, how much of it is left. Writes
-	nothing."""
+	stored as and the refusal, if any; and for a type that may take annual leave, how much of it is left on the first day
+	of the request in each year. Annual leave of a closed year is refused here too: filing takes it, but its approval
+	does not (`self_service.refuse_closed_year`). Writes nothing."""
 	employee = _own()
 	if not employee:
 		return {"employee": False}
@@ -852,7 +854,15 @@ def my_request_preview(
 	# A leave type that takes annual leave does so unless the switch is off, as filing does.
 	annual = kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
 	filed = _safe(if_filed, employee, request_type, start_at, end_at, session, uses_annual_leave)
-	return filed | _safe(_preview, employee, kind, start.date(), end.date(), session, annual)
+	counted = _safe(_preview, employee, kind, start.date(), end.date(), session, annual)
+	closed = counted.pop("closed_year")
+	if closed and not filed["refusal"]:
+		message = _(
+			"The annual leave of {0} is closed, so a request takes no day of it any more. Turn off the annual leave "
+			"switch or ask HR."
+		).format(closed)
+		filed["refusal"] = {"message": message, "field": "annual"}
+	return filed | counted
 
 
 def _preview(employee: str, kind, first, last, session: str | None, annual: bool) -> dict:
@@ -892,6 +902,13 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 			month = (month + timedelta(days=32)).replace(day=1)
 		if annual and kind.name in engine.LATE_EARLY_TYPES:
 			taken[first.year] = LATE_EARLY_LEAVE_DAY
+	# The first day of the request in each leave year: the day its approver reads the balance and the closed year on.
+	since = {year: max(first, date(year, 1, 1)) for year in taken}
+	closed = {
+		year
+		for year, day in since.items()
+		if (taken[year] or kind.may_use_annual_leave) and _closed(employee, day)
+	}
 	return {
 		"employee": True,
 		"cong": round(cong, engine.PLACES),
@@ -899,21 +916,30 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 		"leave_type": R.ANNUAL_LEAVE,
 		"outside_days": len(outside),
 		"annual_years": [
-			_annual_year(employee, year, round(days, engine.PLACES))
+			_annual_year(employee, since[year], round(days, engine.PLACES))
 			for year, days in taken.items()
-			if days or year == first.year
+			if (days or year == first.year) and year not in closed
 		]
 		if kind.may_use_annual_leave
 		else [],
+		"closed_year": next((year for year in sorted(closed) if taken[year]), None),
 	}
 
 
-def _annual_year(employee: str, year: int, asked: float) -> dict:
-	"""The annual leave of `year` beside the days a request asks of it: the figures of the screen Phép năm. No figure while
-	the year is `opening`: it opens once, after the pay of the December before it, and leave is filed all the same. A
-	person with a seniority day has an allocation by then, which is not their balance either."""
+def _annual_year(employee: str, day: date, asked: float) -> dict:
+	"""The annual leave of the year of `day` beside the days a request asks of it: the figures of the screen Phép năm, as
+	of `day`, less the leave approved already that HR has not posted, as its approver reads them. No figure while the year is `opening`: it opens once, after the pay of the December before it, and leave is
+	filed all the same. A person with a seniority day has an allocation by then, which is not their balance either."""
+	year = day.year
 	opening = year >= CUTOVER.year and not leave_ledger.year_opened(year)
-	balance = None if opening else _leave(employee, year)["balance"]
+	balance = None if opening else _leave(employee, year, day)["balance"]
+	if balance and balance["left"] is not None:
+		# approved and not posted by HR yet: taken already for the approver, no longer waiting
+		approved = _approved_not_posted(frappe._dict(employee=employee), str(day))
+		balance["left"] = flt(balance["left"] - approved, 2)
+		# shortcut: a leave over the year end keeps its days of the other year here, as hrms counts it whole in both; read
+		# the open leaves by their own days if that confuses people
+		balance["pending"] = max(flt(balance["pending"] - approved, 2), 0.0)
 	return {
 		"year": year,
 		"asked": asked,
