@@ -76,6 +76,9 @@ READ_LEVELS = ("VET Payroll Month",)
 # (DocType outside `RULE_DOCTYPES`, role) the baseline lets read at level 0: the payer opens the pay month, and HR picks
 # the bank of an employee's account.
 READERS = (("VET Payroll Month", PAYER), ("Bank", "HR Manager"))
+# (DocType, role) whose standard rule may write and here only reads: a Company holds the default ledger accounts, which
+# are accounting's.
+NO_WRITE = (("Company", "HR Manager"),)
 FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, APPRAISAL_CYCLE, *OWN_PAY_DOCTYPES)
 # Frappe's Tag Link is read by the role All, per DocType and not per document: `document_name` is a Dynamic Link, so no
 # User Permission narrows it, and each row keeps the title of its document. A staff user would list the ids, names and
