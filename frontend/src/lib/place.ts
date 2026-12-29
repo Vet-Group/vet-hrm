@@ -40,63 +40,76 @@ const BLOCKED_BY = { prompt: 'question', denied: 'page', granted: 'device' } as 
 
 /** A quick measure may be one the device already made this recently. */
 const CACHED_MS = 30_000
-/** How long GPS may improve on its first answer when that one cannot tell inside from outside. */
+/** How long GPS may improve on a first answer that cannot tell inside from outside, or come back after losing the position. */
 const PATIENCE_MS = 5_000
 /** Some in-app browsers never answer at all. */
 const SILENT_MS = 20_000
 
 /**
  * Reads the position once. A quick measure (Wi-Fi and cell towers) and GPS run side by side, and the first one that is
- * sure ends the read: inside the radius with an error no larger than it, or, for a new GPS measure only, outside by more
- * than its error (a quick one may date from before the person arrived). GPS often starts rough and improves, so a rough
- * answer decides only after `PATIENCE_MS`, and a rough quick one never does. `onProgress` hears what is known meanwhile.
+ * sure ends the read: inside the radius with an error no larger than it, or, for GPS only, outside by more than its
+ * error. A quick one may date from before the person arrived, so outside it counts only when GPS gave nothing, and a
+ * rough one never does. `onProgress` hears what is known meanwhile. The read ends with nothing once `signal` stops it;
+ * while the browser's question is open it goes on, since the answer may still come.
  */
-export function readPlace(fence: Fence | undefined, onProgress: (place: Place) => void = () => {}): Promise<Place> {
+export function readPlace(
+  fence: Fence | undefined,
+  { signal, onProgress = () => {} }: { signal?: AbortSignal; onProgress?: (place: Place) => void } = {},
+): Promise<Place | undefined> {
   const geolocation = typeof navigator === 'undefined' ? undefined : navigator.geolocation
   if (!geolocation) return Promise.resolve({ state: 'unavailable' })
+  if (signal?.aborted) return Promise.resolve(undefined)
   return new Promise((resolve) => {
     let ended = false
     let quickDone = false
     let gpsDone = false
+    let denied = false
+    let quickAway: Measured | undefined
     let best: Measured | undefined
-    let patience: ReturnType<typeof setTimeout> | undefined
+    let permission: PermissionStatus | undefined
     let watch: number | undefined = undefined
+    const timers: Partial<Record<'silent' | 'patience' | 'lost', ReturnType<typeof setTimeout>>> = {}
 
     const stop = () => {
+      Object.values(timers).forEach(clearTimeout)
       if (watch !== undefined) geolocation.clearWatch(watch)
     }
-    const end = (place: Place) => {
+    const end = (place: Place | undefined) => {
       if (ended) return
       ended = true
-      clearTimeout(patience)
-      clearTimeout(silent)
+      signal?.removeEventListener('abort', onAbort)
       stop()
       resolve(place)
     }
-    const endBlocked = async () => {
-      const permission = await positionPermission()
-      end({ state: 'blocked', by: permission ? BLOCKED_BY[permission.state] : 'unknown' })
+    const onAbort = () => end(undefined)
+    signal?.addEventListener('abort', onAbort)
+
+    const known = (): Place => best ?? quickAway ?? { state: 'failed' }
+    const endWhenBothDone = () => {
+      if (quickDone && gpsDone) end(known())
     }
     const keep = ({ coords }: GeolocationPosition): Measured => {
       const here = { lat: coords.latitude, lng: coords.longitude }
       return { state: 'ready', ...here, distance_m: fence ? distanceMeters(here, fence) : 0, accuracy_m: Math.round(coords.accuracy), read_at: performance.now() }
     }
     const exact = (place: Measured) => fence !== undefined && place.accuracy_m <= fence.radius_m
-    const inside = (place: Measured) => fence !== undefined && place.distance_m <= fence.radius_m
-    const better = (place: Measured) => {
-      if (!best || place.accuracy_m < best.accuracy_m) best = place
+    const refused = (failure: GeolocationPositionError): boolean => {
+      if (failure.code !== failure.PERMISSION_DENIED) return false
+      denied = true
+      void positionPermission().then((now) => end({ state: 'blocked', by: now ? BLOCKED_BY[now.state] : 'unknown' }))
+      return true
     }
-    const failed = (failure: GeolocationPositionError) => {
-      if (failure.code === failure.PERMISSION_DENIED) void endBlocked()
-      else if (quickDone && gpsDone) end(best ?? { state: 'failed' })
+    const onSilence = () => {
+      if (denied) return end({ state: 'blocked', by: 'unknown' }) // the browser never said what blocks it
+      if (best || permission?.state !== 'prompt') return end(known())
+      onProgress({ state: 'blocked', by: 'question' })
+      timers.silent = setTimeout(onSilence, SILENT_MS)
     }
 
-    const silent = setTimeout(() => {
-      if (best) return end(best)
-      void positionPermission().then((permission) => end(permission?.state === 'prompt' ? { state: 'blocked', by: 'question' } : { state: 'failed' }))
-    }, SILENT_MS)
-    void positionPermission().then((permission) => {
-      if (permission?.state === 'prompt' && !ended && !best) onProgress({ state: 'reading', asking: true })
+    timers.silent = setTimeout(onSilence, SILENT_MS)
+    void positionPermission().then((found) => {
+      permission = found
+      if (found?.state === 'prompt' && !ended && !best) onProgress({ state: 'reading', asking: true })
     })
 
     geolocation.getCurrentPosition(
@@ -104,14 +117,14 @@ export function readPlace(fence: Fence | undefined, onProgress: (place: Place) =
         quickDone = true
         const place = keep(found)
         if (exact(place)) {
-          if (inside(place)) return end(place)
-          better(place)
+          if (isInside(place, fence)) return end(place)
+          quickAway = place
         }
-        if (gpsDone) end(best ?? { state: 'failed' })
+        endWhenBothDone()
       },
       (failure) => {
         quickDone = true
-        failed(failure)
+        if (!refused(failure)) endWhenBothDone()
       },
       { enableHighAccuracy: false, timeout: 4_000, maximumAge: CACHED_MS },
     )
@@ -120,14 +133,19 @@ export function readPlace(fence: Fence | undefined, onProgress: (place: Place) =
       (found) => {
         if (ended) return
         const place = keep(found)
-        if (exact(place) && (inside(place) || place.distance_m - place.accuracy_m > (fence?.radius_m ?? 0))) return end(place)
-        better(place)
-        onProgress({ state: 'reading', accuracy_m: best?.accuracy_m })
-        patience ??= setTimeout(() => best && end(best), PATIENCE_MS)
+        if (exact(place) && (isInside(place, fence) || place.distance_m - place.accuracy_m > (fence?.radius_m ?? 0))) return end(place)
+        if (!best || place.accuracy_m < best.accuracy_m) best = place
+        onProgress({ state: 'reading', accuracy_m: best.accuracy_m })
+        timers.patience ??= setTimeout(() => end(known()), PATIENCE_MS)
       },
       (failure) => {
-        gpsDone = true
-        failed(failure)
+        if (refused(failure)) return
+        const giveUp = () => {
+          gpsDone = true
+          endWhenBothDone()
+        }
+        if (failure.code === failure.POSITION_UNAVAILABLE) timers.lost ??= setTimeout(giveUp, PATIENCE_MS)
+        else giveUp()
       },
       { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
     )
@@ -147,8 +165,9 @@ const lengthText = (metres: number): string => (metres < 1_000 ? `${formatNumber
 export type Device = 'lark' | 'ios' | 'android' | 'computer'
 
 /** What the person holds, from the user agent (Lark on a computer is a computer: it has no GPS either): it only picks the words of the help. */
-export function deviceOf(userAgent: string): Device {
-  const phone = /iPhone|iPad|iPod/.test(userAgent) ? 'ios' : userAgent.includes('Android') ? 'android' : 'computer'
+export function deviceOf(userAgent: string, touchPoints = 0): Device {
+  // Safari on an iPad calls itself a Macintosh, and no Mac has a touch screen.
+  const phone = /iPhone|iPad|iPod/.test(userAgent) || (userAgent.includes('Macintosh') && touchPoints > 1) ? 'ios' : userAgent.includes('Android') ? 'android' : 'computer'
   return phone !== 'computer' && /\b(Lark|Feishu)\b/i.test(userAgent) ? 'lark' : phone
 }
 
@@ -169,7 +188,7 @@ export interface PlaceLine {
 }
 
 const ALLOW_DEVICE: Record<Device, string> = {
-  lark: 'Hoặc cho Lark dùng vị trí: mở Cài đặt của điện thoại, chọn Lark, Vị trí, Khi dùng ứng dụng, rồi mở lại trang này.',
+  lark: 'Cho Lark dùng vị trí: mở Cài đặt của điện thoại, chọn Lark, Vị trí, Khi dùng ứng dụng, rồi mở lại trang này.',
   ios: 'Mở Cài đặt của điện thoại, Quyền riêng tư & Bảo mật, Dịch vụ định vị. Bật lên, chọn trình duyệt đang dùng, Khi dùng ứng dụng, bật Vị trí chính xác.',
   android: 'Vuốt từ trên màn hình xuống và bật Vị trí. Rồi vào Cài đặt, Ứng dụng, chọn trình duyệt đang dùng, Quyền, Vị trí, cho phép khi dùng.',
   computer: 'Vào phần Quyền riêng tư trong cài đặt của máy tính, bật Vị trí cho trình duyệt.',
@@ -186,7 +205,7 @@ const BLOCKED_TITLE = {
 } as const
 
 function blockedSteps(by: 'question' | 'page' | 'device' | 'unknown', device: Device): string[] {
-  if (device === 'lark') return [OPEN_BROWSER, ALLOW_DEVICE.lark]
+  if (device === 'lark') return [OPEN_BROWSER, `Hoặc làm cách này. ${ALLOW_DEVICE.lark}`]
   if (by === 'question') return ['Bấm Hỏi lại quyền vị trí, rồi chọn Cho phép.', `Không thấy câu hỏi hiện ra? ${ALLOW_DEVICE[device]}`]
   if (device === 'computer') return [by === 'device' ? ALLOW_DEVICE.computer : ALLOW_PAGE, 'Hoặc mở trang này trên điện thoại để chấm công.']
   // A phone whose location is off as a whole may also report the site as blocked.

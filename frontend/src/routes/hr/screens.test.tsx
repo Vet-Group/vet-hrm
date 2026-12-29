@@ -67,7 +67,7 @@ describe('the overview, the work of today', () => {
 
   it('tells HR when nobody punched in through the office network, with the number who punched in', () => {
     const panel = show([{ key: 'office_network', count: 14, urgent: false }])
-    expect(panel.getByRole('list', { name: 'Việc hôm nay' }).textContent).toMatch(/chưa ai chấm qua mạng văn phòng.*báo IT/)
+    expect(panel.getByRole('list', { name: 'Việc hôm nay' }).textContent).toMatch(/14.*Người đã chấm công, không ai qua mạng văn phòng.*Báo IT/i)
   })
 
   it('has a row for each piece of work, in the order of the server, and the whole row opens where it is done', () => {

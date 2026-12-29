@@ -9,7 +9,7 @@ const FAR: Spot = { latitude: 1.01, accuracy: 40 }
 /** A device whose quick measure and GPS the test answers by hand, and what the browser says about the permission. */
 function device(permission?: PermissionState) {
   const found = ({ latitude, accuracy }: Spot) => ({ coords: { latitude, longitude: 100, accuracy } })
-  const failure = (code: number) => ({ code, PERMISSION_DENIED: 1 })
+  const failure = (code: number) => ({ code, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2 })
   type Ask = [(position: unknown) => void, (failure: unknown) => void, PositionOptions]
   const quick: Ask[] = []
   const gps: Ask[] = []
@@ -23,9 +23,9 @@ function device(permission?: PermissionState) {
 }
 
 /** Whether the read has ended, and with what; `heard` is what it said on the way. */
-function start(fence: typeof FENCE | undefined = FENCE) {
-  const read: { place?: Place; heard: Place[] } = { heard: [] }
-  void readPlace(fence, (place) => read.heard.push(place)).then((place) => (read.place = place))
+function start(signal?: AbortSignal) {
+  const read: { place?: Place; heard: Place[]; ended?: true } = { heard: [] }
+  void readPlace(FENCE, { signal, onProgress: (place) => read.heard.push(place) }).then((place) => Object.assign(read, { place, ended: true }))
   return read
 }
 const after = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -118,13 +118,69 @@ describe('reading the position', () => {
     expect(read.place).toEqual({ state: 'blocked', by })
   })
 
-  it('says that the browser is asking, and that the question is open when nobody answers', async () => {
-    device('prompt')
+  it('prefers any GPS measure to a quick one outside, which may date from before the person arrived', async () => {
+    const { quick, gps } = device()
+    const read = start()
+    quick.says(FAR)
+    gps.says({ latitude: 1.0003, accuracy: 250 })
+    await after(5_000)
+    expect(read.place).toMatchObject({ state: 'ready', distance_m: 33 })
+  })
+
+  it('waits for a GPS that lost the position for a moment', async () => {
+    const { quick, gps } = device()
+    const read = start()
+    quick.fails()
+    gps.fails(2)
+    await after(4_000)
+    expect(read.place).toBeUndefined()
+    gps.says(NEAR)
+    await after(0)
+    expect(read.place).toMatchObject({ state: 'ready' })
+  })
+
+  it('gives up on a GPS that stays lost', async () => {
+    const { quick, gps } = device()
+    const read = start()
+    quick.fails()
+    gps.fails(2)
+    await after(5_000)
+    expect(read.place).toEqual({ state: 'failed' })
+  })
+
+  it('stops GPS and its timers at once when it is told to, and says nothing more', async () => {
+    const { gps, clearWatch } = device('granted')
+    const stop = new AbortController()
+    const read = start(stop.signal)
+    stop.abort()
+    await after(0)
+    expect(clearWatch).toHaveBeenCalledWith(1)
+    expect(vi.getTimerCount()).toBe(0)
+    gps.says(NEAR)
+    await after(0)
+    expect(read).toEqual({ heard: [], place: undefined, ended: true })
+  })
+
+  it('ends even when the browser never says whether it is allowed', async () => {
+    const { quick } = device()
+    Object.assign(navigator, { permissions: { query: () => new Promise(() => {}) } })
+    const read = start()
+    quick.fails(1)
+    await after(20_000)
+    expect(read.place).toEqual({ state: 'blocked', by: 'unknown' })
+  })
+
+  it('says that the browser is asking, then that the question is open, and still takes a late answer', async () => {
+    const { gps } = device('prompt')
     const read = start()
     await after(0)
     expect(read.heard).toEqual([{ state: 'reading', asking: true }])
     await after(20_000)
-    expect(read.place).toEqual({ state: 'blocked', by: 'question' })
+    expect(read.heard.at(-1)).toEqual({ state: 'blocked', by: 'question' })
+    expect(read.ended).toBeUndefined()
+    gps.says(NEAR)
+    await after(0)
+    expect(read.place).toMatchObject({ state: 'ready' })
   })
 
   it('ends when the device never answers', async () => {
@@ -178,6 +234,11 @@ describe('the line about the position', () => {
     ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36 Lark/7.40.0', 'computer'],
   ])('knows the device of %s', (agent, device) => {
     expect(deviceOf(agent)).toBe(device)
+  })
+
+  it('knows an iPad that calls itself a Mac', () => {
+    const agent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15'
+    expect([deviceOf(agent, 5), deviceOf(agent, 0)]).toEqual(['ios', 'computer'])
   })
 
   it('marks the same page for the browser, whatever its address holds', () => {

@@ -319,6 +319,11 @@ class TestToday(RequestsCase):
 				work = workspace._office_network_work(date(2027, 1, 4))
 				self.assertEqual(work[0]["count"] if work else None, expected)
 				self.assertEqual(read.call_count, int(listed is not None))
+				if listed:
+					self.assertEqual(
+						read.call_args.kwargs["filters"],
+						{"time": [">=", date(2027, 1, 4)], "custom_vet_source": "self"},
+					)
 		# The question itself, on the real table.
 		with patch.dict(frappe.local.conf, {checkin.NETWORKS: ["8.8.8.8"]}):
 			self.assertEqual(workspace._office_network_work(date(2099, 1, 1)), [])

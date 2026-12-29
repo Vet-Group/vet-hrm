@@ -1,4 +1,5 @@
 import { LocateFixed, MapPin, MapPinCheck, MapPinOff, Wifi, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, cn } from '@vet/ui'
 import { explainDayPath } from '../../lib/hr-api'
@@ -32,16 +33,18 @@ export function PlacePanel({
   reasonId: string | undefined
   onRead: () => void
 }) {
-  const device = deviceOf(navigator.userAgent)
+  const device = deviceOf(navigator.userAgent, navigator.maxTouchPoints)
+  const [pressed, setPressed] = useState(false) // the button stays while its read runs, so it keeps the focus
   const line = network ? NETWORK_LINE : placeLine(place, fence, device)
   const good = network || isInside(place, fence)
   const tone: Tone = good ? 'good' : place.state === 'reading' ? 'reading' : 'stuck'
+  const reading = tone === 'reading'
   const Icon = network ? Wifi : good ? MapPinCheck : ICON[place.state]
   return (
     <div className={cn('flex min-w-0 flex-col gap-3 rounded-control px-3 py-3 text-[13px] transition-colors duration-150 motion-reduce:transition-none', TONE[tone])}>
       <div className="flex items-center gap-3">
         <span aria-hidden className={cn('flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface', INK[tone])}>
-          <Icon key={tone} className={cn('size-5', tone === 'reading' ? 'animate-pulse motion-reduce:animate-none' : 'animate-fade-in')} />
+          <Icon key={tone} className={cn('size-5', reading ? 'animate-pulse motion-reduce:animate-none' : 'animate-fade-in')} />
         </span>
         <div id={reasonId} className="min-w-0 flex-1">
           <p role="status" className={cn('m-0 text-[14px] font-semibold', INK[tone])}>{line.title}</p>
@@ -57,15 +60,24 @@ export function PlacePanel({
       ) : line.steps ? (
         <p className="m-0">{line.steps[0]}</p>
       ) : null}
-      {good || (tone === 'reading' && device !== 'lark') ? null : (
+      {good || (reading && device !== 'lark' && !pressed) ? null : (
         <div className="flex flex-wrap gap-2">
           {device === 'lark' ? (
             <Button size="touch" asChild>
               <a href={inBrowser(window.location.href)} target="_blank" rel="noopener">Mở bằng trình duyệt</a>
             </Button>
           ) : null}
-          {tone === 'reading' ? null : (
-            <Button size="touch" onClick={onRead}>
+          {reading && !pressed ? null : (
+            <Button
+              size="touch"
+              aria-disabled={reading || undefined}
+              className={cn(reading && 'cursor-default opacity-50')}
+              onClick={() => {
+                if (reading) return
+                setPressed(true)
+                onRead()
+              }}
+            >
               {place.state === 'blocked' && place.by === 'question' ? 'Hỏi lại quyền vị trí' : 'Đọc lại vị trí'}
             </Button>
           )}

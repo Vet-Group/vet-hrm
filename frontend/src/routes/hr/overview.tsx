@@ -133,7 +133,7 @@ function describe(work: TodayWork): { label: string; fact?: string; to?: string;
     case 'checkin_closed':
       return { label: 'Chấm công đang đóng', fact: 'nhân viên không chấm được, báo quản trị viên' }
     case 'office_network':
-      return { label: 'Hôm nay chưa ai chấm qua mạng văn phòng', fact: 'mọi người đều chấm bằng vị trí, báo IT xem mạng có mất hay vừa đổi địa chỉ' }
+      return { label: 'Người đã chấm công, không ai qua mạng văn phòng', fact: 'báo IT xem mạng có mất hay vừa đổi địa chỉ IP' }
     case 'complaints':
       // The complaints have no screen of their own here: the Desk list, narrowed to the open ones.
       return { label: 'Khiếu nại chờ xử lý', href: deskList('employee-grievance', { status: JSON.stringify(['in', ['Open', 'Investigated']]) }) }

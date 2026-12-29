@@ -988,8 +988,9 @@ redirects there (`website_redirects`): it reads the position before the consent 
   through `checkin.void` with a reason (`on_trash`).
 - The check-in card (`frontend/src/lib/place.ts`) asks for a quick measure (Wi-Fi and cell towers) and GPS at the same
   time, and the first one that is sure ends the read: inside the radius with an error no larger than it, or outside by
-  more than its error, which GPS alone may say. A rough GPS measure gets five seconds to improve; a read ends after 20
-  seconds at the latest. While the card is on screen and the person is not inside, it reads again every minute, and at
+  more than its error, which GPS alone may say (the quick one outside counts only when GPS gave nothing). A rough GPS
+  measure gets five seconds to improve; a read ends after 20 seconds at the latest, unless the browser still waits for
+  the person's answer, and at once when the page is hidden or left. While the card is on screen and the person is not inside, it reads again every minute, and at
   once when the browser says the position was allowed. The server checks the radius again on every punch.
 - When the position cannot be used the card says which of these it is, with steps for the device in hand: nobody allowed
   it yet, this site is blocked, the phone or computer blocks the browser, the device could not tell, or its error is too

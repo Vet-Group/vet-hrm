@@ -16,7 +16,8 @@ const RETRY_MS = 60_000
 const NOT_PUNCHED = 'Vị trí vừa đọc lại chưa dùng được. Khi nút chấm công sáng lên, hãy bấm lại.'
 
 /**
- * The server's clock, ticking from the stamp of the answer; it is remounted on every new answer, so it never drifts.
+ * The server's clock, ticking from the stamp of the answer; every new answer starts it again, so it never drifts. It is
+ * not remounted for that: the card under it keeps the focus and what a screen reader follows.
  * When it reaches `refreshAt` (the way of the punch changes, or the day does) it asks for a new answer, once.
  */
 function ServerClock({
@@ -30,7 +31,7 @@ function ServerClock({
   onRefresh: () => void
   children: (now: Date) => ReactNode
 }) {
-  const [elapsed, setElapsed] = useState(0)
+  const [ticked, setTicked] = useState({ stamp, elapsed: 0 })
   const asked = useRef(false)
   const refresh = useRef(onRefresh) // the timer must not restart when the parent hands a new function
   useEffect(() => {
@@ -38,9 +39,10 @@ function ServerClock({
   })
   useEffect(() => {
     const started = performance.now()
+    asked.current = false
     const timer = window.setInterval(() => {
       const passed = performance.now() - started
-      setElapsed(passed)
+      setTicked({ stamp, elapsed: passed })
       if (refreshAt && !asked.current && parseStamp(stamp).getTime() + passed >= parseStamp(refreshAt).getTime()) {
         asked.current = true
         refresh.current()
@@ -48,7 +50,7 @@ function ServerClock({
     }, 1000)
     return () => window.clearInterval(timer)
   }, [stamp, refreshAt])
-  return <>{children(new Date(parseStamp(stamp).getTime() + elapsed))}</>
+  return <>{children(new Date(parseStamp(stamp).getTime() + (ticked.stamp === stamp ? ticked.elapsed : 0)))}</>
 }
 
 /**
@@ -71,12 +73,13 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const [lat, lng, radius] = [fence?.lat, fence?.lng, fence?.radius_m]
 
   /** The newest read wins; an older one still counts while the card has no position, and a failed one takes none away. */
-  const settle = (id: number, found: Place) =>
-    setPlace((had) => (had.state !== 'ready' ? (id === reads.current || found.state === 'ready' ? found : had) : id === reads.current && found.state === 'ready' ? found : had))
+  const settle = (id: number, found: Place | undefined) =>
+    found && setPlace((had) => (had.state !== 'ready' ? (id === reads.current || found.state === 'ready' ? found : had) : id === reads.current && found.state === 'ready' ? found : had))
   const inside = isInside(place, fence)
   const hearing = (id: number) => (heard: Place) => setPlace((had) => (id === reads.current && had.state === 'reading' ? heard : had))
   const askAgain = useRef(() => {})
   const quietly = useRef(() => {})
+  const reading = useRef(new AbortController()) // stops the reads under way: the person left, hid the page or joined the office network
   // Before the paint: a return to the page right after the button lights up must see the new position.
   useLayoutEffect(() => {
     askAgain.current = () => {
@@ -86,9 +89,11 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
 
   useEffect(() => {
     if (!ready || network) return
+    reading.current = new AbortController()
     const quietRead = () => {
+      if (document.visibilityState === 'hidden') return // `onShow` reads
       const id = ++reads.current
-      void readPlace(lat === undefined || lng === undefined || radius === undefined ? undefined : { lat, lng, radius_m: radius }, hearing(id)).then((found) => settle(id, found))
+      void readPlace(lat === undefined || lng === undefined || radius === undefined ? undefined : { lat, lng, radius_m: radius }, { signal: reading.current.signal, onProgress: hearing(id) }).then((found) => settle(id, found))
     }
     quietRead()
     quietly.current = quietRead
@@ -97,7 +102,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     let left = false
     const onPermission = () => {
       if (permission?.state !== 'granted') return
-      setPlace((had) => (had.state === 'blocked' ? { state: 'reading' } : had))
+      setPlace((had) => (had.state === 'ready' ? had : { state: 'reading' }))
       quietRead()
     }
     void positionPermission().then((found) => {
@@ -107,7 +112,11 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     })
     // Coming back to the page: the person may have arrived, or joined the office network, since.
     const onShow = () => {
-      if (document.visibilityState !== 'visible') return
+      if (document.visibilityState === 'hidden') {
+        reading.current.abort()
+        reading.current = new AbortController()
+        return
+      }
       setPlace((had) => (had.state === 'ready' ? had : { state: 'reading' }))
       askAgain.current()
       quietRead()
@@ -115,6 +124,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     document.addEventListener('visibilitychange', onShow)
     return () => {
       left = true
+      reading.current.abort()
       permission?.removeEventListener('change', onPermission)
       document.removeEventListener('visibilitychange', onShow)
     }
@@ -123,16 +133,14 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const waiting = ready && !network && !inside && (place.state === 'ready' || place.state === 'failed')
   useEffect(() => {
     if (!waiting) return
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') quietly.current()
-    }, RETRY_MS)
+    const timer = window.setInterval(() => quietly.current(), RETRY_MS)
     return () => window.clearInterval(timer)
   }, [waiting])
 
   const read = async () => {
     const id = ++reads.current
     setPlace({ state: 'reading' })
-    const found = await readPlace(fence, hearing(id))
+    const found = await readPlace(fence, { signal: reading.current.signal, onProgress: hearing(id) })
     settle(id, found)
     return found
   }
@@ -166,8 +174,9 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
       if (!network) {
         let spot = place
         if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
-          spot = await read()
-          if (id !== presses.current) return
+          const found = await read()
+          if (!found || id !== presses.current) return
+          spot = found
         }
         if (spot.state !== 'ready' || !isInside(spot, fence)) {
           setError(NOT_PUNCHED)
@@ -189,7 +198,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   }
 
   return (
-    <ServerClock key={home.now} stamp={home.now} refreshAt={checkin?.refresh_at} onRefresh={reload}>
+    <ServerClock stamp={home.now} refreshAt={checkin?.refresh_at} onRefresh={reload}>
       {(now) => {
         const block = punchBlock({ employee: home.employee, checkin, now, busy: punch.busy })
         const away = !(network || inside)

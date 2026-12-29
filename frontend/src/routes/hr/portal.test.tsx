@@ -328,7 +328,9 @@ describe('the check-in card', () => {
   })
 
   /** A device whose reads the test answers by hand, in the order they were asked: the quick measure, or both fail. */
+  const clearWatch = vi.fn()
   function device() {
+    clearWatch.mockClear()
     const asked: { ok: (latitude: number) => void; fail: () => void }[] = []
     const getCurrentPosition = (ok: (found: unknown) => void, fail: (failure: unknown) => void) => {
       asked.push({ ok: (latitude) => ok({ coords: { latitude, longitude: 100, accuracy: 20 } }), fail: () => fail({ code: 3, PERMISSION_DENIED: 1 }) })
@@ -342,7 +344,7 @@ describe('the check-in card', () => {
       }
       return asked.length
     }
-    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition, watchPosition, clearWatch: () => {} } })
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition, watchPosition, clearWatch } })
     return asked
   }
   const show = (state: DocumentVisibilityState = 'visible') => {
@@ -522,6 +524,56 @@ describe('the check-in card', () => {
     } finally {
       Reflect.deleteProperty(navigator, 'permissions')
     }
+  })
+
+  it('reads nothing while the page is hidden, and stops GPS when it is hidden, left or on the office network', async () => {
+    const asked = device()
+    const at = (network: boolean) => <MemoryRouter><CheckinCard home={home({ checkin: checkin({ office_network: network }) })} reload={() => {}} /></MemoryRouter>
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { rerender, unmount } = render(at(false))
+    expect(asked).toHaveLength(0)
+    show()
+    expect(asked).toHaveLength(1)
+    show('hidden')
+    expect(clearWatch).toHaveBeenCalledTimes(1)
+    show()
+    rerender(at(true))
+    expect(clearWatch).toHaveBeenCalledTimes(2)
+    rerender(at(false))
+    expect(asked).toHaveLength(3)
+    unmount()
+    expect(clearWatch).toHaveBeenCalledTimes(3)
+  })
+
+  it('says it is reading as soon as the person allows the position, not that the browser still asks', async () => {
+    const permission = Object.assign(new EventTarget(), { state: 'prompt' })
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(permission) } })
+    try {
+      device()
+      card(home())
+      expect(await screen.findByText('Đang chờ quyền vị trí')).toBeTruthy()
+      permission.state = 'granted'
+      await act(async () => void permission.dispatchEvent(new Event('change')))
+      expect(screen.getByText('Đang đọc vị trí…')).toBeTruthy()
+    } finally {
+      Reflect.deleteProperty(navigator, 'permissions')
+    }
+  })
+
+  it('keeps the focus on the button while it reads again, whatever the server answers meanwhile', async () => {
+    const asked = device()
+    const at = (now: string) => <MemoryRouter><CheckinCard home={home({ now })} reload={() => {}} /></MemoryRouter>
+    const { rerender } = render(at('2027-01-04 09:30:00'))
+    await act(async () => asked[0]?.fail())
+    const again = screen.getByRole('button', { name: 'Đọc lại vị trí' })
+    again.focus()
+    fireEvent.click(again)
+    rerender(at('2027-01-04 09:30:03'))
+    expect(screen.getByLabelText('Giờ máy chủ').textContent).toBe('09:30:03')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Đọc lại vị trí' }))
+    expect(again.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(again)
+    expect(asked).toHaveLength(2)
   })
 
   it('offers the browser inside Lark, and nowhere else', async () => {
