@@ -99,7 +99,7 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'board_queue'; month: string; unverified: number }
   /** `days`: past the last working day, of who has waited longest. */
   | { key: 'left_active'; days: number }
-  | { key: 'no_contract' | 'leave_check' }
+  | { key: 'no_contract' | 'leave_check' | 'no_manager' }
   /** `days`: to the next one that ends; null when all have ended or lack the date. */
   | { key: 'contract'; ended: number; no_end: number; days: number | null }
   | { key: 'probation'; days: number }
@@ -180,6 +180,23 @@ export interface EmployeeRow {
   designation: string | null
   status: string
   date_of_joining: string | null
+  manager_name: string | null
+}
+
+/** A person who may be named as direct manager (`vet_hrm/managers.py`). */
+export interface ManagerCandidate {
+  name: string
+  employee_name: string
+  department: string | null
+  /** Without an account of ERP nobody can decide a request. */
+  has_account: boolean
+}
+
+/** `vet_hrm.managers.manager_options`: an empty `manager` is none. */
+export interface ManagerOptions {
+  manager: string
+  manager_name: string
+  people: ManagerCandidate[]
 }
 
 /** One person's history (`vet_hrm.staff_history.employee_history`), newest first. */

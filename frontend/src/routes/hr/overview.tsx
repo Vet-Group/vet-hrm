@@ -121,6 +121,8 @@ function describe(work: TodayWork): { label: string; fact?: string; to?: string;
     case 'no_contract':
     case 'leave_check':
       return { label: UPCOMING_TITLE[work.key], href: `#${groupId(work.key)}` }
+    case 'no_manager':
+      return { label: 'Chưa có quản lý trực tiếp', to: `${HR_PATH.employees}?manager=none` }
     case 'probation':
       return { label: UPCOMING_TITLE.probation, fact: nextIn(work.days), href: `#${groupId(work.key)}` }
     case 'no_bank':
@@ -151,6 +153,7 @@ const PART_LABEL: Record<string, string> = {
   contract: 'hợp đồng',
   no_contract: 'người chưa có hợp đồng',
   leave_check: 'phép năm cần xem lại',
+  no_manager: 'người chưa có quản lý trực tiếp',
   probation: 'thử việc',
   pay: 'bảng lương',
   holiday_list: 'lịch nghỉ lễ',

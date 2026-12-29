@@ -15,10 +15,12 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrOps: vi.fn(),
 }))
 
+vi.mock('./direct-manager', () => ({ DirectManager: () => null }))
+
 const screenWidth = (narrow: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: narrow, addEventListener: () => {}, removeEventListener: () => {} }))
 const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, offline: false, reload: () => {} })
 
-const person = (name: string, employee_name: string): EmployeeRow => ({ name, employee_name, department: 'Phòng Mẫu', designation: null, status: 'Active', date_of_joining: '2025-01-01' })
+const person = (name: string, employee_name: string): EmployeeRow => ({ name, employee_name, department: 'Phòng Mẫu', designation: null, status: 'Active', date_of_joining: '2025-01-01', manager_name: null })
 const pay = (name: string, from_date: string, amounts: Partial<PayRow> = {}): PayRow => ({
   name,
   from_date,

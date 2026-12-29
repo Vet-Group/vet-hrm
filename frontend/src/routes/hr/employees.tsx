@@ -14,6 +14,7 @@ export function HrEmployees() {
   const [params, setParams] = useSearchParams()
   const status = params.get('status') ?? 'Active'
   const search = params.get('q') ?? ''
+  const noManager = params.get('manager') === 'none'
   const open = params.get('open')
   const navigate = useNavigate()
   const opened = (useLocation().state as { panel?: boolean } | null)?.panel === true
@@ -50,9 +51,9 @@ export function HrEmployees() {
       },
       { replace: true },
     )
-  const query = useHrEmployees(status, useDebounced(search.trim()))
+  const query = useHrEmployees(status, useDebounced(search.trim()), noManager)
   const ops = useHrOps()
-  const filtered = search !== '' || status !== 'Active'
+  const filtered = search !== '' || status !== 'Active' || noManager
   return (
     <div className="flex min-w-0 items-start gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-5">
@@ -73,6 +74,12 @@ export function HrEmployees() {
                   ))}
                 </Select>
               </Field>
+              <Field label="Quản lý trực tiếp">
+                <Select value={noManager ? 'none' : ''} onChange={(event) => set('manager', event.target.value || null)}>
+                  <option value="">Tất cả</option>
+                  <option value="none">Chưa có</option>
+                </Select>
+              </Field>
               {ops && (
                 <Button size="touch" className="self-end" asChild>
                   <a href={deskForm('employee', 'new')}>Thêm nhân viên trong Desk</a>
@@ -85,7 +92,7 @@ export function HrEmployees() {
           {(list) => <EmployeeTable list={list} open={open} onOpen={show} onClear={filtered ? () => setParams({}, { replace: true }) : null} />}
         </QueryState>
       </div>
-      <EmployeeHistoryPanel key={open} employee={open} onClose={() => show(null)} />
+      <EmployeeHistoryPanel key={open} employee={open} onClose={() => show(null)} onChanged={query.reload} />
     </div>
   )
 }
@@ -137,6 +144,7 @@ function EmployeeTable({
                   <EmployeeStatus row={row} />
                 </span>
                 <span className="text-[13.5px]">{[row.department, row.designation].filter(Boolean).join(' · ') || '—'}</span>
+                <span className="text-[13.5px]">{`Quản lý: ${row.manager_name ?? 'chưa có'}`}</span>
                 <span className="text-[12.5px] text-muted">{`Vào làm: ${row.date_of_joining ? formatDate(row.date_of_joining) : '—'}`}</span>
               </button>
             </li>
@@ -150,6 +158,7 @@ function EmployeeTable({
                 <th className={TH}>Họ tên</th>
                 <th className={TH}>Phòng ban</th>
                 <th className={TH}>Chức danh</th>
+                <th className={TH}>Quản lý trực tiếp</th>
                 <th className={TH}>Trạng thái</th>
                 <th className={TH}>Ngày vào làm</th>
               </tr>
@@ -170,6 +179,7 @@ function EmployeeTable({
                   </td>
                   <td className={TD}>{row.department ?? '—'}</td>
                   <td className={TD}>{row.designation ?? '—'}</td>
+                  <td className={TD}>{row.manager_name ?? '—'}</td>
                   <td className={TD}>
                     <EmployeeStatus row={row} />
                   </td>

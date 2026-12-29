@@ -1173,8 +1173,12 @@ history of the Employee, where a row that only changes the pay in the Lark Base 
 the position it belongs to (a new "4M_LS" rank with the same title is not in that table, so it does not show). `pay`, the submitted Salary
 Structure Assignments with the base, the insured wage and the allowances, is for the readers of the pay screens
 (`workspace.PAY_ROLES`) as long as the site's rules let them read that DocType and its level 8; anyone else gets null, which does
-not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. The screen
-writes nothing: HR gets links to the Employee form and to the newest assignment in the Desk, to duplicate for each change of pay
+not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. Of the
+profile the screen writes one thing, the direct manager (`vet_hrm/managers.py`, POST, HR Manager and HR User): it sets `reports_to`
+and empties `leave_approver`, which would go before it (`requests.approval.first_approver`). Anyone who works here may be named but
+the person and those under them, and a change since the screen was read is refused. The list shows the manager and filters who has
+none (`/hr/employees?manager=none`, the row "no_manager" of today's work; holders of `VET HR Viewer`, the board, are left out).
+For the rest HR gets links to the Employee form and to the newest assignment in the Desk, to duplicate for each change of pay
 (the copy keeps the structure and every allowance; a new form starts with blank ones, which count as 0). From the cutover on it
 also links to a new Employee Transfer, the hrms document that sets department, title, branch, manager and leave approver in one
 step on or after its date and writes the row of the internal work history. A submitted transfer or promotion cannot be

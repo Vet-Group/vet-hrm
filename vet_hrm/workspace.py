@@ -406,22 +406,48 @@ def payroll_list(limit: int = 36) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def employee_list(status: str = "Active", search: str = "", limit: int = MAX_LIMIT) -> dict:
-	"""Employees by name, optionally of one status (empty: any) and with a text in the name, and how many match."""
+def employee_list(
+	status: str = "Active", search: str = "", limit: int = MAX_LIMIT, no_manager: bool = False
+) -> dict:
+	"""Employees by name with their direct manager, optionally of one status (empty: any), with a text in the name and
+	without a manager, and how many match."""
 	frappe.only_for(SPACE_ROLES)
 	filters = []
 	if status_filter := _status(status, EMPLOYEE_STATUSES):
 		filters.append(status_filter)
 	if search.strip():
 		filters.append(["employee_name", "like", f"%{search.strip()}%"])
+	if no_manager:
+		filters += _without_manager()
 	rows = frappe.get_list(
 		EMPLOYEE,
 		filters=filters,
-		fields=list(EMPLOYEE_FIELDS),
+		fields=[*EMPLOYEE_FIELDS, "reports_to"],
 		order_by="employee_name asc",
 		limit_page_length=_limit(limit),
 	)
+	managers = {row["reports_to"] for row in rows} - {None, ""}
+	names = {}
+	if managers:
+		found = frappe.get_list(
+			EMPLOYEE,
+			filters=[["name", "in", sorted(managers)]],
+			fields=["name", "employee_name"],
+			limit_page_length=0,
+		)
+		names = {row["name"]: row["employee_name"] for row in found}
+	for row in rows:
+		row["manager_name"] = names.get(row.pop("reports_to"))
 	return {"rows": rows, "total": _count(EMPLOYEE, filters)}
+
+
+def _without_manager() -> list[list]:
+	"""The filters of who has no direct manager and should have one: the board (`VET HR Viewer`) answers to nobody."""
+	board = frappe.get_all(
+		"Has Role", filters={"role": access_fields.VIEWER, "parenttype": "User"}, pluck="parent"
+	)
+	top = frappe.get_all(EMPLOYEE, filters={"user_id": ["in", board or [""]]}, pluck="name")
+	return [["reports_to", "is", "not set"], *([["name", "not in", top]] if top else [])]
 
 
 def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict] | None:
@@ -757,6 +783,10 @@ def _leave_check_work(today) -> list[dict]:
 	return _work("leave_check", len(_leave_check(today) or []))
 
 
+def _no_manager_work(_today) -> list[dict]:
+	return _work("no_manager", _count(EMPLOYEE, [["status", "=", "Active"], *_without_manager()]) or 0)
+
+
 def _probation_work(today) -> list[dict]:
 	rows = _probation(today) or []
 	days = rows[0]["days"] if rows else None
@@ -832,6 +862,7 @@ HR_WORK = {
 	"contract": _contract_work,
 	"no_contract": _no_contract_work,
 	"leave_check": _leave_check_work,
+	"no_manager": _no_manager_work,
 	"probation": _probation_work,
 	"pay": _pay_work,
 	"holiday_list": _holiday_work,
