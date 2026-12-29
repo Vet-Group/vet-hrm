@@ -3,9 +3,10 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { Badge, Button, Checkbox, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatNumber, onPlainClick, useMediaQuery } from '@vet/ui'
 import { HR_PATH, REQUEST_PAGE, REQUEST_STATUS_LABEL, itemsText, requestPath, spanText, statusLabel, useHrOps, useHrRequestFilters, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
 import type { HrRequestFilter, HrRequestRow, HrRequestSummary } from '../../types/hr'
+import { ChipRow, FILTER_WIDTH, ListFilters, SEARCH_WIDTH } from './list-filters'
 import { PersonAvatar } from './person'
 import { ApproveBar, BulkResult, rowText, usePicked, type BulkOutcome } from './request-bulk'
-import { Empty, Panel, REQUEST_TONE, StatusBadge, TABLE, TD, TH } from './table'
+import { Empty, Panel, REQUEST_TONE, SCREEN, StatusBadge, TABLE, TD, TH } from './table'
 
 const CELL = cn(TD, 'align-middle')
 const CHIP = 'inline-flex items-center gap-1.5 rounded-pill border border-line px-3 py-1 text-[13px] text-fg no-underline hover:bg-selected mobile:min-h-11'
@@ -52,7 +53,7 @@ export function HrRequests() {
   if (done && done.list !== list) setDone(null)
   const total = counts ? (status ? (counts[status] ?? 0) : Object.values(counts).reduce((sum, n) => sum + n, 0)) : null
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className={SCREEN}>
       <PageHeader
         title="Đơn từ"
         actions={
@@ -97,11 +98,10 @@ export function HrRequests() {
 function Filters({ filter, onChange }: { filter: HrRequestFilter; onChange: (next: Record<string, string>) => void }) {
   const choices = useHrRequestFilters().data
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <NameBox name={filter.name} onName={(q) => onChange({ q })} />
+    <ListFilters active={Number(filter.type !== '') + Number(filter.department !== '')} search={<NameBox name={filter.name} onName={(q) => onChange({ q })} />}>
       <Choice label="Loại đơn" value={filter.type} options={choices?.types} onValue={(type) => onChange({ type })} />
       <Choice label="Phòng ban" value={filter.department} options={choices?.departments} onValue={(department) => onChange({ department })} />
-    </div>
+    </ListFilters>
   )
 }
 
@@ -125,7 +125,7 @@ function NameBox({ name, onName }: { name: string; onName: (name: string) => voi
   }, [name])
   useEffect(() => () => window.clearTimeout(timer.current), [])
   return (
-    <Field label="Tìm theo tên" className="w-[220px] mobile:w-full">
+    <Field label="Tìm theo tên" className={SEARCH_WIDTH}>
       <Input
         type="search"
         value={typed}
@@ -146,7 +146,7 @@ function NameBox({ name, onName }: { name: string; onName: (name: string) => voi
 
 function Choice({ label, value, options = [], onValue }: { label: string; value: string; options?: string[]; onValue: (value: string) => void }) {
   return (
-    <Field label={label} className="w-[220px] mobile:w-auto mobile:min-w-0 mobile:flex-1">
+    <Field label={label} className={FILTER_WIDTH}>
       <Select value={value} onChange={(event) => onValue(event.target.value)}>
         <option value="">Tất cả</option>
         {/* One the address names and the choices do not have: shown, so it can be taken off. */}
@@ -166,7 +166,7 @@ function StatusChips({ params, counts }: { params: URLSearchParams; counts: HrRe
   const all = counts ? formatNumber(Object.values(counts).reduce((sum, n) => sum + n, 0)) : null
   const chips = [{ value: '', label: 'Tất cả', n: all }, ...Object.entries(REQUEST_STATUS_LABEL).map(([value, label]) => ({ value, label, n: counts ? formatNumber(counts[value] ?? 0) : null }))]
   return (
-    <nav aria-label="Trạng thái" className="flex flex-wrap gap-2">
+    <ChipRow label="Trạng thái">
       {chips.map(({ value, label, n }) => (
         <Link
           key={value}
@@ -179,7 +179,7 @@ function StatusChips({ params, counts }: { params: URLSearchParams; counts: HrRe
           {n === null ? null : <span className="text-muted">{n}</span>}
         </Link>
       ))}
-    </nav>
+    </ChipRow>
   )
 }
 
@@ -239,18 +239,20 @@ export function RequestList({
         ) : null}
       </Panel>
     )
+  // Only a pending request waits: in a list without one the column would be dashes.
+  const waits = rows.some((row) => row.waiting_days !== null)
   // Without the counts, a full page means there may be more.
   const hasMore = more && (total === null ? rows.length % REQUEST_PAGE === 0 : total > rows.length)
   return (
     <>
       {phone && ticks ? (
-        <label className="-mb-3 flex min-h-11 items-center gap-2.5 self-start text-[13.5px]">
+        <label className="-mb-2 flex min-h-11 items-center gap-2.5 self-start text-[13.5px]">
           <Checkbox className="size-6" checked={picked.all} onCheckedChange={picked.toggleAll} />
           Chọn tất cả
         </label>
       ) : null}
       {phone ? (
-        <ul aria-label="Đơn từ" className="m-0 flex list-none flex-col gap-3 p-0">
+        <ul aria-label="Đơn từ" className="m-0 flex list-none flex-col gap-2 p-0">
           {rows.map((row) => (
             <li key={row.name} className="relative">
               <Link to={requestPath(row.name, false)} state={back} className="flex flex-col gap-1 rounded-card border border-line bg-surface p-3 text-fg no-underline">
@@ -289,7 +291,7 @@ export function RequestList({
                 <th className={TH}>Loại đơn</th>
                 <th className={TH}>Thời gian</th>
                 {status ? null : <th className={TH}>Trạng thái</th>}
-                <th className={TH}>Đã chờ</th>
+                {waits ? <th className={TH}>Đã chờ</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -318,7 +320,7 @@ export function RequestList({
                       <RequestBadge row={row} />
                     </td>
                   )}
-                  <td className={CELL}>{row.waiting_days === null ? '—' : <Waited label={waitedLabel(row.waiting_days)} overdue={row.overdue} />}</td>
+                  {waits ? <td className={CELL}>{row.waiting_days === null ? '—' : <Waited label={waitedLabel(row.waiting_days)} overdue={row.overdue} />}</td> : null}
                 </tr>
               ))}
             </tbody>

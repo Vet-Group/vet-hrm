@@ -135,6 +135,7 @@ describe('the 12 months', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Giờ tăng ca' }))
     expect(screen.getByRole('list', { name: 'Giờ tăng ca theo tháng' })).toBeTruthy()
+    expect(screen.getByText('Số giờ tăng ca đã duyệt, cộng của mọi người.')).toBeTruthy()
     expect(bars().at(-1)).toBe('Tháng 11/2026: 58,5')
     expect(height('Tháng 11/2026: 58,5')).toBe('100%')
     expect(Number.parseFloat(height('Tháng 09/2026: 41')!)).toBeCloseTo((41 / 58.5) * 100)

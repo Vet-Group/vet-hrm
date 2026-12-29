@@ -1,7 +1,7 @@
 import { MOBILE_QUERY, PageHeader, QueryState, formatDate, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
 import { AREA_LABEL, ruleLabel, useStatutoryRules } from '../../lib/payrun'
 import type { StatutoryRow } from '../../types/payrun'
-import { Empty, Panel, TABLE, TD, TH } from './table'
+import { Empty, Panel, SCREEN, TABLE, TD, TH } from './table'
 
 const UNIT_SUFFIX: Record<string, string> = { rate: '%', multiple: ' lần', hours: ' giờ' }
 
@@ -58,7 +58,7 @@ export function HrPayrollRules() {
   const query = useStatutoryRules()
   const phone = useMediaQuery(MOBILE_QUERY)
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className={SCREEN}>
       <PageHeader title="Thuế và bảo hiểm luật định" />
       <QueryState query={query}>
         {(rows) => (

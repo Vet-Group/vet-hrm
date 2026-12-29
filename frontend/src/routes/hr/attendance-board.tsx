@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, Input, Notice, PageHeader, QueryState, ReasonDialog, ReasonField, Select, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
+import { Badge, Button, Field, Input, Notice, PageHeader, QueryState, ReasonDialog, ReasonField, Select, cn, formatDate, formatNumber, useMutation, type UiError } from '@vet/ui'
 import { ATTENDANCE_METHOD, QUEUE_KIND_LABEL, REASON_LABEL, askedMonth, blankDaysText, filterBoard, monthOptions, useAttendanceBoard, type BoardFilter } from '../../lib/attendance-api'
 import { HR_PATH, monthInText, monthLabel, requestPath, spanText, useLeaveToSubmit } from '../../lib/hr-api'
 import type { AttendanceBoard, QueueRow } from '../../types/attendance'
@@ -8,7 +8,8 @@ import { BoardCards, BoardGrid, Legend } from './attendance-grid'
 import { PersonPanel } from './attendance-panel'
 import { ConfirmDialog } from './confirm-dialog'
 import { LEAVE_QUESTION } from './leave-guard'
-import { Empty, Panel } from './table'
+import { FILTER_WIDTH, ListFilters, SEARCH_WIDTH } from './list-filters'
+import { Empty, Panel, SCREEN } from './table'
 
 const QUEUE_TONE = { blocked: 'danger', absent: 'danger', pending: 'info' } as const
 
@@ -52,7 +53,7 @@ export function HrAttendanceBoard() {
 
   return (
     <div className="flex min-w-0 items-start gap-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
+      <div className={cn(SCREEN, 'flex-1')}>
         <PageHeader title="Bảng công" />
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
           <Field label="Tháng" className="w-[200px] mobile:w-full">
@@ -146,21 +147,25 @@ function People({ month, board, open, day, onOpen }: { month: string; board: Att
   return (
     <section aria-label={`Bảng công ${monthInText(month)}`} className="flex min-w-0 flex-col gap-3">
       <h2 className="m-0 text-[15px] font-semibold" aria-live="polite">{`Công từng người (${shown === all ? all : `${shown} trong ${all}`})`}</h2>
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Tìm theo tên" className="w-[220px] mobile:w-full">
-          <Input
-            type="search"
-            value={typed}
-            maxLength={80}
-            onChange={(event) => {
-              sent.current = event.target.value
-              setTyped(event.target.value)
-              set({ q: event.target.value })
-            }}
-          />
-        </Field>
+      <ListFilters
+        active={Number(department !== '') + Number(show !== null)}
+        search={
+          <Field label="Tìm theo tên" className={SEARCH_WIDTH}>
+            <Input
+              type="search"
+              value={typed}
+              maxLength={80}
+              onChange={(event) => {
+                sent.current = event.target.value
+                setTyped(event.target.value)
+                set({ q: event.target.value })
+              }}
+            />
+          </Field>
+        }
+      >
         {departments.length ? (
-          <Field label="Phòng ban" className="w-[220px] mobile:w-full">
+          <Field label="Phòng ban" className={FILTER_WIDTH}>
             <Select value={department} onChange={(event) => set({ department: event.target.value })}>
               <option value="">Tất cả</option>
               {/* One the address names and this month does not have: shown, so it can be taken off. */}
@@ -176,13 +181,15 @@ function People({ month, board, open, day, onOpen }: { month: string; board: Att
         {found.blocked || show === 'blocked' ? (
           <Toggle label="Chưa xác thực" n={found.blocked} active={show === 'blocked'} onClick={() => set({ show: show === 'blocked' ? null : 'blocked' })} />
         ) : null}
-      </div>
+      </ListFilters>
       {shown ? (
         <>
           <Legend />
-          <Panel label={`Lưới công ${monthInText(month)}`}>
-            <BoardGrid month={month} people={found.people} everyone={board.people} open={open} day={day} onOpen={onOpen} />
-          </Panel>
+          <div className="min-w-0 mobile:hidden">
+            <Panel label={`Lưới công ${monthInText(month)}`}>
+              <BoardGrid month={month} people={found.people} everyone={board.people} open={open} day={day} onOpen={onOpen} />
+            </Panel>
+          </div>
           <BoardCards people={found.people} open={open} onOpen={(employee) => onOpen(employee, null)} />
         </>
       ) : (
@@ -218,23 +225,23 @@ function Month({ board, onLock, onUnlock }: { board: AttendanceBoard; onLock: ()
   const blocked = board.queue.filter((row) => row.kind === 'blocked').length
   const partly = board.locked_count > 0 && !board.locked
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
       <Badge tone={board.locked ? 'neutral' : 'info'}>{board.locked ? 'Đã khoá' : partly ? `Khoá ${board.locked_count}/${board.people.length}` : 'Chưa khoá'}</Badge>
       {board.can_write && board.people.length ? (
         board.locked || partly ? (
-          <span className="flex flex-wrap items-center gap-2">
+          <>
             <Button size="touch" onClick={onUnlock}>
               Mở khoá tháng
             </Button>
             {partly ? <span className="text-[13px] text-danger-strong">{`Còn ${board.people.length - board.locked_count} bản ghi chưa khoá: mở khoá rồi khoá lại.`}</span> : null}
-          </span>
+          </>
         ) : (
-          <span className="flex flex-wrap items-center gap-2">
+          <>
             <Button variant="primary" size="touch" disabled={blocked > 0} onClick={onLock}>
               Khoá tháng
             </Button>
             {blocked > 0 ? <span className="text-[13px] text-danger-strong">{`Còn ${blocked} người có lần chấm công chưa xác thực.`}</span> : null}
-          </span>
+          </>
         )
       ) : null}
     </div>
@@ -326,7 +333,7 @@ function Queue({ board, onOpen }: { board: AttendanceBoard; onOpen: (employee: s
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-t border-divider px-4 py-2 first:border-t-0"
               >
                 <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="font-medium">{row.employee_name}</span>
+                  <span className="min-w-40 font-medium mobile:min-w-0">{row.employee_name}</span>
                   <Reasons row={row} />
                   <span className="text-[13px] text-muted">{detail(row)}</span>
                 </span>
