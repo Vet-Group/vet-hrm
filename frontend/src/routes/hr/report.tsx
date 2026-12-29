@@ -6,7 +6,7 @@ import { moveMonth } from '../../lib/calendar'
 import { PRIVATE_LABEL, REQUEST_STATUS_LABEL, monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
 import { FIGURES, FIGURE_LABEL, TRAITS, TRAIT_LABEL, changeText, figureText, useHrReport, valueLabel } from '../../lib/hr-report'
 import type { HrMonthReport, ReportCount, ReportDepartment, ReportFigure, ReportFigures, ReportMonth, ReportRequests, ReportTrait } from '../../types/hr-report'
-import { Empty, Panel, TABLE, TD, TH } from './table'
+import { Empty, Panel, SCREEN, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
 const TITLE = 'm-0 text-[15px] font-semibold'
@@ -19,7 +19,7 @@ export function HrReport() {
   const month = askedMonth(params.get('month'), moveMonth(todayInVietnam().slice(0, 7), -1))
   const query = useHrReport(month)
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className={SCREEN}>
       <PageHeader title="Báo cáo" />
       <Field label="Tháng" className="w-[200px] mobile:w-full">
         <Select value={month} onChange={(event) => setParams({ month: event.target.value }, { replace: true })}>
@@ -100,11 +100,21 @@ function Headline({ chosen, before }: { chosen: ReportMonth; before: ReportMonth
 /** "11/2026" */
 const shortMonth = (month: string): string => `${month.slice(5)}/${month.slice(0, 4)}`
 
-const CHART: ReportFigure[] = ['people', 'paid_days', 'late', 'forgot_out', 'leave_days', 'overtime_hours']
+/** The figures of the chart, each with what its number counts. */
+const CHART = {
+  people: 'Số người đang làm vào cuối tháng.',
+  paid_days: 'Số ngày công, cộng của mọi người.',
+  late: 'Số ngày có đi trễ, cộng của mọi người.',
+  forgot_out: 'Số ngày quên chấm ra, cộng của mọi người.',
+  leave_days: 'Số ngày nghỉ đã duyệt, cộng của mọi người.',
+  overtime_hours: 'Số giờ tăng ca đã duyệt, cộng của mọi người.',
+} as const
+type ChartFigure = keyof typeof CHART
+const CHART_FIGURES = Object.keys(CHART) as ChartFigure[]
 
 /** One figure of the 12 months as bars, each opening its month, and all of them as a table. */
 function Months({ months, chosen }: { months: ReportMonth[]; chosen: ReportMonth }) {
-  const [figure, setFigure] = useState<ReportFigure>('people')
+  const [figure, setFigure] = useState<ChartFigure>('people')
   const [table, setTable] = useState(false)
   const most = Math.max(...months.map((row) => row[figure] ?? 0))
   return (
@@ -116,7 +126,7 @@ function Months({ months, chosen }: { months: ReportMonth[]; chosen: ReportMonth
         </Button>
       </div>
       <div role="group" aria-label="Chọn số liệu" className="flex flex-wrap gap-2 px-4 py-2">
-        {CHART.map((key) => (
+        {CHART_FIGURES.map((key) => (
           <button
             key={key}
             type="button"
@@ -128,6 +138,7 @@ function Months({ months, chosen }: { months: ReportMonth[]; chosen: ReportMonth
           </button>
         ))}
       </div>
+      <p className="m-0 px-4 pb-2 text-[13px] text-muted">{CHART[figure]}</p>
       <div className="overflow-x-auto px-4 pt-1 pb-3">
         <ol aria-label={`${FIGURE_LABEL[figure]} theo tháng`} className="m-0 flex min-w-[640px] list-none gap-1 p-0 mobile:min-w-0 mobile:flex-col mobile:gap-0">
           {months.map((row) => (
@@ -172,6 +183,8 @@ function Bar({ row, figure, most, chosen }: { row: ReportMonth; figure: ReportFi
               className={cn(
                 'h-(--share) w-full max-w-9 rounded-t-[4px] mobile:h-full mobile:w-(--share) mobile:max-w-none mobile:rounded-t-none mobile:rounded-r-[4px]',
                 row.running ? 'border border-series-1' : SERIES_FILL[1],
+                // The other months step back, so the chosen one is found at a glance.
+                !chosen && 'opacity-50',
               )}
             />
           ) : null}
