@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { formatDate, formatNumber, formatServerDayTime, hasFeature, todayInVietnam, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
   LinkOptions,
@@ -24,6 +24,7 @@ import type {
   MyWorkdays,
   PayrollMonths,
   PortalHome,
+  Presence,
   RequestPreview,
   RequestDetail,
   RequestTypes,
@@ -52,6 +53,7 @@ export const HR_METHOD = {
   requestSummary: `${API}.request_summary`,
   requestFilters: `${API}.request_filters`,
   absences: `${API}.absences`,
+  presence: 'vet_hrm.attendance.presence.today',
   upcoming: `${API}.upcoming`,
   payroll: `${API}.payroll_list`,
   employees: `${API}.employee_list`,
@@ -223,6 +225,19 @@ export const useRequestsToDecide = (): Query<RequestsToDecide> => useQuery(REQUE
 export const useHrRequestFilters = (): Query<HrRequestFilters> => useQuery(HR_METHOD.requestFilters, undefined)
 
 export const useHrAbsences = (): Query<Absences> => useQuery(HR_METHOD.absences, undefined)
+
+/** Who is at work today, read again each minute while the page is on screen; coming back to it reads it too (SWR). */
+export function useHrPresence(): Query<Presence> {
+  const query = useQuery<Presence>(HR_METHOD.presence, undefined)
+  const again = useEffectEvent(() => {
+    if (document.visibilityState !== 'hidden') query.reload()
+  })
+  useEffect(() => {
+    const timer = setInterval(() => again(), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return query
+}
 
 export const useHrUpcoming = (): Query<Upcoming> => useQuery(HR_METHOD.upcoming, undefined)
 export const useLinkOptions = (employee: string): Query<LinkOptions> => useQuery(LINK_METHOD.options, { employee })
