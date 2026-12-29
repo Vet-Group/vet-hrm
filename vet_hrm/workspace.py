@@ -418,7 +418,7 @@ def employee_list(
 	if search.strip():
 		filters.append(["employee_name", "like", f"%{search.strip()}%"])
 	if no_manager:
-		filters += _without_manager()
+		filters.append(["name", "in", _without_manager(filters) or [""]])
 	rows = frappe.get_list(
 		EMPLOYEE,
 		filters=filters,
@@ -441,13 +441,21 @@ def employee_list(
 	return {"rows": rows, "total": _count(EMPLOYEE, filters)}
 
 
-def _without_manager() -> list[list]:
-	"""The filters of who has no direct manager and should have one: the board (`VET HR Viewer`) answers to nobody."""
-	board = frappe.get_all(
-		"Has Role", filters={"role": access_fields.VIEWER, "parenttype": "User"}, pluck="parent"
+def _without_manager(filters: list) -> list[str]:
+	"""Who of `filters` has no direct manager and should have one: the board (`VET HR Viewer`) answers to nobody."""
+	rows = frappe.get_list(
+		EMPLOYEE,
+		filters=[*filters, ["reports_to", "is", "not set"]],
+		fields=["name", "user_id"],
+		limit_page_length=0,
 	)
-	top = frappe.get_all(EMPLOYEE, filters={"user_id": ["in", board or [""]]}, pluck="name")
-	return [["reports_to", "is", "not set"], *([["name", "not in", top]] if top else [])]
+	users = [row["user_id"] for row in rows if row["user_id"]]
+	board = frappe.get_all(
+		"Has Role",
+		filters={"role": access_fields.VIEWER, "parenttype": "User", "parent": ["in", users or [""]]},
+		pluck="parent",
+	)
+	return [row["name"] for row in rows if row["user_id"] not in board]
 
 
 def _upcoming(fields: tuple[str, ...], filters: list, today) -> list[dict] | None:
@@ -784,7 +792,7 @@ def _leave_check_work(today) -> list[dict]:
 
 
 def _no_manager_work(_today) -> list[dict]:
-	return _work("no_manager", _count(EMPLOYEE, [["status", "=", "Active"], *_without_manager()]) or 0)
+	return _work("no_manager", len(_without_manager([["status", "=", "Active"]])))
 
 
 def _probation_work(today) -> list[dict]:
