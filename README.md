@@ -1133,9 +1133,10 @@ payroll months, the pay-run screens, employees and the monthly report. The scree
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
-The overview starts with who is at work today (`vet_hrm/attendance/presence.py`, GET, the same readers), read again each minute:
-how many of the people who have to punch are in, came late, have not punched or are off the whole day, and the names of who is
-missing or late. Each punch is read by the engine, so late means what it means on the attendance board; nobody is missing before the
+The overview starts with who is at work today (`vet_hrm/attendance/presence.py`, GET, the same readers, and everybody
+whatever User Permission on Employee the reader has, as on the attendance board), read again each minute:
+how many of the people who have to punch are in, came late, have not punched, or are on leave or have an approved request for
+the whole day without a punch, and the names of who is missing or late. Each punch is read by the engine, so late means what it means on the attendance board; nobody is missing before the
 minute that makes an arrival late, and a Sunday, a holiday and a closed check-in say so instead of figures. It tells no reason, type
 of absence or place. The result of the day (`VET Monthly Workday`) still comes from the nightly run.
 Then comes the work of today (`today`): one row per kind of work, late requests and what stops the pay first,

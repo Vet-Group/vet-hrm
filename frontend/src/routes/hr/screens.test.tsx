@@ -203,7 +203,7 @@ describe('the overview, who is at work today', () => {
     )
     expect(panel.getByText('Cập nhật lúc 07:45')).toBeTruthy()
     expect(panel.getByText('6/10')).toBeTruthy()
-    expect(items(panel, 'Chấm công hôm nay')).toEqual(['Đã vào 4', 'Vào trễ 2', 'Chưa chấm 3', 'Chưa đến giờ 1', 'Nghỉ, công tác, từ xa 2'])
+    expect(items(panel, 'Chấm công hôm nay')).toEqual(['Đã vào 4', 'Vào trễ 2', 'Chưa chấm 3', 'Chưa đến giờ 1', 'Nghỉ hoặc có đơn cả ngày 2Xem “Vắng hôm nay”'])
     expect(items(panel, 'Chưa chấm công')).toEqual(['Nguyen Van 4Kho · có đơn đi trễ', 'Nguyen Van 5Kho · có lần chấm không được tính', 'Nguyen Van 6Kho'])
     expect(items(panel, 'Vào trễ')).toEqual(['Nguyen Van 1Kho · 07:36', 'Nguyen Van 2Kho · 08:12 · buổi này không tính công'])
     expect(items(panel, 'Chưa có giờ vào')).toEqual(['Nguyen Van 3Kho · chấm lần đầu 11:31'])
@@ -227,10 +227,16 @@ describe('the overview, who is at work today', () => {
     expect(panel.queryByRole('list', { name: 'Chưa chấm công' })).toBeNull()
   })
 
+  it('shows no ratio when nobody has to punch', () => {
+    const panel = show(open({ expected: 0, punched: 0, away: 3 }))
+    expect(panel.queryByText('0/0')).toBeNull()
+    expect(items(panel, 'Chấm công hôm nay')).toEqual(['Nghỉ hoặc có đơn cả ngày 3Xem “Vắng hôm nay”'])
+  })
+
   it.each([
     ['sunday', null, 'Hôm nay là Chủ nhật, không ai phải chấm công.'],
     ['holiday', 'Tết Dương lịch', 'Hôm nay nghỉ lễ (Tết Dương lịch), không ai phải chấm công.'],
-    ['closed', null, 'Chưa có số liệu: chấm công trên ERP chưa mở hoặc đang đóng.'],
+    ['closed', null, 'Hôm nay chưa có số liệu.'],
   ] as const)('says why there is nothing to count: %s', (state, holiday, text) => {
     const panel = show(answer<Presence>({ now: '2027-01-01 09:00:00', state, holiday }))
     expect(panel.getByText(text)).toBeTruthy()

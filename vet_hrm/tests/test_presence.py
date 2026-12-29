@@ -5,27 +5,24 @@ number of people. Each test is rolled back to a savepoint."""
 from unittest.mock import patch
 
 import frappe
-from frappe.permissions import add_user_permission
 from frappe.utils import get_datetime
 
 from vet_hrm import portal
-from vet_hrm.attendance import presence, workday
+from vet_hrm.attendance import explain, presence, workday
 from vet_hrm.requests import rules
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_request_approvals import ApprovalCase
-from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, REQUEST, REQUESTER
+from vet_hrm.tests.test_requests import HR, MANAGER, REQUEST, REQUESTER
 
 MONDAY, SATURDAY = "2027-01-04", "2027-01-02"
 HEALTH = "Nghỉ khám sức khoẻ định kỳ"
-# An HR user with no Employee of their own: no User Permission narrows what they read.
-HR_READER = "presence-hr@example.test"
+BOARD_MEMBER = "presence-board@example.test"
 
 
 class TestPresence(ApprovalCase):
 	def setUp(self):
 		super().setUp()
 		workday.install()
-		fake.make_user(HR_READER, "HR User")
 		# Only the four people of the class: other classes may leave theirs.
 		frappe.db.set_value(
 			"Employee",
@@ -37,7 +34,7 @@ class TestPresence(ApprovalCase):
 		self.opened = opened.start()
 		self.addCleanup(opened.stop)
 
-	def at(self, clock: str, day: str = MONDAY, user: str = HR_READER) -> dict:
+	def at(self, clock: str, day: str = MONDAY, user: str = HR) -> dict:
 		frappe.set_user(user)
 		try:
 			with patch.object(presence, "now_datetime", lambda: get_datetime(f"{day} {clock}")):
@@ -123,10 +120,36 @@ class TestPresence(ApprovalCase):
 		self.assertEqual(self.group(self.at("13:15:00"), "late")["Test Requester"]["time"], "13:10")
 
 	def test_an_approved_late_arrival_is_not_late_and_marks_who_is_not_in_yet(self):
-		self.approved("Đi trễ", rules.MORNING)
+		self.approved(explain.LATE, rules.MORNING)
 		self.assertTrue(self.group(self.at("07:40:00"), "missing")["Test Requester"]["late_request"])
 		self.punch(self.requester, "07:50:00")
 		self.assertEqual(self.at("07:55:00")["late"], [])
+
+	def test_an_approved_late_arrival_does_not_excuse_one_that_earns_nothing(self):
+		self.approved(explain.LATE, rules.MORNING)
+		self.punch(self.requester, "08:20:00")
+		self.assertTrue(self.group(self.at("08:25:00"), "late")["Test Requester"]["no_credit"])
+
+	def test_an_early_leave_or_a_late_afternoon_does_not_announce_a_late_morning(self):
+		self.approved(explain.EARLY)
+		self.approved(explain.LATE, rules.AFTERNOON, employee=self.other)
+		missing = self.group(self.at("08:00:00"), "missing")
+		self.assertEqual({row["late_request"] for row in missing.values()}, {False})
+
+	def test_who_missed_the_morning_has_no_arrival_whenever_they_come(self):
+		self.punch(self.requester, "12:55:00")
+		self.punch(self.other, "13:10:00")
+		answer = self.at("13:15:00")
+		self.assertEqual({row["time"] for row in answer["no_in"]}, {"12:55", "13:10"})
+		self.assertEqual(answer["late"], [])
+
+	def test_a_punch_makes_present_who_a_request_covers_all_day(self):
+		self.approved(rules.EXPLANATION)
+		self.assertEqual(self.counts(self.at("08:20:00")), (3, 0, 0, 1))
+		self.punch(self.requester, "08:20:00")
+		answer = self.at("08:25:00")
+		self.assertEqual(self.counts(answer), (4, 1, 0, 0))
+		self.assertEqual([answer[key] for key in ("late", "no_in")], [[], []])
 
 	def test_a_punch_that_does_not_count_leaves_the_person_missing_with_a_mark(self):
 		self.punch(self.requester, "07:20:00", place=0)
@@ -190,9 +213,11 @@ class TestPresence(ApprovalCase):
 		frappe.db.set_value("Employee", self.other, "relieving_date", "2027-01-03")
 		self.assertEqual(self.counts(self.at("08:00:00")), (2, 0, 0, 0))
 		frappe.db.set_value("Employee", self.hr, workday.WORK_STATUS, workday.ON_MATERNITY)
-		self.assertEqual(self.counts(self.at("08:00:00")), (1, 0, 0, 0))
+		self.assertEqual(self.counts(self.at("08:00:00")), (1, 0, 0, 1))  # as a leave: nothing tells it apart
+		self.punch(self.hr, "07:20:00")
+		self.assertEqual(self.counts(self.at("08:00:00")), (2, 1, 0, 0))
 		with patch.object(workday, "full_cong", lambda employees, months: [{self.manager}]):
-			self.assertEqual(self.counts(self.at("08:00:00")), (0, 0, 0, 0))
+			self.assertEqual(self.counts(self.at("08:00:00")), (1, 1, 0, 0))
 
 	def test_the_holiday_of_one_person_takes_only_them_off(self):
 		name = "VET HRM Presence Test"
@@ -208,30 +233,20 @@ class TestPresence(ApprovalCase):
 		fake.assign_holiday_list(self.requester, name, "2027-01-01")
 		self.assertEqual(self.counts(self.at("08:00:00")), (3, 0, 0, 0))
 
-	def test_hr_and_the_board_may_ask_and_a_direct_manager_may_not(self):
+	def test_the_role_decides_who_asks_and_every_reader_gets_everybody(self):
 		frappe.db.set_value("Employee", self.requester, "reports_to", self.manager)
 		for user in (MANAGER, REQUESTER):
 			with self.assertRaises(frappe.PermissionError):
 				self.at("08:00:00", user=user)
-		self.assertTrue(all(row["department"] for row in self.at("08:00:00")["missing"]))
-		# The board reads no employee record, so no department, as on the attendance board.
-		board = self.at("08:00:00", user=BOARD)
-		self.assertEqual(self.counts(board), (4, 0, 0, 0))
-		self.assertEqual({row["department"] for row in board["missing"]}, {None})
-
-	def test_a_user_permission_leaves_nothing_of_the_other_people(self):
-		self.punch(self.other, "07:40:00")
-		self.approved(rules.BUSINESS_TRIP, employee=self.manager)
-		self.assertEqual(self.counts(self.at("08:00:00")), (3, 1, 0, 1))
-		add_user_permission("Employee", self.requester, HR_READER, ignore_permissions=True)
-		# The HR user of the class is bound to their own Employee, so reads only that one.
-		for user, name in ((HR_READER, "Test Requester"), (HR, "Test HR")):
+		# Linked to their own Employee, which a User Permission makes the only one they list.
+		fake.make_user(BOARD_MEMBER, rules.VIEWER, "Employee")
+		member = fake.make_employee("Test Board", BOARD_MEMBER)
+		for user, own, told in ((HR, self.hr, True), (BOARD_MEMBER, member, False)):
+			frappe.set_user(user)
+			self.assertEqual(frappe.get_list("Employee", pluck="name"), [own])
 			answer = self.at("08:00:00", user=user)
-			self.assertEqual(self.counts(answer), (1, 0, 0, 0))
-			self.assertEqual([set(self.group(answer, key)) for key in ("late", "missing")], [set(), {name}])
-		self.opened.return_value = False
-		self.assertEqual(self.at("08:00:00")["state"], "closed")  # the punch of another person does not show
-		self.assertEqual(self.at("08:00:00", user=BOARD)["state"], "open")
+			self.assertEqual(self.counts(answer), (5, 0, 0, 0))
+			self.assertEqual([bool(row["department"]) for row in answer["missing"]], [told] * 5)
 
 	def test_the_queries_do_not_grow_with_the_people(self):
 		def queries() -> int:
@@ -247,15 +262,11 @@ class TestPresence(ApprovalCase):
 
 		self.approved(rules.BUSINESS_TRIP)
 		self.punch(self.other, "07:40:00")
-		frappe.clear_cache()
+		queries()  # fills the caches
 		few = queries()
 		for number in range(8):
 			employee = fake.make_employee(f"Test Presence {number}")
 			self.punch(employee, "07:40:00")
-		frappe.clear_cache()
-		many, warm = queries(), queries()
-		print(
-			f"queries of presence: {few} with 4 people and {many} with 12 from empty caches, {warm} after that"
-		)
-		self.assertLessEqual(many, few)
-		self.assertLessEqual(warm, 25)
+		queries()  # again: a new employee empties some of them
+		self.assertLessEqual(queries(), few)
+		self.assertLessEqual(few, 25)

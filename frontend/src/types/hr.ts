@@ -52,7 +52,7 @@ export interface PresenceOpen {
   expected: number
   punched: number
   waiting: number
-  /** Off the whole day by an approved leave or request; not in `expected`. */
+  /** On leave, or with an approved request, for the whole day, and no punch today; not in `expected`. */
   away: number
   /** "07:30" while the day has not started. */
   starts_at: string | null

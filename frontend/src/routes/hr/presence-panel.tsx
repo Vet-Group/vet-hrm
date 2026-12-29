@@ -4,13 +4,13 @@ import { HR_METHOD } from '../../lib/hr-api'
 import type { Presence, PresenceOpen, PresencePerson } from '../../types/hr'
 import { Empty, Panel } from './table'
 
-/** Where "Nghỉ, công tác, từ xa" leads: the names of who is on leave stand in the panel "Vắng mặt", once on the page. */
+/** The list "Vắng hôm nay" of the panel "Vắng mặt": the names of who is on leave stand there, once on the page. */
 export const AWAY_TODAY = 'vang-hom-nay'
 
 /** The names of a group shown before "Xem tất cả". */
 const SHOWN = 6
 
-const DAY_OFF = { sunday: 'Hôm nay là Chủ nhật, không ai phải chấm công.', closed: 'Chưa có số liệu: chấm công trên ERP chưa mở hoặc đang đóng.' }
+const DAY_OFF = { sunday: 'Hôm nay là Chủ nhật, không ai phải chấm công.', closed: 'Hôm nay chưa có số liệu.' }
 
 /** "Chấm công hôm nay": how many people are in, late, not in yet or away, then the names to ask about. */
 export function PresencePanel({ query }: { query: Query<Presence> }) {
@@ -41,15 +41,17 @@ function Figures({ data }: { data: PresenceOpen }) {
     { label: 'Vào trễ', count: late.length, fill: 'bg-warn-dot' },
     { label: 'Chưa chấm', count: missing.length, fill: 'bg-critical-dot' },
     { label: 'Chưa đến giờ', count: waiting, fill: 'bg-line-control' },
-    { label: 'Nghỉ, công tác, từ xa', count: away, fill: 'bg-info', to: `#${AWAY_TODAY}` },
+    { label: 'Nghỉ hoặc có đơn cả ngày', count: away, fill: 'bg-info', to: `#${AWAY_TODAY}` },
   ].filter(({ count }) => count > 0)
   return (
     <>
       <div className="flex flex-col gap-2.5 px-4 pb-3">
-        <p className="m-0 text-[14px]">
-          <span className="text-[22px] font-semibold tabular-nums">{`${formatNumber(punched)}/${formatNumber(expected)}`}</span> người đã chấm công
-          {starts_at ? <span className="text-muted">{` · vào ca lúc ${starts_at}`}</span> : null}
-        </p>
+        {expected ? (
+          <p className="m-0 text-[14px]">
+            <span className="text-[22px] font-semibold tabular-nums">{`${formatNumber(punched)}/${formatNumber(expected)}`}</span> người đã chấm công
+            {starts_at ? <span className="text-muted">{` · vào ca lúc ${starts_at}`}</span> : null}
+          </p>
+        ) : null}
         {/* The legend below says the same in words. */}
         <div aria-hidden className="flex h-3 gap-0.5">
           {parts.map(({ label, count, fill }) => (
@@ -60,14 +62,13 @@ function Figures({ data }: { data: PresenceOpen }) {
           {parts.map(({ label, count, fill, to }) => (
             <li key={label} className="flex items-center gap-1.5">
               <span aria-hidden className={`inline-block size-2.5 rounded-[3px] ${fill}`} />
+              {label} <span className="font-semibold tabular-nums">{formatNumber(count)}</span>
+              {/* Not everybody counted is in that list (an approved explanation is no absence), so the link names the list. */}
               {to ? (
                 <a href={to} className="inline-flex items-center text-fg underline underline-offset-2 mobile:min-h-11">
-                  {label}
+                  Xem “Vắng hôm nay”
                 </a>
-              ) : (
-                label
-              )}{' '}
-              <span className="font-semibold tabular-nums">{formatNumber(count)}</span>
+              ) : null}
             </li>
           ))}
         </ul>
