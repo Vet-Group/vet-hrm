@@ -20,6 +20,7 @@ from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetim
 from vet_hrm import checkin, leave_ledger, workspace
 from vet_hrm.attendance import workday
 from vet_hrm.identity import employee_of
+from vet_hrm.lark_map import CUTOVER
 from vet_hrm.leave_rules import QUARTER_DAY
 from vet_hrm.payroll import design_overtime
 from vet_hrm.requests import approval, design_items, private
@@ -1189,7 +1190,7 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 
 
 def _not_opened(year: int) -> str:
-	if year > getdate(nowdate()).year:
+	if year >= CUTOVER.year and not leave_ledger.year_opened(year):
 		return _(
 			"The annual leave of {0} of this person is not opened yet: it opens after the pay of December is paid."
 		).format(year)

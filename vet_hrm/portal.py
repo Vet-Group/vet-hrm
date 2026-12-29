@@ -937,6 +937,8 @@ def _annual_year(employee: str, day: date, asked: float) -> dict:
 		# approved and not posted by HR yet: taken already for the approver, no longer waiting
 		approved = _approved_not_posted(frappe._dict(employee=employee), str(day))
 		balance["left"] = flt(balance["left"] - approved, 2)
+		# shortcut: a leave over the year end keeps its days of the other year here, as hrms counts it whole in both; read
+		# the open leaves by their own days if that confuses people
 		balance["pending"] = max(flt(balance["pending"] - approved, 2), 0.0)
 	return {
 		"year": year,
