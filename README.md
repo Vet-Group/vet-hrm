@@ -1233,7 +1233,10 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   approved leave HR has not submitted and requests of the month still waiting (the screen asks again before the workdays
   are locked); from Inputs ready to Confirmed, of overtime, designer overtime, Sunday trips and advances that would
   now pay or deduct otherwise (approved, withdrawn or changed) than when the inputs were prepared, until the inputs run
-  again; of draft slips that no longer match the workday
+  again; from Workdays locked, of an employment type that does not fit the newest salary row of the month (official staff on
+  the 10 % structure, or the other way round: `type_against_salary_row`) and of one changed after the last day of the month
+  to another stage, read from the form history (`type_changed_after_month`): the slip is made with the type of the day it
+  is drafted (months of 2026 are not checked); of draft slips that no longer match the workday
   record or whose month is unlocked (`workday_changed`, a blocker once Confirmed, and `submit_slips` refuses; after a
   slip is submitted, HR cancels the submitted slips before going back to the inputs); and after
   a payment, of a slip newer than the transfer. `create_month` makes a month in Draft.
