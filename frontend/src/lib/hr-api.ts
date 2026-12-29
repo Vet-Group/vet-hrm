@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { formatDate, formatNumber, formatServerDayTime, hasFeature, todayInVietnam, useBoot, useQuery, type Query } from '@vet/ui'
 import type {
   LinkOptions,
+  ManagerOptions,
   Absences,
   DayOffer,
   EmployeeHistory,
@@ -61,6 +62,12 @@ export const HR_METHOD = {
 export const LINK_METHOD = {
   options: 'vet_hrm.identity.link_options',
   link: 'vet_hrm.identity.link_account',
+} as const
+
+/** The direct manager of a person (`vet_hrm/managers.py`): HR's roles only. */
+export const MANAGER_METHOD = {
+  options: 'vet_hrm.managers.manager_options',
+  set: 'vet_hrm.managers.set_manager',
 } as const
 
 const SELF = 'vet_hrm.requests.self_service'
@@ -225,8 +232,10 @@ export const waitedLabel = (days: number): string => (days < 1 ? 'Dưới 1 ngà
 
 export const usePayrollMonths = (): Query<PayrollMonths> => useQuery(HR_METHOD.payroll, undefined)
 
-export const useHrEmployees = (status: string, search: string): Query<EmployeeList> =>
-  useQuery(HR_METHOD.employees, { status, ...(search ? { search } : {}) }, true, { keepPrevious: true })
+export const useHrEmployees = (status: string, search: string, noManager = false): Query<EmployeeList> =>
+  useQuery(HR_METHOD.employees, { status, ...(search ? { search } : {}), ...(noManager ? { no_manager: 1 } : {}) }, true, { keepPrevious: true })
+
+export const useManagerOptions = (employee: string): Query<ManagerOptions> => useQuery(MANAGER_METHOD.options, { employee })
 
 export const useEmployeeHistory = (employee: string | null): Query<EmployeeHistory> =>
   useQuery(HR_METHOD.employeeHistory, { employee: employee ?? '' }, employee !== null)

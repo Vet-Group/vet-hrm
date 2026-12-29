@@ -472,5 +472,6 @@ class TestToday(RequestsCase):
 			f"queries of today: {few} with 1 person and {many} with 10 from empty caches, {warm} after that"
 		)
 		self.assertLessEqual(many, few)
-		# One read per kind of work, the open complaints included, and two for whether check-in is open.
-		self.assertLessEqual(warm, 28)
+		# One read per kind of work, the open complaints included, two for who has no manager (the people, then who of them is
+		# the board) and two for whether check-in is open.
+		self.assertLessEqual(warm, 30)
