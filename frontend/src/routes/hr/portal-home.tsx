@@ -99,8 +99,8 @@ function ownCards(cards: NonNullable<PortalHome['cards']>) {
     { label: 'Đơn đang chờ', value: formatNumber(cards.requests_waiting), note: 'đơn', to: { pathname: HR_PATH.myRequests, search: '?status=Pending' } },
     {
       label: 'Phiếu lương',
-      value: formatNumber(cards.payslip.count),
-      note: cards.payslip.latest ? `mới nhất: ${monthLabel(cards.payslip.latest)}` : 'chưa có phiếu',
+      value: cards.payslip.latest ? cards.payslip.latest.split('-').reverse().join('/') : '—',
+      note: cards.payslip.latest ? 'tháng mới nhất' : 'chưa có phiếu',
       to: { pathname: HR_PATH.myIncome },
     },
     ...(cards.team ? [{ label: 'Lịch nghỉ của nhóm', value: formatNumber(cards.team), note: 'người', to: { pathname: HR_PATH.myTeam } }] : []),

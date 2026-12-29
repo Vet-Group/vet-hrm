@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import { Badge, Notice, QueryState, formatDate, formatNumber, formatVnd } from '@vet/ui'
-import { monthInText, monthLabel, useMyPayslips } from '../../lib/hr-api'
-import type { ErpPayslip, LarkPayslip, MyPayslips, PayslipLine, PayslipMonth } from '../../types/hr'
+import { Badge, Notice, QueryState, cn, formatDate, formatNumber, formatVnd } from '@vet/ui'
+import { monthInText, useMyPayslips } from '../../lib/hr-api'
+import type { ErpPayslip, LarkPayslip, MyPayslips, PayslipLine } from '../../types/hr'
+import { Chevron, MonthFold, MonthList } from './month-fold'
 import { Empty, Panel } from './table'
 
 /** What a line of a Lark payslip is worth, in its unit: money, days of work, a yes/no flag or a plain number. */
@@ -18,7 +19,9 @@ export function lineValue(line: PayslipLine): string {
   }
 }
 
-/** The 2026 part of "Thu nhập": each month, or the one chosen, with the Lark payslip that was paid beside ERP's trial computation, each labelled as what it is. */
+/** The 2026 part of "Thu nhập": each month, or the one chosen, with the Lark payslip that was paid beside ERP's trial computation, each labelled as what it is.
+ *  No total and no chart of the year: a Lark payslip has the KPI inside its net pay up to October, and from November the KPI
+ *  is paid apart and is not in this data, so both would show a cut in pay that did not happen. */
 export function MyPayslips2026({ month }: { month: string | null }) {
   const query = useMyPayslips()
   return <QueryState query={query}>{(data) => <PayslipMonths data={data} only={month} />}</QueryState>
@@ -38,7 +41,26 @@ function PayslipMonths({ data, only }: { data: MyPayslips; only: string | null }
         Phiếu lương Lark là số đã trả cho bạn. Phiếu ERP là bản ERP tính thử, có thể khác phiếu Lark và không phải số đã trả.
       </Notice>
       {months.length ? (
-        months.map((month) => <MonthBlock key={month.month} month={month} erpReady={data.erp_ready} />)
+        <MonthList key={only}>
+          {months.map((month, index) => (
+            <MonthFold
+              key={month.month}
+              month={month.month}
+              open={!index}
+              net={month.lark?.paid ?? null}
+              state={
+                month.lark?.paid === null ? null : (
+                  <span className="text-[12.5px] text-muted group-open/month:hidden">{month.lark ? 'Đã trả' : 'Chưa có phiếu Lark'}</span>
+                )
+              }
+            >
+              <div className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-4 mobile:grid-cols-1">
+                <LarkBlock lark={month.lark} />
+                <ErpBlock slips={month.erp} erpReady={data.erp_ready} />
+              </div>
+            </MonthFold>
+          ))}
+        </MonthList>
       ) : (
         <Panel label="Lương 2026">
           <Empty>
@@ -47,18 +69,6 @@ function PayslipMonths({ data, only }: { data: MyPayslips; only: string | null }
         </Panel>
       )}
     </div>
-  )
-}
-
-function MonthBlock({ month, erpReady }: { month: PayslipMonth; erpReady: boolean }) {
-  return (
-    <section aria-label={monthLabel(month.month)} className="flex min-w-0 flex-col gap-2">
-      <h2 className="m-0 text-[14px] font-medium">{monthLabel(month.month)}</h2>
-      <div className="grid min-w-0 grid-cols-2 gap-3 mobile:grid-cols-1">
-        <LarkBlock lark={month.lark} />
-        <ErpBlock slips={month.erp} erpReady={erpReady} />
-      </div>
-    </section>
   )
 }
 
@@ -72,9 +82,7 @@ export function Fold({ title, children }: { title: string; children: ReactNode }
   return (
     <details className="group text-[13.5px]">
       <summary className={SUMMARY}>
-        <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" className="shrink-0 transition-transform group-open:rotate-90">
-          <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <Chevron className="group-open:rotate-90" />
         {title}
       </summary>
       {children}
@@ -82,7 +90,7 @@ export function Fold({ title, children }: { title: string; children: ReactNode }
   )
 }
 
-const BLOCK = 'flex min-w-0 flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3'
+const BLOCK = 'flex min-w-0 flex-col gap-2'
 
 function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
   return (
@@ -116,7 +124,7 @@ function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
 
 function ErpBlock({ slips, erpReady }: { slips: ErpPayslip[]; erpReady: boolean }) {
   return (
-    <article aria-label="Phiếu ERP tính thử, không phải số đã trả" className={BLOCK}>
+    <article aria-label="Phiếu ERP tính thử, không phải số đã trả" className={cn(BLOCK, 'mobile:border-t mobile:border-divider mobile:pt-3')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="m-0 text-[13.5px] font-medium">Phiếu ERP tính thử</h3>
         <Badge tone="warn">Không phải số đã trả</Badge>

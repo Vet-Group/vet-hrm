@@ -1,11 +1,12 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, PageHeader, QueryState, formatNumber } from '@vet/ui'
+import { Badge, QueryState, formatNumber } from '@vet/ui'
 import { HR_PATH, monthInText, monthLabel, useMyDays, useMyWorkdays } from '../../lib/hr-api'
 import type { MyWorkdayMonth, WorkdayMonth } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
 import { DayCalendar } from './day-calendar'
 import { DayRows } from './day-table'
 import { PeriodFilter, dayOf, periodOf, withPeriod } from './period-filter'
+import { PortalHead } from './portal-head'
 import { Empty, Panel } from './table'
 
 const PILL =
@@ -44,33 +45,35 @@ export function HrMyDays() {
       { replace: true },
     )
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="mobile:sr-only">
-        <PageHeader title="Công của tôi" />
-      </div>
+    <div className="flex min-w-0 flex-col gap-4 mobile:gap-3">
+      <PortalHead
+        title="Công của tôi"
+        filter={
+          query.data?.employee ? (
+            <PeriodFilter
+              year={year ?? query.data.month.slice(0, 4)}
+              month={month ?? (year ? null : query.data.month)}
+              years={query.data.months.map((listed) => listed.slice(0, 4))}
+              onChange={setPeriod}
+            />
+          ) : null
+        }
+      />
       <QueryState query={query}>
         {(data) =>
           data.employee ? (
-            <>
-              <PeriodFilter
-                year={year ?? data.month.slice(0, 4)}
-                month={month ?? (year ? null : data.month)}
-                years={data.months.map((listed) => listed.slice(0, 4))}
-                onChange={setPeriod}
+            year && !month ? <Year year={year} /> : (
+              <Month
+                data={data}
+                reload={query.reload}
+                day={day}
+                onDay={(date) => set('day', date)}
+                shortOnly={params.get('short') === '1'}
+                onShortOnly={(only) => set('short', only ? '1' : null)}
+                list={params.get('view') === 'list'}
+                onList={(list) => set('view', list ? 'list' : null)}
               />
-              {year && !month ? <Year year={year} /> : (
-                <Month
-                  data={data}
-                  reload={query.reload}
-                  day={day}
-                  onDay={(date) => set('day', date)}
-                  shortOnly={params.get('short') === '1'}
-                  onShortOnly={(only) => set('short', only ? '1' : null)}
-                  list={params.get('view') === 'list'}
-                  onList={(list) => set('view', list ? 'list' : null)}
-                />
-              )}
-            </>
+            )
           ) : (
             <Panel label="Công của tôi">
               <Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên. Báo HR để gắn tài khoản trước khi xem công.</Empty>

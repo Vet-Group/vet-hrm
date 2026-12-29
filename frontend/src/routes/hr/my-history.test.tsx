@@ -161,6 +161,85 @@ describe('the income screen in 2026', () => {
   })
 })
 
+describe('the year of the income screen', () => {
+  const slip = (month: string, net: number | null, waits = false) =>
+    ({
+      month,
+      from: `${month}-01`,
+      to: `${month}-28`,
+      payment_days: 20,
+      gross: 9,
+      deduction: 1,
+      net: net as number,
+      earnings: [],
+      deductions: [],
+      memo: [],
+      confirmed_on: waits ? null : `${month}-28 08:00:00`,
+      can_confirm: waits,
+      can_complain: waits,
+    }) satisfies IncomePayslip
+  const kpi = { month: '2027-02', paid_on: '2027-03-10', kpi: 5000, tax: 1000, net: 4000 }
+  const opened = () => screen.getAllByRole('region', { name: /^Tháng/ }).filter((month) => month.querySelector('details')!.open).map((month) => month.getAttribute('aria-label'))
+  const year = () => screen.getByRole('region', { name: 'Thu nhập năm 2027' })
+
+  it('adds the months up, keeps the KPI paid apart from the salary, and tells a month when its column is chosen', () => {
+    page('', { employee: true, slips: [slip('2027-03', 30000), slip('2027-02', 20000), slip('2027-01', 10000)], kpi: [kpi] })
+    expect(year().textContent).toMatch(/năm 2027 \(3 tháng\)64\.000\s₫Lương60\.000\s₫KPI trả riêng4\.000\s₫/)
+    // a column only for a month with a payslip
+    expect(within(year()).getAllByRole('radio').length).toBe(3)
+    const february = within(year()).getByRole('radio', { name: /^Tháng 02\/2027: lương 20\.000\s₫ \+ KPI 4\.000\s₫ = 24\.000\s₫$/ })
+    fireEvent.click(february)
+    expect((february as HTMLInputElement).checked).toBe(true)
+    expect(within(year()).getByText(/^Tháng 02\/2027: lương 20\.000/)).toBeTruthy()
+    // a mouse only passes over
+    fireEvent.pointerEnter(within(year()).getByRole('radio', { name: /^Tháng 03/ }).closest('label')!, { pointerType: 'mouse' })
+    expect(within(year()).getByText(/^Tháng 03\/2027: 30\.000\s₫$/)).toBeTruthy()
+    // a key pressed while the mouse rests there wins
+    fireEvent.click(within(year()).getByRole('radio', { name: /^Tháng 01/ }))
+    expect(within(year()).getByText(/^Tháng 01\/2027: 10\.000\s₫$/)).toBeTruthy()
+    // the closed row has the salary and the KPI as two figures
+    expect(screen.getByRole('region', { name: 'Tháng 02/2027' }).querySelector('summary')!.textContent).toMatch(/20\.000\s₫KPI 4\.000\s₫$/)
+  })
+
+  it('never counts a payslip without a net figure as 0', () => {
+    page('', { employee: true, slips: [slip('2027-03', 30000), slip('2027-02', null), slip('2027-01', 10000)], kpi: [kpi] })
+    expect(within(year()).getByText(/^Chưa gồm lương tháng 02\/2027/)).toBeTruthy()
+    expect(within(year()).getByRole('radio', { name: /^Tháng 02\/2027: lương chưa có số/ })).toBeTruthy()
+    const february = screen.getByRole('region', { name: 'Tháng 02/2027' })
+    expect(february.querySelector('summary')!.textContent).toMatch(/—KPI/)
+    expect(february.textContent).toMatch(/Tổng lương và KPI thực nhận—$/)
+  })
+
+  it('opens the newest month, or the newest that waits for the confirmation, which stays open once confirmed', () => {
+    page('', { employee: true, slips: [slip('2027-03', 3), slip('2027-02', 2), slip('2027-01', 1)] })
+    expect(opened()).toEqual(['Tháng 03/2027'])
+    cleanup()
+    const income = (waits: boolean): MyIncome => ({ employee: true, slips: [slip('2027-03', 3), slip('2027-02', 2, waits), slip('2027-01', 1)] })
+    vi.mocked(api.useMyIncome).mockReturnValue(answer(income(true)))
+    const tree = () => <MemoryRouter><HrMyIncome /></MemoryRouter>
+    const { rerender } = render(tree())
+    expect(opened()).toEqual(['Tháng 02/2027'])
+    vi.mocked(api.useMyIncome).mockReturnValue(answer(income(false)))
+    rerender(tree())
+    expect(opened()).toEqual(['Tháng 02/2027'])
+  })
+
+  it('shows one month alone, open, without a year over it', () => {
+    page('?month=2027-01', { employee: true, slips: [slip('2027-02', 2, true), slip('2027-01', 1)] })
+    expect(opened()).toEqual(['Tháng 01/2027'])
+    expect(screen.queryByRole('radio')).toBeNull()
+  })
+
+  it('has no total and no chart of 2026, whose payslips do not carry the KPI paid apart', () => {
+    vi.mocked(api.useMyPayslips).mockReturnValue(answer(slips))
+    page()
+    expect(opened()).toEqual(['Tháng 03/2026'])
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.queryByText(/Tổng thực nhận năm/)).toBeNull()
+    expect(screen.getByRole('region', { name: 'Tháng 02/2026' }).querySelector('summary')!.textContent).toBe('Tháng 02/2026Chưa có phiếu Lark—')
+  })
+})
+
 describe('the workday screen over a year', () => {
   const month: MyWorkdayMonth = { employee: true, month: '2026-12', found: false, totals: null, days: [], months: ['2026-03', '2026-02', '2025-12'], lark_total: null, confirm: null }
   const data: MyWorkdays = {
@@ -224,6 +303,13 @@ describe('the request screen', () => {
     at(<HrMyRequests />)
     expect(screen.getByText('Đang tải…')).toBeTruthy()
     expect(screen.queryByText('Chưa có đơn nào.')).toBeNull()
+  })
+
+  it('keeps the filter and the button in place while the list loads', () => {
+    vi.mocked(api.useMyRequests).mockReturnValue({ data: null, loading: true, error: null, offline: false, reload: () => {} })
+    at(<HrMyRequests />)
+    expect(screen.getByLabelText('Năm')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Tạo đơn' })).toBeTruthy()
   })
 
   it('leaves the direct leave out of a list of one status', () => {
