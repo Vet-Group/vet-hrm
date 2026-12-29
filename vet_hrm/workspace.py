@@ -812,6 +812,26 @@ def _checkin_work(_today) -> list[dict]:
 	return _work("checkin_closed", int(not portal._is_open()), urgent=True)
 
 
+# So many people punched today and none through the office network: it is down, or its address is no longer the listed one.
+NETWORK_UNSEEN_FROM = 10
+
+
+def _office_network_work(today) -> list[dict]:
+	from vet_hrm import checkin
+
+	if not frappe.conf.get(checkin.NETWORKS):
+		return []
+	punches = frappe.get_all(
+		"Employee Checkin",
+		filters={"time": [">=", today], "custom_vet_source": "self"},
+		fields=["employee", checkin.BY_NETWORK],
+	)
+	if any(punch[checkin.BY_NETWORK] for punch in punches):
+		return []
+	people = len({punch.employee for punch in punches})
+	return _work("office_network", people if people >= NETWORK_UNSEEN_FROM else 0)
+
+
 def _complaint_work(_today) -> list[dict]:
 	"""The complaints (of workdays or a payslip, `confirm.py`) HR has not closed: the count alone."""
 	return _work(
@@ -827,6 +847,7 @@ def _advances_work(_today) -> list[dict]:
 REQUESTS_WORK = {"requests": _requests_work}
 HR_WORK = {
 	"checkin_closed": _checkin_work,
+	"office_network": _office_network_work,
 	"attendance": _attendance_work,
 	"left_active": _left_active_work,
 	"contract": _contract_work,

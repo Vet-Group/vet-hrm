@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, Notice, cn, useMutation, type UiError } from '@vet/ui'
-import { LOG_LABEL, VERDICT_LABEL, clockText, dayStanding, dayText, dayTrack, parseStamp, punchBlock, readPlace, type Place } from '../../lib/checkin'
+import { LOG_LABEL, VERDICT_LABEL, clockText, dayStanding, dayText, dayTrack, parseStamp, punchBlock } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
+import { isInside, positionPermission, readPlace, type Place } from '../../lib/place'
 import type { DayShift, NoCreditWindow, PortalHome, PortalPunch, PunchAnswer } from '../../types/hr'
 import { ErrorNotice } from './error-notice'
+import { PlacePanel } from './place-panel'
 
 /** A position read this recently is the one a punch sends; an older one is read again first. */
 const FRESH_MS = 90_000
+/** Outside or unread, the position is read again this often while the page is shown: the button lights up on arrival. */
+const RETRY_MS = 60_000
 
 /** The press read the position again and could not use it. */
 const NOT_PUNCHED = 'Vị trí vừa đọc lại chưa dùng được. Khi nút chấm công sáng lên, hãy bấm lại.'
@@ -50,7 +54,8 @@ function ServerClock({
 /**
  * The check-in card: the server's time, one button for the next punch, where the device is against the office, and why
  * the button is disabled whenever it is. The position is read when the page opens or is shown again, and once more if it is
- * stale when the button is pressed; the time of the punch is the server's, and the server checks the office again.
+ * stale when the button is pressed. Until it is inside the office it is read again now and then, and as soon as the person
+ * allows it. The time of the punch is the server's, and the server checks the office again.
  */
 export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => void }) {
   const checkin = home.checkin
@@ -68,8 +73,10 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   /** The newest read wins; an older one still counts while the card has no position, and a failed one takes none away. */
   const settle = (id: number, found: Place) =>
     setPlace((had) => (had.state !== 'ready' ? (id === reads.current || found.state === 'ready' ? found : had) : id === reads.current && found.state === 'ready' ? found : had))
-  const inside = place.state === 'ready' && radius !== undefined && place.distance_m <= radius
+  const inside = isInside(place, fence)
+  const hearing = (id: number) => (heard: Place) => setPlace((had) => (id === reads.current && had.state === 'reading' ? heard : had))
   const askAgain = useRef(() => {})
+  const quietly = useRef(() => {})
   // Before the paint: a return to the page right after the button lights up must see the new position.
   useLayoutEffect(() => {
     askAgain.current = () => {
@@ -81,9 +88,23 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     if (!ready || network) return
     const quietRead = () => {
       const id = ++reads.current
-      void readPlace(lat === undefined || lng === undefined || radius === undefined ? undefined : { lat, lng, radius_m: radius }).then((found) => settle(id, found))
+      void readPlace(lat === undefined || lng === undefined || radius === undefined ? undefined : { lat, lng, radius_m: radius }, hearing(id)).then((found) => settle(id, found))
     }
     quietRead()
+    quietly.current = quietRead
+    // The person allowed the position in the browser's own menu, without leaving the page.
+    let permission: PermissionStatus | undefined
+    let left = false
+    const onPermission = () => {
+      if (permission?.state !== 'granted') return
+      setPlace((had) => (had.state === 'blocked' ? { state: 'reading' } : had))
+      quietRead()
+    }
+    void positionPermission().then((found) => {
+      if (left) return
+      permission = found
+      permission?.addEventListener('change', onPermission)
+    })
     // Coming back to the page: the person may have arrived, or joined the office network, since.
     const onShow = () => {
       if (document.visibilityState !== 'visible') return
@@ -92,13 +113,26 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
       quietRead()
     }
     document.addEventListener('visibilitychange', onShow)
-    return () => document.removeEventListener('visibilitychange', onShow)
+    return () => {
+      left = true
+      permission?.removeEventListener('change', onPermission)
+      document.removeEventListener('visibilitychange', onShow)
+    }
   }, [ready, network, lat, lng, radius])
+
+  const waiting = ready && !network && !inside && (place.state === 'ready' || place.state === 'failed')
+  useEffect(() => {
+    if (!waiting) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') quietly.current()
+    }, RETRY_MS)
+    return () => window.clearInterval(timer)
+  }, [waiting])
 
   const read = async () => {
     const id = ++reads.current
     setPlace({ state: 'reading' })
-    const found = await readPlace(fence)
+    const found = await readPlace(fence, hearing(id))
     settle(id, found)
     return found
   }
@@ -123,7 +157,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   /** The latest press wins: the button may light up again while an earlier press still reads the position. */
   const presses = useRef(0)
   async function press(now: Date, at: number) {
-    if (!checkin || punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy }) !== null) return
+    if (!checkin || punchBlock({ employee: home.employee, checkin, now, busy: punch.busy }) !== null || !(network || inside)) return
     const id = ++presses.current
     setError(null)
     setAnswer(null)
@@ -135,7 +169,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
           spot = await read()
           if (id !== presses.current) return
         }
-        if (spot.state !== 'ready' || (fence && spot.distance_m > fence.radius_m)) {
+        if (spot.state !== 'ready' || !isInside(spot, fence)) {
           setError(NOT_PUNCHED)
           return
         }
@@ -157,7 +191,8 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   return (
     <ServerClock key={home.now} stamp={home.now} refreshAt={checkin?.refresh_at} onRefresh={reload}>
       {(now) => {
-        const block = punchBlock({ employee: home.employee, checkin, place, now, busy: punch.busy })
+        const block = punchBlock({ employee: home.employee, checkin, now, busy: punch.busy })
+        const away = !(network || inside)
         return (
           <section aria-label="Chấm công" className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface px-4 py-4">
             <div className="flex flex-col items-center gap-0.5">
@@ -178,9 +213,10 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
             {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : null}
             <Button
               variant="primary"
-              className="h-16 w-full text-[16px]"
-              disabled={block !== null}
-              aria-describedby={block ? 'punch-reason' : undefined}
+              className="h-16 w-full text-[16px] transition-[color,background-color,border-color,scale] duration-150 active:scale-[0.98] motion-reduce:active:scale-100"
+              loading={punch.busy}
+              disabled={block !== null || away}
+              aria-describedby={block || away ? 'punch-reason' : undefined}
               onClick={(event) => void press(now, event.timeStamp)}
             >
               {checkin?.way === 'OUT' ? 'Chấm công ra' : 'Chấm công vào'}
@@ -190,16 +226,6 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 {block}
               </p>
             ) : null}
-            {!ready ? null : network ? (
-              <p className={PLACE}>Đang ở mạng văn phòng</p>
-            ) : inside ? (
-              <p className={PLACE}>Trong phạm vi văn phòng</p>
-            ) : (
-              // Where the device is and what to do about it is the reason above.
-              <Button size="touch" className="self-center" onClick={() => void readAgain()} disabled={place.state === 'reading'}>
-                Đọc lại vị trí
-              </Button>
-            )}
             {error === NOT_PUNCHED ? (
               <Notice tone="danger" title="Chưa chấm công">{NOT_PUNCHED}</Notice>
             ) : error?.punch && error.kind !== 'session' ? (
@@ -208,6 +234,16 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
               <ErrorNotice error={error} />
             ) : null}
             {answer ? <Feedback answer={answer} /> : null}
+            {ready ? (
+              <PlacePanel
+                place={place}
+                fence={fence}
+                network={network}
+                day={home.now.slice(0, 10)}
+                reasonId={away && !block ? 'punch-reason' : undefined}
+                onRead={() => void readAgain()}
+              />
+            ) : null}
           </section>
         )
       }}
@@ -236,8 +272,6 @@ function NoCreditNotice({ limits }: { limits: NoCreditWindow }) {
     </Notice>
   )
 }
-
-const PLACE = 'm-0 text-center text-[13px] text-muted'
 
 /** The day as a line: the hours of work, how much of them has passed, and a mark for each punch. The words above it say
  *  how the day stands, and the list of today's punches has their times, so the line itself is decoration. */

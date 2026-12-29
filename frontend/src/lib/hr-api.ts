@@ -146,6 +146,9 @@ export const newLeavePath = `${HR_PATH.newRequest}?${new URLSearchParams({ type:
 export const dayRequestPath = (day: string, { type, session, annual }: DayOffer): string =>
   `${HR_PATH.newRequest}?${new URLSearchParams({ type, day, session, ...(annual ? { annual: '1' } : {}) })}`
 
+/** The request form opened on an explanation of a day (`EXPLANATION` of `vet_hrm/requests/rules.py`): the person could not punch in. */
+export const explainDayPath = (day: string): string => `${HR_PATH.newRequest}?${new URLSearchParams({ type: 'Giải trình công', day })}`
+
 /** The page of one request: the requester's own, or the page its deciders and HR open. */
 export const requestPath = (name: string, mine: boolean): string => `/hr/${mine ? 'my/' : ''}requests/${encodeURIComponent(name)}`
 

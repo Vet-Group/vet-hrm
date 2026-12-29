@@ -50,7 +50,11 @@ const answer = <T,>(data: T): Query<T> => ({ data, loading: false, error: null, 
 function at(latitude: number, longitude: number) {
   Object.defineProperty(navigator, 'geolocation', {
     configurable: true,
-    value: { getCurrentPosition: (ok: (position: unknown) => void) => ok({ coords: { latitude, longitude, accuracy: 20 } }) },
+    value: {
+      getCurrentPosition: (ok: (position: unknown) => void) => ok({ coords: { latitude, longitude, accuracy: 20 } }),
+      watchPosition: (ok: (position: unknown) => void) => (ok({ coords: { latitude, longitude, accuracy: 20 } }), 1),
+      clearWatch: () => {},
+    },
   })
 }
 
@@ -323,13 +327,22 @@ describe('the check-in card', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  /** A device whose measures the test answers by hand, in the order they were asked. */
+  /** A device whose reads the test answers by hand, in the order they were asked: the quick measure, or both fail. */
   function device() {
     const asked: { ok: (latitude: number) => void; fail: () => void }[] = []
     const getCurrentPosition = (ok: (found: unknown) => void, fail: (failure: unknown) => void) => {
       asked.push({ ok: (latitude) => ok({ coords: { latitude, longitude: 100, accuracy: 20 } }), fail: () => fail({ code: 3, PERMISSION_DENIED: 1 }) })
     }
-    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+    const watchPosition = (_ok: unknown, fail: (failure: unknown) => void) => {
+      const read = asked.at(-1)!
+      const quick = read.fail
+      read.fail = () => {
+        quick()
+        fail({ code: 3, PERMISSION_DENIED: 1 })
+      }
+      return asked.length
+    }
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition, watchPosition, clearWatch: () => {} } })
     return asked
   }
   const show = (state: DocumentVisibilityState = 'visible') => {
@@ -371,7 +384,6 @@ describe('the check-in card', () => {
     await enabled()
     show()
     await act(async () => asked[1]?.fail())
-    await act(async () => asked[2]?.fail())
     expect((button() as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -402,7 +414,6 @@ describe('the check-in card', () => {
     press(91_000)
     await waitFor(() => expect(asked).toHaveLength(2))
     await act(async () => asked[1]?.fail())
-    await act(async () => asked[2]?.fail())
     expect(run).toHaveBeenCalledOnce()
     expect(screen.getByText('Chưa chấm công')).toBeTruthy()
     expect(screen.queryByText(/Đã chấm công vào/)).toBeNull() // the answer of the earlier press
@@ -451,7 +462,6 @@ describe('the check-in card', () => {
     fireEvent.click(button())
     await waitFor(() => expect(run).toHaveBeenCalledWith({}))
     await act(async () => asked[1]?.fail())
-    await act(async () => asked[2]?.fail())
     expect(run).toHaveBeenCalledOnce()
     expect(screen.queryByText('Chưa chấm công')).toBeNull()
   })
@@ -487,11 +497,57 @@ describe('the check-in card', () => {
 
   it('says why when the device cannot say where it is, and when punching is not open', async () => {
     card(home())
-    expect(await screen.findByText(/không đọc được vị trí, nên không chấm công được/)).toBeTruthy()
+    expect(await screen.findByText('Trình duyệt này không đọc được vị trí')).toBeTruthy()
     cleanup()
     card(home({ checkin: checkin({ open: false, fence: undefined }) }))
     expect(reason()).toContain('Chấm công chưa mở')
     expect((button() as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows how to allow a blocked position, and reads again as soon as the browser says it is allowed', async () => {
+    const permission = Object.assign(new EventTarget(), { state: 'denied' })
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(permission) } })
+    const refused = (_ok: unknown, fail: (failure: unknown) => void) => (fail({ code: 1, PERMISSION_DENIED: 1 }), 1)
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: refused, watchPosition: refused, clearWatch: () => {} } })
+    try {
+      card(home())
+      expect(await screen.findByText('Trang này đang bị chặn vị trí')).toBeTruthy()
+      expect(reason()).toContain('đang bị chặn vị trí')
+      expect(screen.getAllByRole('listitem').map((step) => step.textContent)).toEqual([expect.stringContaining('chọn Cho phép'), 'Quay lại đây và bấm Đọc lại vị trí.'])
+      expect(screen.getByRole('link', { name: 'nộp đơn Giải trình công cho hôm nay' }).getAttribute('href')).toBe(`/hr/my/requests/new?${new URLSearchParams({ type: 'Giải trình công', day: '2027-01-04' })}`)
+      at(1.0003, 100)
+      permission.state = 'granted'
+      act(() => void permission.dispatchEvent(new Event('change')))
+      await enabled()
+    } finally {
+      Reflect.deleteProperty(navigator, 'permissions')
+    }
+  })
+
+  it('offers the browser inside Lark, and nowhere else', async () => {
+    at(1.01, 100)
+    card(home())
+    await screen.findByText(/ngoài phạm vi/)
+    expect(screen.queryByRole('link', { name: 'Mở bằng trình duyệt' })).toBeNull()
+    cleanup()
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Lark/7.40.0')
+    card(home())
+    expect((await screen.findByRole('link', { name: 'Mở bằng trình duyệt' })).getAttribute('href')).toContain('lk_mobile_jump_to_browser=true')
+  })
+
+  it('lights the button up when the person walks in with the page open', async () => {
+    vi.useFakeTimers()
+    try {
+      at(1.01, 100)
+      card(home())
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(reason()).toContain('ngoài phạm vi 200 m')
+      at(1.0003, 100)
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect((button() as HTMLButtonElement).disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says why for an account without an employee', () => {

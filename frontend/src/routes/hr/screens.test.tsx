@@ -65,6 +65,11 @@ describe('the overview, the work of today', () => {
     expect(panel.queryByRole('link')).toBeNull()
   })
 
+  it('tells HR when nobody punched in through the office network, with the number who punched in', () => {
+    const panel = show([{ key: 'office_network', count: 14, urgent: false }])
+    expect(panel.getByRole('list', { name: 'Việc hôm nay' }).textContent).toMatch(/chưa ai chấm qua mạng văn phòng.*báo IT/)
+  })
+
   it('has a row for each piece of work, in the order of the server, and the whole row opens where it is done', () => {
     const panel = show([
       { key: 'requests', count: 7, urgent: true, overdue: 2, overdue_days: 3, oldest_days: 6 },

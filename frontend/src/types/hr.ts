@@ -107,7 +107,8 @@ export type TodayWork = { count: number; urgent: boolean } & (
   | { key: 'holiday_list'; year: number }
   | { key: 'leave_to_submit'; from_date: string }
   /** Nobody can punch in: the office's registration or the switch of HR Settings is off. */
-  | { key: 'complaints' | 'advances' | 'checkin_closed' }
+  /** `office_network`: people punched in today and none of them through the office network. */
+  | { key: 'complaints' | 'advances' | 'checkin_closed' | 'office_network' }
 )
 
 export interface HrToday {
