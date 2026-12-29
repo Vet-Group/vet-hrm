@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, cn } from '@vet/ui'
 import { explainDayPath } from '../../lib/hr-api'
-import { deviceOf, inBrowser, isInside, placeLine, type Fence, type Place, type PlaceLine } from '../../lib/place'
+import { asksOncePerLoad, deviceOf, inBrowser, isInside, placeLine, type Fence, type Place, type PlaceLine } from '../../lib/place'
 
 type Tone = 'good' | 'reading' | 'stuck'
 
@@ -39,6 +39,7 @@ export function PlacePanel({
   const good = network || isInside(place, fence)
   const tone: Tone = good ? 'good' : place.state === 'reading' ? 'reading' : 'stuck'
   const reading = tone === 'reading'
+  const againText = place.state === 'blocked' && place.by === 'question' ? 'Hỏi lại quyền vị trí' : 'Đọc lại vị trí'
   const Icon = network ? Wifi : good ? MapPinCheck : ICON[place.state]
   return (
     <div className={cn('flex min-w-0 flex-col gap-3 rounded-control px-3 py-3 text-[13px] transition-colors duration-150 motion-reduce:transition-none', TONE[tone])}>
@@ -67,7 +68,11 @@ export function PlacePanel({
               <a href={inBrowser(window.location.href)} target="_blank" rel="noopener">Mở bằng trình duyệt</a>
             </Button>
           ) : null}
-          {reading && !pressed ? null : (
+          {place.state === 'blocked' && asksOncePerLoad(navigator.userAgent) ? (
+            <Button size="touch" asChild>
+              <a href={window.location.pathname + window.location.search}>{againText}</a>
+            </Button>
+          ) : reading && !pressed ? null : (
             <Button
               size="touch"
               aria-disabled={reading || undefined}
@@ -78,7 +83,7 @@ export function PlacePanel({
                 onRead()
               }}
             >
-              {place.state === 'blocked' && place.by === 'question' ? 'Hỏi lại quyền vị trí' : 'Đọc lại vị trí'}
+              {againText}
             </Button>
           )}
         </div>

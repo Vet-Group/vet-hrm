@@ -564,6 +564,18 @@ describe('the check-in card', () => {
     await enabled()
   })
 
+  it.each([
+    ['loads the page again on an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1', true],
+    ['reads in the same page on Android', 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36', false],
+  ])('after a refusal, asking again %s', async (_what, userAgent, loads) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (_ok: unknown, fail: (failure: unknown) => void) => fail({ code: 1, PERMISSION_DENIED: 1 }), watchPosition: () => 1, clearWatch: () => {} } })
+    card(home())
+    const again = await screen.findByText('Đọc lại vị trí')
+    expect(again.closest('a')?.getAttribute('href') ?? null).toBe(loads ? window.location.pathname + window.location.search : null)
+    expect(again.closest('button') === null).toBe(loads)
+  })
+
   describe('a press that ended without a punch', () => {
     const NOTICE = 'Chưa chấm công'
     /** jsdom stamps an event with the date; a browser, like here, with the clock of `performance.now()`. */

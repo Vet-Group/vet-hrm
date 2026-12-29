@@ -177,6 +177,12 @@ export function deviceOf(userAgent: string, touchPoints = 0): Device {
   return phone !== 'computer' && /\b(Lark|Feishu)\b/i.test(userAgent) ? 'lark' : phone
 }
 
+/**
+ * Safari, and every browser and app page on an iPhone, keeps a refusal until the page is loaded again: asking once more
+ * without that fails at once and shows no question (`Geolocation::startRequest` of WebKit). Chrome's engine says 537.
+ */
+export const asksOncePerLoad = (userAgent: string): boolean => /AppleWebKit\/6/.test(userAgent)
+
 /** The same page in the phone's or the computer's own browser: the two parameters are the documented ones of Lark. */
 export function inBrowser(href: string): string {
   const url = new URL(href)
