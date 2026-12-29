@@ -930,6 +930,29 @@ class TestFilters(ScreensCase):
 		for text in ("M_de", "M%P", "'"):
 			self.assertEqual(self.names(HR, search=text), set(), text)
 
+	def test_a_step_already_decided_is_no_work_of_the_decider_while_the_next_one_waits(self):
+		name = self.file(kind="Nghỉ việc", **LEAVE_DAY)
+		waiting = self.file(OTHER, kind="Nghỉ việc", **LEAVE_DAY)
+		# A member of the board who is the direct manager of both.
+		frappe.db.set_value(REQUEST, {"name": ["in", [name, waiting]]}, "current_approver", BOARD)
+
+		def work() -> int:
+			return self.as_user(BOARD, workspace.request_summary)["by_status"].get(rules.PENDING, 0)
+
+		before = work()
+		self.assertLessEqual({name, waiting}, self.names(BOARD))
+		self.as_user(BOARD, approval.approve, REQUEST, name)
+		self.assertTrue(frappe.has_permission(REQUEST, "read", doc=name, user=BOARD))  # by its link
+		for asked in ({}, {"status": rules.PENDING}):
+			listed = {row["name"] for row in self.as_user(BOARD, workspace.request_list, limit=200, **asked)}
+			self.assertNotIn(name, listed)
+			self.assertIn(waiting, listed)  # nobody decided it yet
+		self.assertEqual(work(), before - 1)
+		self.assertIn(name, self.names(HR))
+		self.as_user(HR, approval.reject, REQUEST, name, note="Chưa đủ hồ sơ")
+		frappe.db.set_value(REQUEST, name, "decided_by", BOARD)
+		self.assertIn(name, self.names(BOARD))  # decided for good: part of what they read again
+
 	def test_the_board_cannot_ask_which_private_request_is_a_maternity_leave(self):
 		private = self.file(kind=rules.MOTHERS_LEAVE, **LEAVE_DAY)
 		plain = self.file(OTHER, kind="Nghỉ việc", **LEAVE_DAY)
