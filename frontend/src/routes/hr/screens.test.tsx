@@ -346,6 +346,16 @@ describe('the requests', () => {
     expect(body.getByText('Dưới 1 ngày')).toBeTruthy()
   })
 
+  it('has no waiting column where no request waits', () => {
+    vi.mocked(api.useHrRequests).mockReturnValue(answer<HrRequestRow[]>([{ ...first, status: 'Approved', waiting_days: null, overdue: false }]))
+    page(<HrRequests />)
+    expect(screen.queryByRole('columnheader', { name: 'Đã chờ' })).toBeNull()
+    cleanup()
+    vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+    page(<HrRequests />)
+    expect(screen.getByRole('columnheader', { name: 'Đã chờ' })).toBeTruthy()
+  })
+
   it('has a chip for every status with its count, the one of the address is current and links keep the status in the address', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
     page(<HrRequests />, '/hr/requests?status=Pending')
@@ -391,6 +401,20 @@ describe('the requests', () => {
   })
 
   describe('its filters', () => {
+    it('fold behind a button with the number that is on, the name search always beside it', () => {
+      vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+      page(<HrRequests />, '/hr/requests?status=Pending&type=Tăng ca&q=Thu')
+      const button = screen.getByRole('button', { name: 'Bộ lọc (1)' })
+      const block = document.getElementById(button.getAttribute('aria-controls')!)!
+      expect(button.getAttribute('aria-expanded')).toBe('false')
+      expect(block.className).toContain('mobile:hidden')
+      expect(block.contains(screen.getByRole('combobox', { name: 'Loại đơn' }))).toBe(true)
+      expect(block.contains(screen.getByRole('searchbox', { name: 'Tìm theo tên' }))).toBe(false)
+      fireEvent.click(button)
+      expect(button.getAttribute('aria-expanded')).toBe('true')
+      expect(block.className).not.toContain('mobile:hidden')
+    })
+
     const Address = () => <code>{useLocation().search}</code>
     const show = (path: string) => {
       vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
@@ -614,10 +638,39 @@ describe('the employees', () => {
     expect(within(table).getByRole('button', { name: 'Tran Thi Mau' })).toBeTruthy()
     expect(within(table).getByText('01/03/2024')).toBeTruthy()
     expect(within(table).getByText('Le Van Quan Ly')).toBeTruthy()
-    expect(within(table).getByText('Đang làm')).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe('Hiện 1 trong 1 người.')
+    expect(within(table).queryByText('Đang làm')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('1 người')
     fireEvent.change(screen.getByLabelText('Quản lý trực tiếp'), { target: { value: 'none' } })
     expect(api.useHrEmployees).toHaveBeenLastCalledWith('Active', '', true)
+  })
+
+  it('says who works and who left only in the list of everyone, on a phone too', () => {
+    const one = { department: null, designation: null, date_of_joining: null, manager_name: null }
+    const rows: EmployeeRow[] = [
+      { ...one, name: 'HR-EMP-00001', employee_name: 'Tran Thi Mau', status: 'Active' },
+      { ...one, name: 'HR-EMP-00002', employee_name: 'Le Van Mau', status: 'Left' },
+    ]
+    vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows, total: 60 }))
+    page(<HrEmployees />, '/hr/employees?status=')
+    const table = within(screen.getByRole('table', { name: 'Nhân viên' }))
+    expect([table.getByText('Đang làm'), table.getByText('Đã nghỉ')]).toHaveLength(2)
+    expect(screen.getByRole('status').textContent).toMatch(/^Hiện 2 trong 60 người\./)
+    cleanup()
+    phone(true)
+    page(<HrEmployees />, '/hr/employees?status=')
+    expect(within(screen.getByRole('list', { name: 'Nhân viên' })).getByText('Đã nghỉ')).toBeTruthy()
+    cleanup()
+    page(<HrEmployees />)
+    expect(within(screen.getByRole('list', { name: 'Nhân viên' })).queryByText('Đã nghỉ')).toBeNull()
+  })
+
+  it('counts on the filter button what narrows the list, not the name or the working ones it starts with', () => {
+    vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows: [], total: 0 }))
+    page(<HrEmployees />, '/hr/employees?q=Mau')
+    expect(screen.getByRole('button', { name: 'Bộ lọc' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'Left' } })
+    fireEvent.change(screen.getByLabelText('Quản lý trực tiếp'), { target: { value: 'none' } })
+    expect(screen.getByRole('button', { name: 'Bộ lọc (2)' })).toBeTruthy()
   })
 
   it('offers a new employee only to who does the HR work', () => {

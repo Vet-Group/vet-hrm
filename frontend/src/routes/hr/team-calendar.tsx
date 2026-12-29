@@ -7,7 +7,7 @@ import { HR_PATH, REQUEST_STATUS_LABEL, monthInText, monthLabel, useTeamCalendar
 import { absencesOn, peakOf, teamDays, type Absence, type TeamDay } from '../../lib/team-calendar'
 import type { TeamCalendar, TeamCalendarPerson } from '../../types/hr'
 import { MonthGrid, dayCell } from './month-grid'
-import { Empty, Panel, REQUEST_TONE, StatusBadge } from './table'
+import { Empty, Panel, REQUEST_TONE, SCREEN, StatusBadge } from './table'
 import { BAR, Key } from './team-strip'
 
 /** "Lịch nghỉ": who is away on each day of a month. HR reads everyone or a department, a direct manager their own team (the server decides which). */
@@ -33,7 +33,7 @@ export function HrTeamCalendar() {
   // No entry of the menu leads to a manager's calendar; on a phone the tabs above do the way back.
   const ofManager = useLocation().pathname === HR_PATH.myTeam
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className={SCREEN}>
       <PageHeader
         title={ofManager ? 'Lịch nghỉ của nhóm' : 'Lịch nghỉ'}
         actions={
