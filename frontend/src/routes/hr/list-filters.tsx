@@ -27,14 +27,17 @@ export function ListFilters({ search, active, children }: { search: ReactNode; a
 export const SEARCH_WIDTH = 'w-[220px] mobile:w-auto mobile:min-w-0 mobile:flex-1'
 export const FILTER_WIDTH = 'w-[220px] mobile:w-full'
 
-/** A row of chips; on a phone one line that scrolls, opened at the chip in force. */
+/** A row of chips; on a phone one line that scrolls to the chip in force, again when that one or its place changes (the counts come later). */
 export function ChipRow({ label, children }: { label: string; children: ReactNode }) {
   const row = useRef<HTMLElement>(null)
+  const place = useRef<number | null>(null)
   useEffect(() => {
     const [nav, chip] = [row.current, row.current?.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"]')]
+    if (!nav || !chip || chip.offsetLeft === place.current) return
+    place.current = chip.offsetLeft
     // Only sideways: `scrollIntoView` could move the page too.
-    if (nav && chip) nav.scrollLeft = chip.offsetLeft - nav.offsetLeft - 16
-  }, [])
+    nav.scrollLeft = chip.offsetLeft - nav.offsetLeft - 16
+  })
   return (
     <nav ref={row} aria-label={label} className="flex flex-wrap gap-2 mobile:-mx-4 mobile:-my-1 mobile:flex-nowrap mobile:overflow-x-auto mobile:px-4 mobile:py-1 mobile:[scrollbar-width:none] mobile:[&>*]:shrink-0 mobile:[&>*]:whitespace-nowrap">
       {children}

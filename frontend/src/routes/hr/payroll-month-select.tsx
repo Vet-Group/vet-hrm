@@ -8,7 +8,7 @@ export function PayrollMonthSelect({ rows, month }: { rows: PayrollMonthRow[]; m
   const [, setParams] = useSearchParams()
   return (
     <Field label="Tháng" className="w-[320px] mobile:w-full">
-      <Select value={month ?? ''} onChange={(event) => setParams({ month: event.target.value })}>
+      <Select value={month ?? ''} onChange={(event) => setParams({ month: event.target.value }, { replace: true })}>
         {/* One the address names and ERP does not have: shown, so another can be chosen. */}
         {month && !rows.some((row) => row.month === month) ? <option value={month}>{monthLabel(month)}</option> : null}
         {rows.map((row) => (

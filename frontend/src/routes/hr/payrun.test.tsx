@@ -248,6 +248,7 @@ describe('Kỳ lương', () => {
     fireEvent.change(select, { target: { value: chosen.value } })
     fireEvent.click(screen.getByRole('button', { name: 'Tạo tháng' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith({ month: chosen.value }))
+    expect((await screen.findByText(`Đã tạo ${api.monthInText(chosen.value)}`)).closest('[role=status]')).toBeTruthy()
   })
 
   it('names the open step on a phone, its buttons right under it and the other steps folded', () => {
@@ -292,6 +293,8 @@ describe('Kỳ lương', () => {
     expect(screen.getByText('Thứ Sáu, 05/02/2027')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Trả lương'), { target: { value: '' } })
     expect(screen.queryByText('Thứ Sáu, 05/02/2027')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Trả lương'), { target: { value: '0202-02-05' } })
+    expect(screen.queryByText(/05\/02\/0?202/)).toBeNull()
   })
 
   it('offers no step to a person who may not run them', () => {

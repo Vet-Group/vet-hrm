@@ -134,15 +134,18 @@ export function BoardGrid({
     else if (at.closest('button')) onOpen(employee, null)
   }
 
-  // Where the month is wider than its box (a tablet, or the panel beside it), the open day, else today, is kept in view.
+  // Where the month is wider than its box (a tablet, or the panel beside it), the open day is kept in view. Today is only where a month starts: closing the day leaves the grid where it is.
   const box = useRef<HTMLDivElement>(null)
+  const started = useRef('')
   useEffect(() => {
     const grid = box.current!
     let width = 0
     const watch = new ResizeObserver(() => {
       if (grid.clientWidth === width) return
       width = grid.clientWidth
-      const column = grid.querySelector(day ? `th[data-day="${Number(day.slice(-2))}"]` : 'th[aria-current="date"]')?.getBoundingClientRect()
+      const wanted = day ? `th[data-day="${Number(day.slice(-2))}"]` : started.current === month ? null : 'th[aria-current="date"]'
+      started.current = month
+      const column = wanted && grid.querySelector(wanted)?.getBoundingClientRect()
       if (!column) return
       const left = grid.getBoundingClientRect().left + NAME
       const right = left + width - NAME - TOTAL

@@ -167,20 +167,22 @@ describe('the grid', () => {
     expect(screen.getByRole('columnheader', { name: 'Ngày 2, Thứ bảy' }).getAttribute('aria-current')).toBeNull()
   })
 
-  it('keeps the open day, else today, in view where the month is wider than its box', () => {
+  it('starts at today or the open day where the month is wider than its box, and stays there once the day is closed', () => {
     vi.setSystemTime('2027-01-20T09:00:00+07:00')
+    let resized = () => {}
     vi.stubGlobal('ResizeObserver', class {
       constructor(private seen: () => void) {}
-      observe() { this.seen() }
+      observe() { (resized = this.seen)() }
       disconnect() {}
     })
     const wide = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
     const place = vi.spyOn(HTMLTableCellElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return new DOMRect(160 + 24 * (Number(this.dataset.day) - 1), 0, 24, 40)
     })
+    const grid = () => screen.getByRole('table').closest('.overflow-auto')!
     const scrolled = (path?: string) => {
       page(path)
-      const { scrollLeft } = screen.getByRole('table').closest('.overflow-auto')!
+      const { scrollLeft } = grid()
       cleanup()
       return scrollLeft
     }
@@ -189,6 +191,18 @@ describe('the grid', () => {
     expect(scrolled(`/?month=${MONTH}&open=HR-EMP-1&day=${MONTH}-31`)).toBeCloseTo(880 + 12 - 302.5)
     expect(scrolled(`/?month=${MONTH}&open=HR-EMP-1&day=${MONTH}-05`)).toBe(0)
     expect(scrolled('/?month=2026-12')).toBe(0)
+
+    for (const path of [`/?month=${MONTH}`, `/?month=${MONTH}&open=HR-EMP-1&day=${MONTH}-05`]) {
+      page(path)
+      grid().scrollLeft = 40
+      if (path.includes('day=')) fireEvent.click(within(screen.getByRole('complementary', { name: 'Người A' })).getByRole('button', { name: 'Đóng' }))
+      fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Người B' }))
+      wide.mockReturnValue(485)
+      resized()
+      expect(grid().scrollLeft).toBe(40)
+      wide.mockReturnValue(500)
+      cleanup()
+    }
     wide.mockRestore()
     place.mockRestore()
   })

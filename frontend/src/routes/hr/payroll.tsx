@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Check, ChevronDown } from 'lucide-react'
 import {
@@ -63,6 +63,9 @@ export function HrPayroll() {
   const chosen = params.get('month')
   const latest = months.data?.rows[0]?.month ?? null
   const month = chosen ?? latest
+  // Kept here: a month newer than the others opens itself, which draws the form anew.
+  const [created, setCreated] = useState<string | null>(null)
+  const create = <CreateMonth created={created} onDone={(made) => (setCreated(made), months.reload())} />
   return (
     <div className={SCREEN}>
       <PageHeader title="Kỳ lương" />
@@ -75,18 +78,18 @@ export function HrPayroll() {
               <Panel label="Kỳ lương">
                 <Empty>Chưa có tháng lương nào.</Empty>
               </Panel>
-              {ops ? <CreateMonth onDone={months.reload} /> : null}
+              {ops ? create : null}
             </>
           )
         }
       </QueryState>
-      {month ? <MonthDetail key={month} month={month} onCreated={months.reload} /> : null}
+      {month ? <MonthDetail key={month} month={month} create={create} /> : null}
     </div>
   )
 }
 
 /** Makes the month HR chooses; the server refuses a month no reviewed policy covers, in its own words. */
-function CreateMonth({ onDone }: { onDone: () => void }) {
+function CreateMonth({ created, onDone }: { created: string | null; onDone: (month: string) => void }) {
   const create = useMutation<{ month: string }, { month: string }>(PAYRUN_METHOD.createMonth)
   const [month, setMonth] = useState('')
   const [error, setError] = useState<UiError | null>(null)
@@ -95,7 +98,7 @@ function CreateMonth({ onDone }: { onDone: () => void }) {
     try {
       await create.run({ month })
       setMonth('')
-      onDone()
+      onDone(month)
     } catch (failure) {
       setError(failure as UiError)
     }
@@ -109,7 +112,7 @@ function CreateMonth({ onDone }: { onDone: () => void }) {
         void submit()
       }}
     >
-      <Field label="Tháng mới" className="w-44">
+      <Field label="Tháng mới" className="w-48">
         <Select value={month} onChange={(event) => setMonth(event.target.value)}>
           <option value="">Chọn tháng</option>
           {newMonthOptions().map((value) => (
@@ -122,28 +125,27 @@ function CreateMonth({ onDone }: { onDone: () => void }) {
       <Button type="submit" size="touch" disabled={create.busy || !month}>
         Tạo tháng
       </Button>
-      {error ? <ErrorNotice error={error} /> : null}
+      {error ? <ErrorNotice error={error} /> : created ? <Notice tone="success" className="w-full" title={`Đã tạo ${monthInText(created)}`} /> : null}
     </form>
   )
 }
 
-function MonthDetail({ month, onCreated }: { month: string; onCreated: () => void }) {
+function MonthDetail({ month, create }: { month: string; create: ReactNode }) {
   const query = usePayrunMonth(month)
   const phone = useMediaQuery(MOBILE_QUERY)
   return (
     <QueryState query={query}>
       {(data) => (
-        <MonthBody data={data} query={query} phone={phone} onCreated={onCreated} />
+        <MonthBody data={data} query={query} phone={phone} create={create} />
       )}
     </QueryState>
   )
 }
 
 /** The open step, what blocks it, its buttons, then the rest of the month; on a phone the buttons come before what blocks it. */
-function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query: Query<PayrunMonth>; phone: boolean; onCreated: () => void }) {
+function MonthBody({ data, query, phone, create }: { data: PayrunMonth; query: Query<PayrunMonth>; phone: boolean; create: ReactNode }) {
   const actions = <Actions data={data} query={query} />
   const stepper = <Stepper steps={data.steps} lark={data.parallel === 1 && data.status === 'Closed by Lark'} phone={phone} />
-  const create = data.can_run ? <CreateMonth onDone={onCreated} /> : null
   // HR Manager keeps the accounts, so follows the payment accounting makes: the check and who is left, not its controls.
   const follows = data.can_download_bank_file || data.can_run
   // The server refuses the payment file while a slip is a draft.
@@ -189,7 +191,7 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
       {holds}
       {stillToPay}
       <Milestones data={data} onSaved={query.reload} />
-      {create}
+      {data.can_run ? create : null}
     </div>
   )
 }
