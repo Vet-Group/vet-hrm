@@ -294,6 +294,28 @@ class TestDaysLeft(ScreensCase):
 		self.assertEqual((new["year"], new["opening"], new["left"]), (2027, True, None))
 		self.assertEqual(old["asked"] + new["asked"], 4.5)  # the holiday takes none, the Saturday half a day
 
+	def test_a_waiting_leave_over_the_year_end_shows_each_year_only_its_own_days(self):
+		self.allocate(4, 2026)
+		self.allocate(7)
+		# the year is open, and this person's 2026 is not settled yet
+		leave_ledger.set_opened(self.other, 2027)
+		name = self.file(
+			kind=rules.ANNUAL_CHOICE,
+			start_at="2026-12-30 00:00:00",
+			end_at="2027-01-02 23:59:59",  # no Sunday: the holiday list of the tests names none
+			session=rules.FULL_DAY,
+			uses_annual_leave=1,
+		)
+
+		def waiting() -> tuple[list[float], list[float]]:
+			screen = [self.as_user(REQUESTER, portal.my_leave, y)["balance"]["pending"] for y in (2026, 2027)]
+			return screen, [self.years(day, day)[0]["pending"] for day in ("2026-12-29", "2027-01-11")]
+
+		self.assertEqual(waiting(), ([2.0, 0.5], [2.0, 0.5]))
+		# approved and not posted by HR yet: the form takes it off the days left, the screen still shows it open
+		frappe.db.set_value(REQUEST, name, "status", rules.APPROVED)
+		self.assertEqual(waiting(), ([2.0, 0.5], [0.0, 0.0]))
+
 	def test_the_days_left_are_those_of_the_first_day_of_the_request(self):
 		"""Carried days end on 31 March: a request for May is told what is left then, as its approver is, while the leave
 		screen goes on showing today."""

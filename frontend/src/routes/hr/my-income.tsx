@@ -1,11 +1,14 @@
 import { useSearchParams } from 'react-router-dom'
-import { Badge, PageHeader, QueryState, formatDate, formatVnd } from '@vet/ui'
-import { monthInText, monthLabel, useMyIncome } from '../../lib/hr-api'
+import { Badge, QueryState, formatDate, formatVnd } from '@vet/ui'
+import { monthInText, useMyIncome } from '../../lib/hr-api'
 import type { ConfirmState, IncomePayslip, MyIncome, PaidKpi } from '../../types/hr'
 import { ConfirmBar } from './confirm-bar'
+import { IncomeYear } from './income-year'
+import { MonthFold, MonthList } from './month-fold'
 import { Headline, MyPayslips2026, Row, SlipLines } from './my-2026-pay'
 import { PaidDays, PayWhy, netChange } from './pay-why'
 import { PeriodFilter, periodOf, withPeriod } from './period-filter'
+import { PortalHead } from './portal-head'
 import { Empty, Panel } from './table'
 
 /** The year ERP ran beside Lark: its months show the Lark payslip that was paid and ERP's trial slip. */
@@ -17,27 +20,29 @@ export function HrMyIncome() {
   const [params, setParams] = useSearchParams()
   const { year, month } = periodOf(params)
   const query = useMyIncome()
+  const years = [...new Set([...(query.data?.slips ?? []).map((slip) => slip.month.slice(0, 4)), LARK_YEAR])].sort().reverse()
+  const shown = year ?? years[0] ?? LARK_YEAR
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="mobile:sr-only">
-        <PageHeader title="Thu nhập" />
-      </div>
+    // As wide as a payslip reads well: a label and its figure stay close on a desktop.
+    <div className="flex min-w-0 max-w-[760px] flex-col gap-4 mobile:gap-3">
+      <PortalHead
+        title="Thu nhập"
+        filter={
+          query.data?.employee ? (
+            <PeriodFilter
+              year={shown}
+              month={month}
+              years={years}
+              onChange={(nextYear, nextMonth) => setParams((previous) => withPeriod(previous, nextYear, nextMonth), { replace: true })}
+            />
+          ) : null
+        }
+      />
       <QueryState query={query}>
         {(data) => {
           if (!data.employee) return <NoEmployee />
-          const years = [...new Set([...data.slips.map((slip) => slip.month.slice(0, 4)), LARK_YEAR])].sort().reverse()
-          const shown = year ?? years[0] ?? LARK_YEAR
-          return (
-            <>
-              <PeriodFilter
-                year={shown}
-                month={month}
-                years={years}
-                onChange={(nextYear, nextMonth) => setParams((previous) => withPeriod(previous, nextYear, nextMonth), { replace: true })}
-              />
-              {shown === LARK_YEAR ? <MyPayslips2026 month={month} /> : <Months data={data} year={shown} month={month} reload={query.reload} />}
-            </>
-          )
+          if (shown === LARK_YEAR) return <MyPayslips2026 month={month} />
+          return <Months key={month ?? shown} data={data} year={shown} month={month} reload={query.reload} />
         }}
       </QueryState>
     </div>
@@ -62,8 +67,14 @@ function NoEmployee() {
   )
 }
 
+/** The net pay of a month over its slips; null when one of them has no such figure. */
+function netOf(slips: IncomePayslip[]): number | null {
+  const nets: (number | null)[] = slips.map((slip) => slip.net)
+  return nets.reduce((sum, net) => (sum === null || net === null ? null : sum + net), 0)
+}
+
 /** The KPI of the month, paid on a day of its own after the salary, and what both come to. */
-function PaidKpiRows({ salary, rows }: { salary: number; rows: PaidKpi[] }) {
+function PaidKpiRows({ salary, rows }: { salary: number | null; rows: PaidKpi[] }) {
   if (!rows.length) return null
   return (
     <div className="flex flex-col gap-2 border-t border-divider pt-2">
@@ -76,7 +87,7 @@ function PaidKpiRows({ salary, rows }: { salary: number; rows: PaidKpi[] }) {
           </dl>
         </div>
       ))}
-      <Headline label="Tổng lương và KPI thực nhận" value={rows.reduce((sum, row) => sum + row.net, salary)} />
+      <Headline label="Tổng lương và KPI thực nhận" value={salary === null ? null : rows.reduce((sum, row) => sum + row.net, salary)} />
     </div>
   )
 }
@@ -89,16 +100,28 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
         <Empty>{`Chưa có phiếu lương nào được công bố cho ${only ? monthInText(only) : `năm ${year}`}. Phiếu hiện ở đây khi HR công bố tháng lương, kèm thông báo nếu HR đã bật.`}</Empty>
       </Panel>
     )
+  const rows = months.map((month) => {
+    const slips = data.slips.filter((slip) => slip.month === month)
+    const kpi = (data.kpi ?? []).filter((row) => row.month === month)
+    return { month, slips, kpi, state: monthState(slips), pay: { month, salary: netOf(slips), kpi: kpi.reduce((sum, row) => sum + row.net, 0) } }
+  })
+  // One month starts open: the newest that waits for the confirmation, else the newest.
+  const first = (rows.find((row) => row.state.can_confirm) ?? rows[0])?.month
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {months.map((month) => {
-        const slips = data.slips.filter((slip) => slip.month === month)
-        return (
-          <section key={month} aria-label={monthLabel(month)} className="flex min-w-0 flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="m-0 text-base font-medium">{monthLabel(month)}</h2>
-              {monthState(slips).confirmed_on ? null : <Badge tone="warn">Chưa xác nhận</Badge>}
-            </div>
+    <>
+      {/* the year of one month is that month, which stands right under */}
+      {rows.length > 1 ? <IncomeYear year={year} months={rows.map((row) => row.pay)} /> : null}
+      <MonthList>
+        {rows.map(({ month, slips, kpi, state, pay }) => (
+          <MonthFold
+            key={month}
+            month={month}
+            open={month === first}
+            net={pay.salary}
+            kpi={pay.kpi}
+            several={slips.length > 1}
+            state={state.confirmed_on ? <span className="text-[12.5px] font-normal text-muted group-open/month:hidden">Đã xác nhận</span> : <Badge tone="warn">Chưa xác nhận</Badge>}
+          >
             {slips.map((slip, index) => (
               <div key={slip.from} className="flex flex-col gap-2">
                 {slips.length > 1 ? <p className="m-0 text-sm text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
@@ -112,12 +135,12 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
                 <PayWhy slip={slip} change={index ? null : netChange(data.slips, month)} />
               </div>
             ))}
-            <ConfirmBar kind="payslip" month={month} state={monthState(slips)} reload={reload} />
+            <ConfirmBar kind="payslip" month={month} state={state} reload={reload} />
             {/* below the confirmation, which is about the payslip alone */}
-            <PaidKpiRows salary={slips.reduce((sum, slip) => sum + (slip.net ?? 0), 0)} rows={(data.kpi ?? []).filter((row) => row.month === month)} />
-          </section>
-        )
-      })}
-    </div>
+            <PaidKpiRows salary={pay.salary} rows={kpi} />
+          </MonthFold>
+        ))}
+      </MonthList>
+    </>
   )
 }

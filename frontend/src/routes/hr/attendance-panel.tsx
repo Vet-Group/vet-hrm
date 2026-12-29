@@ -91,8 +91,8 @@ function PersonBody({
         <FieldRow label="Công đơn" valueClassName={NUMBER}>{formatNumber(totals.request_total)}</FieldRow>
         <FieldRow label="Công ngày" valueClassName={NUMBER}>{formatNumber(totals.day_total)}</FieldRow>
         <FieldRow label="Công lễ" valueClassName={NUMBER}>{formatNumber(totals.holiday_credit)}</FieldRow>
-        <FieldRow label="HR thêm" valueClassName={NUMBER}>{formatNumber(totals.manual_extra)}</FieldRow>
-        <FieldRow label="Ghi đè" valueClassName={NUMBER}>{totals.override_total === null ? '—' : formatNumber(totals.override_total)}</FieldRow>
+        {totals.manual_extra ? <FieldRow label="HR thêm" valueClassName={NUMBER}>{formatNumber(totals.manual_extra)}</FieldRow> : null}
+        {totals.override_total === null ? null : <FieldRow label="Ghi đè" valueClassName={NUMBER}>{formatNumber(totals.override_total)}</FieldRow>}
         <FieldRow label="Tổng công" valueClassName={`${NUMBER} font-semibold`}>{formatNumber(totals.month_total)}</FieldRow>
         {person.adjustment_reason ? <FieldRow label="Lý do HR" tone="info">{person.adjustment_reason}</FieldRow> : null}
       </section>

@@ -1,8 +1,9 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, PageHeader, QueryState, formatNumber } from '@vet/ui'
+import { Badge, Button, QueryState, formatNumber } from '@vet/ui'
 import { HR_PATH, REQUEST_STATUS_LABEL, monthInText, requestPath, spanText, statusLabel, useMyDirectLeaves, useMyRequests } from '../../lib/hr-api'
 import type { My2026Leave, MyRequestRow, MyRequests } from '../../types/hr'
 import { PeriodFilter, periodOf, withPeriod } from './period-filter'
+import { PortalHead } from './portal-head'
 import { Empty, Panel, RequestStatus } from './table'
 
 /** "Đơn từ của tôi": the person's own requests and advances, newest first, of one year or month when one is chosen; and
@@ -14,21 +15,26 @@ export function HrMyRequests() {
   const { year, month } = periodOf(params)
   const setPeriod = (nextYear: string, nextMonth: string) => setParams((previous) => withPeriod(previous, nextYear, nextMonth), { replace: true })
   const query = useMyRequests(status)
-  // The button stands while the list loads, so the list does not move down when it comes.
+  // Leave Lark posted straight to the ledger has no request to open; it is history of the person all the same.
+  const direct = useMyDirectLeaves()
+  // The button and the filter stand while the list loads, so the list does not move down when it comes.
   const mayFile = query.data?.employee ?? true
+  const all = query.data ? itemsOf(query.data, status ? [] : (direct.data?.leaves ?? [])) : []
+  const years = all.map((item) => item.on.slice(0, 4)).filter(Boolean)
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader
+    <div className="flex min-w-0 flex-col gap-4 mobile:gap-3">
+      <PortalHead
         title="Đơn từ của tôi"
-        actions={
+        filter={mayFile && (!query.data || years.length || year) ? <PeriodFilter year={year} month={month} years={years} allYears onChange={setPeriod} /> : null}
+        action={
           mayFile ? (
             <Button data-add variant="primary" size="touch" asChild>
               <Link to={HR_PATH.newRequest}>Tạo đơn</Link>
             </Button>
-          ) : undefined
+          ) : null
         }
       />
-      <QueryState query={query}>{(data) => <MyList data={data} status={status} year={year} month={month} onPeriod={setPeriod} />}</QueryState>
+      <QueryState query={query}>{(data) => <MyList data={data} all={all} direct={direct} status={status} year={year} month={month} />}</QueryState>
     </div>
   )
 }
@@ -38,32 +44,33 @@ type Item = { on: string; request: MyRequestRow } | { on: string; leave: My2026L
 /** 1 for a request that waits for a decision: those stay on top whatever day they are for. */
 const waits = (item: Item): number => ('request' in item && item.request.status === 'Pending' ? 1 : 0)
 
+/** The requests and the leave without one in one list, a request on the day it starts. */
+const itemsOf = (data: MyRequests, leaves: My2026Leave[]): Item[] =>
+  [
+    ...data.rows.map((request) => ({ on: request.start ?? request.creation, request })),
+    ...leaves.map((leave) => ({ on: leave.from_date ?? '', leave })),
+  ].sort((a, b) => waits(b) - waits(a) || b.on.localeCompare(a.on))
+
+/** `all` is every year of them. The status filter is one of requests, so it leaves the direct leave out. */
 function MyList({
   data,
+  all,
+  direct,
   status,
   year,
   month,
-  onPeriod,
 }: {
   data: MyRequests
+  all: Item[]
+  direct: ReturnType<typeof useMyDirectLeaves>
   status: string | null
   year: string | null
   month: string | null
-  onPeriod: (year: string, month: string) => void
 }) {
-  // Leave Lark posted straight to the ledger has no request to open; it is history of the person all the same.
-  const direct = useMyDirectLeaves()
   if (!data.employee) return <Panel label="Đơn từ của tôi"><Empty>Tài khoản của bạn chưa gắn với hồ sơ nhân viên.</Empty></Panel>
-  // A request is of the day it starts on. The status filter is one of requests, so it leaves the direct leave out.
-  const all: Item[] = [
-    ...data.rows.map((request) => ({ on: request.start ?? request.creation, request })),
-    ...(status ? [] : (direct.data?.leaves ?? []).map((leave) => ({ on: leave.from_date ?? '', leave }))),
-  ].sort((a, b) => waits(b) - waits(a) || b.on.localeCompare(a.on))
   const rows = all.filter((item) => item.on.startsWith(month ?? year ?? ''))
-  const years = all.map((item) => item.on.slice(0, 4)).filter(Boolean)
   return (
     <>
-      {years.length || year ? <PeriodFilter year={year} month={month} years={years} allYears onChange={onPeriod} /> : null}
       {status ? (
         <p className="m-0 flex flex-wrap items-center gap-x-3 text-sm text-fg-2">
           {`Đang xem: ${statusLabel(REQUEST_STATUS_LABEL, status)} (${rows.length} đơn)`}

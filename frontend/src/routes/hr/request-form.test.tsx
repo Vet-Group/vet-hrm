@@ -253,6 +253,7 @@ describe('the days of annual leave left', () => {
     told(year({ year: 2026, left: 2 }), year({ opening: true, left: null }))
     expect(screen.getByText('Phép năm 2026 còn 2 ngày.')).toBeTruthy()
     expect(screen.getByText('Phép năm 2027 mở sau khi trả xong lương tháng 12/2026')).toBeTruthy()
+    expect(screen.getByText('Đơn qua hai năm: nên gửi 2 đơn, mỗi năm một đơn.')).toBeTruthy()
   })
 })
 

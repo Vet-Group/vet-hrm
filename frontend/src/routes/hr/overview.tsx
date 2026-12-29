@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Notice, PageHeader, QueryState, formatDate, formatNumber } from '@vet/ui'
 import { ATTENDANCE_PATH } from '../../lib/attendance-api'
-import { HR_PATH, deskForm, deskList, monthInText, monthLabel, useHrAbsences, useHrToday, useHrUpcoming, waitedLabel } from '../../lib/hr-api'
+import { HR_PATH, deskForm, deskList, monthInText, monthLabel, useHrAbsences, useHrPresence, useHrToday, useHrUpcoming, waitedLabel } from '../../lib/hr-api'
 import { FLAG_LABEL, PAYRUN_PATH } from '../../lib/payrun'
 import type { AbsenceRow, HrToday, TodayWork, Upcoming, UpcomingRow } from '../../types/hr'
 import { AFTER_LINK, LinkAccountDialog } from './link-account'
+import { AWAY_TODAY, PresencePanel } from './presence-panel'
 import { Empty, Panel } from './table'
 
-/** "Tổng quan": what waits for HR, the most urgent first, then who is away and the dates coming up. */
+/** "Tổng quan": who is at work today, what waits for HR, the most urgent first, then who is away and the dates coming up. */
 export function HrOverview() {
+  const presence = useHrPresence()
   const today = useHrToday()
   const absences = useHrAbsences()
   const upcoming = useHrUpcoming()
@@ -27,6 +29,9 @@ export function HrOverview() {
     <div className="flex min-w-0 flex-col">
       <PageHeader title="Tổng quan" />
       <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-4 mid:grid-cols-1">
+        <div className="col-span-full min-w-0">
+          <PresencePanel query={presence} />
+        </div>
         <Panel label="Việc hôm nay">
           <h2 className="m-0 px-4 py-3 text-md font-semibold">Việc hôm nay</h2>
           <QueryState query={today}>{(data) => <Work data={data} onRetry={today.reload} />}</QueryState>
@@ -37,7 +42,9 @@ export function HrOverview() {
             <QueryState query={absences}>
               {({ today, upcoming }) => (
                 <>
-                  <AbsenceGroup title="Vắng hôm nay" rows={today} empty="Hôm nay không ai vắng." />
+                  <div id={AWAY_TODAY} className="scroll-mt-20 target:bg-selected">
+                    <AbsenceGroup title="Vắng hôm nay" rows={today} empty="Hôm nay không ai vắng." />
+                  </div>
                   <AbsenceGroup title="7 ngày tới" rows={upcoming} empty="Không có ai nghỉ trong 7 ngày tới." />
                 </>
               )}

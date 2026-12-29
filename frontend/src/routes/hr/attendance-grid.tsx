@@ -1,4 +1,4 @@
-import { memo, useMemo, type CSSProperties, type MouseEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react'
 import { Badge, formatNumber, todayInVietnam } from '@vet/ui'
 import { CHIP, CHIP_ORDER, WEEKDAY, daysOf, holidaysOf } from '../../lib/attendance-api'
 import type { BoardPerson, BoardTotals, Chip } from '../../types/attendance'
@@ -7,15 +7,17 @@ const SUNDAY = 0
 const NUMBER = 'tabular-nums'
 const NO_HOLIDAY = 'Không có ngày lễ'
 
-/** The parts of a month's total in the order the screen reads them: label and value. */
-function partsOf(totals: BoardTotals): [string, string][] {
-  return [
-    ['Công chấm', formatNumber(totals.punch_total)],
-    ['Công đơn', formatNumber(totals.request_total)],
-    ['Công lễ', formatNumber(totals.holiday_credit)],
-    ...(totals.manual_extra ? [['HR thêm', formatNumber(totals.manual_extra)] as [string, string]] : []),
-    ...(totals.override_total === null ? [] : [['Ghi đè', formatNumber(totals.override_total)] as [string, string]]),
+/** The parts a month's total is made of, in the order the screen reads them; a part of 0 says nothing. */
+function partsText(totals: BoardTotals): string {
+  const parts: [string, number][] = [
+    ['Công chấm', totals.punch_total],
+    ['Công đơn', totals.request_total],
+    ['Công lễ', totals.holiday_credit],
+    ['HR thêm', totals.manual_extra],
   ]
+  return [...parts.filter(([, value]) => value), ...(totals.override_total === null ? [] : [['Ghi đè', totals.override_total] as const])]
+    .map(([label, value]) => `${label} ${formatNumber(value)}`)
+    .join(' · ')
 }
 
 const MARK = 'inline-flex min-w-5 justify-center rounded-pill px-1 text-xs leading-[18px] font-medium'
@@ -78,10 +80,10 @@ interface DayColumn {
   cell: string
 }
 
-/** Widths in px: 31 days, the name and the total are 1,015, so a month fits a 1366px screen beside the open menu. */
-const NAME = 180
-const TOTAL = 60
-const DAY = 25
+/** Widths in px: 31 days, the name and the total are 959, so a month fits a 1280px window beside the open menu and its own scrollbar. */
+const NAME = 160
+const TOTAL = 55
+const DAY = 24
 
 const shade = ({ weekday, holiday }: Pick<DayColumn, 'weekday' | 'holiday'>): string => (weekday === SUNDAY ? 'bg-selected' : holiday ? 'bg-neutral-bg' : '')
 const HEAD = 'sticky top-0 border-b border-line py-1.5 text-sm font-medium text-fg-2'
@@ -132,9 +134,30 @@ export function BoardGrid({
     else if (at.closest('button')) onOpen(employee, null)
   }
 
+  // Where the month is wider than its box (a tablet, or the panel beside it), the open day is kept in view. Today is only where a month starts: closing the day leaves the grid where it is.
+  const box = useRef<HTMLDivElement>(null)
+  const started = useRef('')
+  useEffect(() => {
+    const grid = box.current!
+    let width = 0
+    const watch = new ResizeObserver(() => {
+      if (grid.clientWidth === width) return
+      width = grid.clientWidth
+      const wanted = day ? `th[data-day="${Number(day.slice(-2))}"]` : started.current === month ? null : 'th[aria-current="date"]'
+      started.current = month
+      const column = wanted && grid.querySelector(wanted)?.getBoundingClientRect()
+      if (!column) return
+      const left = grid.getBoundingClientRect().left + NAME
+      const right = left + width - NAME - TOTAL
+      if (column.left < left || column.right > right) grid.scrollLeft += column.left - (left + right - DAY) / 2
+    })
+    watch.observe(grid)
+    return () => watch.disconnect()
+  }, [month, day])
+
   const width: CSSProperties = { minWidth: NAME + TOTAL + DAY * columns.length }
   return (
-    <div className="max-h-[max(320px,calc(100dvh-96px))] overflow-auto mobile:hidden">
+    <div ref={box} className="max-h-[max(320px,calc(100dvh-96px))] overflow-auto mobile:hidden">
       <div className="overflow-clip" style={width}>
         <table aria-label={`Bảng công ${month}`} className="w-full table-fixed border-separate border-spacing-0 text-sm">
           <thead>
@@ -145,6 +168,7 @@ export function BoardGrid({
               {columns.map((column) => (
                 <th
                   key={column.day}
+                  data-day={column.day}
                   scope="col"
                   aria-current={column.today ? 'date' : undefined}
                   aria-label={`Ngày ${column.day}, ${WEEKDAY[column.weekday]}${column.holiday ? ', ngày lễ' : ''}${column.today ? ', hôm nay' : ''}`}
@@ -155,7 +179,7 @@ export function BoardGrid({
                   <span className="block text-xs font-normal">{column.holiday ? 'Lễ' : column.weekday === SUNDAY ? 'CN' : `T${column.weekday + 1}`}</span>
                 </th>
               ))}
-              <th scope="col" style={{ width: TOTAL }} className={`${HEAD} right-0 z-30 bg-surface px-2 text-right`}>
+              <th scope="col" style={{ width: TOTAL }} className={`${HEAD} right-0 z-30 bg-surface px-1.5 text-right`}>
                 Tổng công
               </th>
             </tr>
@@ -177,7 +201,7 @@ const PersonRow = memo(function PersonRow({ person, columns, open, openDay }: { 
   return (
     <tr data-employee={person.employee} aria-current={open ? 'true' : undefined} className={`group h-9 ${open ? 'bg-selected' : 'hover:bg-selected'}`}>
       <th scope="row" className={`${side} left-0 px-3 py-0.5 text-left font-normal`}>
-        <button type="button" title={person.employee_name} className="line-clamp-2 min-h-6 text-left leading-4 font-medium text-fg underline-offset-2 hover:underline">
+        <button type="button" title={person.employee_name} className="line-clamp-3 min-h-6 text-left leading-4 font-medium text-fg underline-offset-2 hover:underline">
           {person.employee_name}
         </button>
         <StateBadges person={person} />
@@ -185,7 +209,7 @@ const PersonRow = memo(function PersonRow({ person, columns, open, openDay }: { 
       {columns.map((column) => (
         <DayCell key={column.day} column={column} chips={person.days[String(column.day)]} noHoliday={column.holiday && !person.from_base} chosen={openDay === column.day} />
       ))}
-      <td className={`${side} right-0 px-2 text-right font-semibold ${NUMBER}`}>{formatNumber(person.totals.month_total)}</td>
+      <td className={`${side} right-0 px-1.5 text-right font-semibold ${NUMBER}`}>{formatNumber(person.totals.month_total)}</td>
     </tr>
   )
 })
@@ -224,9 +248,9 @@ export function BoardCards({ people, open, onOpen }: { people: BoardPerson[]; op
           >
             <span className="flex items-baseline justify-between gap-3">
               <span className="font-medium">{person.employee_name}</span>
-              <strong className={`text-[18px] font-semibold ${NUMBER}`}>{`${formatNumber(person.totals.month_total)} công`}</strong>
+              <strong className={`shrink-0 text-[18px] font-semibold ${NUMBER}`}>{`${formatNumber(person.totals.month_total)} công`}</strong>
             </span>
-            <span className="text-sm text-muted">{partsOf(person.totals).map(([label, value]) => `${label} ${value}`).join(' · ')}</span>
+            {partsText(person.totals) ? <span className="text-[13px] text-muted">{partsText(person.totals)}</span> : null}
             <StateBadges person={person} />
           </button>
         </li>

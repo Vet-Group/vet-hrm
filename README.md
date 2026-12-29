@@ -802,8 +802,11 @@ pay (`rules.filing_leave_type`) under the same type, chain and day limit, so the
 lương" is no longer on the form (it stays for carried Lark requests). A late arrival or an early leave names one day and
 a morning or an afternoon, an explanation of the punches ("Giải trình công") one day (its session may be the whole day); the end is the start. One day of a type that counts
 less than a day per request (`cong_per_shift`) must name its session when filed from the screens (the whole day only by
-choosing it), and no overtime request is filed over a pending or approved one of the same person; Desk, carried Lark and
-existing records are not checked. A request that takes more annual leave than is left is flagged to who decides it
+choosing it); Desk, carried Lark and existing records are not checked. No request is sent or approved over a pending or
+approved one of the same person that asks the same (`approval._refuse_overlap`): overtime over the same hours, designer
+overtime with the same items on the same day, any other of the same type over the same time and half of the day (the
+three annual leave types are one). A leave HR cancelled does not count. The Lark import itself is not checked; a new request is, against carried ones too.
+The refusal names the type and the day of the other request; over a health request only its requester and HR are told them. A request that takes more annual leave than is left is flagged to who decides it
 ("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
 balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it
@@ -1133,7 +1136,13 @@ payroll months, the pay-run screens, employees and the monthly report. The scree
 is built (ADR-14 of erp); `npm run build` there writes `vet_hrm/public/workspace/space.json`, which erp reads for the
 sidebar. They read through `vet_hrm/workspace.py` (GET only, `frappe.get_list`, so the permission rules of the Desk apply):
 a fixed list of fields, no pay, bank or personal field, no amount, a month of payroll only as month, status and counts.
-The overview starts with the work of today (`today`): one row per kind of work, late requests and what stops the pay first,
+The overview starts with who is at work today (`vet_hrm/attendance/presence.py`, GET, the same readers, and everybody
+whatever User Permission on Employee the reader has, as on the attendance board), read again each minute:
+how many of the people who have to punch are in, came late, have not punched, or are on leave or have an approved request for
+the whole day without a punch, and the names of who is missing or late. Each punch is read by the engine, so late means what it means on the attendance board; nobody is missing before the
+minute that makes an arrival late, and a Sunday, a holiday and a closed check-in say so instead of figures. It tells no reason, type
+of absence or place. The result of the day (`VET Monthly Workday`) still comes from the nightly run.
+Then comes the work of today (`today`): one row per kind of work, late requests and what stops the pay first,
 and each count is the number of rows of the screen or panel the row opens. A reader gets only the kinds they may act on;
 a kind that fails is named on the screen and does not take the others away. HR also gets the count of open
 complaints of workdays and payslips, which opens the Desk list of them. Two parts go one step further than the lists,
@@ -1231,7 +1240,10 @@ hold `hr.page`; erp declares it, see below), read through `vet_hrm/payroll/payru
   approved leave HR has not submitted and requests of the month still waiting (the screen asks again before the workdays
   are locked); from Inputs ready to Confirmed, of overtime, designer overtime, Sunday trips and advances that would
   now pay or deduct otherwise (approved, withdrawn or changed) than when the inputs were prepared, until the inputs run
-  again; of draft slips that no longer match the workday
+  again; from Workdays locked, of an employment type that does not fit the newest salary row of the month (official staff on
+  the 10 % structure, or the other way round: `type_against_salary_row`) and of one changed after the last day of the month
+  to another stage, read from the form history (`type_changed_after_month`): the slip is made with the type of the day it
+  is drafted (months of 2026 are not checked); of draft slips that no longer match the workday
   record or whose month is unlocked (`workday_changed`, a blocker once Confirmed, and `submit_slips` refuses; after a
   slip is submitted, HR cancels the submitted slips before going back to the inputs); and after
   a payment, of a slip newer than the transfer. `create_month` makes a month in Draft.

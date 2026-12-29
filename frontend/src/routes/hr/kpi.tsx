@@ -30,7 +30,8 @@ import type { KpiLine, KpiPayment, KpiPayments } from '../../types/kpi'
 import { ConfirmDialog } from './confirm-dialog'
 import { ErrorNotice } from './error-notice'
 import { LEAVE_QUESTION, useLeaveGuard } from './leave-guard'
-import { Empty, Panel, TABLE, TD, TH } from './table'
+import { ChipRow } from './list-filters'
+import { Empty, Panel, SCREEN, TABLE, TD, TH, dayHint } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
 const APPROVE_BLOCK = {
@@ -48,7 +49,7 @@ export function HrKpi() {
   // Alone on the page: nothing that reads again, or fails to, takes away what is being typed.
   if (editing)
     return (
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className={SCREEN}>
         <PageHeader title={editing.draft ? 'Sửa đợt trả KPI' : 'Lập đợt trả KPI'} />
         <Editor
           {...editing}
@@ -63,7 +64,7 @@ export function HrKpi() {
     )
   const months = list.data?.months ?? []
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className={SCREEN}>
       <PageHeader
         title="Lương KPI"
         actions={
@@ -117,7 +118,7 @@ function withPayment(params: URLSearchParams, name: string): URLSearchParams {
 function Payments({ data, current }: { data: KpiPayments; current: string | null }) {
   const [params] = useSearchParams()
   return (
-    <nav aria-label="Các đợt trả KPI" className="flex flex-wrap gap-2">
+    <ChipRow label="Các đợt trả KPI">
       {data.payments.map((row) => (
         <Link
           key={row.name}
@@ -129,7 +130,7 @@ function Payments({ data, current }: { data: KpiPayments; current: string | null
           <span className="text-muted">{KPI_STATUS[row.status].label}</span>
         </Link>
       ))}
-    </nav>
+    </ChipRow>
   )
 }
 
@@ -181,7 +182,7 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
             ))}
           </Select>
         </Field>
-        <Field label="Ngày trả" className="w-44">
+        <Field label="Ngày trả" className="w-44" hint={dayHint(payDate)}>
           <Input type="date" value={payDate} onChange={(event) => setPayDate(event.target.value)} />
         </Field>
       </div>
@@ -500,7 +501,7 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
               <div className="flex flex-wrap gap-2">
                 <Step label="Đã chuyển khoản" method={KPI_METHOD.decideFile} args={{ ...answer, sent: 1, paid_on: paidOn }} primary disabled={!paidOn} onDone={onChanged}>
                   <p className="m-0">{`${formatNumber(inFile.length)} người được ghi là đã trả và thấy KPI ở mục Thu nhập.`}</p>
-                  <Field label="Ngày chuyển" className="w-44">
+                  <Field label="Ngày chuyển" className="w-44" hint={dayHint(paidOn)}>
                     <Input type="date" value={paidOn} max={todayInVietnam()} onChange={(event) => setPaidOn(event.target.value)} />
                   </Field>
                 </Step>

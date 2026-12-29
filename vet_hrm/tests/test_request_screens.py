@@ -43,6 +43,11 @@ class ScreensCase(ApprovalCase):
 	def file(self, user: str = REQUESTER, kind: str = "Giải trình công", **values) -> str:
 		return self.as_user(user, screens.file_request, kind, **(MORNING | values))["name"]
 
+	def several(self, count: int) -> list[str]:
+		"""Explanations of as many days: the same one is not sent twice."""
+		days = [f"2027-01-{4 + n:02} 00:00:00" for n in range(count)]
+		return [self.file(start_at=day, end_at=day) for day in days]
+
 	def todos(self, name: str) -> set[str]:
 		return set(
 			frappe.get_all(
@@ -305,6 +310,167 @@ class TestFilingTraps(ScreensCase):
 			self.as_user(MANAGER, screens.decide, names[1], "approve")
 		self.assertEqual(frappe.db.get_value(REQUEST, names[1], "status"), rules.PENDING)
 
+	def test_the_same_request_is_not_sent_twice(self):
+		"""Both would count: two quarter days of annual leave, half a day of work twice, the same half day of leave twice."""
+		day = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 00:00:00"}
+		leave = {"start_at": "2027-01-06 00:00:00", "end_at": "2027-01-06 23:59:59"}
+		remote = {"start_at": "2027-01-07 08:00:00", "end_at": "2027-01-07 12:00:00"}
+		fake.make_user(HR_POSTER, "HR User")
+		for kind, values, stored in (
+			("Đi trễ", day | {"uses_annual_leave": 1}, "Đi trễ"),
+			(rules.EXPLANATION, day, rules.EXPLANATION),
+			("Làm việc từ xa / tại nhà", remote, "Làm việc từ xa / tại nhà"),
+			(HEALTH, remote, HEALTH),
+			# The days of both would make the second one another annual leave type.
+			(rules.ANNUAL_CHOICE, leave, rules.HALF_DAY_LEAVE),
+			(
+				rules.SHORT_LEAVE,
+				leave | {"start_at": "2027-01-11", "end_at": "2027-01-11"},
+				rules.SHORT_LEAVE,
+			),
+		):
+			with self.subTest(kind):
+				shown = "/".join(reversed(values["start_at"][:10].split("-")))
+				refused = re.escape(f"Trùng với đơn {stored} ngày {shown} đang chờ duyệt")
+				values = {"kind": kind, **values}
+				self.file(session=rules.MORNING, **values)
+				before = frappe.db.count(REQUEST)
+				for user, whose in ((REQUESTER, {}), (HR_POSTER, {"employee": self.requester})):
+					frappe.db.savepoint("refused")
+					with self.assertRaisesRegex(frappe.ValidationError, refused):
+						self.file(user, session=rules.MORNING, **values, **whose)
+					frappe.db.rollback(save_point="refused")
+				self.assertEqual(frappe.db.count(REQUEST), before)
+				self.file(OTHER, session=rules.MORNING, **values)
+				self.file(session=rules.AFTERNOON, **values)  # the other half of the day
+
+	def test_the_whole_day_holds_both_its_halves(self):
+		for day, first, second in (
+			(5, rules.FULL_DAY, rules.MORNING),
+			(6, rules.AFTERNOON, rules.FULL_DAY),
+			(7, None, rules.AFTERNOON),
+		):
+			times = {"start_at": f"2027-01-0{day} 08:00:00", "end_at": f"2027-01-0{day} 17:30:00"}
+			self.file(kind=rules.BUSINESS_TRIP, session=first, **times)
+			with self.assertRaisesRegex(frappe.ValidationError, f"Trùng với đơn.*0{day}/01/2027"):
+				self.file(kind=rules.BUSINESS_TRIP, session=second, **times)
+
+	def test_going_out_twice_in_one_morning_is_two_requests(self):
+		def out(start: str, end: str) -> str:
+			times = {"start_at": f"2027-01-05 {start}:00", "end_at": f"2027-01-05 {end}:00"}
+			return self.file(kind="Ra ngoài trong giờ làm việc", **times)
+
+		out("08:30", "09:30")
+		out("09:30", "10:00")
+		out("10:30", "11:30")
+		with self.assertRaisesRegex(frappe.ValidationError, "Trùng với đơn"):
+			out("11:00", "12:00")
+
+	def test_a_request_is_filed_again_once_the_first_one_is_refused_or_taken_back(self):
+		day = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 00:00:00"}
+		self.as_user(MANAGER, screens.decide, self.file(**day), "reject", "Sai buổi")
+		again = self.file(**day)
+		self.as_user(REQUESTER, approval.cancel, REQUEST, again)
+		self.file(**day)
+
+	def test_leave_is_filed_again_once_hr_cancelled_the_posted_one(self):
+		half = {"kind": rules.SHORT_LEAVE, "uses_annual_leave": 0, **(LEAVE_DAY | {"session": rules.MORNING})}
+		first = self.file(**half)
+		self.as_user(MANAGER, screens.decide, first, "approve")
+		with self.assertRaisesRegex(frappe.ValidationError, "Trùng với đơn.*đã được duyệt"):
+			self.file(**half)
+		frappe.db.rollback(save_point="requests_test")
+		first = self.file(**half)
+		self.as_user(MANAGER, screens.decide, first, "approve")
+		fake.make_user(HR_POSTER, "HR User")
+		leave = frappe.db.get_value(REQUEST, first, "leave_application")
+		self.as_user(HR_POSTER, screens.submit_leave, leave)
+		frappe.get_doc("Leave Application", leave).cancel()  # its approval stays approved
+		self.file(**half)
+
+	def test_the_question_before_filing_tells_the_same_refusal(self):
+		day = "2027-01-05 00:00:00"
+		half = ("2027-01-06 00:00:00", "2027-01-06 23:59:59", rules.MORNING, 1)
+		self.file(start_at=day, end_at=day)
+		self.file(
+			kind=rules.ANNUAL_CHOICE,
+			**dict(zip(("start_at", "end_at", "session", "uses_annual_leave"), half, strict=True)),
+		)
+		for asked, stored in (
+			((rules.EXPLANATION, day, day, rules.MORNING), rules.EXPLANATION),
+			((rules.ANNUAL_CHOICE, *half), rules.HALF_DAY_LEAVE),
+		):
+			refusal = self.as_user(REQUESTER, screens.if_filed, self.requester, *asked)["refusal"]
+			self.assertIn(f"Trùng với đơn {stored} ngày", (refusal or {}).get("message", ""))
+			self.assertEqual(refusal["field"], "dates")
+		self.assertIsNone(
+			self.as_user(
+				REQUESTER, screens.if_filed, self.requester, rules.EXPLANATION, day, day, rules.AFTERNOON
+			)["refusal"]
+		)
+
+	def test_of_two_same_requests_that_wait_only_the_first_is_approved(self):
+		"""The second approval, one by one or from the list, says which request it clashes with."""
+		first, second = self.two_waiting("Đi trễ")
+		refused = "Trùng với đơn Đi trễ ngày 05/01/2027 đã được duyệt. Cần sửa đơn đó thì nhờ HR huỷ trước."
+		with patch.object(frappe.db, "commit"):  # it would keep the made-up requests
+			answer = self.as_user(MANAGER, screens.approve_many, [first, second])
+		self.assertEqual(
+			{row["name"]: (row["approved"], row["reason"]) for row in answer["results"]},
+			{first: (True, None), second: (False, refused)},
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, refused):
+			self.as_user(MANAGER, screens.decide, second, "approve")
+		self.assertEqual(frappe.db.get_value(REQUEST, second, "status"), rules.PENDING)
+
+	def two_waiting(self, kind: str) -> list[str]:
+		"""Two requests that ask the same, both sent before the rule."""
+		names = [
+			self.file(kind=kind, start_at=f"2027-01-0{day} 00:00:00", end_at=f"2027-01-0{day} 00:00:00")
+			for day in (5, 6)
+		]
+		at = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 00:00:00"}
+		frappe.db.set_value(REQUEST, names[1], at)
+		return names
+
+	def refusal(self, user: str, name: str) -> str:
+		with self.assertRaises(approval.SameRequest) as caught:
+			self.as_user(user, screens.decide, name, "approve")
+		return str(caught.exception)
+
+	def test_the_approver_of_a_health_request_is_told_nothing_of_the_one_it_clashes_with(self):
+		first, second = self.two_waiting(HEALTH)
+		self.as_user(MANAGER, screens.decide, first, "approve")
+		self.as_user(HR, screens.decide, first, "approve")
+		private = "Đơn này trùng với một đơn khác của người này. Hãy hỏi HR."
+		self.assertEqual(self.refusal(MANAGER, second), private)
+		# Private when the type, this request or the other one is marked: HR may unmark a type after a request was sent.
+		marks = [("VET Request Type", HEALTH), (REQUEST, second), (REQUEST, first)]
+		for marked in marks:
+			for record in marks:
+				frappe.db.set_value(*record, "is_health", int(record == marked))
+			with self.subTest(marked=marked):
+				self.assertEqual(self.refusal(MANAGER, second), private)
+		frappe.db.set_value(*marks[-1], "is_health", 0)
+		self.assertIn(f"{HEALTH} ngày 05/01/2027", self.refusal(MANAGER, second))
+
+	def test_the_requester_is_told_which_health_request_theirs_clashes_with(self):
+		day = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 00:00:00"}
+		self.file(kind=HEALTH, **day)
+		refused = f"Trùng với đơn {HEALTH} ngày 05/01/2027 đang chờ duyệt."
+		with self.assertRaisesRegex(approval.SameRequest, re.escape(refused)):
+			self.file(kind=HEALTH, **day)
+
+	def test_hr_is_told_which_health_request_the_one_they_decide_clashes_with(self):
+		first, second = self.two_waiting(HEALTH)
+		for name in (second, first):
+			self.as_user(MANAGER, screens.decide, name, "approve")
+		self.as_user(HR, screens.decide, first, "approve")
+		self.assertEqual(
+			self.refusal(HR, second),
+			f"Trùng với đơn {HEALTH} ngày 05/01/2027 đã được duyệt. Cần sửa đơn đó thì nhờ HR huỷ trước.",
+		)
+
 	def test_hr_is_sent_to_the_submitted_leave_that_keeps_an_approval_from_being_cancelled(self):
 		name = self.file(kind=rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY)
 		self.as_user(MANAGER, screens.decide, name, "approve")
@@ -337,12 +503,15 @@ class TestDecisions(ScreensCase):
 		self.assertIn("HR", answer["message"])
 		self.assertNotIn(MANAGER, self.todos(name))
 		self.assertIn(HR, self.todos(name))
-		with self.assertRaises(frappe.PermissionError):
-			self.as_user(MANAGER, screens.request_detail, name)  # no longer waits on the manager
+		self.assertFalse(
+			self.as_user(MANAGER, screens.request_detail, name)["can_decide"]
+		)  # decided it: reads only
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(OTHER, screens.decide, name, "reject")  # refused before any reason is asked
 		self.assertEqual(self.as_user(HR, screens.decide, name, "approve")["status"], rules.APPROVED)
 		self.assertEqual(self.todos(name), set())
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(MANAGER, screens.request_detail, name)  # HR decided last
 		history = self.as_user(REQUESTER, screens.request_detail, name)["history"]
 		self.assertEqual([event["action"] for event in history], ["created", "sent", "approved", "approved"])
 
@@ -510,7 +679,7 @@ class TestToDecide(ScreensCase):
 			frappe.db.set_value(REQUEST, name, "creation", at, update_modified=False)
 
 	def test_each_decider_reads_what_waits_on_them_and_nobody_else_does(self):
-		young, old = self.file(), self.file()
+		young, old = self.several(2)
 		self.aged(old, young)
 		self.assertEqual(self.names(MANAGER), [old, young])
 		for user in (REQUESTER, OTHER, HR, BOARD):
@@ -520,7 +689,7 @@ class TestToDecide(ScreensCase):
 		self.assertIn(old, self.names(HR))  # the next step
 
 	def test_a_todo_left_behind_lists_nothing(self):
-		moved, settled, left = self.file(), self.file(), self.file()
+		moved, settled, left = self.several(3)
 		frappe.db.set_value(REQUEST, moved, "current_approver", OTHER)
 		frappe.db.set_value(REQUEST, settled, "status", rules.CANCELLED)
 		for name in (moved, settled):
@@ -574,7 +743,7 @@ class TestToDecide(ScreensCase):
 		self.assertFalse(self.as_user(BOARD, portal.my_home)["employee"])
 
 	def test_the_card_counts_the_rows_and_hr_has_none(self):
-		names = [self.file(), self.file()]
+		names = self.several(2)
 		self.assertEqual((self.card(MANAGER), self.card(REQUESTER)), (2, 0))
 		for name in names:
 			self.as_user(MANAGER, screens.decide, name, "approve")
@@ -595,7 +764,7 @@ class TestToDecide(ScreensCase):
 		self.assertFalse(row["can_bulk"])
 
 	def test_a_list_that_is_cut_keeps_the_oldest_and_says_so(self):
-		old, young = self.file(), self.file()
+		old, young = self.several(2)
 		self.aged(old, young)
 		self.assertFalse(self.as_user(MANAGER, screens.waiting_on_me)["more"])
 		with patch.object(screens, "MAX_ROWS", 1):
@@ -830,6 +999,9 @@ class TestPrivacy(ScreensCase):
 			self.assertIn(name, [r["name"] for r in self.as_user(user, screens.waiting_on_me)["rows"]])
 			self.assertFalse(frappe.has_permission(REQUEST, "read", doc=name, user=user))
 			self.as_user(user, screens.decide, name, "approve")
+			with self.assertRaises(frappe.PermissionError):
+				self.as_user(user, screens.request_detail, name)  # decided: closed on the screens too
+		self.assertNotIn(birth, frappe.as_json(self.as_user(BOARD, workspace.request_list)))
 		for user, name in ((HR, sick), (REQUESTER, sick), (HR, birth), (OTHER, birth)):
 			self.assertEqual(self.as_user(user, frappe.client.get, REQUEST, name)["name"], name)
 
@@ -923,6 +1095,29 @@ class TestFilters(ScreensCase):
 			self.assertEqual(self.names(HR, search=text), {name}, text)
 		for text in ("M_de", "M%P", "'"):
 			self.assertEqual(self.names(HR, search=text), set(), text)
+
+	def test_a_step_already_decided_is_no_work_of_the_decider_while_the_next_one_waits(self):
+		name = self.file(kind="Nghỉ việc", **LEAVE_DAY)
+		waiting = self.file(OTHER, kind="Nghỉ việc", **LEAVE_DAY)
+		# A member of the board who is the direct manager of both.
+		frappe.db.set_value(REQUEST, {"name": ["in", [name, waiting]]}, "current_approver", BOARD)
+
+		def work() -> int:
+			return self.as_user(BOARD, workspace.request_summary)["by_status"].get(rules.PENDING, 0)
+
+		before = work()
+		self.assertLessEqual({name, waiting}, self.names(BOARD))
+		self.as_user(BOARD, approval.approve, REQUEST, name)
+		self.assertTrue(frappe.has_permission(REQUEST, "read", doc=name, user=BOARD))  # by its link
+		for asked in ({}, {"status": rules.PENDING}):
+			listed = {row["name"] for row in self.as_user(BOARD, workspace.request_list, limit=200, **asked)}
+			self.assertNotIn(name, listed)
+			self.assertIn(waiting, listed)  # nobody decided it yet
+		self.assertEqual(work(), before - 1)
+		self.assertIn(name, self.names(HR))
+		self.as_user(HR, approval.reject, REQUEST, name, note="Chưa đủ hồ sơ")
+		frappe.db.set_value(REQUEST, name, "decided_by", BOARD)
+		self.assertIn(name, self.names(BOARD))  # decided for good: part of what they read again
 
 	def test_the_board_cannot_ask_which_private_request_is_a_maternity_leave(self):
 		private = self.file(kind=rules.MOTHERS_LEAVE, **LEAVE_DAY)
@@ -1947,6 +2142,22 @@ class TestDesignerOvertime(ScreensCase):
 		for user in (MANAGER, HR):
 			self.assert_no_price(self.as_user(user, screens.decide, name, "approve"))
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.APPROVED)
+
+	def test_the_same_work_is_not_paid_twice(self):
+		"""A second job on the same day is another request; the same items with the same quantities are the first one again."""
+		other = "VET Test Portal Design Item 2"
+		frappe.get_doc({"doctype": "VET Designer OT Rate", "item": other}).insert(ignore_permissions=True)
+		rows = [{"item": self.ITEM, "quantity": 3}, {"item": other, "quantity": 1}]
+		self.design(rows)
+		for same in (rows, rows[::-1]):
+			with self.assertRaisesRegex(
+				frappe.ValidationError, "Trùng với đơn Tăng ca thiết kế ngày 04/01/2027"
+			):
+				self.design(same)
+		self.design(rows[:1])
+		self.design([{**rows[0], "quantity": 2}, rows[1]])
+		day = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 23:59:59"}
+		self.file(kind=rules.DESIGN_OVERTIME, items=rows, session=None, **day)
 
 	def test_the_portal_files_one_day(self):
 		with self.assertRaises(frappe.ValidationError):

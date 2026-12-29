@@ -101,6 +101,8 @@ export const PROBLEM_LABEL: Record<string, string> = {
   no_bank_account: 'Thiếu tài khoản ngân hàng',
   no_salary_assignment: 'Không có dòng lương, không có phiếu',
   no_employment_stage: 'Loại hợp đồng trống hoặc chưa gắn giai đoạn: phiếu không đóng bảo hiểm, trừ khi HR đã chọn có đóng',
+  type_against_salary_row: 'Loại hợp đồng không khớp dòng lương của tháng (chính thức trên bảng khấu trừ 10%, hoặc ngược lại): kiểm tra trước khi phát hành phiếu',
+  type_changed_after_month: 'Loại hợp đồng đổi sau ngày cuối tháng, phiếu tính theo loại hiện tại: kiểm tra bảo hiểm, thuế và công chuẩn',
   mid_month_structure_change: 'Đổi cấu trúc lương giữa tháng',
   mid_month_salary_row: 'Có thêm dòng lương giữa tháng',
   mid_month_without_day_rows: 'Đổi dòng lương nhưng không có công từng ngày',

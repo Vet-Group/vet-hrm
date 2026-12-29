@@ -252,7 +252,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
             {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : null}
             <Button
               variant="primary"
-              className="h-16 w-full text-[16px] transition-[color,background-color,border-color,scale] duration-150 active:scale-[0.98] motion-reduce:active:scale-100"
+              className="h-16 w-full text-[16px] transition-[color,background-color,border-color,scale] duration-150 active:scale-[0.98] active:border-accent-hover active:bg-accent-hover motion-reduce:active:scale-100"
               loading={punch.busy}
               disabled={block !== null || away}
               aria-describedby={block || away ? 'punch-reason' : undefined}
@@ -341,9 +341,36 @@ function Feedback({ answer }: { answer: PunchAnswer }) {
   const verdict = answer.verdict ? VERDICT_LABEL[answer.verdict] : null
   const tone = !answer.location_ok || answer.verdict === 'late' || answer.verdict === 'early' || answer.verdict === 'no_credit' || answer.verdict === 'wrong_location' ? 'warn' : 'success'
   const parts = [answer.session ? `Buổi ${answer.session.toLowerCase()}` : null, verdict, answer.office_network ? 'Qua mạng văn phòng' : answer.location_ok ? `Vị trí hợp lệ` : 'Vị trí không hợp lệ']
+  const title = `Đã chấm công ${LOG_LABEL[answer.log_type].toLowerCase()} lúc ${clockText(parseStamp(answer.time))}`
+  const detail = parts.filter(Boolean).join(' · ')
+  if (tone === 'warn')
+    return (
+      <Notice tone="warn" className="animate-fade-in" title={title}>
+        {detail}
+      </Notice>
+    )
   return (
-    <Notice tone={tone} className="animate-fade-in" title={`Đã chấm công ${LOG_LABEL[answer.log_type].toLowerCase()} lúc ${clockText(parseStamp(answer.time))}`}>
-      {parts.filter(Boolean).join(' · ')}
-    </Notice>
+    <div role="status" className="flex animate-fade-in items-center gap-3 rounded-control bg-success-bg px-3 py-3 text-[13px] motion-reduce:animate-none">
+      <DrawnCheck />
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-[14px] font-semibold text-success">{title}</p>
+        <p className="m-0 tabular-nums text-fg-2">{detail}</p>
+      </div>
+    </div>
+  )
+}
+
+const DRAW = 'block transition-transform delay-75 duration-250 ease-out motion-reduce:transition-none'
+
+/** A check mark that appears from its left end to its right: a window slides over it while the mark stays where it is. */
+function DrawnCheck() {
+  return (
+    <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface text-success">
+      <span className={cn(DRAW, 'overflow-hidden starting:-translate-x-full')}>
+        <svg viewBox="0 0 24 24" className={cn(DRAW, 'size-6 starting:translate-x-full')}>
+          <path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+    </span>
   )
 }
