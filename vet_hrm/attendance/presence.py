@@ -4,7 +4,8 @@ the day.
 No rule of its own: the engine reads each punch (`check_of`, `way_of`), the approved requests and leaves say who is away
 (`month_requests_of`, and `notices._away` for a leave HR has not posted yet), and who need not punch is `full_cong`. A
 person is at work once one punch of today counts; how much of the day it earns is known only after the nightly run. There
-is one schedule for everybody, so no night or flexible shift. No reason, type, distance or place leaves this module.
+is one schedule for everybody, so no night or flexible shift. No reason, type, distance or place leaves this module, and
+nothing about a person the session user may not read (`_staff`), not even in a count.
 """
 
 from collections import defaultdict
@@ -37,7 +38,7 @@ def today() -> dict:
 	off = _holiday_names({row.name: row.company for row in staff}, day)
 	if staff and len(off) == len(staff):
 		return answer | {"state": "holiday", "holiday": next(iter(off.values()))}
-	punches = _punches(day)
+	punches = _punches(day, [row.name for row in staff])
 	if day < checkin.START or not (punches or portal._is_open()):
 		return answer | {"state": "closed"}
 	return answer | {"state": "open"} | _figures([r for r in staff if r.name not in off], punches, now)
@@ -45,14 +46,20 @@ def today() -> dict:
 
 def _staff(day) -> list:
 	"""The active people employed on `day` who have to punch: not who is paid the full month whatever they punch, nor who
-	is on maternity leave by the profile alone (`workday.unpaid_holidays` reads it so until HR files the leave)."""
+	is on maternity leave by the profile alone (`workday.unpaid_holidays` reads it so until HR files the leave). Of these
+	the ones the session user reads: a User Permission, on their own Employee too, narrows them as on the other lists."""
+	filters, department = {"status": "Active"}, []
+	if frappe.has_permission(workspace.EMPLOYEE, "read"):
+		read = frappe.get_list(workspace.EMPLOYEE, filters=filters, pluck="name", limit_page_length=0)
+		filters, department = {"name": ["in", read or [""]]}, ["department"]
+	# else the viewer, who reads no Employee but every name on the attendance board: everybody, without the department.
 	rows = frappe.get_all(
 		workspace.EMPLOYEE,
-		filters={"status": "Active"},
+		filters=filters,
 		fields=[
 			"name",
 			"employee_name",
-			"department",
+			*department,
 			"company",
 			"date_of_joining",
 			"relieving_date",
@@ -79,12 +86,12 @@ def _holiday_names(people: dict[str, str], day) -> dict[str, str | None]:
 	}
 
 
-def _punches(day) -> dict[str, list]:
-	"""The punches of `day` by person, the first one first; None in the place of one that does not count (typed by HR,
+def _punches(day, names: list[str]) -> dict[str, list]:
+	"""The punches of `names` on `day` by person, the first one first; None in the place of one that does not count (typed by HR,
 	made outside the office, or not verified)."""
 	rows = frappe.get_all(
 		portal.PUNCH,
-		filters=portal._day_bounds(day),
+		filters=[["employee", "in", names or [""]], *portal._day_bounds(day)],
 		fields=["employee", "time", "creation", workday.CHECKIN_SOURCE, workday.CHECKIN_LOCATION_VALID],
 		order_by="time asc, creation asc",
 	)
@@ -109,14 +116,13 @@ def _figures(staff: list, punches: dict[str, list], now) -> dict:
 	day, settings = getdate(now), workday.settings()
 	schedule = engine.schedule_on(day, settings)
 	names = [row.name for row in staff]
-	told_department = frappe.has_permission(workspace.EMPLOYEE, "read")  # as on the attendance board
 	asked = {
 		name: [workday._request(row) for row in rows if row["date"] == day]
 		for name, rows in month_requests_of(names, day).items()
 	}
 	half = calendar.standard_credit(day) < 1  # a half Saturday has a morning only
 	sessions = [engine.MORNING] if half else [engine.MORNING, engine.AFTERNOON]
-	away = {session: notices._away(SLOTS[session], day) for session in sessions}
+	away = {session: notices._away(SLOTS[session], day).intersection(names) for session in sessions}
 
 	def due(session: str) -> bool:
 		"""Whether who arrives now for the session is late (`engine._classify`)."""
@@ -137,7 +143,7 @@ def _figures(staff: list, punches: dict[str, list], now) -> dict:
 		person = {
 			"employee": row.name,
 			"employee_name": row.employee_name or row.name,
-			"department": row.department if told_department else None,
+			"department": row.get("department"),
 		}
 		excused = {
 			s

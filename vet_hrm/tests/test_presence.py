@@ -5,6 +5,7 @@ number of people. Each test is rolled back to a savepoint."""
 from unittest.mock import patch
 
 import frappe
+from frappe.permissions import add_user_permission
 from frappe.utils import get_datetime
 
 from vet_hrm import portal
@@ -16,12 +17,15 @@ from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, REQUEST, REQUESTER
 
 MONDAY, SATURDAY = "2027-01-04", "2027-01-02"
 HEALTH = "Nghỉ khám sức khoẻ định kỳ"
+# An HR user with no Employee of their own: no User Permission narrows what they read.
+HR_READER = "presence-hr@example.test"
 
 
 class TestPresence(ApprovalCase):
 	def setUp(self):
 		super().setUp()
 		workday.install()
+		fake.make_user(HR_READER, "HR User")
 		# Only the four people of the class: other classes may leave theirs.
 		frappe.db.set_value(
 			"Employee",
@@ -33,7 +37,7 @@ class TestPresence(ApprovalCase):
 		self.opened = opened.start()
 		self.addCleanup(opened.stop)
 
-	def at(self, clock: str, day: str = MONDAY, user: str = HR) -> dict:
+	def at(self, clock: str, day: str = MONDAY, user: str = HR_READER) -> dict:
 		frappe.set_user(user)
 		try:
 			with patch.object(presence, "now_datetime", lambda: get_datetime(f"{day} {clock}")):
@@ -211,7 +215,23 @@ class TestPresence(ApprovalCase):
 				self.at("08:00:00", user=user)
 		self.assertTrue(all(row["department"] for row in self.at("08:00:00")["missing"]))
 		# The board reads no employee record, so no department, as on the attendance board.
-		self.assertEqual({row["department"] for row in self.at("08:00:00", user=BOARD)["missing"]}, {None})
+		board = self.at("08:00:00", user=BOARD)
+		self.assertEqual(self.counts(board), (4, 0, 0, 0))
+		self.assertEqual({row["department"] for row in board["missing"]}, {None})
+
+	def test_a_user_permission_leaves_nothing_of_the_other_people(self):
+		self.punch(self.other, "07:40:00")
+		self.approved(rules.BUSINESS_TRIP, employee=self.manager)
+		self.assertEqual(self.counts(self.at("08:00:00")), (3, 1, 0, 1))
+		add_user_permission("Employee", self.requester, HR_READER, ignore_permissions=True)
+		# The HR user of the class is bound to their own Employee, so reads only that one.
+		for user, name in ((HR_READER, "Test Requester"), (HR, "Test HR")):
+			answer = self.at("08:00:00", user=user)
+			self.assertEqual(self.counts(answer), (1, 0, 0, 0))
+			self.assertEqual([set(self.group(answer, key)) for key in ("late", "missing")], [set(), {name}])
+		self.opened.return_value = False
+		self.assertEqual(self.at("08:00:00")["state"], "closed")  # the punch of another person does not show
+		self.assertEqual(self.at("08:00:00", user=BOARD)["state"], "open")
 
 	def test_the_queries_do_not_grow_with_the_people(self):
 		def queries() -> int:
