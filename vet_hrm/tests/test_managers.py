@@ -51,11 +51,35 @@ class TestManagers(RequestsCase):
 		frappe.db.set_value("Employee", self.manager, "status", "Left")
 		people = {row["name"] for row in self.named(HR, managers.manager_options, self.requester)["people"]}
 		self.assertIn(self.hr, people)
-		for refused in (self.requester, self.other, self.manager, "", "no such person"):
+		for refused in (self.requester, self.other, self.manager, "no such person"):
 			self.assertNotIn(refused, people)
 			with self.subTest(refused=refused), self.assertRaises(frappe.ValidationError):
 				self.named(HR, managers.set_manager, self.requester, refused, "")
 		self.assertEqual(self.above(self.requester), (None, MANAGER))
+
+	def test_the_line_up_is_followed_through_a_person_who_is_not_active(self):
+		self.named(HR, managers.set_manager, self.other, self.requester, "")
+		self.named(HR, managers.set_manager, self.manager, self.other, "")
+		frappe.db.set_value("Employee", self.other, "status", "Suspended")
+		people = {row["name"] for row in self.named(HR, managers.manager_options, self.requester)["people"]}
+		self.assertNotIn(self.manager, people)
+		with self.assertRaises(frappe.ValidationError):
+			self.named(HR, managers.set_manager, self.requester, self.manager, "")
+
+	def test_hr_takes_a_choice_back(self):
+		self.named(HR, managers.set_manager, self.requester, self.other, "")
+		self.assertEqual(self.named(HR, managers.set_manager, self.requester, "", self.other)["name"], "")
+		self.assertEqual(self.above(self.requester), (None, None))
+
+	def test_another_approver_of_the_profile_is_told_until_the_manager_is_saved(self):
+		def told() -> str:
+			return self.named(HR, managers.manager_options, self.requester)["other_approver"]
+
+		frappe.db.set_value("Employee", self.requester, "reports_to", self.other)
+		self.assertEqual(told(), frappe.utils.get_fullname(MANAGER))
+		self.named(HR, managers.set_manager, self.requester, self.other, self.other)
+		self.assertEqual(told(), "")
+		self.assertEqual(approval.first_approver(self.requester), OTHER)
 
 	def test_a_loop_in_old_data_ends_the_walk_up(self):
 		above = {"a": "b", "b": "a", "c": "a", "d": None}

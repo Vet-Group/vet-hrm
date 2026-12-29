@@ -17,7 +17,7 @@ const run = vi.fn()
 const onSaved = vi.fn()
 
 const show = (options: Partial<ManagerOptions> = {}) => {
-  const query: Query<ManagerOptions> = { data: { manager: '', manager_name: '', people, ...options }, loading: false, error: null, offline: false, reload }
+  const query: Query<ManagerOptions> = { data: { manager: '', manager_name: '', other_approver: '', people, ...options }, loading: false, error: null, offline: false, reload }
   vi.mocked(api.useManagerOptions).mockReturnValue(query)
   render(<DirectManager employee="HR-EMP-1" onSaved={onSaved} />)
 }
@@ -43,22 +43,43 @@ describe('the direct manager of a person', () => {
     expect(onSaved).toHaveBeenCalledOnce()
   })
 
-  it('says when the new manager cannot decide yet for want of an account', async () => {
+  it('says before and after the save what a manager without an account stops', async () => {
     run.mockResolvedValue(people[1])
     show({ manager: 'HR-EMP-2', manager_name: 'Người B' })
+    expect(screen.queryByText(/chưa gửi được đề nghị chi/)).toBeNull()
     pick('HR-EMP-3')
+    expect(screen.getByText(/chưa gửi được đề nghị chi/)).toBeTruthy()
     fireEvent.click(save())
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('chưa có tài khoản ERP'))
   })
 
-  it('keeps the choice when the server refuses', async () => {
+  it('reads the manager again when the server refuses, so that a retry starts from the one on the profile', async () => {
     run.mockRejectedValue({ kind: 'server', status: 417, title: 'Không lưu được', detail: 'Quản lý của người này vừa được đổi ở nơi khác.' })
     show()
     pick('HR-EMP-2')
     fireEvent.click(save())
     await waitFor(() => expect(screen.getByText(/vừa được đổi ở nơi khác/)).toBeTruthy())
-    expect(screen.getByLabelText<HTMLSelectElement>('Người duyệt đơn của nhân viên này').value).toBe('HR-EMP-2')
-    expect(onSaved).not.toHaveBeenCalled()
+    expect(screen.getByLabelText<HTMLSelectElement>('Người duyệt đơn của nhân viên này').value).toBe('')
+    expect(reload).toHaveBeenCalledOnce()
+    expect(onSaved).toHaveBeenCalledOnce()
+  })
+
+  it('can be taken back to nobody', async () => {
+    run.mockResolvedValue({ name: '', employee_name: '', department: null, has_account: false })
+    show({ manager: 'HR-EMP-3', manager_name: 'Người C' })
+    pick('')
+    fireEvent.click(save())
+    await waitFor(() => expect(screen.getByText('Đã lưu: người này chưa có quản lý trực tiếp.')).toBeTruthy())
+    expect(run).toHaveBeenCalledWith({ employee: 'HR-EMP-1', manager: '', shown: 'HR-EMP-3' })
+  })
+
+  it('tells of another approver, and saves the same manager to end it', () => {
+    show({ manager: 'HR-EMP-2', manager_name: 'Người B', other_approver: 'Người D' })
+    expect(screen.getByText(/đang do Người D duyệt/)).toBeTruthy()
+    expect(save().disabled).toBe(false)
+    cleanup()
+    show({ other_approver: 'Người D' })
+    expect(save().disabled).toBe(true)
   })
 
   it('still shows a manager who has left, and only the name for a person who has left', () => {

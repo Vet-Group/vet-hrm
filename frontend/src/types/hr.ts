@@ -196,6 +196,8 @@ export interface ManagerCandidate {
 export interface ManagerOptions {
   manager: string
   manager_name: string
+  /** Who gets the requests instead of the manager, by the leave approver on the profile; empty: nobody. */
+  other_approver: string
   people: ManagerCandidate[]
 }
 
