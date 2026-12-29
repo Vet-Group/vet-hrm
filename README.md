@@ -1186,7 +1186,8 @@ Structure Assignments with the base, the insured wage and the allowances, is for
 not tell whether there is any pay. It goes through `frappe.get_list`, writes one Access Log row a read and is not cached. Of the
 profile the screen writes one thing, the direct manager (`vet_hrm/managers.py`, POST, HR Manager and HR User): it sets `reports_to`
 and empties `leave_approver`, which would go before it (`requests.approval.first_approver`). Anyone who works here may be named but
-the person and those under them, and a change since the screen was read is refused. The list shows the manager and filters who has
+the person and those under them, and a change since the screen was read is refused. An empty choice takes the manager back, and a
+manager without an account is named with a warning: that person cannot send a payment request. The list shows the manager and filters who has
 none (`/hr/employees?manager=none`, the row "no_manager" of today's work; holders of `VET HR Viewer`, the board, are left out).
 For the rest HR gets links to the Employee form and to the newest assignment in the Desk, to duplicate for each change of pay
 (the copy keeps the structure and every allowance; a new form starts with blank ones, which count as 0). From the cutover on it
