@@ -187,7 +187,7 @@ class TestChain(ApprovalCase):
 		def told(name):
 			return [text for text in self.bells(REQUESTER, name) if "đã bị huỷ" in text]
 
-		own, other = self.request(), self.request()
+		own, other = self.request(), self.request(session=rules.AFTERNOON)
 		for doc in (own, other):
 			self.act(REQUESTER, approval.send, REQUEST, doc.name)
 		self.act(REQUESTER, approval.cancel, REQUEST, own.name)
@@ -267,7 +267,15 @@ class TestChain(ApprovalCase):
 		)  # a disabled login is never named
 
 	def test_a_waiting_request_follows_a_new_approver_of_the_employee(self):
-		waiting, passed, draft = (self.request(kind=RESIGN, session=rules.FULL_DAY) for _ in range(3))
+		waiting, passed, draft = (
+			self.request(
+				kind=RESIGN,
+				session=rules.FULL_DAY,
+				start_at=f"2027-01-0{day} 07:30:00",
+				end_at=f"2027-01-0{day} 11:30:00",
+			)
+			for day in (4, 5, 6)
+		)
 		for doc in (waiting, passed):
 			self.act(REQUESTER, approval.send, REQUEST, doc.name)
 		self.act(MANAGER, approval.approve, REQUEST, passed.name)

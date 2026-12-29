@@ -188,6 +188,23 @@ def too_long(request_type: str, leave_days: float) -> bool:
 	return limit is not None and leave_days > limit
 
 
+def filed_as(request_type: str) -> str:
+	"""The type as its filer chose it: the three annual leave types are one choice, their days name the one stored."""
+	return ANNUAL_CHOICE if request_type in ANNUAL_LEAVE_TYPES else request_type
+
+
+def overlap(one: tuple, other: tuple, by_day: bool) -> bool:
+	"""Whether two requests of a type, each (start, end, session), ask the same time: their hours overlap, and so do their
+	halves of the day (no session is the whole day, as attendance reads it). `by_day`: the hours of the type say nothing, so
+	its days count; so they do for a request that ends where it starts. Touching ends are no overlap."""
+
+	def span(start: datetime, end: datetime) -> tuple[datetime, datetime]:
+		return whole_days(start, end) if by_day or start == end else (start, end)
+
+	(start, end), (first, last) = span(*one[:2]), span(*other[:2])
+	return start < last and first < end and {one[2], other[2]} != set(POINT_SESSIONS)
+
+
 def chain_of(chain: str, chain_with_annual_leave: str | None, uses_annual_leave) -> str:
 	"""The chain a request is sent on: the type's longer chain when it takes annual leave and the type has one."""
 	return chain_with_annual_leave if uses_annual_leave and chain_with_annual_leave else chain

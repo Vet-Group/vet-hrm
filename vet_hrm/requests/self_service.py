@@ -420,13 +420,8 @@ def if_filed(employee: str, request_type: str, *asked) -> dict:
 		doc.run_method("validate")
 		sent = doc
 		if doc.doctype == LEAVE:
-			kind = leave_kind(doc)  # `request_leave_approval` asks it once more
-			sent = frappe._dict(
-				doctype=REQUEST,
-				employee=employee,
-				request_type=kind.name,
-				uses_annual_leave=int(doc.leave_type == R.ANNUAL_LEAVE),
-			)
+			# `request_leave_approval` asks `leave_kind` once more
+			sent = frappe._dict(approval.leave_request(doc, leave_kind(doc).name))
 		approval.check_send(sent, lock=False)
 	except (frappe.ValidationError, frappe.PermissionError) as error:
 		field = {NoAnnualLeave: "annual", WrongSession: "session"}.get(type(error), "dates")
@@ -1100,8 +1095,8 @@ def approve_many(names: list[str] | str) -> dict:
 		# took, so the locks below read each request as it is now instead of failing on the first one that changed since.
 		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- nothing is written yet, only the read snapshot ends
 		# All of them at once and in the order of their names, as every other batch, so two batches do not deadlock on the
-		# requests. They still may on the Employee, which a late or early request on annual leave locks when it is approved
-		# (`leave_ledger.sync`): MariaDB then ends one of the two calls, and that whole call is undone.
+		# requests. They still may on the Employee and the other requests of the person, which each approval locks
+		# (`approval._refuse_overlap`): MariaDB then ends one of the two calls, and that whole call is undone.
 		request = frappe.qb.DocType(REQUEST)
 		(
 			frappe.qb.from_(request)
@@ -1182,6 +1177,10 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 			if _short(years):
 				return None, _("Vượt phép năm còn lại.")
 		return approval.approve(REQUEST, name), None
+	except approval.SameRequest as error:
+		frappe.db.rollback(save_point=BULK_SAVEPOINT)
+		frappe.clear_messages()
+		return None, str(error)
 	except (frappe.ValidationError, frappe.PermissionError):
 		# A deadlock or a lock that timed out is neither: MariaDB may have undone more than this one, so it ends the call.
 		frappe.db.rollback(save_point=BULK_SAVEPOINT)
