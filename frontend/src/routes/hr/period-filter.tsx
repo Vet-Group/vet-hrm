@@ -46,7 +46,7 @@ export function PeriodFilter({
 }) {
   const listed = [...new Set(year ? [...years, year] : years)].sort().reverse()
   return (
-    <div className="grid max-w-[420px] grid-cols-2 gap-3">
+    <div className="grid w-[320px] grid-cols-2 gap-2 mobile:w-auto mobile:min-w-0 mobile:flex-1">
       <Field label="Năm">
         <Select value={year ?? ''} onChange={(event) => onChange(event.target.value, event.target.value ? (month?.slice(5) ?? '') : '')}>
           {allYears ? <option value="">Tất cả</option> : null}

@@ -1,8 +1,9 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, Field, PageHeader, SERIES_FILL, Select, QueryState, cn, formatDate, formatNumber, todayInVietnam } from '@vet/ui'
+import { Button, Field, SERIES_FILL, Select, QueryState, cn, formatDate, formatNumber, todayInVietnam } from '@vet/ui'
 import { newLeavePath, useMyLeave } from '../../lib/hr-api'
 import type { LeaveBalance, MyLeave, MyLeaveBalance, MyLeaveEntry } from '../../types/hr'
 import { periodOf } from './period-filter'
+import { PortalHead } from './portal-head'
 import { Empty, Panel } from './table'
 
 const KIND_LABEL: Record<MyLeaveEntry['kind'], string> = {
@@ -22,37 +23,34 @@ export function HrMyLeave() {
   const [params, setParams] = useSearchParams()
   const { year } = periodOf(params)
   const query = useMyLeave(year)
+  const { data: shown } = query
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader
+    <div className="flex min-w-0 flex-col gap-4 mobile:gap-3">
+      <PortalHead
         title="Phép năm"
-        actions={
+        filter={
+          shown?.employee && shown.years.length > 1 ? (
+            <Field label="Năm" className="w-[160px] mobile:w-auto mobile:min-w-0 mobile:flex-1">
+              <Select value={String(shown.year)} onChange={(event) => setParams({ year: event.target.value }, { replace: true })}>
+                {shown.years.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null
+        }
+        action={
           // it stands while the balance loads, so the balance does not move down when it comes
-          (query.data?.employee ?? true) ? (
+          (shown?.employee ?? true) ? (
             <Button variant="primary" size="touch" asChild>
               <Link to={newLeavePath}>Xin nghỉ phép</Link>
             </Button>
-          ) : undefined
+          ) : null
         }
       />
-      <QueryState query={query}>
-        {(data) => (
-          <>
-            {data.employee && data.years.length > 1 ? (
-              <Field label="Năm" className="max-w-[240px]">
-                <Select value={String(data.year)} onChange={(event) => setParams({ year: event.target.value }, { replace: true })}>
-                  {data.years.map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            ) : null}
-            <Leave data={data} />
-          </>
-        )}
-      </QueryState>
+      <QueryState query={query}>{(data) => <Leave data={data} />}</QueryState>
     </div>
   )
 }

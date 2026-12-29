@@ -229,6 +229,24 @@ describe('the check-in card', () => {
     expect(screen.getByText(/Buổi sáng · Đi trễ · Vị trí hợp lệ/)).toBeTruthy()
   })
 
+  it('draws a check for a punch in order only, and says the same with less motion', async () => {
+    at(1.0003, 100)
+    const punched = { time: '2027-01-04 07:20:05', log_type: 'IN', session: 'Sáng', verdict: 'on_time', location_ok: true, distance_m: 33 }
+    run.mockResolvedValue(punched)
+    card(home())
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(button())
+    const said = (await screen.findByText('Đã chấm công vào lúc 07:20:05')).closest('[role="status"]')!
+    const mark = said.querySelector('[aria-hidden="true"] svg')!
+    for (const moving of [mark, mark.parentElement!]) expect(moving.getAttribute('class')).toContain('motion-reduce:transition-none')
+    cleanup()
+    run.mockResolvedValue({ ...punched, location_ok: false, verdict: 'wrong_location' })
+    card(home())
+    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(button())
+    expect((await screen.findByText('Đã chấm công vào lúc 07:20:05')).closest('[role="alert"]')).toBeTruthy()
+  })
+
   it('punches from the office network without reading or sending a position', async () => {
     const read = vi.fn()
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: read } })
@@ -776,7 +794,7 @@ describe('the home', () => {
     ])
     expect(within(screen.getByRole('list', { name: 'Lượt chấm hôm nay' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringMatching(/Vị trí hợp lệ$/), expect.stringMatching(/Qua mạng văn phòng$/)])
     expect(within(cards[2]!).getByText('3')).toBeTruthy()
-    expect(within(cards[3]!).getByText('mới nhất: Tháng 11/2026')).toBeTruthy()
+    expect(cards[3]!.textContent).toBe('Phiếu lương11/2026tháng mới nhất')
   })
 
   it('has a card of the calendar of the team for a direct manager only', () => {
