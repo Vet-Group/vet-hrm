@@ -11,6 +11,8 @@ import { PlacePanel } from './place-panel'
 const FRESH_MS = 90_000
 /** Outside or unread, the position is read again this often while the page is shown: the button lights up on arrival. */
 const RETRY_MS = 60_000
+/** A press whose read took longer than this (the browser's question stood open) sends nothing: the person may have moved on. */
+const LATE_MS = 30_000
 
 /** The press read the position again and could not use it. */
 const NOT_PUNCHED = 'Vị trí vừa đọc lại chưa dùng được. Khi nút chấm công sáng lên, hãy bấm lại.'
@@ -149,6 +151,8 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const readAgain = () => {
     setError(null)
     reload()
+    reading.current.abort() // one read at a time, however often it is pressed
+    reading.current = new AbortController()
     return read()
   }
 
@@ -172,13 +176,13 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
     try {
       let position = {}
       if (!network) {
-        let spot = place
+        let spot: Place | undefined = place
         if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
-          const found = await read()
-          if (!found || id !== presses.current) return
-          spot = found
+          spot = await read()
+          if (id !== presses.current) return
         }
-        if (spot.state !== 'ready' || !isInside(spot, fence)) {
+        // Without an answer the page was hidden or left meanwhile: that press is told too, or it would pass for a punch.
+        if (spot?.state !== 'ready' || !isInside(spot, fence) || spot.read_at - at > LATE_MS) {
           setError(NOT_PUNCHED)
           return
         }

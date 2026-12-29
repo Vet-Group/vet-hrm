@@ -135,6 +135,8 @@ export function readPlace(
         const place = keep(found)
         if (exact(place) && (isInside(place, fence) || place.distance_m - place.accuracy_m > (fence?.radius_m ?? 0))) return end(place)
         if (!best || place.accuracy_m < best.accuracy_m) best = place
+        clearTimeout(timers.lost)
+        timers.lost = undefined
         onProgress({ state: 'reading', accuracy_m: best.accuracy_m })
         timers.patience ??= setTimeout(() => end(known()), PATIENCE_MS)
       },

@@ -545,6 +545,42 @@ describe('the check-in card', () => {
     expect(clearWatch).toHaveBeenCalledTimes(3)
   })
 
+  it.each([
+    ['the page was hidden while it read the position', (asked: ReturnType<typeof device>) => { show('hidden'); show(); asked[2]?.ok(1.0003) }, 100_000],
+    ['the position came long after it', (asked: ReturnType<typeof device>) => asked[1]?.ok(1.0003), 140_000],
+  ])('says that a press punched nothing when %s', async (_why, happens, answeredAt) => {
+    const asked = device()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    card(home())
+    await act(async () => asked[0]?.ok(1.0003))
+    const press = new MouseEvent('click', { bubbles: true })
+    Object.defineProperty(press, 'timeStamp', { value: 100_000 })
+    fireEvent(button(), press)
+    await waitFor(() => expect(asked).toHaveLength(2))
+    clock.mockReturnValue(answeredAt)
+    await act(async () => happens(asked))
+    expect(await screen.findByText('Chưa chấm công')).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+    await enabled()
+  })
+
+  it('stops the read that still waits for the person when the button asks again', async () => {
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(Object.assign(new EventTarget(), { state: 'prompt' })) } })
+    vi.useFakeTimers()
+    try {
+      const asked = device()
+      card(home())
+      await act(() => vi.advanceTimersByTimeAsync(20_000))
+      expect(clearWatch).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Hỏi lại quyền vị trí' }))
+      expect(asked).toHaveLength(2)
+      expect(clearWatch).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+      Reflect.deleteProperty(navigator, 'permissions')
+    }
+  })
+
   it('says it is reading as soon as the person allows the position, not that the browser still asks', async () => {
     const permission = Object.assign(new EventTarget(), { state: 'prompt' })
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(permission) } })
