@@ -165,9 +165,12 @@ def _figures(staff: list, punches: dict[str, list], now) -> dict:
 				),
 				None,
 			)
-			if due(works[0]) and (
-				works[0] not in first or engine.way_of(first[works[0]][0], settings) == engine.OUT
-			):
+			# A morning punch counts for an afternoon too: who came in although a request covers the morning is in.
+			came_in = any(
+				s in first and engine.way_of(first[s][0], settings) == engine.IN
+				for s in sessions[: sessions.index(works[0]) + 1]
+			)
+			if due(works[0]) and not came_in:
 				no_in.append(person | {"time": f"{valid[0].time:%H:%M}"})
 			elif came_late:
 				time, verdict = came_late

@@ -143,6 +143,12 @@ class TestPresence(ApprovalCase):
 		self.assertEqual({row["time"] for row in answer["no_in"]}, {"12:55", "13:10"})
 		self.assertEqual(answer["late"], [])
 
+	def test_a_morning_punch_brings_in_who_a_request_covers_that_morning(self):
+		self.approved(rules.EXPLANATION, rules.MORNING)
+		self.punch(self.requester, "07:20:00")
+		answer = self.at("13:15:00")
+		self.assertEqual((answer["no_in"], answer["late"], answer["punched"]), ([], [], 1))
+
 	def test_a_punch_makes_present_who_a_request_covers_all_day(self):
 		self.approved(rules.EXPLANATION)
 		self.assertEqual(self.counts(self.at("08:20:00")), (3, 0, 0, 1))
