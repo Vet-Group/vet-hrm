@@ -87,7 +87,8 @@ export function readPlace(
     const known = (): Place => best ?? quickAway ?? { state: 'failed' }
     const endWhenBothDone = () => {
       // Chrome counts its time limits while its question is still open: running out of time then says nothing about the GPS.
-      const unanswered = !best && !quickAway && permission?.state === 'prompt'
+      // Not so on an iPhone: Safari counts from the answer on, and may call the permission `prompt` after an Allow.
+      const unanswered = !best && !quickAway && permission?.state === 'prompt' && /Chrome\//.test(navigator.userAgent)
       if (quickDone && gpsDone && !unanswered) end(known())
     }
     const keep = ({ coords }: GeolocationPosition): Measured => {
@@ -103,6 +104,7 @@ export function readPlace(
     }
     const onSilence = () => {
       if (denied) return end({ state: 'blocked', by: 'unknown' }) // the browser never said what blocks it
+      if (permission?.state === 'denied') return end({ state: 'blocked', by: BLOCKED_BY.denied })
       if (best || permission?.state !== 'prompt') return end(known())
       onProgress({ state: 'blocked', by: 'question' })
       timers.silent = setTimeout(onSilence, SILENT_MS)

@@ -564,22 +564,76 @@ describe('the check-in card', () => {
     await enabled()
   })
 
-  it('tells the next card about a press that the person left behind', async () => {
-    const asked = device()
-    card(home())
-    await act(async () => asked[0]?.ok(1.0003))
-    const press = new MouseEvent('click', { bubbles: true })
-    Object.defineProperty(press, 'timeStamp', { value: performance.now() + 100_000 })
-    fireEvent(button(), press)
-    await waitFor(() => expect(asked).toHaveLength(2))
-    cleanup()
-    await act(async () => asked[1]?.ok(1.0003))
-    expect(run).not.toHaveBeenCalled()
-    card(home())
-    expect(screen.getByText('Chưa chấm công')).toBeTruthy()
-    cleanup()
-    card(home())
-    expect(screen.queryByText('Chưa chấm công')).toBeNull()
+  describe('a press that ended without a punch', () => {
+    const NOTICE = 'Chưa chấm công'
+    /** jsdom stamps an event with the date; a browser, like here, with the clock of `performance.now()`. */
+    const pressAt = (at: number) => {
+      const press = new MouseEvent('click', { bubbles: true })
+      Object.defineProperty(press, 'timeStamp', { value: at })
+      fireEvent(button(), press)
+    }
+    /** Presses with a position that is too old, so the press reads it again. */
+    const pressLate = async (asked: ReturnType<typeof device>, reads: number) => {
+      pressAt(performance.now() + 100_000)
+      await waitFor(() => expect(asked).toHaveLength(reads))
+    }
+    /** What the next card says, and that the one after it says nothing any more. */
+    const nextCard = () => {
+      cleanup()
+      card(home())
+      const told = screen.queryByText(NOTICE) !== null
+      cleanup()
+      card(home())
+      expect(screen.queryByText(NOTICE)).toBeNull()
+      return told
+    }
+
+    it('is told to the next card when the person left the page', async () => {
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await pressLate(asked, 2)
+      cleanup()
+      await act(async () => asked[1]?.ok(1.0003))
+      expect(run).not.toHaveBeenCalled()
+      expect(nextCard()).toBe(true)
+    })
+
+    it('is told after the hidden page was closed, but not twice when it was shown again', async () => {
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await pressLate(asked, 2)
+      await act(async () => show('hidden'))
+      show()
+      expect(screen.getByText(NOTICE)).toBeTruthy()
+      expect(nextCard()).toBe(false)
+      const later = device()
+      cleanup()
+      card(home())
+      await act(async () => later[0]?.ok(1.0003))
+      await pressLate(later, 2)
+      await act(async () => show('hidden'))
+      cleanup()
+      show()
+      expect(nextCard()).toBe(true)
+    })
+
+    it('says nothing when a later press did punch', async () => {
+      run.mockResolvedValue({ log_type: 'IN', time: '2027-01-04 07:20:00', late_minutes: 0, office_network: false })
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await act(async () => show())
+      await waitFor(() => expect(asked).toHaveLength(2))
+      await pressLate(asked, 3)
+      await act(async () => asked[1]?.ok(1.0003))
+      await enabled()
+      await act(async () => pressAt(performance.now()))
+      expect(run).toHaveBeenCalledTimes(1)
+      await act(async () => asked[2]?.ok(1.0003))
+      expect(nextCard()).toBe(false)
+    })
   })
 
   it('stops the read that still waits for the person when the button asks again', async () => {

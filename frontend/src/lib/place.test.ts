@@ -7,7 +7,7 @@ const NEAR: Spot = { latitude: 1.0003, accuracy: 40 }
 const FAR: Spot = { latitude: 1.01, accuracy: 40 }
 
 /** A device whose quick measure and GPS the test answers by hand, and what the browser says about the permission. */
-function device(permission?: PermissionState) {
+function device(permission?: PermissionState, userAgent = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/142.0.0.0 Mobile Safari/537.36') {
   const found = ({ latitude, accuracy }: Spot) => ({ coords: { latitude, longitude: 100, accuracy } })
   const failure = (code: number) => ({ code, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2 })
   type Ask = [(position: unknown) => void, (failure: unknown) => void, PositionOptions]
@@ -15,6 +15,7 @@ function device(permission?: PermissionState) {
   const gps: Ask[] = []
   const clearWatch = vi.fn()
   vi.stubGlobal('navigator', {
+    userAgent,
     geolocation: { getCurrentPosition: (...ask: Ask) => void quick.push(ask), watchPosition: (...ask: Ask) => gps.push(ask), clearWatch },
     permissions: permission ? { query: () => Promise.resolve({ state: permission }) } : undefined,
   })
@@ -150,6 +151,23 @@ describe('reading the position', () => {
     gps.says(NEAR)
     await after(0)
     expect(read.place).toMatchObject({ lat: 1.0003 })
+  })
+
+  it('takes them for a failed GPS on an iPhone, which counts only from the answer on', async () => {
+    const { quick, gps } = device('prompt', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1')
+    const read = start()
+    await after(0)
+    quick.fails()
+    gps.fails()
+    await after(0)
+    expect(read.place).toEqual({ state: 'failed' })
+  })
+
+  it('names the blocked page when a refusal reached only the permission', async () => {
+    device('denied')
+    const read = start()
+    await after(20_000)
+    expect(read.place).toEqual({ state: 'blocked', by: 'page' })
   })
 
   it('gives a GPS that came back its whole time to improve', async () => {
