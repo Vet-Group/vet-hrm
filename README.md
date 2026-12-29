@@ -805,7 +805,8 @@ less than a day per request (`cong_per_shift`) must name its session when filed 
 choosing it); Desk, carried Lark and existing records are not checked. No request is sent or approved over a pending or
 approved one of the same person that asks the same (`approval._refuse_overlap`): overtime over the same hours, designer
 overtime with the same items on the same day, any other of the same type over the same time and half of the day (the
-three annual leave types are one). A leave HR cancelled does not count, and carried Lark is not checked. A request that takes more annual leave than is left is flagged to who decides it
+three annual leave types are one). A leave HR cancelled does not count, and carried Lark is not checked.
+The refusal names the type and the day of the other request; over a health request only its requester and HR are told them. A request that takes more annual leave than is left is flagged to who decides it
 ("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
 balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it

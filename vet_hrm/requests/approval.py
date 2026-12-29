@@ -512,7 +512,7 @@ def _refuse_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
 	rows = frappe.db.get_values(
 		REQUEST,
 		{"employee": doc.employee},
-		["name", "status", "request_type", "session", "start_at", "end_at", "leave_application"],
+		["name", "status", "request_type", "session", "start_at", "end_at", "leave_application", "is_health"],
 		order_by="name",
 		for_update=lock,
 		as_dict=True,
@@ -536,15 +536,17 @@ def _refuse_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
 			rows = _with_live_leave(rows)
 	if not rows:
 		return
-	# As everywhere, who decides a health request is not told its type.
-	told = not kind.is_health or is_hr() or is_requester(doc, frappe.session.user)
-	label = rows[0].request_type if told else _("cùng loại")
+	# Who decides a health request learns neither its type nor what became of another one (`self_service._without_type`).
+	# HR may have changed the mark of the type since a request was sent, so any of the three marks makes it private.
+	health = kind.is_health or doc.get("is_health") or any(row.is_health for row in rows)
+	if health and not (is_hr() or is_requester(doc, frappe.session.user)):
+		frappe.throw(_("Đơn này trùng với một đơn khác của người này. Hãy hỏi HR."), SameRequest)
 	text = (
 		_("Trùng với đơn {0} ngày {1} đã được duyệt.")
 		if rows[0].status == R.APPROVED
 		else _("Trùng với đơn {0} ngày {1} đang chờ duyệt.")
 	)
-	frappe.throw(text.format(label, rows[0].start_at.strftime("%d/%m/%Y")), SameRequest)
+	frappe.throw(text.format(rows[0].request_type, rows[0].start_at.strftime("%d/%m/%Y")), SameRequest)
 
 
 def _with_the_items_of(doc, rows: list, lock: bool) -> list:

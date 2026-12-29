@@ -410,18 +410,8 @@ class TestFilingTraps(ScreensCase):
 		)
 
 	def test_of_two_same_requests_that_wait_only_the_first_is_approved(self):
-		"""Two sent before the rule: the second approval, one by one or from the list, says which request it clashes with."""
-
-		def two(kind: str) -> list[str]:
-			names = [
-				self.file(kind=kind, start_at=f"2027-01-0{day} 00:00:00", end_at=f"2027-01-0{day} 00:00:00")
-				for day in (5, 6)
-			]
-			at = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 00:00:00"}
-			frappe.db.set_value(REQUEST, names[1], at)
-			return names
-
-		first, second = two("Đi trễ")
+		"""The second approval, one by one or from the list, says which request it clashes with."""
+		first, second = self.two_waiting("Đi trễ")
 		refused = "Trùng với đơn Đi trễ ngày 05/01/2027 đã được duyệt."
 		with patch.object(frappe.db, "commit"):  # it would keep the made-up requests
 			answer = self.as_user(MANAGER, screens.approve_many, [first, second])
@@ -432,12 +422,51 @@ class TestFilingTraps(ScreensCase):
 		with self.assertRaisesRegex(frappe.ValidationError, refused):
 			self.as_user(MANAGER, screens.decide, second, "approve")
 		self.assertEqual(frappe.db.get_value(REQUEST, second, "status"), rules.PENDING)
-		# Who decides a health request is not told its type here either.
-		first, second = two(HEALTH)
+
+	def two_waiting(self, kind: str) -> list[str]:
+		"""Two requests that ask the same, both sent before the rule."""
+		names = [
+			self.file(kind=kind, start_at=f"2027-01-0{day} 00:00:00", end_at=f"2027-01-0{day} 00:00:00")
+			for day in (5, 6)
+		]
+		at = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 00:00:00"}
+		frappe.db.set_value(REQUEST, names[1], at)
+		return names
+
+	def refusal(self, user: str, name: str) -> str:
+		with self.assertRaises(approval.SameRequest) as caught:
+			self.as_user(user, screens.decide, name, "approve")
+		return str(caught.exception)
+
+	def test_the_approver_of_a_health_request_is_told_nothing_of_the_one_it_clashes_with(self):
+		first, second = self.two_waiting(HEALTH)
 		self.as_user(MANAGER, screens.decide, first, "approve")
 		self.as_user(HR, screens.decide, first, "approve")
-		with self.assertRaisesRegex(frappe.ValidationError, "Trùng với đơn cùng loại ngày 05/01/2027"):
-			self.as_user(MANAGER, screens.decide, second, "approve")
+		private = "Đơn này trùng với một đơn khác của người này. Hãy hỏi HR."
+		self.assertEqual(self.refusal(MANAGER, second), private)
+		# Private when the type, this request or the other one is marked: HR may unmark a type after a request was sent.
+		marks = [("VET Request Type", HEALTH), (REQUEST, second), (REQUEST, first)]
+		for marked in marks:
+			for record in marks:
+				frappe.db.set_value(*record, "is_health", int(record == marked))
+			with self.subTest(marked=marked):
+				self.assertEqual(self.refusal(MANAGER, second), private)
+		frappe.db.set_value(*marks[-1], "is_health", 0)
+		self.assertIn(f"{HEALTH} ngày 05/01/2027", self.refusal(MANAGER, second))
+
+	def test_the_requester_is_told_which_health_request_theirs_clashes_with(self):
+		day = {"start_at": "2027-01-05 00:00:00", "end_at": "2027-01-05 00:00:00"}
+		self.file(kind=HEALTH, **day)
+		refused = f"Trùng với đơn {HEALTH} ngày 05/01/2027 đang chờ duyệt."
+		with self.assertRaisesRegex(approval.SameRequest, re.escape(refused)):
+			self.file(kind=HEALTH, **day)
+
+	def test_hr_is_told_which_health_request_the_one_they_decide_clashes_with(self):
+		first, second = self.two_waiting(HEALTH)
+		for name in (second, first):
+			self.as_user(MANAGER, screens.decide, name, "approve")
+		self.as_user(HR, screens.decide, first, "approve")
+		self.assertEqual(self.refusal(HR, second), f"Trùng với đơn {HEALTH} ngày 05/01/2027 đã được duyệt.")
 
 	def test_hr_is_sent_to_the_submitted_leave_that_keeps_an_approval_from_being_cancelled(self):
 		name = self.file(kind=rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY)
