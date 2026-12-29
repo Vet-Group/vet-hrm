@@ -1,10 +1,12 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
-import { deskForm, monthInText, monthLabel, useHrPage, usePayrollMonths } from '../../lib/hr-api'
+import { deskForm, monthInText, useHrPage, usePayrollMonths } from '../../lib/hr-api'
 import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, netChangeText, usePayrollSheet } from '../../lib/payrun'
 import type { PayrollSheet, PayrunRow, SheetGroup, SheetRow } from '../../types/payrun'
-import { Empty, Panel, TABLE, TD, TH } from './table'
+import { ChipRow } from './list-filters'
+import { PayrollMonthSelect } from './payroll-month-select'
+import { Empty, Panel, SCREEN, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
 const STICKY = 'sticky left-0 bg-surface'
@@ -32,22 +34,9 @@ export function HrPayrollSheet() {
       { replace: true },
     )
   return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <PageHeader title="Bảng lương" subtitle={month ? monthLabel(month) : undefined} />
-      {months.data?.rows.length ? (
-        <nav aria-label="Các tháng lương" className="flex flex-wrap gap-2">
-          {months.data.rows.map((row) => (
-            <Link
-              key={row.name}
-              to={`${PAYRUN_PATH.sheet}?month=${row.month}`}
-              aria-current={row.month === month ? 'page' : undefined}
-              className="inline-flex min-h-9 items-center mobile:min-h-11 rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
-            >
-              {monthLabel(row.month)}
-            </Link>
-          ))}
-        </nav>
-      ) : null}
+    <div className={SCREEN}>
+      <PageHeader title="Bảng lương" />
+      {months.data?.rows.length ? <PayrollMonthSelect rows={months.data.rows} month={month} /> : null}
       {month ? (
         <QueryState query={query}>
           {(sheet) => (
@@ -105,12 +94,12 @@ function Missing({ people }: { people: PayrunRow[] }) {
 /** One chip per flag with how many slips carry it: the chip filters the table to exactly those slips. */
 function Flags({ sheet, flag, onFlag }: { sheet: PayrollSheet; flag: string | null; onFlag: (flag: string | null) => void }) {
   return (
-    <nav aria-label="Cần xem" className="flex flex-wrap gap-2">
+    <ChipRow label="Cần xem">
       <FlagChip label="Tất cả" n={sheet.totals.slips} active={flag === null} onClick={() => onFlag(null)} />
       {Object.entries(FLAG_LABEL).map(([key, label]) => (
         <FlagChip key={key} label={label} n={sheet.totals.flags[key] ?? 0} active={flag === key} onClick={() => onFlag(key)} />
       ))}
-    </nav>
+    </ChipRow>
   )
 }
 
@@ -220,7 +209,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
                 <td className={TD}>
                   <span className="flex flex-wrap gap-1">
                     {row.flags.map((flag) => (
-                      <Badge key={flag} tone="attention">
+                      <Badge key={flag} tone="attention" className="whitespace-normal">
                         {FLAG_LABEL[flag] ?? flag}
                       </Badge>
                     ))}

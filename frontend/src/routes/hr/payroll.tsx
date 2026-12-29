@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { Check, ChevronDown } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -12,6 +13,7 @@ import {
   Select,
   QueryState,
   ReasonDialog,
+  cn,
   formatClock,
   formatDate,
   formatNumber,
@@ -50,7 +52,8 @@ import { saveFile } from '../../lib/save-file'
 import type { PayrunMilestone, PayrunMonth, PayrunProblem, PayrunRow, PayrunStep } from '../../types/payrun'
 import { ConfirmDialog } from './confirm-dialog'
 import { ErrorNotice } from './error-notice'
-import { Empty, Panel, StatusBadge } from './table'
+import { PayrollMonthSelect } from './payroll-month-select'
+import { Empty, Panel, SCREEN, dayHint } from './table'
 
 /** "Kỳ lương": a month at a time, the eight steps it goes through, what blocks the open one and the steps HR Manager starts. */
 export function HrPayroll() {
@@ -61,24 +64,12 @@ export function HrPayroll() {
   const latest = months.data?.rows[0]?.month ?? null
   const month = chosen ?? latest
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className={SCREEN}>
       <PageHeader title="Kỳ lương" />
       <QueryState query={months}>
         {({ rows }) =>
           rows.length ? (
-            <nav aria-label="Các tháng lương" className="flex flex-wrap gap-2">
-              {rows.map((row) => (
-                <Link
-                  key={row.name}
-                  to={`${PAYRUN_PATH.months}?month=${row.month}`}
-                  aria-current={row.month === month ? 'page' : undefined}
-                  className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
-                >
-                  {monthLabel(row.month)}
-                  <span className="text-muted">{statusLabel(PAYROLL_STATUS_LABEL, row.status)}</span>
-                </Link>
-              ))}
-            </nav>
+            <PayrollMonthSelect rows={rows} month={month} />
           ) : (
             <>
               <Panel label="Kỳ lương">
@@ -148,12 +139,10 @@ function MonthDetail({ month, onCreated }: { month: string; onCreated: () => voi
   )
 }
 
-/** On a phone the open step and its buttons come first, then what blocks it and the other steps. */
+/** The open step, what blocks it, its buttons, then the rest of the month; on a phone the buttons come before what blocks it. */
 function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query: Query<PayrunMonth>; phone: boolean; onCreated: () => void }) {
-  const at = data.steps.findIndex((step) => step.state === 'current')
-  const open = data.steps[at]
   const actions = <Actions data={data} query={query} />
-  const stepper = <Stepper steps={data.steps} lark={data.parallel === 1 && data.status === 'Closed by Lark'} />
+  const stepper = <Stepper steps={data.steps} lark={data.parallel === 1 && data.status === 'Closed by Lark'} phone={phone} />
   const create = data.can_run ? <CreateMonth onDone={onCreated} /> : null
   // HR Manager keeps the accounts, so follows the payment accounting makes: the check and who is left, not its controls.
   const follows = data.can_download_bank_file || data.can_run
@@ -186,17 +175,8 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
   const warnings = data.warnings.filter((problem) => !counted.includes(problem.code))
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {phone ? (
-        <>
-          {open ? <p className="m-0 text-[14px] font-semibold">{`Bước ${at + 1}/${data.steps.length}: ${statusLabel(PAYROLL_STATUS_LABEL, open.status)}`}</p> : null}
-          {actions}
-        </>
-      ) : (
-        <>
-          {create}
-          {stepper}
-        </>
-      )}
+      {stepper}
+      {phone ? actions : null}
       {data.failed ? (
         <Notice tone="danger" title="Chưa lập được phiếu lương">
           <span>{data.failed}</span>
@@ -204,35 +184,57 @@ function MonthBody({ data, query, phone, onCreated }: { data: PayrunMonth; query
         </Notice>
       ) : null}
       <Problems month={data.month} steps={data.steps} warnings={warnings} />
-      {phone ? bankFile : actions}
-      {phone ? stepper : bankFile}
+      {phone ? null : actions}
+      {bankFile}
       {holds}
       {stillToPay}
       <Milestones data={data} onSaved={query.reload} />
-      {phone ? create : null}
+      {create}
     </div>
   )
 }
 
 const STATE_LABEL = { done: 'Đã xong', current: 'Đang ở đây', todo: 'Chưa tới' } as const
-const STATE_TONE = { done: 'success', current: 'info', todo: 'neutral' } as const
+const STATE_BAR = { done: 'bg-success-dot', current: 'bg-fg', todo: 'bg-line-strong' } as const
 
-function Stepper({ steps, lark }: { steps: PayrunStep[]; lark: boolean }) {
+/** The eight steps as one bar, the open one in ink with its name in bold. On a phone the names fold under the open one. */
+function Stepper({ steps, lark, phone }: { steps: PayrunStep[]; lark: boolean; phone: boolean }) {
+  const at = steps.findIndex((step) => step.state === 'current')
+  const bar = (step: PayrunStep) => <span key={step.status} aria-hidden className={cn('h-1.5 flex-1 rounded-pill', STATE_BAR[step.state])} />
+  const names = (
+    <ol aria-label="Các bước kỳ lương" className="m-0 grid list-none grid-cols-4 gap-x-1.5 gap-y-3 p-0 wide:grid-cols-8 mobile:grid-cols-1 mobile:gap-y-1.5">
+      {steps.map((step, index) => (
+        <li
+          key={step.status}
+          aria-current={step.state === 'current' ? 'step' : undefined}
+          className={cn('flex min-w-0 flex-col gap-1.5 text-[13px]', step.state === 'current' ? 'font-semibold' : 'text-muted')}
+        >
+          {phone ? null : <span className="flex">{bar(step)}</span>}
+          <span className="pr-1">
+            {step.state === 'done' ? <Check aria-hidden className="mr-1 inline size-3.5 align-[-2px] text-success" /> : `${index + 1}. `}
+            {statusLabel(PAYROLL_STATUS_LABEL, step.status)}
+            <span className="sr-only">{`, ${STATE_LABEL[step.state]}`}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
   return (
-    <Panel label="Các bước kỳ lương">
-      <ol aria-label="Các bước kỳ lương" className="m-0 grid list-none grid-cols-4 gap-2 p-3 wide:grid-cols-8 mobile:grid-cols-1">
-        {steps.map((step, index) => (
-          <li
-            key={step.status}
-            aria-current={step.state === 'current' ? 'step' : undefined}
-            className="flex min-w-0 flex-col items-start gap-1 rounded-control border border-line p-2.5 aria-[current=step]:border-fg mobile:flex-row mobile:flex-wrap mobile:items-center mobile:justify-between mobile:px-2.5 mobile:py-1.5"
-          >
-            <span className="text-[12px] text-muted">{`Bước ${index + 1}`}</span>
-            <span className="text-[13.5px] font-medium">{statusLabel(PAYROLL_STATUS_LABEL, step.status)}</span>
-            <StatusBadge label={STATE_LABEL[step.state]} tone={STATE_TONE[step.state]} />
-          </li>
-        ))}
-      </ol>
+    <Panel label="Tiến độ kỳ lương">
+      {phone ? (
+        <details className="group">
+          <summary className="flex cursor-pointer list-none flex-col gap-2.5 px-4 py-3 [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center justify-between gap-2 text-[14px] font-semibold">
+              {at < 0 ? `${steps.length} bước` : `Bước ${at + 1}/${steps.length}: ${statusLabel(PAYROLL_STATUS_LABEL, steps[at]!.status)}`}
+              <ChevronDown aria-hidden className="size-4 shrink-0 text-muted group-open:rotate-180" />
+            </span>
+            <span className="flex gap-1">{steps.map(bar)}</span>
+          </summary>
+          <div className="px-4 pb-3">{names}</div>
+        </details>
+      ) : (
+        <div className="px-4 py-3">{names}</div>
+      )}
       {lark ? <Notice tone="info" title="Tháng 2026 đã đóng qua Lark" className="m-3 mt-0" /> : null}
     </Panel>
   )
@@ -264,7 +266,7 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
         : null
   if (place)
     return (
-      <p className="m-0 flex flex-wrap items-center gap-x-3 rounded-control border border-line px-3 py-2 text-[13.5px]">
+      <p className="m-0 flex flex-wrap items-center gap-x-3 rounded-control border border-line bg-surface px-3 py-2 text-[13.5px]">
         <span>
           {`${label}: `}
           <strong>{formatNumber(problem.count)}</strong>
@@ -276,7 +278,7 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
     )
   return (
     // A changed account is read before the file, not found after it: it starts open.
-    <details open={problem.code === 'account_changed'} className="rounded-control border border-line px-3 py-2">
+    <details open={problem.code === 'account_changed'} className="rounded-control border border-line bg-surface px-3 py-2">
       <summary className="cursor-pointer text-[13.5px] mobile:py-3">
         {`${label}: `}
         <strong>{formatNumber(problem.count)}</strong>
@@ -293,7 +295,7 @@ function Problems({ month, steps, warnings }: { month: string; steps: PayrunStep
     <div className="flex min-w-0 flex-col gap-3">
       {blockers.length ? (
         <section aria-label="Việc chặn bước này" className="flex flex-col gap-2">
-          <h2 className="m-0 text-[14px] font-semibold">Chặn bước này</h2>
+          <h2 className="m-0 text-[14px] font-semibold text-danger-strong">Chặn bước này</h2>
           {blockers.map((problem) => (
             <Problem key={problem.code} month={month} problem={problem} />
           ))}
@@ -919,7 +921,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
         </p>
         <Rows rows={settled ? chosen.map((row) => ({ ...row, name: row.statement ? `${row.statement}: ${row.name}` : row.name })) : chosen} />
         {settled ? null : <MaybePaid rows={doubtful} />}
-        <Field label="Ngày chuyển khoản">
+        <Field label="Ngày chuyển khoản" hint={dayHint(paidOn)}>
           <Input type="date" max={todayInVietnam()} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} />
         </Field>
       </ConfirmDialog>
@@ -947,11 +949,11 @@ function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void 
     <Panel label="Ngày mốc">
       <div className="flex flex-col gap-3 p-4">
         <h2 className="m-0 text-[14px] font-semibold">Ngày mốc</h2>
-        <ul className="m-0 grid list-none grid-cols-4 gap-3 p-0 mobile:grid-cols-1">
+        <ul className="m-0 grid list-none grid-cols-4 gap-3 p-0 mobile:grid-cols-2">
           {data.milestones.map((m) => (
             <li key={m.key} className="flex min-w-0 flex-col gap-1">
               {ops ? (
-                <Field label={MILESTONE_LABEL[m.key]}>
+                <Field label={MILESTONE_LABEL[m.key]} hint={dayHint(value(m))}>
                   <Input type="date" value={value(m)} onChange={(event) => setEdits({ ...edits, [m.key]: event.target.value })} />
                 </Field>
               ) : (

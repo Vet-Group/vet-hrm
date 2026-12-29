@@ -250,14 +250,48 @@ describe('Kỳ lương', () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith({ month: chosen.value }))
   })
 
-  it('puts the open step and its buttons before the other steps on a phone', () => {
+  it('names the open step on a phone, its buttons right under it and the other steps folded', () => {
     phone(true)
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
     page(<HrPayroll />)
     const button = screen.getByRole('button', { name: 'Chốt phiếu lương' })
-    const steps = screen.getByRole('list', { name: 'Các bước kỳ lương' })
-    expect(button.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByText(/^Bước \d\/8: /)).toBeTruthy()
+    const open = screen.getByText(/^Bước \d\/8: /).closest('details') as HTMLDetailsElement
+    expect(open.open).toBe(false)
+    expect(within(open).getAllByRole('listitem', { hidden: true })).toHaveLength(8)
+    expect(button.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    expect(button.compareDocumentPosition(screen.getByText('Ngày mốc')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it.each([
+    ['Kỳ lương', <HrPayroll key="run" />],
+    ['Bảng lương', <HrPayrollSheet key="sheet" />],
+  ])('%s picks its month from one list that says where each stands, also from a month ERP does not have', (_, element) => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
+    vi.mocked(payrun.usePayrollSheet).mockReturnValue(answer(sheet([row()])))
+    vi.mocked(api.usePayrollMonths).mockReturnValue(
+      answer({
+        rows: [
+          { name: '2027-02', month: '2027-02', status: 'Draft' },
+          { name: '2027-01', month: '2027-01', status: 'Confirmed' },
+        ],
+        by_status: { Draft: 1, Confirmed: 1 },
+      }),
+    )
+    page(element, '/?month=2025-12&flag=no_bank')
+    const pick = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Tháng' })
+    expect([...pick.options].map((option) => option.textContent)).toEqual(['Tháng 12/2025', 'Tháng 02/2027 · Nháp', 'Tháng 01/2027 · Đã xác nhận'])
+    fireEvent.change(pick, { target: { value: '2027-01' } })
+    expect(pick.value).toBe('2027-01')
+    expect([...pick.options]).toHaveLength(2)
+  })
+
+  it('writes the day of each date in the Vietnamese order under its box, whatever the browser shows in it', () => {
+    vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month()))
+    page(<HrPayroll />)
+    fireEvent.change(screen.getByLabelText('Trả lương'), { target: { value: '2027-02-05' } })
+    expect(screen.getByText('Thứ Sáu, 05/02/2027')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Trả lương'), { target: { value: '' } })
+    expect(screen.queryByText('Thứ Sáu, 05/02/2027')).toBeNull()
   })
 
   it('offers no step to a person who may not run them', () => {
