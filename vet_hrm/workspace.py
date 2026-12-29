@@ -111,7 +111,10 @@ def _is_hr() -> bool:
 
 def _requests(**asked) -> list[dict]:
 	"""`frappe.get_list` of the requests the session user reads or decides. A private one is among them, so whoever calls
-	this keeps its type back (`_hide_health_types`)."""
+	this keeps its type back (`_hide_health_types`). For anyone but HR it leaves out a pending request whose last step they
+	decided: they still read it by its link, but here it would count as waiting on them, and as overdue."""
+	if not _is_hr():
+		asked["or_filters"] = [["status", "!=", PENDING], ["decided_by", "!=", frappe.session.user]]
 	with private.without_type():
 		return frappe.get_list(REQUEST, **asked)
 

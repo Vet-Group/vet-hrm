@@ -35,6 +35,7 @@ class _Frappe(types.ModuleType):
 		self.space_user = True
 		self.gated = []
 		self.roles = ["HR User"]
+		self.session = types.SimpleNamespace(user="viewer@example.test")
 		self.flags = {}
 		self.utils = types.SimpleNamespace(now_datetime=lambda: NOW)
 		self.contracts = []
