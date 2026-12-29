@@ -337,12 +337,15 @@ class TestDecisions(ScreensCase):
 		self.assertIn("HR", answer["message"])
 		self.assertNotIn(MANAGER, self.todos(name))
 		self.assertIn(HR, self.todos(name))
-		with self.assertRaises(frappe.PermissionError):
-			self.as_user(MANAGER, screens.request_detail, name)  # no longer waits on the manager
+		self.assertFalse(
+			self.as_user(MANAGER, screens.request_detail, name)["can_decide"]
+		)  # decided it: reads only
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(OTHER, screens.decide, name, "reject")  # refused before any reason is asked
 		self.assertEqual(self.as_user(HR, screens.decide, name, "approve")["status"], rules.APPROVED)
 		self.assertEqual(self.todos(name), set())
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(MANAGER, screens.request_detail, name)  # HR decided last
 		history = self.as_user(REQUESTER, screens.request_detail, name)["history"]
 		self.assertEqual([event["action"] for event in history], ["created", "sent", "approved", "approved"])
 
@@ -830,6 +833,9 @@ class TestPrivacy(ScreensCase):
 			self.assertIn(name, [r["name"] for r in self.as_user(user, screens.waiting_on_me)["rows"]])
 			self.assertFalse(frappe.has_permission(REQUEST, "read", doc=name, user=user))
 			self.as_user(user, screens.decide, name, "approve")
+			with self.assertRaises(frappe.PermissionError):
+				self.as_user(user, screens.request_detail, name)  # decided: closed on the screens too
+		self.assertNotIn(birth, frappe.as_json(self.as_user(BOARD, workspace.request_list)))
 		for user, name in ((HR, sick), (REQUESTER, sick), (HR, birth), (OTHER, birth)):
 			self.assertEqual(self.as_user(user, frappe.client.get, REQUEST, name)["name"], name)
 
