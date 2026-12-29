@@ -38,7 +38,8 @@ function PayslipMonths({ data, only }: { data: MyPayslips; only: string | null }
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Notice tone="info" title="Mỗi tháng có hai phiếu">
-        Phiếu lương Lark là số đã trả cho bạn. Phiếu ERP là bản ERP tính thử, có thể khác phiếu Lark và không phải số đã trả.
+        Phiếu lương Lark là số đã trả cho bạn. Phiếu ERP là bản ERP tính thử, có thể khác phiếu Lark và không phải số đã trả. Từ
+        tháng 11/2026, lương KPI (nếu có) được trả riêng nên không nằm trong số này.
       </Notice>
       {months.length ? (
         <MonthList key={only}>
@@ -50,7 +51,7 @@ function PayslipMonths({ data, only }: { data: MyPayslips; only: string | null }
               net={month.lark?.paid ?? null}
               state={
                 month.lark?.paid === null ? null : (
-                  <span className="text-[12.5px] text-muted group-open/month:hidden">{month.lark ? 'Đã trả' : 'Chưa có phiếu Lark'}</span>
+                  <span className="text-[12.5px] font-normal text-muted group-open/month:hidden">{month.lark ? 'Đã trả' : 'Chưa có phiếu Lark'}</span>
                 )
               }
             >

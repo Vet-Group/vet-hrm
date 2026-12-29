@@ -230,12 +230,41 @@ describe('the year of the income screen', () => {
     expect(screen.queryByRole('radio')).toBeNull()
   })
 
+  it.each([
+    ['2027', '01'],
+    ['2026', '02'],
+  ])('opens a folded month of %s once it is the one chosen', (chosen, month) => {
+    vi.mocked(api.useMyPayslips).mockReturnValue(answer(slips))
+    page(`?year=${chosen}`, { employee: true, slips: [slip('2027-02', 2), slip('2027-01', 1)] })
+    expect(opened()).not.toContain(`Tháng ${month}/${chosen}`)
+    choose('Tháng', month)
+    expect(opened()).toEqual([`Tháng ${month}/${chosen}`])
+  })
+
+  it('adds the slips of a month up, a negative one too, and keeps the sum in sight while the month is open', () => {
+    const second = { ...slip('2027-02', -3000), from: '2027-02-16' }
+    page('', { employee: true, slips: [slip('2027-03', 30000), second, slip('2027-02', 20000)] })
+    expect(year().textContent).toMatch(/\(2 tháng\)47\.000\s₫/)
+    expect(within(year()).getByRole('radio', { name: /^Tháng 02\/2027: 17\.000\s₫$/ })).toBeTruthy()
+    const net = (month: string) => screen.getByRole('region', { name: month }).querySelector('summary strong')!
+    const hides = (month: string) => net(month).parentElement!.className.includes('group-open/month:hidden')
+    expect(net('Tháng 02/2027').textContent).toMatch(/^17\.000\s₫$/)
+    fireEvent.click(net('Tháng 02/2027'))
+    expect(opened()).toEqual(['Tháng 03/2027', 'Tháng 02/2027'])
+    // jsdom has no styles: the class is what hides the figure of an open month
+    expect([hides('Tháng 03/2027'), hides('Tháng 02/2027')]).toEqual([true, false])
+    // both slips stand under it with their own figure
+    const february = screen.getByRole('region', { name: 'Tháng 02/2027' }).textContent
+    expect(february).toMatch(/Thực nhận-3\.000\s₫/)
+    expect(february).toMatch(/Thực nhận20\.000\s₫/)
+  })
+
   it('has no total and no chart of 2026, whose payslips do not carry the KPI paid apart', () => {
     vi.mocked(api.useMyPayslips).mockReturnValue(answer(slips))
     page()
     expect(opened()).toEqual(['Tháng 03/2026'])
     expect(screen.queryByRole('radio')).toBeNull()
-    expect(screen.queryByText(/Tổng thực nhận năm/)).toBeNull()
+    expect(screen.queryByText(/Tổng thực nhận/)).toBeNull()
     expect(screen.getByRole('region', { name: 'Tháng 02/2026' }).querySelector('summary')!.textContent).toBe('Tháng 02/2026Chưa có phiếu Lark—')
   })
 })
