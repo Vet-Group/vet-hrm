@@ -37,6 +37,35 @@ export interface Absences {
   upcoming: AbsenceRow[]
 }
 
+/** One person of a group of "Chấm công hôm nay"; the department is null for who may not read employees. */
+export interface PresencePerson {
+  employee: string
+  employee_name: string
+  department: string | null
+}
+
+/** The figures of a working day (`vet_hrm/attendance/presence.py`). */
+export interface PresenceOpen {
+  now: string
+  state: 'open'
+  /** Who has to punch today: `punched`, `waiting` (not late yet) and the rows of `missing`. */
+  expected: number
+  punched: number
+  waiting: number
+  /** Off the whole day by an approved leave or request; not in `expected`. */
+  away: number
+  /** "07:30" while the day has not started. */
+  starts_at: string | null
+  /** After the time allowed, without an approved request; `no_credit`: so late that the session earns nothing. */
+  late: (PresencePerson & { time: string; no_credit: boolean })[]
+  /** Punched, but the first punch is not an arrival of the session the person starts with. */
+  no_in: (PresencePerson & { time: string })[]
+  missing: (PresencePerson & { late_request: boolean; uncounted_punch: boolean })[]
+}
+
+/** Who is at work today, or why there is nothing to count. */
+export type Presence = PresenceOpen | { now: string; state: 'sunday' | 'holiday' | 'closed'; holiday: string | null }
+
 /** One employee with a date coming up: no pay, bank or personal field, no birthday. */
 export interface UpcomingRow {
   name: string
