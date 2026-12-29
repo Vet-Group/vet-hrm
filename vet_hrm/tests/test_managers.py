@@ -5,10 +5,21 @@ import frappe
 
 from vet_hrm import managers, workspace
 from vet_hrm.requests import approval
-from vet_hrm.tests.test_requests import BOARD, HR, HR_MANAGER, MANAGER, OTHER, REQUESTER, RequestsCase
+from vet_hrm.tests import fake_requests as fake
+from vet_hrm.tests.test_requests import BOARD, MANAGER, OTHER, REQUESTER, RequestsCase
+
+# HR people who are not an Employee: a user who is one is narrowed by the User Permission of their own Employee.
+HR_MANAGER = "managers-manager@example.test"
+HR = "managers-hr@example.test"
 
 
 class TestManagers(RequestsCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		fake.make_user(HR_MANAGER, "HR Manager")
+		fake.make_user(HR, "HR User")
+
 	def named(self, as_user: str, method, *args):
 		frappe.set_user(as_user)
 		try:
