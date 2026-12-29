@@ -13,6 +13,8 @@ export interface Shift {
   sent?: string
   /** The server's sentence when it refused this day. */
   refused?: string
+  /** A sending of this day got no answer, so it may be filed already. */
+  unanswered?: boolean
 }
 
 export const NEW_SHIFT: Shift = { id: 0, day: '', from: '', to: '' }
@@ -57,7 +59,7 @@ export function OvertimeRows({ type, shifts, tried, own, busy, onChange }: { typ
                 own={own}
                 disabled={busy}
                 fresh={added === shift.id}
-                onChange={(change) => onChange(shifts.map((row) => (row.id === shift.id ? { ...row, refused: undefined, ...change } : row)))}
+                onChange={(change) => onChange(shifts.map((row) => (row.id === shift.id ? { ...row, refused: undefined, ...(change.day === undefined ? {} : { unanswered: undefined }), ...change } : row)))}
                 onRemove={
                   shifts.length > 1
                     ? () => {
@@ -119,7 +121,9 @@ function ShiftFields({ type, position, shift, wrong, own, disabled, fresh, onCha
         ) : null}
       </div>
       {complete && shift.to < shift.from ? <p className="m-0 text-[13px] text-muted">{`Kết thúc ${shift.to} ngày ${formatDate(endDay(shift))}`}</p> : null}
-      {refusal ? <FieldNote id={note}>{refusal}</FieldNote> : null}
+      {refusal ? (
+        <FieldNote id={note}>{shift.unanswered ? `${refusal} Lần gửi trước không nhận được trả lời nên đơn có thể đã gửi rồi: xem ở mục “${own ? 'Đơn từ của tôi' : 'Đơn từ'}”.` : refusal}</FieldNote>
+      ) : null}
     </div>
   )
 }

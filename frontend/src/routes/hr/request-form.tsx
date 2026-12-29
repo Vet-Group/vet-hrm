@@ -73,6 +73,8 @@ const EMPTY: Values = { choice: '', from: '', to: '', start: '', end: '', day: '
  */
 export function HrRequestForm({ onBehalf = false }: { onBehalf?: boolean }) {
   const [employee, setEmployee] = useState<string | null>(null)
+  // A sending ends by leaving the page, which would take away the form of another person chosen meanwhile.
+  const [locked, setLocked] = useState(false)
   const types = useRequestTypes(employee, !onBehalf || employee !== null)
   // The last types that loaded stay, so a lost network or a failed reload does not take the typed form away.
   const [last, setLast] = useState<RequestTypes | null>(null)
@@ -81,11 +83,11 @@ export function HrRequestForm({ onBehalf = false }: { onBehalf?: boolean }) {
   return (
     <div className="flex min-w-0 max-w-[560px] flex-col gap-4">
       <PageHeader title={onBehalf ? 'Tạo đơn thay' : 'Tạo đơn'} />
-      {onBehalf ? <EmployeePicker value={employee} name={data?.employee_name} onChange={setEmployee} /> : null}
+      {onBehalf ? <EmployeePicker value={employee} name={data?.employee_name} locked={locked} onChange={setEmployee} /> : null}
       {onBehalf && !employee ? null : (
         <>
           {data && !types.data ? <QueryState query={types}>{() => null}</QueryState> : null}
-          {data ? <RequestFields key={data.employee} data={data} onBehalf={onBehalf} /> : <QueryState query={types}>{() => null}</QueryState>}
+          {data ? <RequestFields key={data.employee} data={data} onBehalf={onBehalf} onSending={setLocked} /> : <QueryState query={types}>{() => null}</QueryState>}
         </>
       )}
     </div>
@@ -93,7 +95,7 @@ export function HrRequestForm({ onBehalf = false }: { onBehalf?: boolean }) {
 }
 
 /** HR's choice of the person a request is filed for: a name to search, then one of the working employees. The chosen one (`name`) stays in the list whatever is searched next. */
-function EmployeePicker({ value, name, onChange }: { value: string | null; name: string | undefined; onChange: (employee: string | null) => void }) {
+function EmployeePicker({ value, name, locked, onChange }: { value: string | null; name: string | undefined; locked: boolean; onChange: (employee: string | null) => void }) {
   const [search, setSearch] = useState('')
   const employees = useHrEmployees('Active', search.trim())
   return (
@@ -102,7 +104,7 @@ function EmployeePicker({ value, name, onChange }: { value: string | null; name:
         <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tên nhân viên" />
       </Field>
       <Field label="Nhân viên">
-        <Select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)} disabled={!employees.data}>
+        <Select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)} disabled={locked || !employees.data}>
           <option value="">{employees.loading ? 'Đang tải…' : 'Chọn nhân viên'}</option>
           {value && !employees.data?.rows.some((row) => row.name === value) ? <option value={value}>{name ?? 'Đang tải…'}</option> : null}
           {(employees.data?.rows ?? []).map((row) => (
@@ -173,7 +175,7 @@ function askedFor(data: RequestTypes, types: RequestType[], params: URLSearchPar
   }
 }
 
-function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boolean }) {
+function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBehalf: boolean; onSending: (sending: boolean) => void }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const types = offered(data, onBehalf)
@@ -305,6 +307,8 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
         mark(shift.id, { sent: name, refused: undefined })
       } catch (failure) {
         const { kind: why, status, title, detail } = failure as UiError
+        // No answer (the network, or a server that failed on the way back): the request may be filed all the same.
+        if (why === 'offline' || !status || status >= 500) mark(shift.id, { unanswered: true })
         if ((why !== 'server' && why !== 'permission') || !status || status >= 500) throw failure
         refused += 1
         mark(shift.id, { refused: detail ?? title })
@@ -322,6 +326,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
     // The answer on the screen may be older than what changed elsewhere, so it is asked again.
     if (refusal) return preview.reload()
     const who: Record<string, string> = onBehalf ? { employee: data.employee } : {}
+    onSending(true)
     try {
       if (kind && overtime) return await sendShifts(kind.name, who)
       let answer: { name: string }
@@ -373,6 +378,7 @@ function RequestFields({ data, onBehalf }: { data: RequestTypes; onBehalf: boole
       setError(failure as UiError)
     } finally {
       setSending(null)
+      onSending(false)
     }
   }
 
@@ -626,8 +632,8 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [] }: { che
   )
 }
 
-/** What is left of a year, or why there is no figure. More days than are left is said, and holds nothing back: the server
- *  takes such a request and its approver sees the same figures. */
+/** What is left of a year on the first day the request takes in it, or why there is no figure. More days than are left is
+ *  said, and holds nothing back: the server takes such a request and its approver reads the balance of the same day. */
 function YearLeft({ row }: { row: AnnualYear }) {
   if (row.opening) return <span className="text-[13px]">{`Phép năm ${row.year} mở sau khi trả xong lương tháng 12/${row.year - 1}`}</span>
   if (row.left === null) return <span className="text-[13px]">{`Phép năm ${row.year}: ${LEAVE_NOT_OPENED}`}</span>

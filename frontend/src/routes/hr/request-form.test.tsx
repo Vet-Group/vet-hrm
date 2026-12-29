@@ -316,12 +316,28 @@ describe('several days of overtime in one sending', () => {
     send('Gửi 2 đơn còn lại')
     await waitFor(() => expect(screen.getByText('Đã gửi 2/3 đơn.')).toBeTruthy())
     expect(days()).toEqual(['2027-01-05', '2027-01-06'])
+    // The refusal alone would read as if the day had never been filed.
+    expect(row(1).getByRole('alert').textContent).toBe('Trùng giờ với một đơn tăng ca khác. Lần gửi trước không nhận được trả lời nên đơn có thể đã gửi rồi: xem ở mục “Đơn từ của tôi”.')
     const leaving = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
     expect(leaving()).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Xoá ngày tăng ca 2' }))
     // Every day that is left was sent: there is nothing to lose, the typed reason included.
     expect(leaving()).toBe(false)
     expect(screen.getByRole('link', { name: 'Xem đơn đã gửi' }).getAttribute('href')).toBe('/hr/my/requests')
+  })
+
+  it('points at the own requests after a server failed on the way back, until the day is changed', async () => {
+    run.mockRejectedValueOnce({ kind: 'server', status: 504, title: 'Máy chủ báo lỗi', detail: null }).mockRejectedValue(refusal)
+    three()
+    send('Gửi 3 đơn')
+    expect(await screen.findByText('Máy chủ báo lỗi')).toBeTruthy()
+    expect(run).toHaveBeenCalledTimes(1)
+    send('Gửi 3 đơn')
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(4))
+    // Only the day whose answer was lost: the others were refused with an answer.
+    await waitFor(() => expect(rows().map((item) => item.textContent?.includes('Đơn từ của tôi'))).toEqual([true, false, false]))
+    put(0, '2027-01-07')
+    expect(row(0).queryByRole('alert')).toBeNull()
   })
 
   it('says the progress and holds the button while it sends', async () => {
