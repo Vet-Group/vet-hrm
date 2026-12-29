@@ -309,6 +309,18 @@ class TestAccess(IntegrationTestCase):
 		self.assertIn("Accounts User", {role for role, _level, _rights in standard})
 		self.assertLessEqual(standard, access.current_rules("Bank"))
 
+	def test_hr_manager_reads_the_company_and_changes_none_of_its_accounts(self):
+		rules = access.current_rules("Company")
+		hr = {right for role, _level, rights in rules if role == "HR Manager" for right in rights}
+		self.assertIn("read", hr)
+		self.assertNotIn("write", hr)
+
+		def others(found):
+			return {rule for rule in found if rule[0] != "HR Manager"}
+
+		# hrms adds a rule of its own for staff
+		self.assertLessEqual(others(access.current_rules("Company", "DocPerm")), others(rules))
+
 	def test_a_bank_account_is_read_by_hr_manager_and_the_payer_only(self):
 		bank = raw_insert(
 			{

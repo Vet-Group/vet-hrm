@@ -169,6 +169,15 @@ def _add_readers() -> None:
 			update_permission_property(doctype, role, 0, "export", 0)
 
 
+def _drop_writes() -> None:
+	"""Take the write of `NO_WRITE` out of its rules; the rest of the DocType's rules stays."""
+	for doctype, role in A.NO_WRITE:
+		rules = {"parent": doctype, "role": role, "write": 1}
+		for level in set(frappe.get_all(_table(doctype), filters=rules, pluck="permlevel")):
+			access_restore.remember("Custom DocPerm", {"parent": doctype})
+			update_permission_property(doctype, role, level, "write", 0)
+
+
 def _add_level_rules() -> None:
 	"""Rules for the levels of `level_rules_elsewhere`, added when missing (a rule HR changed since is left alone), for
 	the roles that read the DocType at level 0."""
@@ -341,6 +350,7 @@ def apply() -> None:
 		_write_rules(doctype)
 	_add_readers()
 	_add_level_rules()
+	_drop_writes()
 	# Rebuilding drops the rows that hold the fields just taken out (a child's: its parents').
 	for doctype in sorted(_properties()):
 		rebuild_for_doctype(doctype)
@@ -358,7 +368,7 @@ def managed_scopes() -> dict[str, set]:
 		"Custom DocPerm": {
 			*A.RULE_DOCTYPES,
 			*(doctype for doctype, _ in level_rules_elsewhere()),
-			*(doctype for doctype, _ in A.READERS),
+			*(doctype for doctype, _ in (*A.READERS, *A.NO_WRITE)),
 		},
 		"Property Setter": {(doctype, field, prop) for doctype, field, prop, _ in wanted_properties()},
 		"Custom Role": set(A.REPORT_ROLES),
