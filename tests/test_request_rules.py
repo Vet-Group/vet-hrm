@@ -452,3 +452,33 @@ def test_the_direct_manager_comes_from_leave_approver_then_reports_to_then_depar
 	assert R.approver_candidates(None, "b@x", ["c@x", "d@x"]) == ["b@x", "c@x", "d@x"]
 	assert R.approver_candidates(None, None, ["c@x"]) == ["c@x"]
 	assert R.approver_candidates(None, None, []) == []
+
+
+@pytest.mark.parametrize(
+	("one", "other", "by_day", "clash"),
+	[
+		(("08:00", "09:00", R.MORNING), ("09:00", "10:00", R.MORNING), False, False),  # touching ends
+		(("08:00", "09:00", R.MORNING), ("08:30", "10:00", R.MORNING), False, True),
+		(("08:00", "09:00", R.MORNING), ("09:00", "10:00", R.MORNING), True, True),  # the hours say nothing
+		(("08:00", "17:00", R.MORNING), ("08:00", "17:00", R.AFTERNOON), False, False),
+		(("08:00", "17:00", R.FULL_DAY), ("08:00", "17:00", R.AFTERNOON), False, True),
+		(("08:00", "17:00", None), ("08:00", "17:00", R.AFTERNOON), False, True),  # none is the whole day
+		(("08:00", "17:00", ""), ("08:00", "17:00", None), False, True),
+		(("00:00", "00:00", R.MORNING), ("00:00", "00:00", R.MORNING), False, True),  # a day without hours
+		(("00:00", "00:00", None), ("14:00", "15:00", None), False, True),
+		(("08:30", "09:30", R.MORNING), ("10:30", "10:30", R.MORNING), False, False),  # the end not typed yet
+		(("10:30", "10:30", R.MORNING), ("10:30", "10:30", R.MORNING), False, True),
+	],
+)
+def test_two_requests_clash_over_the_same_time_and_half_of_the_day(one, other, by_day, clash):
+	def at(day, asked):
+		return *(datetime.fromisoformat(f"{day} {time}") for time in asked[:2]), asked[2]
+
+	assert R.overlap(at("2027-01-05", one), at("2027-01-05", other), by_day) is clash
+	assert R.overlap(at("2027-01-05", other), at("2027-01-05", one), by_day) is clash
+	assert not R.overlap(at("2027-01-05", one), at("2027-01-06", other), by_day)
+
+
+def test_the_three_annual_leave_types_are_one_choice_of_the_form():
+	assert {R.filed_as(name) for name in R.ANNUAL_LEAVE_TYPES} == {R.ANNUAL_CHOICE}
+	assert R.filed_as(R.EXPLANATION) == R.EXPLANATION

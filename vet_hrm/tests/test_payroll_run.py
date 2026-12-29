@@ -529,6 +529,81 @@ class TestPayrollRun(IntegrationTestCase):
 		found = [*got["warnings"], *(b for step in got["steps"] for b in step["blockers"])]
 		return [row["id"] for problem in found if problem["code"] == code for row in problem["rows"]]
 
+	def _type_problems(self) -> dict[str, list[str]]:
+		"""Who the month page names for their employment type: against the salary row, and changed after the month."""
+		return {
+			code: found
+			for code in ("type_against_salary_row", "type_changed_after_month")
+			if (found := self._listed(code))
+		}
+
+	def _type_saved(self, person, kind: str, on: str) -> None:
+		"""HR saves the employee form with another employment type at `on`: the form history keeps who and when."""
+		own = {"ref_doctype": "Employee", "docname": person.employee}
+		before = frappe.get_all("Version", own, pluck="name")
+		doc = frappe.get_doc("Employee", person.employee)
+		doc.employment_type = kind
+		doc.save(ignore_permissions=True, ignore_version=False)
+		(version,) = frappe.get_all("Version", own | {"name": ["not in", before or [""]]}, pluck="name")
+		frappe.db.set_value("Version", version, "creation", on, update_modified=False)
+
+	def test_a_type_that_does_not_fit_the_salary_row_is_named_before_the_slips_go_out(self):
+		employment_type("Run Test Intern", "TTS")
+		intern = self._person(3, "Run Test Intern", "flat10")
+		self._raise_on(self.official, date(2027, 1, 20))
+		frappe.db.set_value("Employee", self.part_time.employee, "relieving_date", date(2027, 1, 22))
+		self._month()
+		run.lock_workdays(MONTH)
+		# Official staff with a raise, a part-timer who left and an intern, all on full-day credit: nothing to say.
+		self.assertEqual(self._type_problems(), {})
+		# Each on the other's type, the salary rows as they are.
+		frappe.db.set_value("Employee", self.official.employee, "employment_type", PART_TIME)
+		frappe.db.set_value("Employee", intern.employee, "employment_type", OFFICIAL)
+		both = {"type_against_salary_row": sorted([self.official.employee, intern.employee])}
+		self.assertEqual(self._type_problems(), both)
+		# A month of 2026 is what Lark paid: its rows are not compared with the types of today.
+		_staff, past = run._staff(frappe._dict(month=MONTH, company=COMPANY, parallel=1))
+		self.assertNotIn("type_against_salary_row", past)
+		run.prepare_inputs(MONTH)
+		self.assertEqual(self._type_problems(), both)
+		run.draft_slips(MONTH)
+		self.assertEqual(self._type_problems(), both)
+		self.assertEqual(self._counts(), {"draft": 3, "submitted": 0})  # told, never stopped
+
+	def test_somebody_made_official_inside_the_month_on_a_new_row_is_not_named(self):
+		self._raise_on(frappe._dict(self.part_time, regime="progressive"), date(2027, 1, 20))
+		self._type_saved(self.part_time, OFFICIAL, "2027-01-20 09:00:00")
+		self._month()
+		run.lock_workdays(MONTH)
+		self.assertEqual(self._type_problems(), {})
+
+	def test_a_type_changed_after_the_month_is_named_from_the_form_history(self):
+		employment_type("Run Test Intern", "TTS")
+		employment_type("Run Test Trainee", "TTS")
+		intern = self._person(3, "Run Test Intern", "flat10")
+		renewed = self._person(4, "Run Test Intern", "flat10")
+		blank = self._person(5, PART_TIME, "flat10")
+		frappe.db.set_value("Employee", blank.employee, "employment_type", None)
+		self._month()
+		run.lock_workdays(MONTH)
+		self._type_saved(renewed, "Run Test Trainee", "2027-02-01 09:00:00")  # the same stage: paid the same
+		self._type_saved(blank, PART_TIME, "2027-02-01 09:00:00")  # a missing type filled in
+		self._type_saved(self.part_time, OFFICIAL, "2027-01-31 23:00:00")  # inside the month
+		self._type_saved(self.part_time, PART_TIME, "2027-01-31 23:30:00")
+		self.assertEqual(self._type_problems(), {})
+
+		# Both types are paid on the 10 % row, with other standard days: only the history tells.
+		self._type_saved(intern, PART_TIME, "2027-02-01 00:00:00")
+		self.assertEqual(self._type_problems(), {"type_changed_after_month": [intern.employee]})
+		# Changed once more: the type of the last day of the month is still the one compared with.
+		self._type_saved(intern, "Run Test Trainee", "2027-02-02 09:00:00")
+		self.assertEqual(self._type_problems(), {})
+		self._type_saved(intern, PART_TIME, "2027-02-03 09:00:00")
+		run.prepare_inputs(MONTH)
+		run.draft_slips(MONTH)
+		self.assertEqual(self._type_problems(), {"type_changed_after_month": [intern.employee]})
+		self.assertEqual(self._counts(), {"draft": 5, "submitted": 0})
+
 	def test_workdays_corrected_after_the_draft_are_named_and_stop_the_submit(self):
 		official = {"employee": self.official.employee}
 		frappe.db.set_value("Salary Structure Assignment", official, "custom_vn_full_cong", 0)

@@ -488,41 +488,91 @@ def _enter(doc, step: str | None) -> dict:
 	}
 
 
-def _refuse_overtime_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
-	"""Every approved overtime request is paid (`api.month_overtime`), so none is sent or approved over another one of
-	the same person in `statuses`. Touching ends are no overlap."""
-	if not frappe.db.get_value("VET Request Type", doc.request_type, "is_overtime"):
-		return
+class SameRequest(frappe.ValidationError):
+	"""The request asks again what another one of the same person asks."""
+
+
+def _refuse_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
+	"""Every approved request counts (its pay, its workday credit, its leave), so none is sent or approved over another one
+	of the same person in `statuses`: hourly overtime over the same hours, designer overtime with the same items on the
+	same day, any other over the same time and half of the day of its own type. Touching ends are no overlap."""
+	kinds = {
+		row.name: row
+		for row in frappe.get_all(
+			"VET Request Type", fields=["name", "is_overtime", "is_health", "target_doctype"]
+		)
+	}
+	kind = kinds[doc.request_type]
 	# One at a time per employee, and a locking read below: a plain one would miss what the other just committed. Two at
 	# the very same moment may end in a deadlock error for one of them, which is then sent again; nothing is saved wrong.
 	if lock:
 		frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
-	kinds = frappe.get_all("VET Request Type", {"is_overtime": 1}, pluck="name")
 	start, end = frappe.utils.get_datetime(doc.start_at), frappe.utils.get_datetime(doc.end_at)
 	# By employee alone, as `_move` reads them: a filter on the hours could lock the rows of other people.
 	rows = frappe.db.get_values(
 		REQUEST,
 		{"employee": doc.employee},
-		["name", "status", "request_type", "start_at", "end_at"],
+		["name", "status", "request_type", "session", "start_at", "end_at", "leave_application", "is_health"],
 		order_by="name",
 		for_update=lock,
 		as_dict=True,
 	)
-	other = next(
-		(
-			row
-			for row in rows
-			if row.name != doc.name
-			and row.status in statuses
-			and row.request_type in kinds
-			and row.start_at < end
-			and row.end_at > start
-		),
-		None,
+	rows = [row for row in rows if row.name != doc.name and row.status in statuses]
+	if kind.is_overtime:
+		for row in rows:
+			if kinds[row.request_type].is_overtime and row.start_at < end and row.end_at > start:
+				times = [at.strftime("%H:%M %d/%m/%Y") for at in (row.start_at, row.end_at)]
+				frappe.throw(_("Trùng giờ với một đơn tăng ca khác, từ {0} đến {1}.").format(*times))
+		return
+	rows = [row for row in rows if R.filed_as(row.request_type) == R.filed_as(doc.request_type)]
+	if doc.request_type == R.DESIGN_OVERTIME:
+		rows = _with_the_items_of(doc, [row for row in rows if row.start_at.date() == start.date()], lock)
+	else:
+		leave = kind.target_doctype == R.LEAVE_APPLICATION
+		by_day = leave or doc.request_type in R.ONE_DAY_TYPES
+		asked = (start, end, doc.session)
+		rows = [row for row in rows if R.overlap(asked, (row.start_at, row.end_at, row.session), by_day)]
+		if leave:
+			rows = _with_live_leave(rows)
+	if not rows:
+		return
+	# Who decides a health request learns neither its type nor what became of another one (`self_service._without_type`).
+	# HR may have changed the mark of the type since a request was sent, so any of the three marks makes it private.
+	health = kind.is_health or doc.get("is_health") or any(row.is_health for row in rows)
+	if health and not (is_hr() or is_requester(doc, frappe.session.user)):
+		frappe.throw(_("Đơn này trùng với một đơn khác của người này. Hãy hỏi HR."), SameRequest)
+	text = (
+		_("Trùng với đơn {0} ngày {1} đã được duyệt. Cần sửa đơn đó thì nhờ HR huỷ trước.")
+		if rows[0].status == R.APPROVED
+		else _("Trùng với đơn {0} ngày {1} đang chờ duyệt.")
 	)
-	if other:
-		times = [at.strftime("%H:%M %d/%m/%Y") for at in (other.start_at, other.end_at)]
-		frappe.throw(_("Trùng giờ với một đơn tăng ca khác, từ {0} đến {1}.").format(*times))
+	frappe.throw(text.format(rows[0].request_type, rows[0].start_at.strftime("%d/%m/%Y")), SameRequest)
+
+
+def _with_the_items_of(doc, rows: list, lock: bool) -> list:
+	"""The designer overtime requests among `rows` that list the items of `doc` with the same quantities."""
+	items: dict[str, list] = {row.name: [] for row in rows}
+	if rows:
+		where = {"parent": ["in", list(items)], "parenttype": REQUEST}
+		for row in frappe.db.get_values(
+			"VET Designer OT Item", where, ["parent", "item", "quantity"], for_update=lock, as_dict=True
+		):
+			items[row.parent].append((row.item, int(row.quantity)))
+	asked = sorted((row.item, int(row.quantity)) for row in doc.design_items)
+	return [row for row in rows if sorted(items[row.name]) == asked]
+
+
+def _with_live_leave(rows: list) -> list:
+	"""The leave requests among `rows` whose Leave Application stands: HR may have cancelled a posted leave, and its
+	approval stays approved. hrms refuses overlapping leaves itself, but not the same half of a day twice."""
+	names = [row.leave_application for row in rows if row.leave_application]
+	gone = names and frappe.get_all(
+		"Leave Application",
+		filters={"name": ["in", names]},
+		or_filters={"docstatus": 2, "status": ["in", ["Cancelled", "Rejected"]]},
+		pluck="name",
+	)
+	return [row for row in rows if row.leave_application not in gone]
 
 
 def check_send(doc, lock: bool = True) -> str | None:
@@ -533,7 +583,7 @@ def check_send(doc, lock: bool = True) -> str | None:
 		frappe.throw(_("Only an active employee can send a request."))
 	if doc.doctype != REQUEST:
 		return None
-	_refuse_overtime_overlap(doc, (R.PENDING, R.APPROVED), lock)
+	_refuse_overlap(doc, (R.PENDING, R.APPROVED), lock)
 	kind = frappe.db.get_value(
 		"VET Request Type", doc.request_type, ["approval_chain", "chain_with_annual_leave"], as_dict=True
 	)
@@ -591,7 +641,7 @@ def approve(doctype: str, name: str) -> str:
 		from vet_hrm.requests.self_service import refuse_closed_year  # it reaches this module on import
 
 		refuse_closed_year(doc)
-		_refuse_overtime_overlap(doc, (R.APPROVED,))  # of two that wait, the first one approved stands
+		_refuse_overlap(doc, (R.APPROVED,))  # of two that wait, the first one approved stands
 		doc.flags[HOLD_TODO_FLAG] = True
 		try:
 			_advance(doc)
@@ -692,6 +742,19 @@ def set_department_approvers(path: str, apply: int = 0) -> dict:
 	return report
 
 
+def leave_request(leave, request_type: str) -> dict:
+	"""What the request of a Leave Application asks."""
+	return {
+		"doctype": REQUEST,
+		"employee": leave.employee,
+		"request_type": request_type,
+		"session": leave.custom_session if leave.half_day else R.FULL_DAY,
+		"start_at": f"{leave.from_date} 00:00:00",
+		"end_at": f"{leave.to_date} 23:59:59",
+		"uses_annual_leave": int(leave.leave_type == R.ANNUAL_LEAVE),
+	}
+
+
 # Native leave keeps its ledger; the companion records only the approval chain.
 @frappe.whitelist(methods=["POST"])
 def request_leave_approval(name: str) -> str:
@@ -725,18 +788,8 @@ def request_leave_approval(name: str) -> str:
 	if current:
 		return current
 	doc = frappe.get_doc(
-		{
-			"doctype": REQUEST,
-			"employee": leave.employee,
-			"request_type": kind.name,
-			"session": leave.custom_session if leave.half_day else R.FULL_DAY,
-			"start_at": f"{leave.from_date} 00:00:00",
-			"end_at": f"{leave.to_date} 23:59:59",
-			"uses_annual_leave": int(leave.leave_type == "Phép năm"),
-			"status": R.DRAFT,
-			"leave_application": name,
-			"leave_fingerprint": fingerprint,
-		}
+		leave_request(leave, kind.name)
+		| {"status": R.DRAFT, "leave_application": name, "leave_fingerprint": fingerprint}
 	)
 	# Check filing identity before granting the server-only initialization token.
 	if not is_hr() and not is_requester(doc, frappe.session.user):

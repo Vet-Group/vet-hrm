@@ -28,6 +28,12 @@ class NoticesCase(ApprovalCase):
 				frappe.cache.delete(frappe.cache.make_key(notices.punch_job(slot, day)))
 		frappe.cache.delete(frappe.cache.make_key(notices.payout_job(2027)))
 
+	def late(self, **values):
+		"""A request to come late, each one on the next day: the same one is not sent twice."""
+		self.lates = getattr(self, "lates", 3) + 1
+		day = f"2027-01-{self.lates:02} 00:00:00"
+		return self.request(**{"kind": "Đi trễ", "start_at": day, "end_at": day} | values)
+
 	def switch(self, name: str, on: int = 1) -> None:
 		frappe.db.set_single_value(SETTINGS, name, on)
 
@@ -44,7 +50,7 @@ class TestSwitches(NoticesCase):
 
 class TestDecisionNotices(NoticesCase):
 	def decide(self, action):
-		doc = self.request(kind="Đi trễ")
+		doc = self.late()
 		self.act(REQUESTER, approval.send, REQUEST, doc.name)
 		self.act(MANAGER, action, REQUEST, doc.name, **({"note": "no"} if action is approval.reject else {}))
 		return doc.name
@@ -80,7 +86,7 @@ class TestWaitingNotices(NoticesCase):
 
 	def sent(self, **values) -> str:
 		"""A request that waits on MANAGER."""
-		doc = self.request(**({"kind": "Đi trễ"} | values))
+		doc = self.late(**values)
 		with mock.patch("frappe.enqueue"):
 			self.act(REQUESTER, approval.send, REQUEST, doc.name)
 		return doc.name
@@ -126,7 +132,8 @@ class TestWaitingNotices(NoticesCase):
 
 	def test_the_text_is_the_same_for_a_health_request_and_several_at_once_are_one_push(self):
 		self.switch(notices.WAITING)
-		health = self.sent(kind="Nghỉ khám sức khoẻ định kỳ", session=rules.FULL_DAY)
+		hours = {"start_at": "2027-01-04 07:30:00", "end_at": "2027-01-04 11:30:00"}
+		health = self.sent(kind="Nghỉ khám sức khoẻ định kỳ", session=rules.FULL_DAY, **hours)
 		other = self.sent()
 		self.assertTrue(notices.send_waiting(MANAGER, health))
 		self.push.assert_called_once_with(

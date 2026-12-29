@@ -29,7 +29,7 @@ import frappe
 from frappe import _
 from frappe.core.doctype.access_log.access_log import make_access_log
 from frappe.query_builder.functions import Abs
-from frappe.utils import flt, format_datetime, get_datetime, getdate, now, nowdate
+from frappe.utils import add_days, flt, format_datetime, get_datetime, getdate, now, nowdate
 from frappe.utils.password import get_encryption_key
 
 from vet_hrm import confirm_rules, vn_payroll
@@ -280,6 +280,8 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 	slip is the newest row's, the older rows' days are earnings of the run. Problems map a reason to employee ids:
 	`no_salary_assignment` (no slip), `mid_month_without_day_rows` (a salary change but no day rows to split by: no slip),
 	`no_employment_stage` (an employment type without a known stage code: a slip without insurance, for HR to check),
+	`type_against_salary_row` and `type_changed_after_month` (the slip is made with the employment type of today: it does
+	not fit the newest salary row of the month, or it was another one on the last day of the month; the slip is made),
 	and in a month of 2026, which keeps one row per slip: `mid_month_structure_change` (no slip) and `mid_month_salary_row`
 	(the slip uses the first row)."""
 	start, end = calendar.month_bounds(doc.month)
@@ -321,6 +323,8 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 	problems = {
 		"no_salary_assignment": [],
 		"no_employment_stage": [],
+		"type_against_salary_row": [],
+		"type_changed_after_month": [],
 		"mid_month_structure_change": [],
 		"mid_month_salary_row": [],
 		"mid_month_without_day_rows": [],
@@ -369,6 +373,7 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		)
 	finals = _day_finals([p.workday.name for p in staff if p.workday and (len(p.parts) > 1 or p.joiner)])
 	early = _dated_before_new_row(doc, [p for p in staff if len(p.parts) > 1], start)
+	types_then = {} if doc.parallel else _types_changed_after([p.employee for p in staff], end)
 	kept = []
 	for person in staff:
 		days = finals.get(person.workday.name, {}) if person.workday else {}
@@ -388,8 +393,37 @@ def _staff(doc) -> tuple[list, dict[str, list[str]]]:
 		if person.stage not in vn_payroll.STAGES:
 			# Paid as someone who is not official, so without insurance. The type may only lack its code.
 			problems["no_employment_stage"].append(person.employee)
+		elif not doc.parallel and (
+			rehearsal_rules.regime_of(person.assignment.salary_structure)
+			!= vn_payroll.regime_of_stage(person.stage)
+		):
+			problems["type_against_salary_row"].append(person.employee)
+		if (then := types_then.get(person.employee)) and stages.get(then) != person.stage:
+			problems["type_changed_after_month"].append(person.employee)
 		kept.append(person)
 	return kept, {reason: ids for reason, ids in problems.items() if ids}
+
+
+def _types_changed_after(employees: list[str], end: date) -> dict[str, str | None]:
+	"""The employment type on `end` of each of `employees` whose type was changed later, from the form history: a save in
+	Desk or on a screen, a transfer and a promotion write it. shortcut: the Lark import and `db_set` do not, so their
+	changes are not seen; keep a dated type on the employee when that matters."""
+	types = {}
+	for row in frappe.get_all(
+		"Version",
+		{
+			"ref_doctype": "Employee",
+			"docname": ["in", employees or [""]],
+			"creation": [">=", add_days(end, 1)],
+			"data": ["like", '%"employment_type"%'],
+		},
+		["docname", "data"],
+		order_by="creation asc",
+	):
+		for field, old, _new in json.loads(row.data).get("changed") or []:
+			if field == "employment_type":
+				types.setdefault(row.docname, old)
+	return types
 
 
 # ---------------------------------------------------------------- 1. workdays

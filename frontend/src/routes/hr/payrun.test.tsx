@@ -230,6 +230,8 @@ describe('Kỳ lương', () => {
       'sunday_trip_after_inputs',
       'advance_after_inputs',
       'slip_after_transfer',
+      'type_against_salary_row',
+      'type_changed_after_month',
     ]
     expect(codes.filter((code) => !payrun.PROBLEM_LABEL[code])).toEqual([])
     vi.mocked(payrun.usePayrunMonth).mockReturnValue(answer(month({ warnings: [{ code: 'slip_after_transfer', count: 1, rows }] })))
