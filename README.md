@@ -986,8 +986,16 @@ redirects there (`website_redirects`): it reads the position before the consent 
   and keeps a stored row fixed. This app keeps per-punch consent and no punching for a colleague (`before_insert`),
   HR-only saves of a stored punch with no change of who, when or which way (`before_validate`), and deletion only
   through `checkin.void` with a reason (`on_trash`).
-- The check-in card reads the position the quick way first (Wi-Fi and cell towers): enough when it lies inside the radius
-  with an error no larger than the radius. Otherwise GPS decides, which is slow inside a building. The server checks the radius again on every punch.
+- The check-in card (`frontend/src/lib/place.ts`) asks for a quick measure (Wi-Fi and cell towers) and GPS at the same
+  time, and the first one that is sure ends the read: inside the radius with an error no larger than it, or outside by
+  more than its error, which GPS alone may say (the quick one outside counts only when GPS gave nothing). A rough GPS
+  measure gets five seconds to improve; a read ends after 20 seconds at the latest, unless the browser still waits for
+  the person's answer, and at once when the page is hidden or left. While the card is on screen and the person is not inside, it reads again every minute, and at
+  once when the browser says the position was allowed. The server checks the radius again on every punch.
+- When the position cannot be used the card says which of these it is, with steps for the device in hand: nobody allowed
+  it yet, this site is blocked, the phone or computer blocks the browser, the device could not tell, or its error is too
+  large to know. Inside the Lark app it also offers the phone's own browser, through the address parameters Lark
+  documents for that (`lk_mobile_jump_to_browser`, `lk_jump_to_browser`), and it always links to the workday request of the day.
 - From the office's own network a person's punch needs no position: a desk computer has no GPS, and its browser guesses a
   place kilometres away. The site lists the offices' public addresses in its site config, `vet_hrm_office_networks` (a
   JSON list of addresses or ranges no wider than /29, or /56 for IPv6; `bench --site <site> set-config -p
@@ -995,7 +1003,9 @@ redirects there (`website_redirects`): it reads the position before the consent 
   (as the site's proxy saw it) with that list, stores no address, and marks the punch with `custom_vet_office_network`.
   Without the list, every punch needs a position within the radius. Use a fixed address: when the provider changes it,
   staff in the office need a position again, and the old address must leave the list at once, since whoever gets it next
-  counts as the office. The list says which network a device is on, not where its user is: a remote desktop or a VPN into
+  counts as the office. When the office loses power or its line, phones on mobile data still punch by position. HR's
+  overview says so when ten or more people punched today and none through the listed network. The list says which
+  network a device is on, not where its user is: a remote desktop or a VPN into
   the office also counts, so HR reviews the marked punches now and then. After setting it, open the check-in card from
   the office: it says that the office network is recognised.
 - `CHECKIN_LOCATION` registers the position and radius of DD01. While the Shift Location DD01 differs from it,
