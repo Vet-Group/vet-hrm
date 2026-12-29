@@ -466,6 +466,8 @@ def test_the_direct_manager_comes_from_leave_approver_then_reports_to_then_depar
 		(("08:00", "17:00", ""), ("08:00", "17:00", None), False, True),
 		(("00:00", "00:00", R.MORNING), ("00:00", "00:00", R.MORNING), False, True),  # a day without hours
 		(("00:00", "00:00", None), ("14:00", "15:00", None), False, True),
+		(("08:30", "09:30", R.MORNING), ("10:30", "10:30", R.MORNING), False, False),  # the end not typed yet
+		(("10:30", "10:30", R.MORNING), ("10:30", "10:30", R.MORNING), False, True),
 	],
 )
 def test_two_requests_clash_over_the_same_time_and_half_of_the_day(one, other, by_day, clash):

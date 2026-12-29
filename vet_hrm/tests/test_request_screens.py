@@ -412,7 +412,7 @@ class TestFilingTraps(ScreensCase):
 	def test_of_two_same_requests_that_wait_only_the_first_is_approved(self):
 		"""The second approval, one by one or from the list, says which request it clashes with."""
 		first, second = self.two_waiting("Đi trễ")
-		refused = "Trùng với đơn Đi trễ ngày 05/01/2027 đã được duyệt."
+		refused = "Trùng với đơn Đi trễ ngày 05/01/2027 đã được duyệt. Cần sửa đơn đó thì nhờ HR huỷ trước."
 		with patch.object(frappe.db, "commit"):  # it would keep the made-up requests
 			answer = self.as_user(MANAGER, screens.approve_many, [first, second])
 		self.assertEqual(
@@ -466,7 +466,10 @@ class TestFilingTraps(ScreensCase):
 		for name in (second, first):
 			self.as_user(MANAGER, screens.decide, name, "approve")
 		self.as_user(HR, screens.decide, first, "approve")
-		self.assertEqual(self.refusal(HR, second), f"Trùng với đơn {HEALTH} ngày 05/01/2027 đã được duyệt.")
+		self.assertEqual(
+			self.refusal(HR, second),
+			f"Trùng với đơn {HEALTH} ngày 05/01/2027 đã được duyệt. Cần sửa đơn đó thì nhờ HR huỷ trước.",
+		)
 
 	def test_hr_is_sent_to_the_submitted_leave_that_keeps_an_approval_from_being_cancelled(self):
 		name = self.file(kind=rules.SHORT_LEAVE, uses_annual_leave=0, **LEAVE_DAY)

@@ -196,10 +196,13 @@ def filed_as(request_type: str) -> str:
 def overlap(one: tuple, other: tuple, by_day: bool) -> bool:
 	"""Whether two requests of a type, each (start, end, session), ask the same time: their hours overlap, and so do their
 	halves of the day (no session is the whole day, as attendance reads it). `by_day`: the hours of the type say nothing, so
-	its days count; so they do for a request that ends where it starts. Touching ends are no overlap."""
+	its days count; so they do for one that starts and ends at midnight, which carries no hours. One that ends at the hour
+	it starts, as the form fills it in at first, asks that minute. Touching ends are no overlap."""
 
 	def span(start: datetime, end: datetime) -> tuple[datetime, datetime]:
-		return whole_days(start, end) if by_day or start == end else (start, end)
+		if by_day or (start == end and start.time() == time.min):
+			return whole_days(start, end)
+		return start, max(end, start + timedelta(minutes=1))
 
 	(start, end), (first, last) = span(*one[:2]), span(*other[:2])
 	return start < last and first < end and {one[2], other[2]} != set(POINT_SESSIONS)

@@ -542,7 +542,7 @@ def _refuse_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
 	if health and not (is_hr() or is_requester(doc, frappe.session.user)):
 		frappe.throw(_("Đơn này trùng với một đơn khác của người này. Hãy hỏi HR."), SameRequest)
 	text = (
-		_("Trùng với đơn {0} ngày {1} đã được duyệt.")
+		_("Trùng với đơn {0} ngày {1} đã được duyệt. Cần sửa đơn đó thì nhờ HR huỷ trước.")
 		if rows[0].status == R.APPROVED
 		else _("Trùng với đơn {0} ngày {1} đang chờ duyệt.")
 	)
