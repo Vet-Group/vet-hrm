@@ -86,7 +86,10 @@ export function readPlace(
 
     const known = (): Place => best ?? quickAway ?? { state: 'failed' }
     const endWhenBothDone = () => {
-      if (quickDone && gpsDone) end(known())
+      // Chrome counts its time limits while its question is still open: running out of time then says nothing about the GPS.
+      // Not so on an iPhone: Safari counts from the answer on, and may call the permission `prompt` after an Allow.
+      const unanswered = !best && !quickAway && permission?.state === 'prompt' && /Chrome\//.test(navigator.userAgent)
+      if (quickDone && gpsDone && !unanswered) end(known())
     }
     const keep = ({ coords }: GeolocationPosition): Measured => {
       const here = { lat: coords.latitude, lng: coords.longitude }
@@ -101,6 +104,7 @@ export function readPlace(
     }
     const onSilence = () => {
       if (denied) return end({ state: 'blocked', by: 'unknown' }) // the browser never said what blocks it
+      if (permission?.state === 'denied') return end({ state: 'blocked', by: BLOCKED_BY.denied })
       if (best || permission?.state !== 'prompt') return end(known())
       onProgress({ state: 'blocked', by: 'question' })
       timers.silent = setTimeout(onSilence, SILENT_MS)
@@ -172,6 +176,12 @@ export function deviceOf(userAgent: string, touchPoints = 0): Device {
   const phone = /iPhone|iPad|iPod/.test(userAgent) || (userAgent.includes('Macintosh') && touchPoints > 1) ? 'ios' : userAgent.includes('Android') ? 'android' : 'computer'
   return phone !== 'computer' && /\b(Lark|Feishu)\b/i.test(userAgent) ? 'lark' : phone
 }
+
+/**
+ * Safari, and every browser and app page on an iPhone, keeps a refusal until the page is loaded again: asking once more
+ * without that fails at once and shows no question (`Geolocation::startRequest` of WebKit). Chrome's engine says 537.
+ */
+export const asksOncePerLoad = (userAgent: string): boolean => /AppleWebKit\/6/.test(userAgent)
 
 /** The same page in the phone's or the computer's own browser: the two parameters are the documented ones of Lark. */
 export function inBrowser(href: string): string {

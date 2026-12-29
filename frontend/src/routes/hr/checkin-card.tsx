@@ -11,6 +11,18 @@ import { PlacePanel } from './place-panel'
 const FRESH_MS = 90_000
 /** Outside or unread, the position is read again this often while the page is shown: the button lights up on arrival. */
 const RETRY_MS = 60_000
+/** When a press began to read the position: a card that finds one was left, hidden or closed before that press punched. */
+const OPEN_PRESS = 'vet_hrm.open_press'
+const OPEN_PRESS_MS = 600_000 // an older one is no news any more
+const openPress = (change?: 'set' | 'clear'): boolean => {
+  try {
+    if (change === 'set') sessionStorage.setItem(OPEN_PRESS, String(Date.now()))
+    if (change === 'clear') sessionStorage.removeItem(OPEN_PRESS)
+    return Date.now() - Number(sessionStorage.getItem(OPEN_PRESS) ?? 0) < OPEN_PRESS_MS
+  } catch {
+    return false // a browser that keeps nothing: only the notice after leaving is lost
+  }
+}
 /** A press whose read took longer than this (the browser's question stood open) sends nothing: the person may have moved on. */
 const LATE_MS = 30_000
 
@@ -66,7 +78,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const fence = checkin?.fence
   const [place, setPlace] = useState<Place>({ state: 'reading' })
   const [answer, setAnswer] = useState<PunchAnswer | null>(null)
-  const [error, setError] = useState<(UiError & { punch?: true }) | typeof NOT_PUNCHED | null>(null)
+  const [error, setError] = useState<(UiError & { punch?: true }) | typeof NOT_PUNCHED | null>(() => (openPress() ? NOT_PUNCHED : null))
   const punch = useMutation<{ latitude?: number; longitude?: number }, PunchAnswer>(PORTAL_METHOD.punch)
   const consent = useMutation<{ version: string }, { given: boolean }>(PORTAL_METHOD.consent)
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
@@ -168,9 +180,21 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
 
   /** The latest press wins: the button may light up again while an earlier press still reads the position. */
   const presses = useRef(0)
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState !== 'hidden') openPress('clear')
+    }
+    seen()
+    document.addEventListener('visibilitychange', seen)
+    return () => {
+      document.removeEventListener('visibilitychange', seen)
+      presses.current += 1 // left: nobody can be told here, so the open press stays for the next card
+    }
+  }, [])
   async function press(now: Date, at: number) {
     if (!checkin || punchBlock({ employee: home.employee, checkin, now, busy: punch.busy }) !== null || !(network || inside)) return
     const id = ++presses.current
+    openPress('clear') // an earlier press ends here, whatever became of it
     setError(null)
     setAnswer(null)
     try {
@@ -178,8 +202,10 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
       if (!network) {
         let spot: Place | undefined = place
         if (spot.state !== 'ready' || at - spot.read_at > FRESH_MS) {
+          openPress('set')
           spot = await read()
           if (id !== presses.current) return
+          if (document.visibilityState !== 'hidden') openPress('clear') // hidden: nobody sees the notice below yet
         }
         // Without an answer the page was hidden or left meanwhile: that press is told too, or it would pass for a punch.
         if (spot?.state !== 'ready' || !isInside(spot, fence) || spot.read_at - at > LATE_MS) {

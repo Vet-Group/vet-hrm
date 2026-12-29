@@ -564,6 +564,90 @@ describe('the check-in card', () => {
     await enabled()
   })
 
+  it.each([
+    ['loads the page again on an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1', true],
+    ['reads in the same page on Android', 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36', false],
+  ])('after a refusal, asking again %s', async (_what, userAgent, loads) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (_ok: unknown, fail: (failure: unknown) => void) => fail({ code: 1, PERMISSION_DENIED: 1 }), watchPosition: () => 1, clearWatch: () => {} } })
+    card(home())
+    const again = await screen.findByText('Đọc lại vị trí')
+    expect(again.closest('a')?.getAttribute('href') ?? null).toBe(loads ? window.location.pathname + window.location.search : null)
+    expect(again.closest('button') === null).toBe(loads)
+  })
+
+  describe('a press that ended without a punch', () => {
+    const NOTICE = 'Chưa chấm công'
+    /** jsdom stamps an event with the date; a browser, like here, with the clock of `performance.now()`. */
+    const pressAt = (at: number) => {
+      const press = new MouseEvent('click', { bubbles: true })
+      Object.defineProperty(press, 'timeStamp', { value: at })
+      fireEvent(button(), press)
+    }
+    /** Presses with a position that is too old, so the press reads it again. */
+    const pressLate = async (asked: ReturnType<typeof device>, reads: number) => {
+      pressAt(performance.now() + 100_000)
+      await waitFor(() => expect(asked).toHaveLength(reads))
+    }
+    /** What the next card says, and that the one after it says nothing any more. */
+    const nextCard = () => {
+      cleanup()
+      card(home())
+      const told = screen.queryByText(NOTICE) !== null
+      cleanup()
+      card(home())
+      expect(screen.queryByText(NOTICE)).toBeNull()
+      return told
+    }
+
+    it('is told to the next card when the person left the page', async () => {
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await pressLate(asked, 2)
+      cleanup()
+      await act(async () => asked[1]?.ok(1.0003))
+      expect(run).not.toHaveBeenCalled()
+      expect(nextCard()).toBe(true)
+    })
+
+    it('is told after the hidden page was closed, but not twice when it was shown again', async () => {
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await pressLate(asked, 2)
+      await act(async () => show('hidden'))
+      show()
+      expect(screen.getByText(NOTICE)).toBeTruthy()
+      expect(nextCard()).toBe(false)
+      const later = device()
+      cleanup()
+      card(home())
+      await act(async () => later[0]?.ok(1.0003))
+      await pressLate(later, 2)
+      await act(async () => show('hidden'))
+      cleanup()
+      show()
+      expect(nextCard()).toBe(true)
+    })
+
+    it('says nothing when a later press did punch', async () => {
+      run.mockResolvedValue({ log_type: 'IN', time: '2027-01-04 07:20:00', late_minutes: 0, office_network: false })
+      const asked = device()
+      card(home())
+      await act(async () => asked[0]?.ok(1.0003))
+      await act(async () => show())
+      await waitFor(() => expect(asked).toHaveLength(2))
+      await pressLate(asked, 3)
+      await act(async () => asked[1]?.ok(1.0003))
+      await enabled()
+      await act(async () => pressAt(performance.now()))
+      expect(run).toHaveBeenCalledTimes(1)
+      await act(async () => asked[2]?.ok(1.0003))
+      expect(nextCard()).toBe(false)
+    })
+  })
+
   it('stops the read that still waits for the person when the button asks again', async () => {
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve(Object.assign(new EventTarget(), { state: 'prompt' })) } })
     vi.useFakeTimers()
