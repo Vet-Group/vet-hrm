@@ -1,13 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { DayShift, PortalCheckin } from '../types/hr'
-import { clockText, dayStanding, dayText, dayTrack, distanceMeters, parseStamp, punchBlock, readPlace, type Place } from './checkin'
+import { clockText, dayStanding, dayText, dayTrack, distanceMeters, parseStamp, punchBlock } from './checkin'
 
 const FENCE = { lat: 1, lng: 100, radius_m: 200 }
 const NOW = parseStamp('2027-01-04 09:30:00')
 const checkin = (over: Partial<PortalCheckin> = {}): PortalCheckin => ({ active: true, past_last_day: false, open: true, way: 'IN', no_credit: null, refresh_at: '2027-01-04 11:00:00', consent: true, punches: [], gap_seconds: 60, fence: FENCE, ...over })
-const inside: Place = { state: 'ready', lat: 1.0003, lng: 100, distance_m: 33, read_at: 0 }
-const block = (over: { employee?: boolean; checkin?: PortalCheckin; place?: Place; busy?: boolean } = {}) =>
-  punchBlock({ employee: true, checkin: checkin(), place: inside, now: NOW, busy: false, ...over })
+const block = (over: { employee?: boolean; checkin?: PortalCheckin; busy?: boolean } = {}) =>
+  punchBlock({ employee: true, checkin: checkin(), now: NOW, busy: false, ...over })
 
 describe('the server clock', () => {
   it('reads a stamp as its own parts, in any browser zone, and writes them back', () => {
@@ -41,24 +40,8 @@ describe('why the punch button is disabled', () => {
     ['no agreement to the notice', { checkin: checkin({ consent: false }) }, 'đồng ý thông báo về vị trí'],
     ['a punch in progress', { busy: true }, 'Đang chấm công'],
     ['a punch a moment ago', { checkin: checkin({ punches: [{ time: '2027-01-04 09:29:30', log_type: 'IN', location_ok: true }] }) }, 'Chờ 30 giây'],
-    ['a position being read', { place: { state: 'reading' } as Place }, 'Đang đọc vị trí'],
-    ['a position the browser refuses', { place: { state: 'denied' } as Place }, 'hoặc nối mạng của văn phòng'],
-    ['a device without positions', { place: { state: 'unavailable' } as Place }, 'Không nối được thì hãy chấm công bằng điện thoại khi ở văn phòng'],
-    ['a position that failed', { place: { state: 'failed' } as Place }, 'hãy chấm công bằng điện thoại ở chỗ thoáng'],
-    ['a position outside the office', { place: { ...inside, distance_m: 1100 } as Place }, 'ngoài phạm vi 200 m của nơi chấm công (cách khoảng 1.100 m)'],
   ])('says so for %s', (_name, over, words) => {
     expect(block(over)).toContain(words)
-  })
-
-  it('asks for no position on the office network, and still for everything else', () => {
-    const office = checkin({ office_network: true })
-    expect(block({ checkin: office, place: { state: 'denied' } })).toBeNull()
-    expect(block({ checkin: { ...office, consent: false }, place: { state: 'denied' } })).toContain('đồng ý thông báo')
-    expect(block({ checkin: { ...office, open: false } })).toContain('Chấm công chưa mở')
-  })
-
-  it('sends a person at an office computer to the phone', () => {
-    expect(block({ place: { ...inside, distance_m: 5882 } as Place })).toContain('Đang ở văn phòng mà vẫn báo sai thì hãy chấm công bằng điện thoại ở chỗ thoáng')
   })
 
   it('lets a punch through again once the minute has passed', () => {
@@ -67,56 +50,7 @@ describe('why the punch button is disabled', () => {
   })
 
   it('names the account first, so a person without one is never told to agree or move', () => {
-    expect(block({ employee: false, checkin: checkin({ consent: false }), place: { state: 'denied' } })).toContain('chưa gắn với hồ sơ nhân viên')
-  })
-})
-
-describe('reading the position', () => {
-  afterEach(() => vi.unstubAllGlobals())
-  type Said = { latitude: number; accuracy: number } | { code: number }
-  /** What the device says to the quick measure and then to GPS; answers the place and the options of every measure. */
-  const read = async (...said: Said[]) => {
-    const asked: PositionOptions[] = []
-    const getCurrentPosition = (ok: (found: unknown) => void, fail: (failure: unknown) => void, options: PositionOptions) => {
-      const next = said[asked.length]
-      asked.push(options)
-      if (!next) throw new Error('one measure too many')
-      if ('code' in next) fail({ code: next.code, PERMISSION_DENIED: 1 })
-      else ok({ coords: { longitude: 100, ...next } })
-    }
-    vi.stubGlobal('navigator', { geolocation: { getCurrentPosition } })
-    return { place: await readPlace(FENCE), asked }
-  }
-  const TIMEOUT = { code: 3 }
-
-  it('takes a quick measure inside the radius without asking GPS', async () => {
-    const { place, asked } = await read({ latitude: 1.0003, accuracy: 40 })
-    expect(place).toMatchObject({ state: 'ready', distance_m: 33 })
-    expect(asked).toEqual([{ enableHighAccuracy: false, timeout: 4_000, maximumAge: 30_000 }])
-  })
-
-  it.each([
-    ['too rough', { latitude: 1.0003, accuracy: 900 }],
-    ['outside, perhaps measured before the person arrived', { latitude: 1.01, accuracy: 40 }],
-    ['missing', TIMEOUT],
-  ])('asks GPS for a new measure when the quick one is %s', async (_why, quick) => {
-    const { place, asked } = await read(quick, { latitude: 1.0004, accuracy: 10 })
-    expect(place).toMatchObject({ state: 'ready', lat: 1.0004 })
-    expect(asked[1]).toEqual({ enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 })
-  })
-
-  it('never lets a rough quick measure stand in for a GPS that failed', async () => {
-    expect((await read({ latitude: 1.0003, accuracy: 900 }, TIMEOUT)).place).toEqual({ state: 'failed' })
-  })
-
-  it('says how far away the device is when only the quick measure knows', async () => {
-    expect((await read({ latitude: 1.01, accuracy: 40 }, TIMEOUT)).place).toMatchObject({ state: 'ready', lat: 1.01 })
-  })
-
-  it('says at once that the browser blocks the position', async () => {
-    const { place, asked } = await read({ code: 1 })
-    expect(place).toEqual({ state: 'denied' })
-    expect(asked).toHaveLength(1)
+    expect(block({ employee: false, checkin: checkin({ consent: false }) })).toContain('chưa gắn với hồ sơ nhân viên')
   })
 })
 
