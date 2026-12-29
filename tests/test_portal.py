@@ -244,8 +244,8 @@ def portal(monkeypatch):
 	late = types.ModuleType("vet_hrm.late_early_leave")
 	late.DAY = 0.25
 	leave_ledger = types.ModuleType("vet_hrm.leave_ledger")
-	leave_ledger.leave_credit = lambda leave: 0.0  # tested on a bench
 	leave_ledger.PERIOD = "Leave Period"
+	leave_ledger.DAY_FIELDS, leave_ledger.days_taken = (), lambda leave, first, last: 0.0  # tested on a bench
 	fake.opened_years = {2027}
 	leave_ledger.year_opened = lambda year: year in fake.opened_years
 	stubs = {
@@ -783,8 +783,13 @@ def test_the_days_left_are_the_leave_screens_and_none_while_the_year_is_not_open
 		module,
 		"_leave",
 		lambda employee, year, day: (
-			read.append((employee, year, str(day))) or {"balance": {"left": 6.5, "pending": 1.0}}
+			read.append((employee, year, str(day)))
+			or {"balance": {"from": f"{year}-01-01", "to": f"{year}-12-31", "left": 6.5, "pending": 9.0}}
 		),
+	)
+	# the form's own figure, without the approved leaves the screen still shows as open
+	monkeypatch.setattr(
+		module, "_open_days", lambda employee, first, last, waiting_only: 1.0 if waiting_only else 9.0
 	)
 
 	def years(start, end):
