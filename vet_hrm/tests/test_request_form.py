@@ -8,7 +8,7 @@ from unittest import mock
 import frappe
 from frappe.utils import add_days, nowdate
 
-from vet_hrm import leave_ledger, portal
+from vet_hrm import leave_ledger, leave_opening, portal
 from vet_hrm.requests import rules
 from vet_hrm.requests import self_service as screens
 from vet_hrm.tests.test_request_screens import HEALTH, ScreensCase
@@ -231,15 +231,7 @@ class TestPreviewRefusals(ScreensCase):
 
 class TestDaysLeft(ScreensCase):
 	def years(self, start: str, end: str, kind: str = rules.ANNUAL_CHOICE, annual: int = 1) -> list[dict]:
-		answer = self.as_user(
-			REQUESTER,
-			portal.my_request_preview,
-			kind,
-			f"{start} 00:00:00",
-			f"{end} 23:59:59",
-			rules.FULL_DAY if kind == rules.ANNUAL_CHOICE else rules.MORNING,
-			annual,
-		)
+		answer = self.preview(kind, start, end, DAY if kind == rules.ANNUAL_CHOICE else HALF_1, annual)
 		self.assertIsNone(answer["refusal"])
 		return answer["annual_years"]
 
@@ -301,6 +293,64 @@ class TestDaysLeft(ScreensCase):
 		self.assertEqual((old["year"], old["asked"], old["opening"], old["left"]), (2026, 2.0, False, 4.0))
 		self.assertEqual((new["year"], new["opening"], new["left"]), (2027, True, None))
 		self.assertEqual(old["asked"] + new["asked"], 4.5)  # the holiday takes none, the Saturday half a day
+
+	def test_the_days_left_are_those_of_the_first_day_of_the_request(self):
+		"""Carried days end on 31 March: a request for May is told what is left then, as its approver is, while the leave
+		screen goes on showing today."""
+		kind = frappe.get_doc("Leave Type", rules.ANNUAL_LEAVE)
+		kind.update(leave_opening._leave_type_changes(2027)).save(ignore_permissions=True)
+		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		leave_opening._create(row | {"seniority": 1, "carry": 5}, None, "made up")
+		leave_ledger.set_opened(self.requester, 2027)
+		with mock.patch.object(portal, "nowdate", return_value="2027-02-01"):
+			[may] = self.years("2027-05-10", "2027-05-13")
+			[march] = self.years("2027-03-29", "2027-03-29")
+			shown = self.as_user(REQUESTER, portal.my_leave)["balance"]
+		self.assertEqual((may["asked"], may["left"], may["pending"]), (4.0, 1.0, 0.0))
+		self.assertEqual((march["left"], shown["left"]), (6.0, 6.0))
+		name = self.file(
+			kind=rules.ANNUAL_CHOICE,
+			start_at="2027-05-10 00:00:00",
+			end_at="2027-05-13 23:59:59",
+			session=rules.FULL_DAY,
+			uses_annual_leave=1,
+		)
+		self.assertEqual(screens._balance_for_decider(frappe.get_doc(REQUEST, name)), may["left"])
+		[next_one] = self.years("2027-05-17", "2027-05-17")
+		self.assertEqual((next_one["left"], next_one["pending"]), (1.0, 4.0))
+
+	def test_annual_leave_of_a_closed_year_is_refused_before_it_is_sent(self):
+		self.allocate(3, 2026)
+		self.allocate(1)
+		leave_ledger.set_opened(self.requester, 2027)
+		message = frappe._(
+			"The annual leave of {0} is closed, so a request takes no day of it any more. Turn off the annual leave "
+			"switch or ask HR."
+		).format(2026)
+		refused = {"message": message, "field": "annual"}
+		for kind, start, end, session in (
+			(rules.ANNUAL_CHOICE, "2026-12-29", "2026-12-29", DAY),
+			(rules.ANNUAL_CHOICE, "2026-12-31", "2027-01-02", DAY),
+			("Đi trễ", "2026-12-29", "2026-12-29", HALF_1),
+		):
+			with self.subTest(kind=kind, start=start):
+				answer = self.preview(kind, start, end, session, 1)
+				self.assertEqual(answer["refusal"], refused)
+				self.assertNotIn(2026, [year["year"] for year in answer["annual_years"]])
+				self.assertIsNone(self.preview(kind, start, end, session, 0)["refusal"])
+		[new] = self.years("2027-01-04", "2027-01-04")
+		self.assertEqual((new["year"], new["left"]), (2027, 1.0))
+
+	def preview(self, kind: str, start: str, end: str, session: str, annual: int) -> dict:
+		return self.as_user(
+			REQUESTER,
+			portal.my_request_preview,
+			kind,
+			f"{start} 00:00:00",
+			f"{end} 23:59:59",
+			session,
+			annual,
+		)
 
 
 class TestTypeList(ScreensCase):
