@@ -4,7 +4,7 @@ import { REQUEST_METHOD, useLeaveToSubmit } from '../../lib/hr-api'
 import type { LeaveToSubmit } from '../../types/hr'
 import { ConfirmDialog } from './confirm-dialog'
 import { ErrorNotice } from './error-notice'
-import { Empty, Panel } from './table'
+import { Empty, Panel, SCREEN } from './table'
 
 /** "Phép chờ ghi sổ": approved leave HR posts to the ledger, one row at a time, oldest first. */
 export function HrLeaveToSubmit() {
@@ -26,7 +26,7 @@ export function HrLeaveToSubmit() {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className={SCREEN}>
       <PageHeader title="Phép chờ ghi sổ" />
       {done ? <Notice tone="success" title={done} /> : null}
       {error && !asking ? <ErrorNotice error={error} /> : null}

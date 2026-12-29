@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Button, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, formatDate, formatNumber, useDebounced, useMediaQuery } from '@vet/ui'
+import { Button, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatDate, formatNumber, useDebounced, useMediaQuery } from '@vet/ui'
 import { EMPLOYEE_STATUS_LABEL, deskForm, statusLabel, useHrEmployees, useHrOps } from '../../lib/hr-api'
 import type { EmployeeList, EmployeeRow } from '../../types/hr'
 import { EmployeeHistoryPanel } from './employee-history'
-import { Empty, Panel, StatusBadge, TABLE, TD, TH } from './table'
+import { FILTER_WIDTH, ListFilters, SEARCH_WIDTH } from './list-filters'
+import { PersonAvatar } from './person'
+import { Empty, Panel, SCREEN, StatusBadge, TABLE, TD, TH } from './table'
 
+const CELL = cn(TD, 'align-middle')
 const rowId = (employee: string): string => `employee-${employee}`
 
 /** "Nhân viên": employees by name, the working ones first shown. A row opens the history of the person beside the list. */
@@ -56,40 +59,44 @@ export function HrEmployees() {
   const filtered = search !== '' || status !== 'Active' || noManager
   return (
     <div className="flex min-w-0 items-start gap-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-5">
+      <div className={cn(SCREEN, 'flex-1')}>
         <PageHeader
           title="Nhân viên"
           actions={
-            <>
-              <Field label="Tìm theo tên">
-                <Input ref={box} value={search} onChange={(event) => set('q', event.target.value || null)} />
-              </Field>
-              <Field label="Trạng thái">
-                <Select value={status} onChange={(event) => set('status', event.target.value === 'Active' ? null : event.target.value)}>
-                  <option value="">Tất cả</option>
-                  {Object.entries(EMPLOYEE_STATUS_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Quản lý trực tiếp">
-                <Select value={noManager ? 'none' : ''} onChange={(event) => set('manager', event.target.value || null)}>
-                  <option value="">Tất cả</option>
-                  <option value="none">Chưa có</option>
-                </Select>
-              </Field>
-              {ops && (
-                <Button size="touch" className="self-end" asChild>
-                  <a href={deskForm('employee', 'new')}>Thêm nhân viên trong Desk</a>
-                </Button>
-              )}
-            </>
+            ops ? (
+              <Button size="touch" asChild>
+                <a href={deskForm('employee', 'new')}>Thêm nhân viên trong Desk</a>
+              </Button>
+            ) : undefined
           }
         />
+        <ListFilters
+          active={Number(status !== 'Active') + Number(noManager)}
+          search={
+            <Field label="Tìm theo tên" className={SEARCH_WIDTH}>
+              <Input ref={box} type="search" value={search} onChange={(event) => set('q', event.target.value || null)} />
+            </Field>
+          }
+        >
+          <Field label="Trạng thái" className={FILTER_WIDTH}>
+            <Select value={status} onChange={(event) => set('status', event.target.value === 'Active' ? null : event.target.value)}>
+              <option value="">Tất cả</option>
+              {Object.entries(EMPLOYEE_STATUS_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Quản lý trực tiếp" className={FILTER_WIDTH}>
+            <Select value={noManager ? 'none' : ''} onChange={(event) => set('manager', event.target.value || null)}>
+              <option value="">Tất cả</option>
+              <option value="none">Chưa có</option>
+            </Select>
+          </Field>
+        </ListFilters>
         <QueryState query={query}>
-          {(list) => <EmployeeTable list={list} open={open} onOpen={show} onClear={filtered ? () => setParams({}, { replace: true }) : null} />}
+          {(list) => <EmployeeTable list={list} mixed={status === ''} open={open} onOpen={show} onClear={filtered ? () => setParams({}, { replace: true }) : null} />}
         </QueryState>
       </div>
       <EmployeeHistoryPanel key={open} employee={open} onClose={() => show(null)} onChanged={query.reload} />
@@ -99,11 +106,14 @@ export function HrEmployees() {
 
 function EmployeeTable({
   list: { rows, total },
+  mixed,
   open,
   onOpen,
   onClear,
 }: {
   list: EmployeeList
+  /** People of every status: only then a row says its own. */
+  mixed: boolean
   open: string | null
   onOpen: (employee: string) => void
   onClear: (() => void) | null
@@ -126,10 +136,10 @@ function EmployeeTable({
   return (
     <>
       <p role="status" className="m-0 text-[13.5px] text-muted">
-        {`Hiện ${formatNumber(rows.length)} trong ${formatNumber(all)} người.${all > rows.length ? ' Tìm theo tên để thấy người còn lại.' : ''}`}
+        {all > rows.length ? `Hiện ${formatNumber(rows.length)} trong ${formatNumber(all)} người. Tìm theo tên để thấy người còn lại.` : `${formatNumber(all)} người`}
       </p>
       {phone ? (
-        <ul aria-label="Nhân viên" className="m-0 flex list-none flex-col gap-3 p-0">
+        <ul aria-label="Nhân viên" className="m-0 flex list-none flex-col gap-2 p-0">
           {rows.map((row) => (
             <li key={row.name}>
               <button
@@ -137,15 +147,17 @@ function EmployeeTable({
                 id={rowId(row.name)}
                 onClick={() => onOpen(row.name)}
                 aria-current={open === row.name ? 'true' : undefined}
-                className="flex w-full flex-col gap-1 rounded-card border border-line bg-surface p-3 text-left text-fg"
+                className="flex w-full gap-2.5 rounded-card border border-line bg-surface p-3 text-left text-fg"
               >
-                <span className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{row.employee_name}</span>
-                  <EmployeeStatus row={row} />
+                <PersonAvatar name={row.employee_name} />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">{row.employee_name}</span>
+                    {mixed ? <EmployeeStatus row={row} /> : null}
+                  </span>
+                  <span className="text-[13.5px]">{[row.department, row.designation].filter(Boolean).join(' · ') || '—'}</span>
+                  <span className="text-[12.5px] text-muted">{`Quản lý: ${row.manager_name ?? 'chưa có'} · Vào làm: ${row.date_of_joining ? formatDate(row.date_of_joining) : '—'}`}</span>
                 </span>
-                <span className="text-[13.5px]">{[row.department, row.designation].filter(Boolean).join(' · ') || '—'}</span>
-                <span className="text-[13.5px]">{`Quản lý: ${row.manager_name ?? 'chưa có'}`}</span>
-                <span className="text-[12.5px] text-muted">{`Vào làm: ${row.date_of_joining ? formatDate(row.date_of_joining) : '—'}`}</span>
               </button>
             </li>
           ))}
@@ -159,7 +171,7 @@ function EmployeeTable({
                 <th className={TH}>Phòng ban</th>
                 <th className={TH}>Chức danh</th>
                 <th className={TH}>Quản lý trực tiếp</th>
-                <th className={TH}>Trạng thái</th>
+                {mixed ? <th className={TH}>Trạng thái</th> : null}
                 <th className={TH}>Ngày vào làm</th>
               </tr>
             </thead>
@@ -172,18 +184,23 @@ function EmployeeTable({
                   aria-current={open === row.name ? 'true' : undefined}
                   className={`cursor-pointer border-t border-divider ${open === row.name ? 'bg-selected' : 'hover:bg-selected'}`}
                 >
-                  <td className={TD}>
-                    <button type="button" id={rowId(row.name)} className="text-left font-medium text-fg underline-offset-2 hover:underline">
-                      {row.employee_name}
-                    </button>
+                  <td className={CELL}>
+                    <span className="flex items-center gap-2.5">
+                      <PersonAvatar name={row.employee_name} />
+                      <button type="button" id={rowId(row.name)} className="text-left font-medium text-fg underline-offset-2 hover:underline">
+                        {row.employee_name}
+                      </button>
+                    </span>
                   </td>
-                  <td className={TD}>{row.department ?? '—'}</td>
-                  <td className={TD}>{row.designation ?? '—'}</td>
-                  <td className={TD}>{row.manager_name ?? '—'}</td>
-                  <td className={TD}>
-                    <EmployeeStatus row={row} />
-                  </td>
-                  <td className={TD}>{row.date_of_joining ? formatDate(row.date_of_joining) : '—'}</td>
+                  <td className={CELL}>{row.department ?? '—'}</td>
+                  <td className={CELL}>{row.designation ?? '—'}</td>
+                  <td className={CELL}>{row.manager_name ?? '—'}</td>
+                  {mixed ? (
+                    <td className={CELL}>
+                      <EmployeeStatus row={row} />
+                    </td>
+                  ) : null}
+                  <td className={CELL}>{row.date_of_joining ? formatDate(row.date_of_joining) : '—'}</td>
                 </tr>
               ))}
             </tbody>

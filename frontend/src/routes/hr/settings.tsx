@@ -1,5 +1,5 @@
-import { PageHeader } from '@vet/ui'
-import { Panel } from './table'
+import { PageHeader, cn } from '@vet/ui'
+import { Panel, SCREEN } from './table'
 
 /** The masters HR keeps in the Desk, which the Workspace does not replace: each opens its Desk list. */
 const MASTERS = [
@@ -17,7 +17,7 @@ const MASTERS = [
 /** "Cài đặt": links into the Desk, nothing else. */
 export function HrSettings() {
   return (
-    <div className="flex min-w-0 max-w-[560px] flex-col gap-4">
+    <div className={cn(SCREEN, 'max-w-[560px]')}>
       <PageHeader title="Cài đặt" />
       <h2 className="m-0 text-[14px] font-medium">Mở trong Desk</h2>
       <Panel label="Mở trong Desk">

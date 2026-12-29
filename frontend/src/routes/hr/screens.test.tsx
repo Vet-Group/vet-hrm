@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import * as api from '../../lib/hr-api'
-import type { Absences, EmployeeRow, HrRequestFilter, HrRequestRow, HrRequestSummary, HrToday, TodayWork, Upcoming, UpcomingRow } from '../../types/hr'
+import type { Absences, EmployeeRow, HrRequestFilter, HrRequestRow, HrRequestSummary, HrToday, Presence, PresenceOpen, TodayWork, Upcoming, UpcomingRow } from '../../types/hr'
 import { HrEmployees } from './employees'
 import { HrOverview } from './overview'
 import { HrRequests } from './requests'
@@ -14,6 +14,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   useHrToday: vi.fn(),
   useHrRequestSummary: vi.fn(),
   useHrAbsences: vi.fn(),
+  useHrPresence: vi.fn(() => answer({ now: '2027-01-03 09:00:00', state: 'sunday' as const, holiday: null })),
   useHrUpcoming: vi.fn(),
   useHrRequests: vi.fn(),
   useHrRequestFilters: vi.fn(),
@@ -169,6 +170,87 @@ describe('the overview, who is away', () => {
     page(<HrOverview />)
     expect(screen.getByText('Hôm nay không ai vắng.')).toBeTruthy()
     expect(screen.getByText('Không có ai nghỉ trong 7 ngày tới.')).toBeTruthy()
+  })
+})
+
+describe('the overview, who is at work today', () => {
+  beforeEach(() => {
+    vi.mocked(api.useHrToday).mockReturnValue(answer(noWork))
+    vi.mocked(api.useHrAbsences).mockReturnValue(answer(noAbsences))
+    vi.mocked(api.useHrUpcoming).mockReturnValue(answer(noUpcoming))
+  })
+  afterEach(() => void vi.mocked(api.useHrPresence).mockReset())
+  const show = (query: Query<Presence>) => {
+    vi.mocked(api.useHrPresence).mockReturnValue(query)
+    page(<HrOverview />)
+    return within(screen.getByRole('region', { name: 'Chấm công hôm nay' }))
+  }
+  const person = (n: number) => ({ employee: `E${n}`, employee_name: `Nguyen Van ${n}`, department: 'Kho' })
+  const open = (more: Partial<PresenceOpen>): Query<Presence> =>
+    answer<Presence>({ now: '2027-01-04 07:45:10', state: 'open', expected: 10, punched: 10, waiting: 0, away: 0, starts_at: null, late: [], no_in: [], missing: [], ...more })
+  const items = (panel: ReturnType<typeof show>, name: string) => within(panel.getByRole('list', { name })).getAllByRole('listitem').map((item) => item.textContent)
+
+  it('says each figure in words, once, and names who is missing or late with the time', () => {
+    const panel = show(
+      open({
+        punched: 6,
+        waiting: 1,
+        away: 2,
+        late: [{ ...person(1), time: '07:36', no_credit: false }, { ...person(2), time: '08:12', no_credit: true }],
+        no_in: [{ ...person(3), time: '11:31' }],
+        missing: [{ ...person(4), late_request: true, uncounted_punch: false }, { ...person(5), late_request: false, uncounted_punch: true }, { ...person(6), late_request: false, uncounted_punch: false }],
+      }),
+    )
+    expect(panel.getByText('Cập nhật lúc 07:45')).toBeTruthy()
+    expect(panel.getByText('6/10')).toBeTruthy()
+    expect(items(panel, 'Chấm công hôm nay')).toEqual(['Đã vào 4', 'Vào trễ 2', 'Chưa chấm 3', 'Chưa đến giờ 1', 'Nghỉ hoặc có đơn cả ngày 2Xem “Vắng hôm nay”'])
+    expect(items(panel, 'Chưa chấm công')).toEqual(['Nguyen Van 4Kho · có đơn đi trễ', 'Nguyen Van 5Kho · có lần chấm không được tính', 'Nguyen Van 6Kho'])
+    expect(items(panel, 'Vào trễ')).toEqual(['Nguyen Van 1Kho · 07:36', 'Nguyen Van 2Kho · 08:12 · buổi này không tính công'])
+    expect(items(panel, 'Chưa có giờ vào')).toEqual(['Nguyen Van 3Kho · chấm lần đầu 11:31'])
+    const target = panel.getByRole('link').getAttribute('href')!.slice(1)
+    expect(within(document.getElementById(target)!).getByText('Vắng hôm nay')).toBeTruthy()
+  })
+
+  it('shows the first names of a long group and the rest in place', () => {
+    const panel = show(open({ expected: 30, missing: Array.from({ length: 20 }, (_, n) => ({ ...person(n), late_request: false, uncounted_punch: false })) }))
+    expect(items(panel, 'Chưa chấm công')).toHaveLength(6)
+    fireEvent.click(panel.getByRole('button', { name: 'Xem tất cả: Chưa chấm công' }))
+    expect(items(panel, 'Chưa chấm công')).toHaveLength(20)
+    fireEvent.click(panel.getByRole('button', { name: 'Thu gọn: Chưa chấm công' }))
+    expect(items(panel, 'Chưa chấm công')).toHaveLength(6)
+  })
+
+  it('calls nobody missing before the day starts, and says when it does', () => {
+    const panel = show(open({ punched: 3, waiting: 7, starts_at: '07:30' }))
+    expect(panel.getByText('· vào ca lúc 07:30', { exact: false })).toBeTruthy()
+    expect(items(panel, 'Chấm công hôm nay')).toEqual(['Đã vào 3', 'Chưa đến giờ 7'])
+    expect(panel.queryByRole('list', { name: 'Chưa chấm công' })).toBeNull()
+  })
+
+  it('shows no ratio when nobody has to punch', () => {
+    const panel = show(open({ expected: 0, punched: 0, away: 3 }))
+    expect(panel.queryByText('0/0')).toBeNull()
+    expect(items(panel, 'Chấm công hôm nay')).toEqual(['Nghỉ hoặc có đơn cả ngày 3Xem “Vắng hôm nay”'])
+  })
+
+  it.each([
+    ['sunday', null, 'Hôm nay là Chủ nhật, không ai phải chấm công.'],
+    ['holiday', 'Tết Dương lịch', 'Hôm nay nghỉ lễ (Tết Dương lịch), không ai phải chấm công.'],
+    ['closed', null, 'Hôm nay chưa có số liệu.'],
+  ] as const)('says why there is nothing to count: %s', (state, holiday, text) => {
+    const panel = show(answer<Presence>({ now: '2027-01-01 09:00:00', state, holiday }))
+    expect(panel.getByText(text)).toBeTruthy()
+    expect(panel.queryByRole('list')).toBeNull()
+  })
+
+  it('keeps the page and says so on a server without the method, and offers a retry on any other failure', () => {
+    const failed = (detail: string): Query<Presence> => ({ data: null, loading: false, offline: false, reload: () => {}, error: { kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail } })
+    const panel = show(failed(`Failed to get method for command ${api.HR_METHOD.presence}`))
+    expect(panel.getByText(/Máy chủ chưa có phần này/)).toBeTruthy()
+    expect(panel.queryByRole('button')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Việc hôm nay' })).toBeTruthy()
+    cleanup()
+    expect(show(failed('Lock wait timeout')).getByRole('button', { name: 'Thử lại' })).toBeTruthy()
   })
 })
 
@@ -346,6 +428,16 @@ describe('the requests', () => {
     expect(body.getByText('Dưới 1 ngày')).toBeTruthy()
   })
 
+  it('has no waiting column where no request waits', () => {
+    vi.mocked(api.useHrRequests).mockReturnValue(answer<HrRequestRow[]>([{ ...first, status: 'Approved', waiting_days: null, overdue: false }]))
+    page(<HrRequests />)
+    expect(screen.queryByRole('columnheader', { name: 'Đã chờ' })).toBeNull()
+    cleanup()
+    vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+    page(<HrRequests />)
+    expect(screen.getByRole('columnheader', { name: 'Đã chờ' })).toBeTruthy()
+  })
+
   it('has a chip for every status with its count, the one of the address is current and links keep the status in the address', () => {
     vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
     page(<HrRequests />, '/hr/requests?status=Pending')
@@ -391,6 +483,20 @@ describe('the requests', () => {
   })
 
   describe('its filters', () => {
+    it('fold behind a button with the number that is on, the name search always beside it', () => {
+      vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
+      page(<HrRequests />, '/hr/requests?status=Pending&type=Tăng ca&q=Thu')
+      const button = screen.getByRole('button', { name: 'Bộ lọc (1)' })
+      const block = document.getElementById(button.getAttribute('aria-controls')!)!
+      expect(button.getAttribute('aria-expanded')).toBe('false')
+      expect(block.className).toContain('mobile:hidden')
+      expect(block.contains(screen.getByRole('combobox', { name: 'Loại đơn' }))).toBe(true)
+      expect(block.contains(screen.getByRole('searchbox', { name: 'Tìm theo tên' }))).toBe(false)
+      fireEvent.click(button)
+      expect(button.getAttribute('aria-expanded')).toBe('true')
+      expect(block.className).not.toContain('mobile:hidden')
+    })
+
     const Address = () => <code>{useLocation().search}</code>
     const show = (path: string) => {
       vi.mocked(api.useHrRequests).mockReturnValue(answer(rows))
@@ -614,10 +720,39 @@ describe('the employees', () => {
     expect(within(table).getByRole('button', { name: 'Tran Thi Mau' })).toBeTruthy()
     expect(within(table).getByText('01/03/2024')).toBeTruthy()
     expect(within(table).getByText('Le Van Quan Ly')).toBeTruthy()
-    expect(within(table).getByText('Đang làm')).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe('Hiện 1 trong 1 người.')
+    expect(within(table).queryByText('Đang làm')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('1 người')
     fireEvent.change(screen.getByLabelText('Quản lý trực tiếp'), { target: { value: 'none' } })
     expect(api.useHrEmployees).toHaveBeenLastCalledWith('Active', '', true)
+  })
+
+  it('says who works and who left only in the list of everyone, on a phone too', () => {
+    const one = { department: null, designation: null, date_of_joining: null, manager_name: null }
+    const rows: EmployeeRow[] = [
+      { ...one, name: 'HR-EMP-00001', employee_name: 'Tran Thi Mau', status: 'Active' },
+      { ...one, name: 'HR-EMP-00002', employee_name: 'Le Van Mau', status: 'Left' },
+    ]
+    vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows, total: 60 }))
+    page(<HrEmployees />, '/hr/employees?status=')
+    const table = within(screen.getByRole('table', { name: 'Nhân viên' }))
+    expect([table.getByText('Đang làm'), table.getByText('Đã nghỉ')]).toHaveLength(2)
+    expect(screen.getByRole('status').textContent).toMatch(/^Hiện 2 trong 60 người\./)
+    cleanup()
+    phone(true)
+    page(<HrEmployees />, '/hr/employees?status=')
+    expect(within(screen.getByRole('list', { name: 'Nhân viên' })).getByText('Đã nghỉ')).toBeTruthy()
+    cleanup()
+    page(<HrEmployees />)
+    expect(within(screen.getByRole('list', { name: 'Nhân viên' })).queryByText('Đã nghỉ')).toBeNull()
+  })
+
+  it('counts on the filter button what narrows the list, not the name or the working ones it starts with', () => {
+    vi.mocked(api.useHrEmployees).mockReturnValue(answer({ rows: [], total: 0 }))
+    page(<HrEmployees />, '/hr/employees?q=Mau')
+    expect(screen.getByRole('button', { name: 'Bộ lọc' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'Left' } })
+    fireEvent.change(screen.getByLabelText('Quản lý trực tiếp'), { target: { value: 'none' } })
+    expect(screen.getByRole('button', { name: 'Bộ lọc (2)' })).toBeTruthy()
   })
 
   it('offers a new employee only to who does the HR work', () => {

@@ -14,6 +14,7 @@ vi.mock('../../lib/hr-api', async (original) => ({
   ...(await original<typeof import('../../lib/hr-api')>()),
   useHrToday: vi.fn(),
   useHrAbsences: vi.fn(),
+  useHrPresence: vi.fn(() => answer({ now: '2027-01-03 09:00:00', state: 'sunday' as const, holiday: null })),
   useHrUpcoming: vi.fn(),
   useLinkOptions: vi.fn(),
 }))

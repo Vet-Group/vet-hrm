@@ -625,6 +625,7 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [] }: { che
           {years.map((row) => (
             <YearLeft key={row.year} row={row} />
           ))}
+          {years.filter((row) => row.asked > 0).length > 1 ? <span className="text-[13px]">Đơn qua hai năm: nên gửi 2 đơn, mỗi năm một đơn.</span> : null}
         </span>
       ) : null}
       {note ? <span className="text-[12.5px] text-muted">{note}</span> : null}

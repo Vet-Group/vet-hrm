@@ -77,6 +77,7 @@ beforeEach(() => {
   // Only the date is fixed, the timers stay real: the head of the grid names today, and the month of the rows comes.
   vi.setSystemTime('2026-12-20T09:00:00+07:00')
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   run.mockReset().mockResolvedValue(2)
   vi.mocked(ui.useMutation).mockReturnValue({ run, busy: false })
   vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board()))
@@ -164,6 +165,55 @@ describe('the grid', () => {
     page()
     expect(screen.getByRole('columnheader', { name: 'Ngày 1, Thứ sáu, ngày lễ, hôm nay' }).getAttribute('aria-current')).toBe('date')
     expect(screen.getByRole('columnheader', { name: 'Ngày 2, Thứ bảy' }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('starts at today or the open day where the month is wider than its box, and stays there once the day is closed', () => {
+    vi.setSystemTime('2027-01-20T09:00:00+07:00')
+    let resized = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private seen: () => void) {}
+      observe() { (resized = this.seen)() }
+      disconnect() {}
+    })
+    const wide = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
+    const place = vi.spyOn(HTMLTableCellElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(160 + 24 * (Number(this.dataset.day) - 1), 0, 24, 40)
+    })
+    const grid = () => screen.getByRole('table').closest('.overflow-auto')!
+    const scrolled = (path?: string) => {
+      page(path)
+      const { scrollLeft } = grid()
+      cleanup()
+      return scrollLeft
+    }
+    // The name ends at 160 and the total starts at 445, so the middle is 302.5; day 20 is at 616.
+    expect(scrolled()).toBeCloseTo(616 + 12 - 302.5)
+    expect(scrolled(`/?month=${MONTH}&open=HR-EMP-1&day=${MONTH}-31`)).toBeCloseTo(880 + 12 - 302.5)
+    expect(scrolled(`/?month=${MONTH}&open=HR-EMP-1&day=${MONTH}-05`)).toBe(0)
+    expect(scrolled('/?month=2026-12')).toBe(0)
+
+    for (const path of [`/?month=${MONTH}`, `/?month=${MONTH}&open=HR-EMP-1&day=${MONTH}-05`]) {
+      page(path)
+      grid().scrollLeft = 40
+      if (path.includes('day=')) fireEvent.click(within(screen.getByRole('complementary', { name: 'Người A' })).getByRole('button', { name: 'Đóng' }))
+      fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Người B' }))
+      wide.mockReturnValue(485)
+      resized()
+      expect(grid().scrollLeft).toBe(40)
+      wide.mockReturnValue(500)
+      cleanup()
+    }
+    wide.mockRestore()
+    place.mockRestore()
+  })
+
+  it('writes on a card only the parts that count, an override of 0 too', () => {
+    const people = [person('HR-EMP-1', 'Người A'), person('HR-EMP-2', 'Người B', { totals: { ...totals, request_total: 0, manual_extra: 0.5, override_total: 0 } })]
+    vi.mocked(api.useAttendanceBoard).mockReturnValue(answer(board({ people })))
+    page()
+    const cards = within(screen.getByRole('list', { name: 'Công từng người' }))
+    expect(cards.getByText('Công chấm 18 · Công đơn 2 · Công lễ 1')).toBeTruthy()
+    expect(cards.getByText('Công chấm 18 · Công lễ 1 · HR thêm 0,5 · Ghi đè 0')).toBeTruthy()
   })
 
   it('opens a person at the day of the cell, and the cells are no tab stops', () => {
@@ -347,6 +397,7 @@ describe('the panel of a person', () => {
     page(`/?month=${MONTH}&open=HR-EMP-1&day=2027-01-05`)
     const side = within(screen.getByRole('complementary', { name: 'Người A' }))
     expect(side.getByText('Công chấm').nextElementSibling?.textContent).toBe('18')
+    expect(side.queryByText(/HR thêm|Ghi đè/)).toBeNull()
     expect(side.getByText('Việc cần xử lý (1)')).toBeTruthy()
     const days = within(side.getByRole('list', { name: 'Công từng ngày' }))
     expect(days.getAllByRole('listitem')).toHaveLength(2)
