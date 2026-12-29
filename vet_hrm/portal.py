@@ -29,6 +29,7 @@ from vet_hrm.requests import rules as R
 from vet_hrm.requests.guards import work_saturdays
 from vet_hrm.requests.self_service import (
 	MAX_ROWS,
+	_approved_not_posted,
 	_closed,
 	annual_left,
 	if_filed,
@@ -903,7 +904,11 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 			taken[first.year] = LATE_EARLY_LEAVE_DAY
 	# The first day of the request in each leave year: the day its approver reads the balance and the closed year on.
 	since = {year: max(first, date(year, 1, 1)) for year in taken}
-	closed = {year for year, day in since.items() if _closed(employee, day)}
+	closed = {
+		year
+		for year, day in since.items()
+		if (taken[year] or kind.may_use_annual_leave) and _closed(employee, day)
+	}
 	return {
 		"employee": True,
 		"cong": round(cong, engine.PLACES),
@@ -923,11 +928,16 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 
 def _annual_year(employee: str, day: date, asked: float) -> dict:
 	"""The annual leave of the year of `day` beside the days a request asks of it: the figures of the screen Phép năm, as
-	of `day`. No figure while the year is `opening`: it opens once, after the pay of the December before it, and leave is
+	of `day`, less the leave approved already that HR has not posted, as its approver reads them. No figure while the year is `opening`: it opens once, after the pay of the December before it, and leave is
 	filed all the same. A person with a seniority day has an allocation by then, which is not their balance either."""
 	year = day.year
 	opening = year >= CUTOVER.year and not leave_ledger.year_opened(year)
 	balance = None if opening else _leave(employee, year, day)["balance"]
+	if balance and balance["left"] is not None:
+		# approved and not posted by HR yet: taken already for the approver, no longer waiting
+		approved = _approved_not_posted(frappe._dict(employee=employee), str(day))
+		balance["left"] = flt(balance["left"] - approved, 2)
+		balance["pending"] = max(flt(balance["pending"] - approved, 2), 0.0)
 	return {
 		"year": year,
 		"asked": asked,

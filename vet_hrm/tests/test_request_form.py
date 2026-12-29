@@ -318,6 +318,18 @@ class TestDaysLeft(ScreensCase):
 		self.assertEqual(screens._balance_for_decider(frappe.get_doc(REQUEST, name)), may["left"])
 		[next_one] = self.years("2027-05-17", "2027-05-17")
 		self.assertEqual((next_one["left"], next_one["pending"]), (1.0, 4.0))
+		# approved, and not posted by HR yet: gone for the approver of the next request, and here too
+		frappe.db.set_value(REQUEST, name, "status", rules.APPROVED)
+		[next_one] = self.years("2027-05-17", "2027-05-17")
+		self.assertEqual((next_one["left"], next_one["pending"]), (-3.0, 0.0))
+		after = self.file(
+			kind=rules.ANNUAL_CHOICE,
+			start_at="2027-05-17 00:00:00",
+			end_at="2027-05-17 23:59:59",
+			session=rules.FULL_DAY,
+			uses_annual_leave=1,
+		)
+		self.assertEqual(screens._balance_for_decider(frappe.get_doc(REQUEST, after)), next_one["left"])
 
 	def test_annual_leave_of_a_closed_year_is_refused_before_it_is_sent(self):
 		self.allocate(3, 2026)

@@ -637,11 +637,14 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [] }: { che
 function YearLeft({ row }: { row: AnnualYear }) {
   if (row.opening) return <span className="text-[13px]">{`Phép năm ${row.year} mở sau khi trả xong lương tháng 12/${row.year - 1}`}</span>
   if (row.left === null) return <span className="text-[13px]">{`Phép năm ${row.year}: ${LEAVE_NOT_OPENED}`}</span>
-  const short = row.asked > 0 && row.asked + row.pending > row.left
+  const short = row.asked > 0 && row.asked > row.left
+  // what waits may still be days that end before this request: a hint, not a fact
+  const maybe = !short && row.asked > 0 && row.asked + row.pending > row.left
   return (
     <span className="text-[13px]">
       {`Phép năm ${row.year} còn ${formatNumber(row.left)} ngày${row.pending > 0 ? `, đang chờ duyệt ${formatNumber(row.pending)} ngày` : ''}.`}
       {short ? <span className="text-warn"> Đơn này cần nhiều hơn số còn lại.</span> : null}
+      {maybe ? <span className="text-warn"> Cộng cả đơn đang chờ duyệt thì có thể vượt số còn lại.</span> : null}
     </span>
   )
 }

@@ -37,6 +37,8 @@ _LEAVE_TYPE = types.SimpleNamespace(
 
 
 class _Frappe(types.ModuleType):
+	_dict = _Row
+
 	class ValidationError(Exception):
 		pass
 
@@ -211,6 +213,7 @@ def portal(monkeypatch):
 	)["remaining_leaves"]
 	fake.closed_years = set()
 	service._closed = lambda employee, day: day.year in fake.closed_years
+	service._approved_not_posted = lambda doc, day: 0.0
 	service.to_decide_count = lambda: 3
 	fake.refusal, fake.asked = None, []
 	service.if_filed = lambda *asked: (

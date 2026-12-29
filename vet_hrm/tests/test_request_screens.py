@@ -949,7 +949,7 @@ class TestFilters(ScreensCase):
 class TestApproveMany(ScreensCase):
 	GONE, OPEN = "Đơn không còn chờ bạn duyệt.", "Cần mở đơn để duyệt riêng."
 	MINE, OVER = "Bạn đã duyệt đơn này rồi.", "Vượt phép năm còn lại."
-	OPENS = "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
+	OPENS = "The annual leave of {0} of this person is not opened yet: it opens after the pay of December is paid."
 	CLOSED = (
 		"The annual leave of {0} is closed, so this request takes no day of it. Reject or cancel the request; HR asks the "
 		"administrator to take the days off the annual leave of the next year."

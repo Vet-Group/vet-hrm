@@ -1191,7 +1191,7 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 def _not_opened(year: int) -> str:
 	if year > getdate(nowdate()).year:
 		return _(
-			"The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
+			"The annual leave of {0} of this person is not opened yet: it opens after the pay of December is paid."
 		).format(year)
 	return _("The annual leave of {0} of this person is not opened in ERP yet.").format(year)
 

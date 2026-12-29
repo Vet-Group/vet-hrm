@@ -626,8 +626,8 @@ msgstr "Phép năm {0} đã đóng nên đơn không lấy thêm phép của nă
 msgid "The annual leave of {0} is closed, so this request takes no day of it. Reject or cancel the request; HR asks the administrator to take the days off the annual leave of the next year."
 msgstr "Phép năm {0} đã đóng nên đơn này không lấy phép của năm đó được nữa. Từ chối hoặc huỷ đơn; HR nhờ người quản trị trừ số ngày này vào phép năm sau."
 
-msgid "The annual leave of {0} of this person is not opened yet: it opens on 1 January {0}."
-msgstr "Phép năm {0} của người này chưa mở: mở từ ngày 01/01/{0}."
+msgid "The annual leave of {0} of this person is not opened yet: it opens after the pay of December is paid."
+msgstr "Phép năm {0} của người này chưa mở: mở sau khi trả xong lương tháng 12."
 
 msgid "The annual leave of {0} of this person is not opened in ERP yet."
 msgstr "Người này chưa có phép năm {0}."

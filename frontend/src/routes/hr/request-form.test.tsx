@@ -235,9 +235,15 @@ describe('the days of annual leave left', () => {
     await waitFor(() => expect(run).toHaveBeenCalled())
   })
 
+  it('hints that the requests that wait may take what is left', () => {
+    told(year({ asked: 2, left: 3, pending: 2 }))
+    expect(screen.getByText('Cộng cả đơn đang chờ duyệt thì có thể vượt số còn lại.')).toBeTruthy()
+    expect(screen.queryByText(/nhiều hơn số còn lại/)).toBeNull()
+  })
+
   it('says when a request needs more than is left, and still sends it', async () => {
     run.mockResolvedValue({ name: 'VHR-1' })
-    told(year({ asked: 2, left: 3, pending: 2 }))
+    told(year({ asked: 4, left: 3 }))
     expect(screen.getByText('Đơn này cần nhiều hơn số còn lại.')).toBeTruthy()
     send()
     await waitFor(() => expect(run).toHaveBeenCalled())
