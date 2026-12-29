@@ -685,16 +685,38 @@ def my_leave(year: int | None = None) -> dict:
 	return _safe(_leave, employee, year)
 
 
-def _open_credit(employee: str, allocation) -> float:
-	"""The halves of Saturdays that the ledger gives back for the leaves hrms counts as pending: the same ones, whole."""
-	span = ["between", (allocation.from_date, allocation.to_date)]
+def _open_days(employee: str, first: date, last: date, waiting_only: bool = False) -> float:
+	"""The days of the open annual leaves from `first` to `last`, as the ledger will count them: hrms counts a leave over
+	the year end whole in both years. A leave stays open until HR posts it; `waiting_only` leaves out the ones whose
+	request is approved."""
 	leaves = frappe.get_all(
 		R.LEAVE_APPLICATION,
-		filters={"employee": employee, "leave_type": R.ANNUAL_LEAVE, "status": "Open"},
-		or_filters={"from_date": span, "to_date": span},
-		fields=["employee", "from_date", "to_date", "half_day", "half_day_date"],
+		filters={
+			"employee": employee,
+			"leave_type": R.ANNUAL_LEAVE,
+			"status": "Open",
+			"from_date": ["<=", last],
+			"to_date": [">=", first],
+		},
+		fields=["name", *leave_ledger.DAY_FIELDS],
 	)
-	return sum(leave_ledger.leave_credit(leave) for leave in leaves)
+	approved = waiting_only and frappe.get_all(
+		REQUEST,
+		filters={
+			"employee": employee,
+			"leave_application": ["in", [leave.name for leave in leaves]],
+			"status": R.APPROVED,
+		},
+		pluck="leave_application",
+	)
+	return flt(
+		sum(
+			leave_ledger.days_taken(leave, first, last)
+			for leave in leaves
+			if leave.name not in (approved or ())
+		),
+		2,
+	)
 
 
 def _leave(employee: str, year: int, day: date | None = None) -> dict:
@@ -770,7 +792,7 @@ def _leave(employee: str, year: int, day: date | None = None) -> dict:
 			"adjusted": flt(flt(used.get("total_leaves")) - flt(allocation.total_leaves_allocated), 2),
 			"expired": flt(used.get("expired_leaves")),
 			"used": flt(used.get("leaves_taken")),
-			"pending": flt(used.get("leaves_pending_approval")) - _open_credit(employee, allocation),
+			"pending": _open_days(employee, allocation.from_date, allocation.to_date),
 			"left": annual_left(employee, figures, str(day)),
 		},
 		"ledger": [
@@ -934,12 +956,12 @@ def _annual_year(employee: str, day: date, asked: float) -> dict:
 	opening = year >= CUTOVER.year and not leave_ledger.year_opened(year)
 	balance = None if opening else _leave(employee, year, day)["balance"]
 	if balance and balance["left"] is not None:
-		# approved and not posted by HR yet: taken already for the approver, no longer waiting
+		# approved and not posted by HR yet: taken already for the approver
 		approved = _approved_not_posted(frappe._dict(employee=employee), str(day))
 		balance["left"] = flt(balance["left"] - approved, 2)
-		# shortcut: a leave over the year end keeps its days of the other year here, as hrms counts it whole in both; read
-		# the open leaves by their own days if that confuses people
-		balance["pending"] = max(flt(balance["pending"] - approved, 2), 0.0)
+		balance["pending"] = _open_days(
+			employee, getdate(balance["from"]), getdate(balance["to"]), waiting_only=True
+		)
 	return {
 		"year": year,
 		"asked": asked,
