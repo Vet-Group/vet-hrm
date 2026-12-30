@@ -328,8 +328,8 @@ def file_request(
 		employee, request_type, start_at, end_at, session, uses_annual_leave, reason, items
 	).insert()
 	if doc.doctype == LEAVE:
-		return {"name": approval.request_leave_approval(doc.name)}
-	approval.send(REQUEST, doc.name)
+		return {"name": approval.request_leave_approval_in_turn(doc.name)}
+	approval.send_in_turn(REQUEST, doc.name)
 	return {"name": doc.name}
 
 
@@ -529,7 +529,7 @@ def file_advance(kind: str, advance_date: str, amount: float, employee: str | No
 			"amount": flt(amount),
 		}
 	).insert()
-	approval.send(ADVANCE, doc.name)
+	approval.send_in_turn(ADVANCE, doc.name)
 	return {"name": doc.name}
 
 
@@ -1166,7 +1166,7 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 				return None, _closed_reason(closed)
 			if _short(years):
 				return None, _("Vượt phép năm còn lại.")
-		return approval.approve_in_batch(name), None
+		return approval.approve_in_turn(name), None
 	except approval.SameRequest as error:
 		frappe.db.rollback(save_point=BULK_SAVEPOINT)
 		frappe.clear_messages()

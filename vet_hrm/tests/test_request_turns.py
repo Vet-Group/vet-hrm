@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import set_request
 
 from vet_hrm import leave_ledger
 from vet_hrm.requests import approval, rules, self_service
@@ -44,6 +45,7 @@ class Call(threading.Thread):
 			)  # nosemgrep: constant SQL
 			frappe.db.rollback()
 			frappe.set_user(self.user)
+			set_request(method="POST", path="/")
 			frappe.get_all(
 				REQUEST, limit=1
 			)  # as every web request: something was read before the work starts
@@ -89,7 +91,7 @@ class TestTwoAtOnce(IntegrationTestCase):
 			("DocShare", "share_name"),
 		):
 			frappe.db.delete(doctype, {field: ["in", [*names, *self.people]]})
-		for doctype in ("Leave Ledger Entry", LEAVE, REQUEST):
+		for doctype in ("Leave Ledger Entry", "Attendance", LEAVE, REQUEST):
 			frappe.db.delete(doctype, of_them)
 		frappe.db.delete("Employee", {"name": ["in", self.people]})
 		commit()

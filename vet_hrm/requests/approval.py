@@ -320,7 +320,7 @@ def _move(employee: str) -> None:
 	other."""
 	# After the turn no `send` of theirs is half done, and of two quick saves the job that ends last has read the last
 	# approver.
-	take_turn(employee)
+	_hold(employee)
 	rows = frappe.db.get_values(
 		REQUEST,
 		{"employee": employee},
@@ -446,10 +446,18 @@ def take_turn(*employees: str) -> None:
 	"""Whatever files, sends, decides or cancels a request of an employee, or posts their leave, calls this before its
 	first write: one at a time per employee, the others wait here. The order of the locks is the Employee, then the Leave
 	Application, then the requests, so no two calls wait for each other. The Employee and not their requests: two people
-	who both file the first one would find no row to wait on."""
-	if not frappe.db.transaction_writes:
+	who both file the first one would find no row to wait on.
+
+	Only the outermost call takes the turn, what it calls has it (`send_in_turn`, `approve_in_turn`): a rollback to a
+	savepoint sets the counter below back to zero, so a second one could commit half of the work. A job keeps its own
+	transaction and savepoints: only a web request is ended here, at its start."""
+	if getattr(frappe.local, "request", None) and not frappe.db.transaction_writes:
 		# What this call read before it had to wait is old by then: the next read sees what the one before it saved.
 		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- nothing is written yet, only the read snapshot ends
+	_hold(*employees)
+
+
+def _hold(*employees: str) -> None:
 	names = {"name": ["in", sorted({*employees})]}
 	frappe.db.get_values("Employee", names, "name", order_by="name", for_update=True)
 
@@ -622,7 +630,15 @@ def check_send(doc, lock: bool = True) -> str | None:
 @frappe.whitelist(methods=["POST"])
 def send(doctype: str, name: str) -> str:
 	"""The requester (or HR) sends a draft for approval."""
-	doc = _load_in_turn(doctype, name)
+	return _send(_load_in_turn(doctype, name))
+
+
+def send_in_turn(doctype: str, name: str) -> str:
+	"""`send` for a caller that took the turn of the employee (`take_turn`)."""
+	return _send(_load(doctype, name))
+
+
+def _send(doc) -> str:
 	doc.check_permission("write")
 	if doc.status != R.DRAFT:
 		frappe.throw(_("Only a draft is sent."))
@@ -657,8 +673,8 @@ def approve(doctype: str, name: str) -> str:
 	return _approve(_load_in_turn(doctype, name))
 
 
-def approve_in_batch(name: str) -> str:
-	"""`approve` of a request whose employee the caller took the turn of (`take_turn`)."""
+def approve_in_turn(name: str) -> str:
+	"""`approve` of a request, for a caller that took the turn of the employee (`take_turn`)."""
 	return _approve(_load(REQUEST, name))
 
 
@@ -785,10 +801,15 @@ def leave_request(leave, request_type: str) -> dict:
 # Native leave keeps its ledger; the companion records only the approval chain.
 @frappe.whitelist(methods=["POST"])
 def request_leave_approval(name: str) -> str:
-	from vet_hrm.requests.guards import leave_fingerprint, leave_kind
-
 	if employee := frappe.db.get_value("Leave Application", name, "employee"):
 		take_turn(employee)
+	return request_leave_approval_in_turn(name)
+
+
+def request_leave_approval_in_turn(name: str) -> str:
+	"""`request_leave_approval` for a caller that took the turn of the employee (`take_turn`)."""
+	from vet_hrm.requests.guards import leave_fingerprint, leave_kind
+
 	leave = frappe.get_doc("Leave Application", name, for_update=True)
 	leave.check_permission("write")
 	if leave.docstatus != 0 or leave.status not in ("Open", "Approved"):
@@ -828,7 +849,7 @@ def request_leave_approval(name: str) -> str:
 		doc.insert(ignore_permissions=True)
 	finally:
 		doc.flags.pop(DECISION_FLAG, None)
-	send(REQUEST, doc.name)
+	send_in_turn(REQUEST, doc.name)
 	return doc.name
 
 
