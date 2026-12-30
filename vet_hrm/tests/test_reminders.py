@@ -37,11 +37,24 @@ class TestReminders(ApprovalCase):
 	def at(self, clock: str, day: str = DAY):
 		"""(title, body, url, tag) each person was told at `clock`."""
 		self.nudge.reset_mock()
+		for employee in self.looked(clock, day):
+			self.tell(employee, clock, day)
+		return {call.args[0]: call.args[1:] for call in self.nudge.call_args_list}
+
+	def looked(self, clock: str, day: str = DAY) -> list[str]:
+		"""The people `send` queued a job for at `clock`."""
+		now = datetime.strptime(f"{day} {clock}", "%Y-%m-%d %H:%M")
+		with (
+			mock.patch("frappe.enqueue") as enqueue,
+			mock.patch.object(reminders, "now_datetime", return_value=now),
+		):
+			self.assertEqual(reminders.send(), enqueue.call_count)
+		return [call.kwargs["employee"] for call in enqueue.call_args_list]
+
+	def tell(self, employee: str, clock: str, day: str = DAY) -> bool:
 		now = datetime.strptime(f"{day} {clock}", "%Y-%m-%d %H:%M")
 		with mock.patch.object(reminders, "now_datetime", return_value=now):
-			told = reminders.send()
-		self.assertEqual(told, self.nudge.call_count)
-		return {call.args[0]: call.args[1:] for call in self.nudge.call_args_list}
+			return reminders.tell(employee)
 
 	def punch(self, clock: str, day: str = DAY, source: str = "self", place: int = 1) -> None:
 		doc = frappe.new_doc("Employee Checkin")
@@ -80,6 +93,15 @@ class TestReminders(ApprovalCase):
 		self.assertNotIn(REQUESTER, self.at("07:35"))
 		self.assertNotIn(REQUESTER, self.at("08:05"))
 		self.assertIn(REQUESTER, self.at("11:30"))  # the check-out is another punch
+
+	def test_a_punch_between_the_look_and_the_job_ends_the_reminder_and_sends_the_receipt(self):
+		self.assertIn(self.requester, self.looked("07:15"))
+		self.punch("07:16")
+		with mock.patch("frappe.enqueue") as enqueue:
+			reminders.punched(self.requester, REQUESTER, "IN", datetime(2027, 1, 5, 7, 16))
+		enqueue.assert_called_once()
+		self.assertFalse(self.tell(self.requester, "07:16"))
+		self.nudge.assert_not_called()
 
 	def test_too_late_to_come_in_offers_the_explanation_and_the_leave(self):
 		self.assertEqual(self.at("08:05")[REQUESTER][0], "Đã quá giờ chấm công vào ca sáng")
@@ -189,8 +211,17 @@ class TestReminders(ApprovalCase):
 		self.assertNotEqual(tag, reminders.TAG)
 		self.assertNotIn(REQUESTER, self.at("10:05"))
 		self.forget()
+		leave = self.filed(rules.BUSINESS_TRIP)
+		self.assertNotIn(REQUESTER, self.at("10:00"))  # away today: the card says it when they are back
+		frappe.db.set_value(REQUEST, leave, "status", rules.REJECTED)
 		self.filed(rules.EXPLANATION, start_at="2027-01-04 00:00:00", end_at="2027-01-04 23:59:59")
 		self.assertNotIn(REQUESTER, self.at("10:00"))
+
+	def test_an_arrival_too_late_to_count_is_among_the_missing_punches_the_next_day(self):
+		for clock in ("08:20", "11:31", "12:50", "16:31"):
+			self.punch(clock, "2027-01-04")
+		_day, missed = reminders.gap_before(self.requester, getdate(DAY))
+		self.assertEqual([step.slot for step in missed], ["morning_in"])
 
 	def test_the_last_working_day_is_looked_for_over_a_weekend_and_holidays(self):
 		self.holiday("2027-01-05")
@@ -207,7 +238,8 @@ class TestReminders(ApprovalCase):
 		with mock.patch("frappe.enqueue") as enqueue:
 			reminders.punched(self.requester, REQUESTER, "IN", moment)
 			enqueue.assert_not_called()  # nothing was told today
-			self.at("07:15")
+		self.at("07:15")
+		with mock.patch("frappe.enqueue") as enqueue:
 			reminders.punched(self.requester, REQUESTER, "IN", moment)
 		(call,) = enqueue.call_args_list
 		self.assertTrue(call.kwargs["enqueue_after_commit"])
@@ -215,8 +247,8 @@ class TestReminders(ApprovalCase):
 		reminders.send_punched(**{key: call.kwargs[key] for key in ("user", "way", "clock")})
 		self.assertEqual(self.nudge.call_args.args[:2], (REQUESTER, "Đã chấm công vào lúc 07:26"))
 		self.assertTrue(self.nudge.call_args.kwargs["quiet"])
+		self.at("11:30")
 		with mock.patch("frappe.enqueue", side_effect=frappe.QueueOverloaded):
-			self.at("11:30")
 			reminders.punched(self.requester, REQUESTER, "OUT", moment)  # never undoes a punch
 
 	def test_a_look_is_queued_only_while_the_switch_is_on_and_check_in_has_opened(self):

@@ -14,7 +14,7 @@ export function MissedPunches({ day, today = false, slots }: { day: string; toda
   const [year = 0, month = 1, date = 1] = day.split('-').map(Number)
   return (
     <Notice tone="warn" title={today ? 'Hôm nay còn thiếu lượt chấm công' : `${dayText(new Date(year, month - 1, date))} còn thiếu lượt chấm công`}>
-      {`Thiếu: ${slots.map(slotText).join(', ')}. Nếu bạn đã đi làm, hãy gửi đơn Giải trình công. Nếu bạn nghỉ, hãy gửi đơn xin nghỉ.`}
+      {`Chưa được tính: ${slots.map(slotText).join(', ')}. Nếu bạn đã đi làm, hãy gửi đơn Giải trình công. Nếu bạn nghỉ, hãy gửi đơn xin nghỉ.`}
       <span className="mt-1 flex flex-wrap gap-x-5">
         <Link className={LINK} to={dayRequestPath(day, { type: 'Giải trình công', session, annual: false })}>
           Gửi Giải trình công

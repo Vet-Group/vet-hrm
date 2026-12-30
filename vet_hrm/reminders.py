@@ -138,23 +138,32 @@ def _stands(steps, punches: list, ask: P.Asked, now, settings) -> list[P.Stand]:
 	return P.stand(steps, [punch.time for punch in punches if punch], ask, now, settings)
 
 
-def day_of(employee: str, now) -> list[P.Stand]:
-	"""The punches today asks of `employee` and how each stands, for the check-in card: none before check-in opens, on a
-	holiday of theirs, or for who need not punch."""
+def _look(employee: str, now) -> tuple | None:
+	"""(the row of `staff`, what they asked for, how each punch of today stands); None before check-in opens, on a holiday
+	of theirs, or for who need not punch."""
 	day = getdate(now)
-	if day < checkin.START or not staff(day, employee) or day in requests_api._holidays(employee, day, day):
-		return []
+	found = staff(day, employee) if day >= checkin.START else []
+	if not found or day in requests_api._holidays(employee, day, day):
+		return None
 	try:
 		settings = workday.settings()
 		steps = P.steps_on(day, settings)
 	except (ValueError, KeyError):  # no rule in force: the card shows no hours either (`portal._shift`)
-		return []
+		return None
 	ask = asked(day, employee=employee).get(employee, NOTHING)
-	return _stands(steps, workday.day_punches(day, employee).get(employee, []), ask, now, settings)
+	punches = workday.day_punches(day, employee).get(employee, [])
+	return found[0], ask, _stands(steps, punches, ask, now, settings)
+
+
+def day_of(employee: str, now) -> list[P.Stand]:
+	"""The punches today asks of `employee` and how each stands, for the check-in card."""
+	look = _look(employee, now)
+	return look[2] if look else []
 
 
 def gap_before(employee: str, day) -> tuple | None:
-	"""(the last working day before `day`, the punches it lacks), while no request explains them; else None."""
+	"""(the last working day before `day`, the punches that are missing or came too late to count), while no request
+	explains them; else None."""
 	first = max(day - timedelta(days=LOOK_BACK), checkin.START)
 	if first >= day:
 		return None
@@ -169,7 +178,8 @@ def gap_before(employee: str, day) -> tuple | None:
 		ask = asked(day, employee=employee).get(employee, NOTHING)
 		punches = workday.day_punches(day, employee).get(employee, [])
 		end = get_datetime(f"{day} 23:59:59")
-		missed = [one.step for one in _stands(steps, punches, ask, end, settings) if one.state == P.MISSED]
+		stands = _stands(steps, punches, ask, end, settings)
+		missed = [one.step for one in stands if one.state in (P.MISSED, P.LOST)]
 		return (day, missed) if missed else None
 	return None
 
@@ -187,8 +197,8 @@ def tick() -> None:
 
 
 def send() -> int:
-	"""Tell each person the one thing that is due now, and return how many were told. It looks at the clock, the switch and
-	the punches again: a job that waited in the queue says what is true when it runs, or nothing."""
+	"""Queue `tell` for each person something is due for now, and return for how many. It looks at the clock and the switch
+	again: a job that waited in the queue says what is true when it runs, or nothing."""
 	from vet_hrm import portal  # it shows `day_of` on its card
 
 	now = now_datetime()
@@ -199,24 +209,44 @@ def send() -> int:
 	steps = P.steps_on(day, settings)
 	if not steps:
 		return 0
-	asks, punches, told = asked(day), workday.day_punches(day), 0
+	asks, punches, due = asked(day), workday.day_punches(day), 0
 	for person in staff(day):
 		if is_quiet(person.name, day):
 			continue
 		ask = asks.get(person.name, NOTHING)
-		found = P.reminder(_stands(steps, punches.get(person.name, []), ask, now, settings), ask, now)
-		if found:
-			told += _remind(person, day, found)
-		elif GAP_AT <= minute <= GAP_AT + P.GRACE:
-			told += _tell_gap(person, day)
-	return told
+		stands = _stands(steps, punches.get(person.name, []), ask, now, settings)
+		if P.reminder(stands, ask, now):
+			# Before `tell` reads the punches: one made from here on sends its receipt (`punched`).
+			frappe.cache.set_value(_mark("told", person.name, day), 1, expires_in_sec=DAY_SECONDS)
+		elif not _is_gap_time(minute, stands):
+			continue
+		frappe.enqueue("vet_hrm.reminders.tell", queue=QUEUE, employee=person.name)
+		due += 1
+	return due
+
+
+def _is_gap_time(minute: int, stands: list[P.Stand]) -> bool:
+	"""Not on a day the person is away: the card still says it when they are back."""
+	return GAP_AT <= minute <= GAP_AT + P.GRACE and any(one.state != P.OFF for one in stands)
+
+
+def tell(employee: str) -> bool:
+	"""Tell one person the one thing that is due now. A job of its own: what fails for one stops nobody else, and who has
+	punched since the look of `send` is told nothing."""
+	now = now_datetime()
+	look = _look(employee, now)
+	if not look:
+		return False
+	person, ask, stands = look
+	found = P.reminder(stands, ask, now)
+	if found:
+		return _remind(person, getdate(now), found)
+	return _is_gap_time(P.minute_of(now), stands) and _tell_gap(person, getdate(now))
 
 
 def _may_tell(person, day, what: str) -> bool:
-	"""Not on a holiday of theirs, and only the first time (a replay of a finished job tells nobody twice)."""
-	return day not in requests_api._holidays(person.name, day, day) and _claim(
-		f"vet_hrm:punch:{day}:{what}:{person.name}", DAY_SECONDS
-	)
+	"""Only the first time: a replay of a finished job tells nobody twice."""
+	return _claim(f"vet_hrm:punch:{day}:{what}:{person.name}", DAY_SECONDS)
 
 
 def _remind(person, day, found: P.Reminder) -> bool:
@@ -229,7 +259,6 @@ def _remind(person, day, found: P.Reminder) -> bool:
 			{"title": R.EXPLANATION, "url": explain_url(day, [found.step])},
 			{"title": _("Gửi đơn xin nghỉ"), "url": NEW_REQUEST},
 		)
-	frappe.cache.set_value(_mark("told", person.name, day), 1, expires_in_sec=DAY_SECONDS)
 	return nudge(person.user_id, title, body, HOME, TAG, ttl=TTL, actions=actions)
 
 
@@ -241,7 +270,7 @@ def _tell_gap(person, day) -> bool:
 	return nudge(
 		person.user_id,
 		_("Ngày {0} còn thiếu lượt chấm công").format(f"{before:%d/%m}"),
-		_("Thiếu: {0}. Nếu bạn đã đi làm, hãy gửi đơn Giải trình công.").format(
+		_("Chưa được tính: {0}. Nếu bạn đã đi làm, hãy gửi đơn Giải trình công.").format(
 			", ".join(P.name_of(step) for step in missed)
 		),
 		explain_url(before, missed),

@@ -74,6 +74,9 @@ scheduler_events = {
 # --- save guards: access, requests, payroll and check-in share the one doc_events (begin) ---
 # Every entry is declared in SAVE_GUARDS of vet_contract.py, but `on_update` and `after_rename` of an Employee and
 # `on_update` of a Department, which only queue a job.
+# What the check-in reminders remember of today (who turned them off, what was told) outlives a cleared cache.
+persistent_cache_keys = ["vet_hrm:punch"]
+
 doc_events = {
 	"Data Import": {
 		"before_insert": "vet_hrm.guards.refuse_pay_import",

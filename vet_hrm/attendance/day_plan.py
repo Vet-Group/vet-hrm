@@ -40,6 +40,7 @@ GRACE = EVERY - 1
 GOES_ON = 30
 # Nobody is reminded from this minute on, whatever the overtime.
 QUIET_FROM = 22 * 60
+DAY = 24 * 60
 # Without a single punch that day the person is more likely away than forgetful: they are asked to check out this often.
 ABSENT_OUTS = 2
 
@@ -102,12 +103,16 @@ def steps_on(day: date, settings: engine.Settings) -> tuple[Step, ...]:
 	steps = []
 	for session in SESSIONS if credit == 1 else (MORNING,):
 		arrive, leave = rows[(session, IN)], rows[(session, OUT)]
-		latest = leave.out_max
-		if day.weekday() == SATURDAY and leave.saturday_out_max is not None:
-			latest = leave.saturday_out_max
+		last_in = floor(engine.required_hour(arrive.grace) * 60)
+		if settings.missed_time_rule == engine.PROPORTIONAL:  # a later arrival is paid for the time worked
+			last_in = ceil(engine.required_hour(leave.grace) * 60) - 1
+		last_out = DAY - 1  # as `engine._classify`: only the morning gives way to the next session
+		if session == MORNING:
+			half = day.weekday() == SATURDAY and leave.saturday_out_max is not None
+			last_out = ceil(engine.required_hour(leave.saturday_out_max if half else leave.out_max) * 60) - 1
 		steps += [
-			Step(session, IN, _minute(arrive.work_start), floor(engine.required_hour(arrive.grace) * 60)),
-			Step(session, OUT, _minute(leave.work_end), ceil(engine.required_hour(latest) * 60) - 1),
+			Step(session, IN, _minute(arrive.work_start), last_in),
+			Step(session, OUT, _minute(leave.work_end), last_out),
 		]
 	return tuple(steps)
 
@@ -181,11 +186,12 @@ def _due(one: Stand, asked: Asked, minute: int, came: bool) -> Reminder | None:
 	if one.state != NOW:
 		return None
 	if step.way == IN:
-		first = step.at if step.session in asked.excused else step.at - LEAD
-		return _pick(step, range(first, step.until + 1, EVERY), minute)
-	first = _leaves(step, asked)
-	minutes = [*range(first, first + SOON, EVERY), *range(first + SOON, first + LAST + 1, LATER)]
-	return _pick(step, minutes if came else minutes[:ABSENT_OUTS], minute)
+		first, last = step.at if step.session in asked.excused else step.at - LEAD, step.until
+	else:  # overtime may go on past the last minute of a morning: that punch is still asked for before it
+		first = min(_leaves(step, asked), step.until + 1 - LEAD)
+		last = first + LAST
+	minutes = [*range(first, first + SOON, EVERY), *range(first + SOON, last + 1, LATER)]
+	return _pick(step, minutes if came or step.way == IN else minutes[:ABSENT_OUTS], minute)
 
 
 def _leaves(step: Step, asked: Asked) -> int:

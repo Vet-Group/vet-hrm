@@ -267,7 +267,7 @@ def _step(one: day_plan.Stand) -> dict:
 
 
 def _gap(employee: str, today) -> dict | None:
-	"""The punches the last working day lacks, until a request explains them."""
+	"""The punches of the last working day that are missing or do not count, until a request explains them."""
 	try:
 		found = reminders.gap_before(employee, today)
 	except (ValueError, KeyError):  # no rule in force

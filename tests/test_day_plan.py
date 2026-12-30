@@ -1,6 +1,7 @@
 """The punches of a day and the reminders of the forgotten ones, on the schedule the company works by."""
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import pytest
 
 from vet_hrm.attendance import day_plan as P
 from vet_hrm.attendance.base_rules import SCHEDULE, SCORES
-from vet_hrm.attendance.engine import AFTERNOON, MORNING, Settings
+from vet_hrm.attendance.engine import AFTERNOON, MORNING, PROPORTIONAL, Settings
 
 RULES = Settings(SCHEDULE, SCORES)
 NOTHING = P.Asked()
@@ -48,7 +49,7 @@ def test_a_weekday_asks_for_four_punches_a_saturday_for_two_and_a_sunday_for_non
 		("morning_in", 450, 480),
 		("morning_out", 690, 749),
 		("afternoon_in", 780, 810),
-		("afternoon_out", 990, 1433),
+		("afternoon_out", 990, 1439),
 	]
 	assert [(s.slot, s.at, s.until) for s in P.steps_on(SATURDAY, RULES)] == [
 		("morning_in", 450, 480),
@@ -142,6 +143,23 @@ def test_who_works_overtime_is_asked_to_check_out_when_it_ends():
 	late = times(told(came, P.Asked(overtime=((990, 1290),))), "afternoon_out")
 	assert late == ["21:30", "21:40", "21:50"]  # nobody is reminded from 22:00
 	assert times(told(came, P.Asked(overtime=((990, 1439),))), "afternoon_out") == []
+
+
+@pytest.mark.parametrize("until", [780, 735, 710])
+def test_overtime_over_lunch_still_asks_for_the_morning_check_out_before_the_afternoon_begins(until):
+	asked = P.Asked(overtime=((690, until),))
+	rows = times(told(["07:20"], asked), "morning_out")
+	assert rows[0] == ("11:50" if until == 710 else "12:15")
+	assert rows[-1] <= "12:29"
+
+
+def test_paid_by_the_time_worked_a_late_arrival_is_asked_for_until_a_punch_is_a_check_out():
+	rules = replace(RULES, missed_time_rule=PROPORTIONAL)
+	steps = P.steps_on(MONDAY, rules)
+	assert steps[0].until == 569  # 09:29
+	stands = P.stand(steps, [], NOTHING, at("09:15"), rules)
+	assert stands[0].state == P.NOW
+	assert "sau 09:29" in P.message(P.reminder(stands, NOTHING, at("09:15")))[1]
 
 
 def test_an_early_check_out_is_questioned_once():
