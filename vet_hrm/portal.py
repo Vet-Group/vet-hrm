@@ -18,8 +18,8 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate, strip_html
 
-from vet_hrm import checkin, confirm, leave_ledger, leave_rules, self_2026, vet_contract
-from vet_hrm.attendance import engine, explain, workday
+from vet_hrm import checkin, confirm, leave_ledger, leave_rules, notices, reminders, self_2026, vet_contract
+from vet_hrm.attendance import day_plan, engine, explain, workday
 from vet_hrm.attendance.lark_attendance_map import PUNCH_FROM
 from vet_hrm.errors import safe_error
 from vet_hrm.lark_map import CUTOVER
@@ -196,6 +196,9 @@ def _home(employee: str, now) -> dict:
 	way, no_credit, refresh_at = _way(now, punches)
 	not_working = _not_working(employee, today)
 	shift = _shift(employee, today)
+	stands = [] if not_working else reminders.day_of(employee, now)
+	if (change := day_plan.changes_at(stands, now)) is not None:
+		refresh_at = min(refresh_at, datetime.combine(today, datetime.min.time()) + timedelta(minutes=change))
 	card = {
 		"active": not not_working,
 		"past_last_day": not_working == "past_last_day",
@@ -215,6 +218,13 @@ def _home(employee: str, now) -> dict:
 			for row in punches
 		],
 		"gap_seconds": PUNCH_GAP_SECONDS,
+		"steps": [_step(one) for one in stands],
+		"gap": None if not_working else _gap(employee, today),
+		# The wish of the person for today, also on a day off: a device is set up ahead of the first morning. None: the
+		# switch is off, or this person need not punch.
+		"reminders": {"quiet": reminders.is_quiet(employee, today)}
+		if not not_working and notices.is_on(notices.PUNCH) and (stands or reminders.staff(today, employee))
+		else None,
 	}
 	if not consent:
 		card["notice"] = {"version": checkin.NOTICE_VERSION, "text": _(checkin.NOTICE)}
@@ -241,6 +251,28 @@ def _home(employee: str, now) -> dict:
 			},
 		},
 	}
+
+
+def _step(one: day_plan.Stand) -> dict:
+	"""One punch the day asks for, and how it stands."""
+	return {
+		"slot": one.step.slot,
+		"session": one.step.session,
+		"way": one.step.way,
+		"at": explain.clock(one.step.at),
+		"until": explain.clock(one.step.until),
+		"state": one.state,
+		"time": one.time and _stamp(one.time),
+	}
+
+
+def _gap(employee: str, today) -> dict | None:
+	"""The punches of the last working day that are missing or do not count, until a request explains them."""
+	try:
+		found = reminders.gap_before(employee, today)
+	except (ValueError, KeyError):  # no rule in force
+		return None
+	return found and {"day": str(found[0]), "slots": [step.slot for step in found[1]]}
 
 
 def _waiting(employee: str) -> int:
@@ -347,7 +379,18 @@ def my_punch(latitude: float | None = None, longitude: float | None = None) -> d
 		frappe.db.set_value(PUNCH, doc.name, checkin.BY_NETWORK, 1, update_modified=False)
 	fields = ["time", "log_type", "custom_vet_location_ok", "custom_vet_distance_m"]
 	stored = frappe.db.get_value(PUNCH, doc.name, fields, as_dict=True)
+	reminders.punched(employee, frappe.session.user, stored.log_type, stored.time)
 	return {**_feedback(stored), "office_network": by_network}
+
+
+@frappe.whitelist(methods=["POST"])
+def my_reminders(quiet: bool) -> dict:
+	"""No more check-in reminders today for the session user, or again. Tomorrow they are back by themselves."""
+	employee = _own()
+	if not employee:
+		_refuse_account()
+	reminders.set_quiet(employee, getdate(nowdate()), bool(cint(quiet)))
+	return {"quiet": bool(cint(quiet))}
 
 
 def _same_punch(last, way: str, now) -> bool:

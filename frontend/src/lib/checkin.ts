@@ -1,4 +1,4 @@
-import type { DayShift, PortalCheckin, PortalPunch, PunchAnswer } from '../types/hr'
+import type { DayShift, DaySlot, DayStep, PortalCheckin, PortalPunch, PunchAnswer } from '../types/hr'
 
 const EARTH_RADIUS_M = 6_371_000
 const radians = (degrees: number): number => (degrees * Math.PI) / 180
@@ -87,6 +87,27 @@ export function dayStanding(now: Date, shift: DayShift): string {
   if (at >= minutesOf(end)) return `Đã hết giờ làm (${end})`
   if (afternoon && at >= minutesOf(morning.end) && at < minutesOf(afternoon.start)) return `Nghỉ trưa đến ${afternoon.start}`
   return `Còn ${spanOfMinutes(minutesOf(end) - at)} đến ${end}`
+}
+
+const SLOT_TEXT: Record<DaySlot, string> = {
+  morning_in: 'vào ca sáng',
+  morning_out: 'ra ca sáng',
+  afternoon_in: 'vào ca chiều',
+  afternoon_out: 'ra ca chiều',
+}
+
+export const slotText = (slot: DaySlot): string => SLOT_TEXT[slot]
+
+/** The day in one line, by its punches: the one to make now, or the next one, or that there is none left. */
+export function stepsStanding(steps: DayStep[], at: Date): string {
+  const now = steps.find((step) => step.state === 'now')
+  if (now?.way === 'IN')
+    return minuteOfDay(at) < minutesOf(now.at) ? `Chấm ${slotText(now.slot)} trước ${now.at}` : `Đã quá ${now.at}, chấm ${slotText(now.slot)} chậm nhất ${now.until}`
+  if (now) return `Đến giờ chấm ${slotText(now.slot)}`
+  const next = steps.find((step) => step.state === 'next')
+  if (next) return `Lượt tiếp theo: ${slotText(next.slot)}, ${next.at}`
+  if (steps.every((step) => step.state === 'off')) return 'Hôm nay bạn có đơn, không cần chấm công'
+  return steps.some((step) => step.state === 'missed' || step.state === 'lost') ? 'Hôm nay không còn lượt chấm nào' : 'Hôm nay bạn đã chấm đủ'
 }
 
 export interface DayTrack {

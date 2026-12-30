@@ -877,14 +877,32 @@ There is no rejecting of several.
 Three notices replace Base workflows (30.A1-A4, 37.W2, 26.A1). They go out as Web Push through
 `vet_erp.contract.notices.push` to the people who subscribed in the Workspace; nothing goes to Lark. Each has a switch
 in **VET HR Settings**, **off by default on every site**, to turn on when the Base workflow it replaces is off (the
-runbook of the cutover lists them): `punch_reminders` (07:15 and 11:30 Monday to Saturday, 12:45 and 16:30 Monday to
-Friday; not on Sundays or company holidays, not after a person's last working day, not before check-in opens on 2027-01-01, and not to someone on approved leave or a business trip for that part of the day), `decision_notices` (the person
+runbook of the cutover lists them): `punch_reminders` (see **Punch reminders** below), `decision_notices` (the person
 who filed a request hears it was approved or rejected, kind of request only, never a reason or an amount) and
-`leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). The
-reminders are cron lines of `hooks.py` that queue one job on the `notify` queue (job id per day and slot, so a repeat
-does nothing) and look at the switch again in the job. The report **VET Leave Payout** (Desk, HR only) lists the days
+`leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). Both
+timed ones are cron lines of `hooks.py` that queue one job on the `notify` queue and look at the switch again in the job. The report **VET Leave Payout** (Desk, HR only) lists the days
 left of the carry-forward that expires on 31 March per employee, as hrms works the expiry out; it stays right after 31
 March. Days only: HR types the days and the unit price in the payroll.
+
+### Punch reminders
+
+`vet_hrm/reminders.py` looks every five minutes, Monday to Saturday, at who still owes a punch, and
+`vet_hrm/attendance/day_plan.py` (pure, `tests/test_day_plan.py`) says what the day asks for and when to ask again:
+
+| Punch | First reminder | Again | Last |
+|---|---|---|---|
+| Check-in | 15 minutes before the session starts | every 10 minutes | 35 minutes after the start, with links to an explanation or a leave request |
+| Check-out | at the end of the session | every 10 minutes for an hour, then every 30 | 2.5 hours after the end; in the morning, before the afternoon check-in is due |
+| Punches missing on the last working day | 10:00 the next working day | never | the same one |
+
+- Nobody is reminded of a punch that is made, on whatever device: every device of the person shows one notification at a
+  time (tag `hr-punch`), and a punch replaces a shown reminder by a silent receipt.
+- Silent: a request of that part of the day that is approved **or still waiting** (leave, business trip, explanation),
+  Sundays, holidays of the person, maternity leave, employees paid the full month, an account HR has not confirmed, a
+  closed check-in, days before 2027-01-01 and after the last working day. Overtime that follows the shift moves the
+  check-out reminders to its end. Without any punch that day the check-out is asked for twice only.
+- The person can stop them for today on the check-in card (`vet_hrm.portal.my_reminders`), and turns notifications of a
+  device on there too (`?push_setup=1` opens the sheet of the Workspace).
 
 A fourth switch, `monthly_confirm_notices`, carries the cards of the confirmation below (41.W1, 41.W2, 41.W8): on the
 1st the workday card of the month that ended (to those whose record is open, not confirmed and not on a

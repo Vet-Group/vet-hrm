@@ -108,6 +108,7 @@ const PORTAL = 'vet_hrm.portal'
 export const PORTAL_METHOD = {
   home: `${PORTAL}.my_home`,
   punch: `${PORTAL}.my_punch`,
+  reminders: `${PORTAL}.my_reminders`,
   workday: `${PORTAL}.my_workday`,
   day: `${PORTAL}.my_day`,
   leave: `${PORTAL}.my_leave`,
@@ -152,7 +153,7 @@ export const HR_PATH = {
 export const newLeavePath = `${HR_PATH.newRequest}?${new URLSearchParams({ type: 'Nghỉ phép (≤ 3 ngày)' })}`
 
 /** The request form opened on what a day needs: its type, day, session and whether it takes annual leave. */
-export const dayRequestPath = (day: string, { type, session, annual }: DayOffer): string =>
+export const dayRequestPath = (day: string, { type, session, annual }: Pick<DayOffer, 'type' | 'session' | 'annual'>): string =>
   `${HR_PATH.newRequest}?${new URLSearchParams({ type, day, session, ...(annual ? { annual: '1' } : {}) })}`
 
 /** The request form opened on an explanation of a day (`EXPLANATION` of `vet_hrm/requests/rules.py`): the person could not punch in. */

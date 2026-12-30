@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, Notice, cn, useMutation, type UiError } from '@vet/ui'
-import { LOG_LABEL, VERDICT_LABEL, clockText, dayStanding, dayText, dayTrack, parseStamp, punchBlock } from '../../lib/checkin'
+import { LOG_LABEL, VERDICT_LABEL, clockText, dayStanding, dayText, dayTrack, parseStamp, punchBlock, stepsStanding } from '../../lib/checkin'
 import { PORTAL_METHOD } from '../../lib/hr-api'
 import { isInside, positionPermission, readPlace, type Place } from '../../lib/place'
-import type { DayShift, NoCreditWindow, PortalHome, PortalPunch, PunchAnswer } from '../../types/hr'
+import type { DayShift, DayStep, NoCreditWindow, PortalHome, PortalPunch, PunchAnswer } from '../../types/hr'
+import { DaySteps } from './day-steps'
 import { ErrorNotice } from './error-notice'
+import { MissedPunches } from './missed-punches'
 import { PlacePanel } from './place-panel'
+import { ReminderRow } from './reminder-row'
 
 /** A position read this recently is the one a punch sends; an older one is read again first. */
 const FRESH_MS = 90_000
@@ -84,6 +87,9 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
   const reads = useRef(0) // the newest read of the position wins, whichever answers last
   const ready = Boolean(checkin?.active && checkin.open && checkin.consent)
   const network = checkin?.office_network ?? false
+  const steps = checkin?.steps ?? []
+  /** Today still asks for a punch; once it does not, a further one stays possible and is no longer the call of the card. */
+  const waits = steps.some((step) => step.state === 'now' || step.state === 'next')
   const [lat, lng, radius] = [fence?.lat, fence?.lng, fence?.radius_m]
 
   /** The newest read wins; an older one still counts while the card has no position, and a failed one takes none away. */
@@ -240,7 +246,14 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 {clockText(now)}
               </span>
             </div>
-            {checkin?.shift ? <DayLine now={now} shift={checkin.shift} punches={checkin.punches} /> : null}
+            {steps.length ? (
+              <div className="flex flex-col gap-3">
+                <p className="m-0 text-balance text-center text-sm">{stepsStanding(steps, now)}</p>
+                <DaySteps steps={steps} />
+              </div>
+            ) : checkin?.shift ? (
+              <DayLine now={now} shift={checkin.shift} punches={checkin.punches} />
+            ) : null}
             {checkin && !checkin.consent && checkin.notice ? (
               <Box tone="info">
                 <p className="m-0 mb-2">{checkin.notice.text}</p>
@@ -249,9 +262,9 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 </Button>
               </Box>
             ) : null}
-            {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : null}
+            {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : <MissedPunches today day={home.now.slice(0, 10)} slots={lacking(steps)} />}
             <Button
-              variant="primary"
+              variant={steps.length && !waits ? 'secondary' : 'primary'}
               className="h-16 w-full text-[16px] transition-[color,background-color,border-color,scale] duration-150 active:scale-[0.98] active:border-accent-hover active:bg-accent-hover motion-reduce:active:scale-100"
               loading={punch.busy}
               disabled={block !== null || away}
@@ -283,12 +296,16 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
                 onRead={() => void readAgain()}
               />
             ) : null}
+            {ready && checkin?.reminders ? <ReminderRow quiet={checkin.reminders.quiet} waiting={waits} reload={reload} /> : null}
           </section>
         )
       }}
     </ServerClock>
   )
 }
+
+/** The punches of the day that are not there and can not be made any more. */
+const lacking = (steps: DayStep[]) => steps.filter((step) => step.state === 'missed' || step.state === 'lost').map((step) => step.slot)
 
 /** Not the shared notice: that one says nothing was saved, and an earlier press or one whose answer was lost may be. */
 function PunchFailure({ error }: { error: UiError }) {

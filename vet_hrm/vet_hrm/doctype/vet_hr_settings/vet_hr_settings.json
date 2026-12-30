@@ -100,10 +100,10 @@
   },
   {
    "default": "0",
-   "description": "07:15 và 11:30 từ thứ 2 đến thứ 7, 12:45 và 16:30 từ thứ 2 đến thứ 6; bỏ Chủ nhật và ngày lễ; chỉ từ ngày mở chấm công.",
+   "description": "Trước giờ vào ca 15 phút và lúc tan ca, rồi nhắc lại đến khi có lượt chấm hoặc hết giờ được tính. Không nhắc người đã chấm trên bất kỳ thiết bị nào, người có đơn đang chờ hoặc đã duyệt cho buổi đó, Chủ nhật và ngày lễ. 10:00 báo một lần nếu ngày làm việc trước còn thiếu lượt chấm. Chỉ từ ngày mở chấm công.",
    "fieldname": "punch_reminders",
    "fieldtype": "Check",
-   "label": "Nhắc chấm công 4 lần mỗi ngày"
+   "label": "Nhắc chấm công khi chưa chấm"
   },
   {
    "default": "0",
@@ -148,7 +148,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-28 10:00:00.000000",
+ "modified": "2026-12-30 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET HRM",
  "name": "VET HR Settings",
