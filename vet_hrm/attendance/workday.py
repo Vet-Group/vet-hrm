@@ -3,6 +3,8 @@ holidays of a month, the nightly recompute of the open months, the month lock, t
 and who reads the records (HR every record, an employee their own).
 """
 
+from collections import defaultdict
+
 import frappe
 from frappe import _
 from frappe.utils import (
@@ -377,6 +379,34 @@ def month_inputs(employee: str, month: str, employed_from, employed_to) -> dict:
 		"employed_to": getdate(employed_to) if employed_to else None,
 		"unpaid_holidays": unpaid_holidays(employee, holidays),
 	}
+
+
+def day_punches(day, employee: str | None = None) -> dict[str, list]:
+	"""The punches of `day` by person (or of `employee` alone), the first one first; None in the place of one that does not
+	count (typed by HR, made outside the office, or not verified)."""
+	filters = [["time", ">=", f"{day} 00:00:00"], ["time", "<", f"{add_days(day, 1)} 00:00:00"]]
+	if employee:
+		filters.append(["employee", "=", employee])
+	by_person = defaultdict(list)
+	for row in frappe.get_all(
+		"Employee Checkin",
+		filters=filters,
+		fields=["employee", "time", "creation", CHECKIN_SOURCE, CHECKIN_LOCATION_VALID],
+		order_by="time asc, creation asc",
+	):
+		try:
+			punch = engine.punch_from(
+				{
+					"time": row.time,
+					"source": row.get(CHECKIN_SOURCE),
+					"location_valid": row.get(CHECKIN_LOCATION_VALID),
+				}
+			)
+		except engine.UnverifiedCheckin:
+			punch = None
+		counts = punch and punch.location_ok and not punch.no_credit
+		by_person[row.employee].append(punch if counts else None)
+	return by_person
 
 
 def compute_for(employee, month: str, rules: engine.Settings) -> engine.Month:
