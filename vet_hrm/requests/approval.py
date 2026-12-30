@@ -286,7 +286,7 @@ def move_to_new_approver(employee: str, commit: bool = False) -> None:
 	"""The requests of `employee`, and of those who report to them, that wait on the direct manager go to the one named
 	now, or to HR when there is none: otherwise a manager who is away holds a request that nobody else may decide. Safe
 	to run again. `commit` is for the job (`_move_each`)."""
-	_move(employee)
+	_move_each([employee], commit)
 	_move_each(_waiting_employees(reports_to=employee), commit)
 
 
@@ -797,7 +797,8 @@ def leave_request(leave, request_type: str) -> dict:
 		"doctype": REQUEST,
 		"employee": leave.employee,
 		"request_type": request_type,
-		"session": leave.custom_session if leave.half_day else R.FULL_DAY,
+		# As the workday reads a half day that names no session (`api.py`).
+		"session": (leave.custom_session or R.MORNING) if leave.half_day else R.FULL_DAY,
 		"start_at": f"{leave.from_date} 00:00:00",
 		"end_at": f"{leave.to_date} 23:59:59",
 		"uses_annual_leave": int(leave.leave_type == R.ANNUAL_LEAVE),

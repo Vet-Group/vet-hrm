@@ -189,7 +189,7 @@ def too_long(request_type: str, leave_days: float) -> bool:
 
 
 def overlap(one: tuple, other: tuple, by_day: bool) -> bool:
-	"""Whether two requests of a type, each (start, end, session), ask the same time: their hours overlap, and so do their
+	"""Whether two requests of a type, or two leaves, each (start, end, session), ask the same time: their hours overlap, and so do their
 	halves of the day (no session is the whole day, as attendance reads it). `by_day`: the hours of the type say nothing, so
 	its days count; so they do for one that starts and ends at midnight, which carries no hours. One that ends at the hour
 	it starts, as the form fills it in at first, asks that minute. Touching ends are no overlap."""
