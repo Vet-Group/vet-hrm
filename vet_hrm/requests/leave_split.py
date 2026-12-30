@@ -6,7 +6,7 @@ Each part is a Leave Application of its own, so the workday, the payroll and the
 of them keep the request type of the whole leave, and with it its approval chain.
 
 The days left are those nobody asked for yet: what waits for a decision is taken off too. A year whose balance is not known
-(not opened, or closed) cuts nothing here: `refuse_over_balance` holds that leave before it is posted."""
+(not opened, or closed) cuts nothing here, and nothing holds its leave back either (`refuse_over_balance`)."""
 
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -112,7 +112,8 @@ def _spans(employee: str, start: date, end: date) -> list[tuple]:
 def refuse_over_balance(doc, leave=None) -> None:
 	"""No approval of a leave request `doc`, and no posting of its `leave`, takes more annual leave than is left: filing cut
 	it to what was left then, so it is over only when the balance fell since, or was not known. While it is not known the
-	leave may be approved and is not posted. The quarter days of late or early requests do not hold a posting back:
+	leave is approved and posted, and the opening of the year takes its days: held back, a leave over the year end could never be
+	posted, because the old year is closed by then. The quarter days of late or early requests do not hold a posting back:
 	they get what the leave leaves (`leave_ledger.sync`), and neither does an approved leave that was asked for later: two
 	that were approved before the year opened would hold each other. The Lark carry-over does not ask, as for a closed year."""
 	if not (doc.uses_annual_leave and doc.leave_application):
@@ -135,8 +136,6 @@ def refuse_over_balance(doc, leave=None) -> None:
 					doc.employee, expiry + timedelta(days=1) if expiry and first > expiry else start, end
 				)
 		before = days if expiry and last == expiry else 0.0
-		if days and free is None and leave:
-			frappe.throw(S._not_opened(first.year), title=_("Phép năm chưa mở"))
 		if R.over_balance(free, days):
 			frappe.throw(
 				_(

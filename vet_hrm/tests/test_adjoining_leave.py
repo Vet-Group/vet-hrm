@@ -20,10 +20,6 @@ APPROVERS = {SHORT: (MANAGER,), HALF: (MANAGER,), LONG: (MANAGER, HR, BOARD)}
 
 
 class TestAdjoiningLeave(ScreensCase):
-	def setUp(self):
-		super().setUp()
-		fake.open_annual_leave(self.requester)
-
 	def ask(
 		self, kind: str, days: tuple, session: str = rules.FULL_DAY, user: str = REQUESTER, **values
 	) -> str:

@@ -813,7 +813,8 @@ in parts (`leave_split`): the days left are used from its first day on, by the h
 without pay (0.5 day left, two days asked: the first morning on annual leave, the rest unpaid). Each part is a request
 of its own with the type, and so the chain, of the whole leave; the form shows the parts before they are sent
 (`parts` of `my_request_preview`) and `file_request` answers all of them (`names`). While the balance is not known (a year
-not opened) nothing is cut: the leave may be approved, and HR posts it once the year is opened. An approval, and the
+not opened) nothing is cut and nothing refused: the leave is approved and posted, and the opening takes its days. A balance
+that comes out below zero then is put right by HR: the leave is cancelled and filed again. An approval, and the
 posting by HR, of a leave beyond what is left at that moment is refused (`leave_split.refuse_over_balance`): it is
 rejected or cancelled and filed again. The Lark carry-over is outside the rule, and so is a negative balance carried from the year
 before. A late arrival or an early leave is not cut: its quarter day is taken only while days are left

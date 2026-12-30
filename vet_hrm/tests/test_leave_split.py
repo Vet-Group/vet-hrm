@@ -164,16 +164,12 @@ class TestLeaveSplit(ScreensCase):
 		self.post(name)
 		self.assertEqual(self.balance(), 0.0)
 
-	def test_a_balance_that_is_not_known_cuts_nothing_and_holds_the_posting(self):
+	def test_a_balance_that_is_not_known_cuts_nothing_and_holds_nothing(self):
 		[name] = self.ask(MONDAY, TUESDAY)
 		self.assertEqual(self.leaves([name]), [(rules.ANNUAL_LEAVE, MONDAY, TUESDAY, None)])
 		self.as_user(MANAGER, approval.approve, REQUEST, name)
-		frappe.db.savepoint("held")
-		with self.assertRaises(frappe.ValidationError):
-			self.post(name)
-		frappe.db.rollback(save_point="held")
-		self.allocate(2)
 		self.post(name)
+		self.allocate(2)
 		self.assertEqual(self.balance(), 0.0)
 
 	def test_a_saturday_alone_with_nothing_left_is_half_a_day_without_pay(self):
