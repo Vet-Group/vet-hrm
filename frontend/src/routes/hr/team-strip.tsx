@@ -24,7 +24,7 @@ export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string;
   const people = new Map<string, TeamAbsence[]>()
   for (const absence of team.away) people.set(absence.employee_name, [...(people.get(absence.employee_name) ?? []), absence])
   const cut = to > team.to
-  if (!people.size) return <p className="m-0 text-sm text-muted">{cut ? 'Không ai trong nhóm nghỉ trong 14 ngày đầu của đơn.' : 'Không ai trong nhóm nghỉ những ngày này.'}</p>
+  if (!people.size) return <p className="m-0 text-[13.5px] text-muted">{cut ? 'Không ai trong nhóm nghỉ trong 14 ngày đầu của đơn.' : 'Không ai trong nhóm nghỉ những ngày này.'}</p>
 
   const days: string[] = []
   // Nobody works on a Sunday: it shows only when the request starts or ends on it.
@@ -36,14 +36,14 @@ export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string;
 
   return (
     <section aria-label="Cùng nhóm nghỉ" className="flex flex-col gap-2">
-      <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.06em] text-muted">
+      <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">
         {`Cùng nhóm nghỉ (${people.size}/${team.size} người)${cut ? ' · 14 ngày đầu' : ''}`}
       </h3>
       <div aria-hidden className={ROW}>
         <span className="mobile:hidden" />
         <div className="grid" style={columns}>
           {days.map((day, index) => (
-            <span key={day} data-asked={asked(day) || undefined} className={cn('mx-px flex flex-col items-center rounded-control py-0.5 text-xs leading-tight text-muted', asked(day) && 'bg-ink font-medium text-on-ink')}>
+            <span key={day} data-asked={asked(day) || undefined} className={cn('mx-px flex flex-col items-center rounded-control py-0.5 text-[12px] leading-tight text-muted', asked(day) && 'bg-ink font-medium text-on-ink')}>
               <span>{WEEKDAY[weekday(day)]}</span>
               <span>{dayLabel(day, index === 0)}</span>
             </span>
@@ -53,7 +53,7 @@ export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string;
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
         {shown.map(([name, absences]) => (
           <li key={name} className={ROW}>
-            <span className="text-sm [overflow-wrap:anywhere]">
+            <span className="text-[13px] [overflow-wrap:anywhere]">
               {name}
               <span className="sr-only">{`: ${absences.map((absence) => `${spanText(absence.from, absence.to, absence.session)}, ${STATUS[absence.status].toLowerCase()}`).join('; ')}`}</span>
             </span>
@@ -73,8 +73,8 @@ export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string;
           {`Xem thêm ${people.size - shown.length} người`}
         </Button>
       ) : null}
-      {team.more ? <p className="m-0 text-sm text-muted">Có thể còn người khác nghỉ: danh sách quá dài nên chỉ hiện một phần.</p> : null}
-      <p aria-hidden className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+      {team.more ? <p className="m-0 text-[13px] text-muted">Có thể còn người khác nghỉ: danh sách quá dài nên chỉ hiện một phần.</p> : null}
+      <p aria-hidden className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
         <Key className="bg-ink">Ngày của đơn này</Key>
         {statuses.map((status) => (
           <Key key={status} className={BAR[status]}>

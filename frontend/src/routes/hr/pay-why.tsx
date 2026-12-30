@@ -214,7 +214,7 @@ interface Amount {
 
 function Lines({ lines, signed = false }: { lines: Amount[]; signed?: boolean }) {
   return (
-    <ul role="list" className="m-0 flex list-none flex-col gap-0.5 p-0 pl-3 text-sm text-fg-2">
+    <ul role="list" className="m-0 flex list-none flex-col gap-0.5 p-0 pl-3 text-[13px] text-fg-2">
       {lines.map(({ label, amount }) => (
         <li key={label}>
           <Line label={label} value={`${signed && amount > 0 ? '+' : ''}${formatVnd(amount)}`} />
@@ -234,5 +234,5 @@ function Line({ label, value, strong = false }: { label: string; value: string; 
 }
 
 function Note({ children }: { children: ReactNode }) {
-  return <p className="m-0 text-sm text-fg-2">{children}</p>
+  return <p className="m-0 text-[13px] text-fg-2">{children}</p>
 }

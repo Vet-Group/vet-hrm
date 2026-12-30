@@ -33,12 +33,12 @@ export function HrOverview() {
           <PresencePanel query={presence} />
         </div>
         <Panel label="Việc hôm nay">
-          <h2 className="m-0 px-4 py-3 text-md font-semibold">Việc hôm nay</h2>
+          <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Việc hôm nay</h2>
           <QueryState query={today}>{(data) => <Work data={data} onRetry={today.reload} />}</QueryState>
         </Panel>
         <div className="row-span-2 min-w-0 mid:row-span-1">
           <Panel label="Vắng mặt">
-            <h2 className="m-0 px-4 py-3 text-md font-semibold">Vắng mặt</h2>
+            <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Vắng mặt</h2>
             <QueryState query={absences}>
               {({ today, upcoming }) => (
                 <>
@@ -52,7 +52,7 @@ export function HrOverview() {
           </Panel>
         </div>
         <Panel label="Hạn sắp tới">
-          <h2 className="m-0 px-4 py-3 text-md font-semibold">Hạn sắp tới</h2>
+          <h2 className="m-0 px-4 py-3 text-[15px] font-semibold">Hạn sắp tới</h2>
           {linked ? (
             <div ref={notice} tabIndex={-1} className="px-4 pb-3">
               <Notice tone="success" title={linked}>
@@ -186,7 +186,7 @@ function Work({ data: { work, failed }, onRetry }: { data: HrToday; onRetry: () 
         <Empty>Hôm nay không còn việc nào chờ.</Empty>
       )}
       {failed.length ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-t border-divider px-4 py-3 text-sm">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-t border-divider px-4 py-3 text-[13.5px]">
           <span className="text-danger-strong">{`Chưa đọc được: ${failed.map((part) => PART_LABEL[part] ?? part).join(', ')}. Danh sách này có thể còn thiếu việc.`}</span>
           <Button size="touch" onClick={onRetry}>
             Thử lại
@@ -206,9 +206,9 @@ function WorkRow({ work }: { work: TodayWork }) {
       <span className="text-right text-[18px] font-semibold tabular-nums">{formatNumber(work.count)}</span>{' '}
       <span className="min-w-0">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="text-base font-medium">{label}</span> {work.urgent ? <Badge tone="warn">Gấp</Badge> : null}
+          <span className="text-[14px] font-medium">{label}</span> {work.urgent ? <Badge tone="warn">Gấp</Badge> : null}
         </span>{' '}
-        {fact ? <span className="block text-sm text-muted">{fact[0]!.toUpperCase() + fact.slice(1)}</span> : null}
+        {fact ? <span className="block text-[13px] text-muted">{fact[0]!.toUpperCase() + fact.slice(1)}</span> : null}
       </span>
     </>
   )
@@ -236,7 +236,7 @@ function WorkRow({ work }: { work: TodayWork }) {
   )
 }
 
-const GroupTitle = ({ children }: { children: string }) => <h2 className="m-0 px-4 pt-3 pb-1 text-sm font-medium text-muted">{children}</h2>
+const GroupTitle = ({ children }: { children: string }) => <h2 className="m-0 px-4 pt-3 pb-1 text-[12.5px] font-medium text-muted">{children}</h2>
 
 /** "19/12" for a day, "19/12 – 21/12" for a stretch of days. */
 const dates = (row: AbsenceRow): string => {
@@ -250,11 +250,11 @@ function AbsenceGroup({ title, rows, empty }: { title: string; rows: AbsenceRow[
     <>
       <GroupTitle>{title}</GroupTitle>
       {rows.length ? (
-        <ul aria-label={title} className="m-0 flex list-none flex-col p-0 text-sm">
+        <ul aria-label={title} className="m-0 flex list-none flex-col p-0 text-[13.5px]">
           {rows.map((row) => (
             <li key={row.name} className="flex flex-wrap justify-between gap-x-3 border-t border-divider px-4 py-2">
               <span className="font-medium">{row.employee_name}</span>
-              <span className="text-secondary">{`${row.request_type ?? 'Đơn riêng tư'} · ${dates(row)}`}</span>
+              <span className="text-muted">{`${row.request_type ?? 'Đơn riêng tư'} · ${dates(row)}`}</span>
             </li>
           ))}
         </ul>
@@ -314,7 +314,7 @@ function UpcomingGroups({ data, onLink }: { data: Upcoming; onLink: (row: Upcomi
         // The rows of "Việc hôm nay" jump here: the group they name is tinted.
         <div key={key} id={groupId(key)} className="scroll-mt-20 target:bg-selected">
           <GroupTitle>{UPCOMING_TITLE[key]}</GroupTitle>
-          <ul aria-label={UPCOMING_TITLE[key]} className="m-0 flex list-none flex-col p-0 text-sm">
+          <ul aria-label={UPCOMING_TITLE[key]} className="m-0 flex list-none flex-col p-0 text-[13.5px]">
             {rows.map((row) => (
               <UpcomingItem key={`${row.name}-${row.date}`} row={row} note={row.days && row.days > 0 ? note : undefined} past={past} onLink={onLink} />
             ))}
@@ -339,7 +339,7 @@ function UpcomingItem({ row, note, past, onLink }: { row: UpcomingRow; note?: st
         <a href={deskForm('employee', row.name)} className="inline-flex items-center font-medium text-fg underline-offset-2 hover:underline mobile:min-h-11">
           {row.employee_name}
         </a>
-        {row.department ? <span className="text-secondary">{` · ${row.department}`}</span> : null}
+        {row.department ? <span className="text-muted">{` · ${row.department}`}</span> : null}
       </span>
       <span className="text-muted">{when}</span>
       {row.no_account ? (

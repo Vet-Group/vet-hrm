@@ -483,7 +483,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
             <SessionField value={values.session} onChange={(session) => set({ session })} options={['', ...SESSIONS]} error={refusedAt('session')} />
           )}
           {wholeDay ? (
-            <p role="status" className="m-0 text-sm text-warn">
+            <p role="status" className="m-0 text-[13px] text-warn">
               Cả ngày: mỗi ngày chỉ tính tổng cộng {formatNumber(partDayCong)} công và thay cho giờ chấm công. Chỉ cần một buổi thì chọn Sáng hoặc Chiều.
             </p>
           ) : null}
@@ -500,7 +500,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
       {refusal ? null : <PartsLine parts={parts} />}
       {refusal ? null : <PreviewLine data={answered} excused={atOneTime && usesAnnualLeave ? kind?.name : undefined} />}
       {firstDay && firstDay < '2027-01-01' ? (
-        <p role="status" className="m-0 text-sm text-warn">
+        <p role="status" className="m-0 text-[13px] text-warn">
           Công và lương đến hết tháng 12/2026 tính theo Lark. Đơn này không đổi lương tháng 12: đến hết 31/12/2026 nộp trên Lark, sau đó báo HR.
         </p>
       ) : null}
@@ -522,7 +522,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         {!kind && !advance ? null : allSent ? (
-          <Button asChild variant="lead" size="touch">
+          <Button asChild variant="primary" size="touch">
             <Link to={onBehalf ? HR_PATH.requests : HR_PATH.myRequests}>Xem đơn đã gửi</Link>
           </Button>
         ) : (
@@ -530,10 +530,10 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
             {sending && sending.of > 1 ? `Đang gửi ${sending.at}/${sending.of}…` : busy ? 'Đang gửi…' : !overtime || values.shifts.length === 1 ? (parts.length > 1 ? `Gửi ${parts.length} đơn` : 'Gửi đơn') : sentShifts ? `Gửi ${unsent.length} đơn còn lại` : `Gửi ${unsent.length} đơn`}
           </Button>
         )}
-        {overtime && sentShifts && !sending ? <span role="status" className="text-sm">{`Đã gửi ${sentShifts}/${values.shifts.length} đơn.`}</span> : null}
+        {overtime && sentShifts && !sending ? <span role="status" className="text-[13px]">{`Đã gửi ${sentShifts}/${values.shifts.length} đơn.`}</span> : null}
         {/* The fields of the items are checked as they are typed, so the summary goes once they are right. */}
         {wrong.items ? (
-          <span role="alert" className="text-sm text-danger-strong">
+          <span role="alert" className="text-[13px] text-danger-strong">
             {wrong.items}
           </span>
         ) : null}
@@ -557,7 +557,7 @@ function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; ro
   const patch = (index: number, change: Partial<ItemRow>) => onChange(rows.map((row, at) => (at === index ? { ...row, ...change } : row)))
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
-      <legend className="mb-2 p-0 text-sm font-medium">Hạng mục đã làm</legend>
+      <legend className="mb-2 p-0 text-[13px] font-medium">Hạng mục đã làm</legend>
       {rows.map((row, index) => {
         const why = tried ? rowProblem(rows, index) : null
         return (
@@ -645,7 +645,7 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [], split =
   const id = useId()
   return (
     <div className="flex flex-col gap-0.5">
-      <label className="flex items-center gap-2 text-sm mobile:min-h-11">
+      <label className="flex items-center gap-2 text-[13.5px] mobile:min-h-11">
         <input type="checkbox" className="size-4" checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error || years.length ? id : undefined} onChange={(event) => onChange(event.target.checked)} />
         Dùng phép năm
       </label>
@@ -659,7 +659,7 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [], split =
           {years.filter((row) => row.asked > 0).length > 1 ? <span className="text-[13px]">Đơn qua hai năm: nên gửi 2 đơn, mỗi năm một đơn.</span> : null}
         </span>
       ) : null}
-      {note ? <span className="text-sm text-muted">{note}</span> : null}
+      {note ? <span className="text-[12.5px] text-muted">{note}</span> : null}
     </div>
   )
 }
@@ -667,13 +667,13 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [], split =
 /** What is left of a year on the first day the request takes in it, or why there is no figure. More days than are left is
  *  said, and holds nothing back: a late arrival or an early leave is taken all the same, a leave is `split`. */
 function YearLeft({ row, split }: { row: AnnualYear; split: boolean }) {
-  if (row.opening) return <span className="text-sm">{`Phép năm ${row.year} mở sau khi trả xong lương tháng 12/${row.year - 1}`}</span>
-  if (row.left === null) return <span className="text-sm">{`Phép năm ${row.year}: ${LEAVE_NOT_OPENED}`}</span>
+  if (row.opening) return <span className="text-[13px]">{`Phép năm ${row.year} mở sau khi trả xong lương tháng 12/${row.year - 1}`}</span>
+  if (row.left === null) return <span className="text-[13px]">{`Phép năm ${row.year}: ${LEAVE_NOT_OPENED}`}</span>
   const short = !split && row.asked > 0 && row.asked > row.left
   // what waits may still be days that end before this request: a hint, not a fact
   const maybe = !split && !short && row.asked > 0 && row.asked + row.pending > row.left
   return (
-    <span className="text-sm">
+    <span className="text-[13px]">
       {`Phép năm ${row.year} còn ${formatNumber(row.left)} ngày${row.pending > 0 ? `, đang chờ duyệt ${formatNumber(row.pending)} ngày` : ''}.`}
       {short ? <span className="text-warn"> Đơn này cần nhiều hơn số còn lại.</span> : null}
       {maybe ? <span className="text-warn"> Cộng cả đơn đang chờ duyệt thì có thể vượt số còn lại.</span> : null}

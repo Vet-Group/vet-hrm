@@ -20,7 +20,7 @@ function partsText(totals: BoardTotals): string {
     .join(' · ')
 }
 
-const MARK = 'inline-flex min-w-5 justify-center rounded-pill px-1 text-xs leading-[18px] font-medium'
+const MARK = 'inline-flex min-w-5 justify-center rounded-pill px-1 text-[12px] leading-[18px] font-medium'
 
 /** What a legend and a cell share: the letter of a chip on its tone; the words are on what holds it. */
 const ChipMark = ({ chip }: { chip: Chip }) => (
@@ -41,7 +41,7 @@ const More = ({ className }: { className: string }) => <span aria-hidden classNa
 
 export function Legend() {
   return (
-    <ul aria-label="Chú giải" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-sm text-muted mobile:hidden">
+    <ul aria-label="Chú giải" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[13px] text-muted mobile:hidden">
       {CHIP_ORDER.map((chip) => (
         <li key={chip} className="flex items-center gap-1.5">
           <ChipMark chip={chip} />
@@ -86,9 +86,9 @@ const TOTAL = 55
 const DAY = 24
 
 const shade = ({ weekday, holiday }: Pick<DayColumn, 'weekday' | 'holiday'>): string => (weekday === SUNDAY ? 'bg-selected' : holiday ? 'bg-neutral-bg' : '')
-const HEAD = 'sticky top-0 border-b border-line py-1.5 text-sm font-medium text-fg-2'
+const HEAD = 'sticky top-0 border-b border-line py-1.5 text-[12.5px] font-medium text-fg-2'
 // The column of the day under the pointer: a tall tint of the cell itself, cut by the clip around the table. CSS only.
-const CROSS = "relative hover:after:pointer-events-none hover:after:absolute hover:after:inset-x-0 hover:after:-inset-y-[9999px] hover:after:z-30 hover:after:bg-fg/5 hover:after:content-['']"
+const CROSS = "relative hover:after:pointer-events-none hover:after:absolute hover:after:inset-x-0 hover:after:-inset-y-[9999px] hover:after:z-[15] hover:after:bg-fg/5 hover:after:content-['']"
 
 /** Employee by day of the month. The head, the name and the total stay in view; the parts of the total are in the person's panel. */
 export function BoardGrid({
@@ -159,7 +159,7 @@ export function BoardGrid({
   return (
     <div ref={box} className="max-h-[max(320px,calc(100dvh-96px))] overflow-auto mobile:hidden">
       <div className="overflow-clip" style={width}>
-        <table aria-label={`Bảng công ${month}`} className="w-full table-fixed border-separate border-spacing-0 text-sm">
+        <table aria-label={`Bảng công ${month}`} className="w-full table-fixed border-separate border-spacing-0 text-[13px]">
           <thead>
             <tr>
               <th scope="col" style={{ width: NAME }} className={`${HEAD} left-0 z-30 bg-surface px-3 text-left`}>
@@ -176,7 +176,7 @@ export function BoardGrid({
                   className={`${HEAD} z-10 px-0 text-center ${shade(column) || 'bg-surface'} ${column.today ? 'border-x border-t border-x-fg-2 border-t-fg-2 text-fg' : ''}`}
                 >
                   <span className={`block ${NUMBER} ${column.today ? 'font-semibold' : ''}`}>{column.day}</span>
-                  <span className="block text-xs font-normal">{column.holiday ? 'Lễ' : column.weekday === SUNDAY ? 'CN' : `T${column.weekday + 1}`}</span>
+                  <span className="block text-[12px] font-normal">{column.holiday ? 'Lễ' : column.weekday === SUNDAY ? 'CN' : `T${column.weekday + 1}`}</span>
                 </th>
               ))}
               <th scope="col" style={{ width: TOTAL }} className={`${HEAD} right-0 z-30 bg-surface px-1.5 text-right`}>

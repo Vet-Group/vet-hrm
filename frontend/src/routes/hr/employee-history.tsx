@@ -125,17 +125,17 @@ function Block({
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-base font-semibold">{title}</h3>
+        <h3 className="m-0 text-[14px] font-semibold">{title}</h3>
         {action}
       </div>
-      {lark ? <p className="m-0 text-sm font-medium">{lark}</p> : null}
-      {children.length ? <ul className="m-0 flex list-none flex-col p-0">{children}</ul> : <p className="m-0 text-sm text-muted">{empty}</p>}
-      {hint ? <p className="m-0 text-sm text-muted">{hint}</p> : null}
+      {lark ? <p className="m-0 text-[13.5px] font-medium">{lark}</p> : null}
+      {children.length ? <ul className="m-0 flex list-none flex-col p-0">{children}</ul> : <p className="m-0 text-[13.5px] text-muted">{empty}</p>}
+      {hint ? <p className="m-0 text-[12.5px] text-muted">{hint}</p> : null}
     </section>
   )
 }
 
-const ITEM = 'flex flex-col gap-0.5 border-t border-divider py-2.5 text-sm first:border-t-0'
+const ITEM = 'flex flex-col gap-0.5 border-t border-divider py-2.5 text-[13.5px] first:border-t-0'
 
 /** The days a row holds, from the one it starts to the last one known, and whether it is still to start. */
 const Days = ({ row }: { row: PositionRow | PayRow }) => (
@@ -160,6 +160,6 @@ const Pay = ({ row, before }: { row: PayRow; before: PayRow | undefined }) => (
         <Row key={field} label={PAY_LABEL[field]} value={formatVnd(row[field] ?? 0)} />
       ))}
     </dl>
-    <span className="text-sm text-muted">{payChange(row, before)}</span>
+    <span className="text-[12.5px] text-muted">{payChange(row, before)}</span>
   </li>
 )
