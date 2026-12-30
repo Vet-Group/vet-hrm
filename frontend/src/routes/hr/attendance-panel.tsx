@@ -209,7 +209,7 @@ function AdjustForm({ person, standardDays, onDirty, onClose, onDone }: { person
       </Field>
       <ReasonField label="Lý do" value={reason} onChange={setReason} error={tried && reasonMissing ? 'Cần ghi lý do.' : undefined} />
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" size="touch" disabled={adjust.busy} onClick={() => void save()}>
+        <Button variant="lead" size="touch" disabled={adjust.busy} onClick={() => void save()}>
           {adjust.busy ? 'Đang ghi…' : 'Lưu'}
         </Button>
         <Button size="touch" disabled={adjust.busy} onClick={() => (!dirty || window.confirm(LEAVE_QUESTION)) && onClose()}>

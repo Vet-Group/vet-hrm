@@ -193,7 +193,7 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
       {lines.length ? <p className="m-0 text-sm text-muted">{`${formatNumber(lines.length)} người, tổng KPI trước thuế ${formatVnd(lines.reduce((sum, line) => sum + line.kpi, 0))}.`}</p> : null}
       {error ? <ErrorNotice error={error} /> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" size="touch" loading={save.busy} disabled={!lines.length || bad.length > 0 || !month || !payDate}>
+        <Button type="submit" variant="lead" size="touch" loading={save.busy} disabled={!lines.length || bad.length > 0 || !month || !payDate}>
           Tính thuế và lưu nháp
         </Button>
         <Button size="touch" disabled={save.busy} onClick={() => (!dirty || window.confirm(LEAVE_QUESTION)) && onClose()}>
@@ -522,7 +522,7 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
       {changes}
       <div className="flex flex-wrap gap-2">
         {data.can_pay ? (
-          <Button variant="primary" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
+          <Button variant="lead" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
             Tải file ngân hàng
           </Button>
         ) : null}

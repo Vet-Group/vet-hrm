@@ -28,7 +28,7 @@ export function HrMyRequests() {
         filter={mayFile && (!query.data || years.length || year) ? <PeriodFilter year={year} month={month} years={years} allYears onChange={setPeriod} /> : null}
         action={
           mayFile ? (
-            <Button data-add variant="primary" size="touch" asChild>
+            <Button data-add variant="lead" size="touch" asChild>
               <Link to={HR_PATH.newRequest}>Tạo đơn</Link>
             </Button>
           ) : null

@@ -44,7 +44,7 @@ export function HrMyLeave() {
         action={
           // it stands while the balance loads, so the balance does not move down when it comes
           (shown?.employee ?? true) ? (
-            <Button data-add variant="primary" size="touch" asChild>
+            <Button data-add variant="lead" size="touch" asChild>
               <Link to={newLeavePath}>Xin nghỉ phép</Link>
             </Button>
           ) : null

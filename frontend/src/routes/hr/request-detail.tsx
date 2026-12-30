@@ -124,7 +124,7 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
         </Notice>
         <div className="flex flex-wrap gap-2">
           {list === undefined ? null : (
-            <Button variant="primary" size="touch" asChild>
+            <Button variant="lead" size="touch" asChild>
               <Link to={`${state?.path ?? lists}${list}`}>Về danh sách đơn</Link>
             </Button>
           )}
@@ -426,7 +426,7 @@ function Actions({ doc, moved, decide, onDecided, onDone }: ActionProps) {
           </>
         ) : null}
         {doc.decide_in_desk ? (
-          <Button variant="primary" size="touch" asChild>
+          <Button variant="lead" size="touch" asChild>
             <a href={deskForm('vet-salary-advance', doc.name)}>Mở trong Desk để duyệt</a>
           </Button>
         ) : null}

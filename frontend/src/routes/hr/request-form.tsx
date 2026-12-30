@@ -522,7 +522,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         {!kind && !advance ? null : allSent ? (
-          <Button asChild variant="primary" size="touch">
+          <Button asChild variant="lead" size="touch">
             <Link to={onBehalf ? HR_PATH.requests : HR_PATH.myRequests}>Xem đơn đã gửi</Link>
           </Button>
         ) : (
