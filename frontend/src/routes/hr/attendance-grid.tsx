@@ -88,7 +88,7 @@ const DAY = 24
 const shade = ({ weekday, holiday }: Pick<DayColumn, 'weekday' | 'holiday'>): string => (weekday === SUNDAY ? 'bg-selected' : holiday ? 'bg-neutral-bg' : '')
 const HEAD = 'sticky top-0 border-b border-line py-1.5 text-sm font-medium text-fg-2'
 // The column of the day under the pointer: a tall tint of the cell itself, cut by the clip around the table. CSS only.
-const CROSS = "relative hover:after:pointer-events-none hover:after:absolute hover:after:inset-x-0 hover:after:-inset-y-[9999px] hover:after:z-[15] hover:after:bg-fg/5 hover:after:content-['']"
+const CROSS = "relative hover:after:pointer-events-none hover:after:absolute hover:after:inset-x-0 hover:after:-inset-y-[9999px] hover:after:z-30 hover:after:bg-fg/5 hover:after:content-['']"
 
 /** Employee by day of the month. The head, the name and the total stay in view; the parts of the total are in the person's panel. */
 export function BoardGrid({
