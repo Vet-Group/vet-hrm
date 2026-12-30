@@ -35,7 +35,7 @@ export function HrRequestsToDecide() {
                   query.reload()
                 }}
               />
-              {more ? <p className="m-0 text-[13.5px] text-muted">{`Hiện ${formatNumber(rows.length)} đơn chờ lâu nhất.`}</p> : null}
+              {more ? <p className="m-0 text-sm text-muted">{`Hiện ${formatNumber(rows.length)} đơn chờ lâu nhất.`}</p> : null}
             </>
           ) : (
             <Panel label="Đơn chờ bạn duyệt">

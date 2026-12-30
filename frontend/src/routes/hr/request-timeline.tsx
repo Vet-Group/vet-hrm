@@ -70,10 +70,10 @@ export function RequestTimeline({ doc }: { doc: RequestDetail }) {
   const lines = linesOf(doc)
   return (
     <Panel label="Tiến trình">
-      <h2 className="m-0 px-4 pt-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">Tiến trình</h2>
+      <h2 className="m-0 px-4 pt-3 text-xs font-semibold uppercase tracking-[0.06em] text-muted">Tiến trình</h2>
       <ol className="m-0 flex list-none flex-col px-4 pb-3 pt-2">
         {lines.map(({ dot, title, detail, at, note }, index) => (
-          <li key={index} aria-current={dot === 'current' ? 'step' : undefined} className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 pb-3 text-[13.5px] last:pb-0">
+          <li key={index} aria-current={dot === 'current' ? 'step' : undefined} className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 pb-3 text-sm last:pb-0">
             {index === lines.length - 1 ? null : <span aria-hidden className="absolute -bottom-1 left-[7.5px] top-2.5 w-px bg-line" />}
             <span aria-hidden className="relative grid h-5 place-items-center">
               <span className={cn('size-2.5 rounded-full', DOT[dot])} />

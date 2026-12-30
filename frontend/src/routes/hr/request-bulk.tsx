@@ -67,7 +67,7 @@ export function ApproveBar({ rows, onClear, onDone }: { rows: HrRequestRow[]; on
       <div aria-hidden className={BULK_BAR_ROOM} />
       <div className="sticky bottom-3 z-10 mobile:static">
         <BulkBar selected={rows.length} total={rows.length} allMatching={false} onSelectAllMatching={() => {}} onClear={onClear}>
-          {rows.length >= BULK_LIMIT ? <span className="text-[13px] text-muted">{`Tối đa ${BULK_LIMIT} đơn một lần`}</span> : null}
+          {rows.length >= BULK_LIMIT ? <span className="text-sm text-muted">{`Tối đa ${BULK_LIMIT} đơn một lần`}</span> : null}
           <Button
             variant="primary"
             size="touch"
@@ -82,11 +82,11 @@ export function ApproveBar({ rows, onClear, onDone }: { rows: HrRequestRow[]; on
       </div>
       <ConfirmDialog open={asking} title={`${label}?`} confirmLabel={label} busy={approve.busy} error={error} onConfirm={() => void confirm()} onClose={() => setAsking(false)}>
         {/* A long list scrolls on a phone: a full-height box would put its confirm button where the bar's was just tapped. */}
-        <ul aria-label="Đơn sẽ duyệt" className="m-0 flex list-none flex-col gap-1.5 overflow-y-auto p-0 text-[13.5px] mobile:max-h-[40dvh]">
+        <ul aria-label="Đơn sẽ duyệt" className="m-0 flex list-none flex-col gap-1.5 overflow-y-auto p-0 text-sm mobile:max-h-[40dvh]">
           {rows.map((row) => (
             <li key={row.name} className="flex flex-col [overflow-wrap:anywhere]">
               <span>{rowText(row)}</span>
-              {moreText(row) ? <span className="text-[12.5px] text-muted">{moreText(row)}</span> : null}
+              {moreText(row) ? <span className="text-sm text-muted">{moreText(row)}</span> : null}
             </li>
           ))}
         </ul>

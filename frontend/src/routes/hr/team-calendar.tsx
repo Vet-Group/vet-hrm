@@ -49,7 +49,7 @@ export function HrTeamCalendar() {
           <Button size="icon" variant="ghost" aria-label="Tháng trước" disabled={!!first && month <= first} onClick={() => set('month', moveMonth(month, -1))}>
             ‹
           </Button>
-          <span aria-live="polite" className="min-w-[112px] text-center text-[14px] font-medium tabular-nums">
+          <span aria-live="polite" className="min-w-[112px] text-center text-base font-medium tabular-nums">
             {monthLabel(month)}
           </span>
           <Button size="icon" variant="ghost" aria-label="Tháng sau" disabled={!!last && month >= last} onClick={() => set('month', moveMonth(month, 1))}>
@@ -104,14 +104,14 @@ function Month({ calendar }: { calendar: TeamCalendar }) {
   return (
     <>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h2 className="m-0 text-[15px] font-semibold">{`${formatNumber(away)}/${formatNumber(calendar.size)} người nghỉ trong ${monthInText(calendar.month)}`}</h2>
+        <h2 className="m-0 text-md font-semibold">{`${formatNumber(away)}/${formatNumber(calendar.size)} người nghỉ trong ${monthInText(calendar.month)}`}</h2>
         {peak ? (
-          <p className="m-0 text-[13.5px] text-fg-2">
+          <p className="m-0 text-sm text-fg-2">
             {`Nhiều nhất ${peak.count} người: ${busiest.slice(0, 3).map((date) => `${WEEKDAYS[weekdayOf(date)]?.short} ${shortDate(date)}`).join(', ')}${busiest.length > 3 ? ` và ${busiest.length - 3} ngày khác` : ''}`}
           </p>
         ) : null}
       </div>
-      {calendar.more ? <p className="m-0 text-[13px] text-warn">Có thể còn người khác nghỉ: danh sách quá dài nên chỉ hiện một phần.</p> : null}
+      {calendar.more ? <p className="m-0 text-sm text-warn">Có thể còn người khác nghỉ: danh sách quá dài nên chỉ hiện một phần.</p> : null}
       <Days calendar={calendar} days={days} peak={busiest} />
     </>
   )
@@ -142,10 +142,10 @@ function TeamGrid({ calendar, days, peak }: DaysProps) {
       <Panel label={label}>
         {/* Focusable, so the keyboard scrolls it too. */}
         <div tabIndex={0} role="group" aria-label={`Bảng ${label.toLowerCase()}`} className="max-h-[max(320px,calc(100dvh-96px))] overflow-auto">
-          <table aria-label={label} style={{ minWidth: NAME + DAY * days.length }} className="w-full table-fixed border-separate border-spacing-0 text-[13px]">
+          <table aria-label={label} style={{ minWidth: NAME + DAY * days.length }} className="w-full table-fixed border-separate border-spacing-0 text-sm">
             <thead className="sticky top-0 z-20">
               <tr>
-                <th scope="col" style={{ width: NAME }} className="sticky left-0 z-10 bg-surface px-3 py-1.5 text-left text-[12.5px] font-medium text-muted">
+                <th scope="col" style={{ width: NAME }} className="sticky left-0 z-10 bg-surface px-3 py-1.5 text-left text-sm font-medium text-muted">
                   Nhân viên
                 </th>
                 {days.map((day) => (
@@ -155,15 +155,15 @@ function TeamGrid({ calendar, days, peak }: DaysProps) {
                     aria-current={day.date === today ? 'date' : undefined}
                     aria-label={dayName(day, today)}
                     title={dayName(day, today)}
-                    className={cn('py-1.5 text-center text-[12px] font-normal text-muted', shade(day), edge(day.date, today), day.date === today && 'border-t border-t-fg-2 text-fg')}
+                    className={cn('py-1.5 text-center text-xs font-normal text-muted', shade(day), edge(day.date, today), day.date === today && 'border-t border-t-fg-2 text-fg')}
                   >
-                    <span className={cn('block text-[12.5px] font-medium tabular-nums', day.date === today && 'font-semibold')}>{Number(day.date.slice(8))}</span>
+                    <span className={cn('block text-sm font-medium tabular-nums', day.date === today && 'font-semibold')}>{Number(day.date.slice(8))}</span>
                     <span className="block">{day.off?.word ?? WEEKDAYS[weekdayOf(day.date)]?.short}</span>
                   </th>
                 ))}
               </tr>
               <tr>
-                <th scope="row" className="sticky left-0 z-10 border-y border-line bg-surface px-3 py-1.5 text-left text-[12.5px] font-medium">
+                <th scope="row" className="sticky left-0 z-10 border-y border-line bg-surface px-3 py-1.5 text-left text-sm font-medium">
                   Số người nghỉ
                 </th>
                 {days.map((day) => {
@@ -190,7 +190,7 @@ function TeamGrid({ calendar, days, peak }: DaysProps) {
         </div>
       </Panel>
       {shown.length ? (
-        <p aria-hidden className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
+        <p aria-hidden className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
           {(['Approved', 'Pending'] as const).map((status) =>
             shown.some((absence) => absence.status === status) ? (
               <Key key={status} className={BAR[status]}>
@@ -267,7 +267,7 @@ function PhoneMonth({ calendar, days, peak }: DaysProps) {
                 className={dayCell(cn('cursor-pointer transition-opacity', off && 'bg-selected text-muted', date === chosen && 'border-ink font-semibold'))}
               >
                 {Number(date.slice(8))}
-                <span className={cn('min-h-4 min-w-5 rounded-pill px-1 text-center text-[12px]', off || !away.length ? 'font-normal text-muted' : most ? 'bg-warn-bg font-semibold text-warn underline underline-offset-2' : 'bg-info-bg font-medium text-info')}>
+                <span className={cn('min-h-4 min-w-5 rounded-pill px-1 text-center text-xs', off || !away.length ? 'font-normal text-muted' : most ? 'bg-warn-bg font-semibold text-warn underline underline-offset-2' : 'bg-info-bg font-medium text-info')}>
                   {off ? off.word : away.length || ''}
                 </span>
               </button>
@@ -276,12 +276,12 @@ function PhoneMonth({ calendar, days, peak }: DaysProps) {
         />
       </div>
       <section aria-live="polite" aria-label={`Ngày ${formatDate(chosen)}`} className="flex flex-col rounded-card border border-line bg-surface">
-        <h3 className="m-0 px-4 py-3 text-[14px] font-medium">{`${weekdayName(chosen)}, ${formatDate(chosen)}${day.off?.word === 'Lễ' ? ` · ${day.off.label}` : ''}`}</h3>
+        <h3 className="m-0 px-4 py-3 text-base font-medium">{`${weekdayName(chosen)}, ${formatDate(chosen)}${day.off?.word === 'Lễ' ? ` · ${day.off.label}` : ''}`}</h3>
         {day.away.length ? (
           <ul aria-label="Người nghỉ" className="m-0 list-none p-0">
             {day.away.map(({ name, absences }, index) => (
               <li key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-divider px-4 py-2.5">
-                <span className="text-[13.5px] font-medium [overflow-wrap:anywhere]">{name}</span>
+                <span className="text-sm font-medium [overflow-wrap:anywhere]">{name}</span>
                 <span className="flex flex-wrap gap-1">
                   {absences.map((absence) => (
                     <StatusBadge key={absence.session ?? ''} label={absenceText(absence)} tone={REQUEST_TONE[absence.status]} />
@@ -291,9 +291,9 @@ function PhoneMonth({ calendar, days, peak }: DaysProps) {
             ))}
           </ul>
         ) : (
-          <p className="m-0 border-t border-divider px-4 py-3 text-[13.5px] text-muted">Không ai nghỉ.</p>
+          <p className="m-0 border-t border-divider px-4 py-3 text-sm text-muted">Không ai nghỉ.</p>
         )}
-        {others.length ? <p className="m-0 border-t border-divider px-4 py-3 text-[13px] text-muted">{`Không có đơn nghỉ (${others.length}): ${others.map(({ employee_name }) => employee_name).join(', ')}`}</p> : null}
+        {others.length ? <p className="m-0 border-t border-divider px-4 py-3 text-sm text-muted">{`Không có đơn nghỉ (${others.length}): ${others.map(({ employee_name }) => employee_name).join(', ')}`}</p> : null}
       </section>
     </>
   )

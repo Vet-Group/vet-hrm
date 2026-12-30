@@ -53,7 +53,7 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
         <Button size="icon" variant="ghost" aria-label="Tháng trước" onClick={() => setMonth(moveMonth(month, -1))}>
           ‹
         </Button>
-        <span aria-live="polite" className="text-[14px] font-medium">
+        <span aria-live="polite" className="text-base font-medium">
           {monthLabel(month)}
         </span>
         <Button size="icon" variant="ghost" aria-label="Tháng sau" onClick={() => setMonth(moveMonth(month, 1))}>
@@ -79,12 +79,12 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
               className={dayCell(cn('cursor-pointer transition-colors hover:bg-selected', off && 'text-muted', within && 'border-line-strong bg-selected text-fg', edge && 'bg-ink font-semibold text-on-ink hover:bg-ink-hover'))}
             >
               {Number(date.slice(8))}
-              <span className={cn('text-[12px] font-normal', edge ? 'text-on-ink' : 'text-muted')}>{asked.length ? 'Đơn' : (mark?.word ?? '')}</span>
+              <span className={cn('text-xs font-normal', edge ? 'text-on-ink' : 'text-muted')}>{asked.length ? 'Đơn' : (mark?.word ?? '')}</span>
             </button>
           )
         }}
       />
-      {holidays.length ? <p className="m-0 text-[12.5px] text-muted">{holidays.map(({ date, label }) => `${date.slice(8)}/${date.slice(5, 7)} ${label}`).join(' · ')}</p> : null}
+      {holidays.length ? <p className="m-0 text-sm text-muted">{holidays.map(({ date, label }) => `${date.slice(8)}/${date.slice(5, 7)} ${label}`).join(' · ')}</p> : null}
     </section>
   )
 }
