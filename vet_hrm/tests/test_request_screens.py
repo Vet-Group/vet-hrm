@@ -1828,7 +1828,7 @@ class TestApproveMany(ScreensCase):
 
 	def test_a_deadlock_ends_the_whole_call(self):
 		name = self.late()
-		with patch.object(approval, "approve", side_effect=frappe.QueryDeadlockError):
+		with patch.object(approval, "approve_in_batch", side_effect=frappe.QueryDeadlockError):
 			with self.assertRaises(frappe.QueryDeadlockError):
 				self.as_user(MANAGER, screens.approve_many, [name])
 
