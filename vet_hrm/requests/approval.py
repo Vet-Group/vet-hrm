@@ -286,7 +286,7 @@ def move_to_new_approver(employee: str, commit: bool = False) -> None:
 	"""The requests of `employee`, and of those who report to them, that wait on the direct manager go to the one named
 	now, or to HR when there is none: otherwise a manager who is away holds a request that nobody else may decide. Safe
 	to run again. `commit` is for the job (`_move_each`)."""
-	_move(employee)
+	_move_each([employee], commit)
 	_move_each(_waiting_employees(reports_to=employee), commit)
 
 
@@ -528,7 +528,8 @@ class SameRequest(frappe.ValidationError):
 def _refuse_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
 	"""Every approved request counts (its pay, its workday credit, its leave), so none is sent or approved over another one
 	of the same person in `statuses`: hourly overtime over the same hours, designer overtime with the same items on the
-	same day, any other over the same time and half of the day of its own type. Touching ends are no overlap."""
+	same day, a leave over the same time and half of the day as any leave, any other as one of its own type. Touching ends
+	are no overlap."""
 	kinds = {
 		row.name: row
 		for row in frappe.get_all(
@@ -554,11 +555,16 @@ def _refuse_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
 				times = [at.strftime("%H:%M %d/%m/%Y") for at in (row.start_at, row.end_at)]
 				frappe.throw(_("Trùng giờ với một đơn tăng ca khác, từ {0} đến {1}.").format(*times))
 		return
-	rows = [row for row in rows if R.filed_as(row.request_type) == R.filed_as(doc.request_type)]
+	leave = kind.target_doctype == R.LEAVE_APPLICATION
+	rows = [
+		row
+		for row in rows
+		if row.request_type == doc.request_type
+		or (leave and kinds[row.request_type].target_doctype == R.LEAVE_APPLICATION)
+	]
 	if doc.request_type == R.DESIGN_OVERTIME:
 		rows = _with_the_items_of(doc, [row for row in rows if row.start_at.date() == start.date()], lock)
 	else:
-		leave = kind.target_doctype == R.LEAVE_APPLICATION
 		by_day = leave or doc.request_type in R.ONE_DAY_TYPES
 		asked = (start, end, doc.session)
 		rows = [row for row in rows if R.overlap(asked, (row.start_at, row.end_at, row.session), by_day)]
@@ -791,7 +797,8 @@ def leave_request(leave, request_type: str) -> dict:
 		"doctype": REQUEST,
 		"employee": leave.employee,
 		"request_type": request_type,
-		"session": leave.custom_session if leave.half_day else R.FULL_DAY,
+		# As the workday reads a half day that names no session (`api.py`).
+		"session": (leave.custom_session or R.MORNING) if leave.half_day else R.FULL_DAY,
 		"start_at": f"{leave.from_date} 00:00:00",
 		"end_at": f"{leave.to_date} 23:59:59",
 		"uses_annual_leave": int(leave.leave_type == R.ANNUAL_LEAVE),

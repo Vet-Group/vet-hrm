@@ -344,6 +344,25 @@ class TestFilingTraps(ScreensCase):
 				self.file(OTHER, session=rules.MORNING, **values)
 				self.file(session=rules.AFTERNOON, **values)  # the other half of the day
 
+	def test_two_leaves_of_one_half_day_are_refused_whatever_their_types(self):
+		"""hrms takes a second leave of the same half of a day, and both would count."""
+		day = {"start_at": "2027-01-06 00:00:00", "end_at": "2027-01-06 23:59:59"}
+		first = self.file(kind=rules.HALF_DAY_LEAVE, session=rules.MORNING, **day)
+		refused = re.escape(f"Trùng với đơn {rules.HALF_DAY_LEAVE} ngày 06/01/2027")
+		fake.make_user(HR_POSTER, "HR User")
+		for user in (REQUESTER, HR_POSTER):
+			frappe.db.savepoint("refused")
+			with self.assertRaisesRegex(approval.SameRequest, refused):
+				self.file(user, TestPrivacy.SICK, session=rules.MORNING, employee=self.requester, **day)
+			frappe.db.rollback(save_point="refused")
+		sick = self.file(kind=TestPrivacy.SICK, session=rules.AFTERNOON, **day)
+		frappe.db.set_value(REQUEST, first, "session", rules.AFTERNOON)  # sent before the rule
+		for user in (MANAGER, HR):
+			self.as_user(user, screens.decide, sick, "approve")
+		self.assertEqual(
+			self.refusal(MANAGER, first), "Đơn này trùng với một đơn khác của người này. Hãy hỏi HR."
+		)
+
 	def test_the_whole_day_holds_both_its_halves(self):
 		for day, first, second in (
 			(5, rules.FULL_DAY, rules.MORNING),

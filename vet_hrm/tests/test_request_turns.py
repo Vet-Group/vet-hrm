@@ -249,6 +249,22 @@ class TestTwoAtOnce(IntegrationTestCase):
 				)
 				self.assertEqual(self.status(cancelled), rules.CANCELLED)
 
+	def test_a_batch_commits_nothing_after_its_start(self):
+		"""One refused is rolled back to its savepoint, which makes the transaction look as if nothing was written."""
+		person = self.person()
+		done, refused, approved = (self.filed(person, day) for day in (4, 5, 6))
+		same = {"start_at": "2027-01-04 07:30:00", "end_at": "2027-01-04 11:30:00"}
+		frappe.db.set_value(REQUEST, done, "status", rules.APPROVED)
+		frappe.db.set_value(REQUEST, refused, same)
+		commit()
+		set_request(method="POST", path="/")
+		self.addCleanup(delattr, frappe.local, "request")
+		frappe.set_user(MANAGER)
+		with patch.object(frappe.db, "commit") as ended:
+			results = self_service.approve_many([refused, approved])["results"]
+		self.assertEqual([row["approved"] for row in results], [False, True])
+		ended.assert_called_once_with()
+
 	def test_who_waited_reads_what_the_one_before_saved(self):
 		person = self.person()
 		name = self.filed(person)
