@@ -56,8 +56,8 @@ export function DayDetail({ date, counted }: { date: string; counted: number | n
   return <QueryState query={query}>{(day) => <Explained day={day} counted={counted} />}</QueryState>
 }
 
-const HEADING = 'm-0 text-[13px] font-medium'
-const LINE = 'm-0 text-[13px]'
+const HEADING = 'm-0 text-sm font-medium'
+const LINE = 'm-0 text-sm'
 
 function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
   const missing = day.sessions.length > 0
@@ -87,7 +87,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
       {day.punches.length ? (
         <section className="flex flex-col gap-1">
           <h3 className={HEADING}>Các lần chấm công</h3>
-          <ul aria-label="Các lần chấm công" className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+          <ul aria-label="Các lần chấm công" className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
             {day.punches.map((punch, index) => (
               <li key={`${punch.time}-${index}`} className="grid grid-cols-[3rem_2rem_minmax(0,1fr)] gap-x-2">
                 <span className="tabular-nums">{punch.time.slice(11, 16)}</span>
@@ -101,7 +101,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
       {day.requests.length ? (
         <section className="flex flex-col gap-1">
           <h3 className={HEADING}>Đơn của ngày này</h3>
-          <ul aria-label="Đơn của ngày này" className="m-0 flex list-none flex-col p-0 text-[13px]">
+          <ul aria-label="Đơn của ngày này" className="m-0 flex list-none flex-col p-0 text-sm">
             {day.requests.map((request, index) => (
               <li key={request.name ?? `${request.type}-${index}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
                 {request.name ? (
@@ -140,7 +140,7 @@ function ShortSession({ date, session, closed }: { date: string; session: DaySes
               <Button size="touch" asChild>
                 <Link to={dayRequestPath(date, offer)}>{`Gửi đơn ${offer.type}`}</Link>
               </Button>
-              <span className="text-[13px] text-muted">
+              <span className="text-sm text-muted">
                 {`Ngày này sẽ được ${formatNumber(offer.day_final)} công nếu đơn được duyệt${offer.leave_days ? `, trừ ${formatNumber(offer.leave_days)} ngày phép năm` : ''}.`}
               </span>
             </li>

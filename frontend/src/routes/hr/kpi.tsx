@@ -20,6 +20,7 @@ import {
   useMediaQuery,
   useMutation,
   type UiError,
+  chipClass,
 } from '@vet/ui'
 import { monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
 import { KPI_FILE_URL, KPI_METHOD, KPI_MISA_URL, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
@@ -123,7 +124,7 @@ function Payments({ data, current }: { data: KpiPayments; current: string | null
           key={row.name}
           to={`${KPI_PATH}?${withPayment(params, row.name)}`}
           aria-current={row.name === current ? 'page' : undefined}
-          className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line px-3 text-[13px] text-fg no-underline aria-[current=page]:border-fg aria-[current=page]:font-medium"
+          className={chipClass(row.name === current, 'gap-2')}
         >
           {`KPI ${monthInText(row.month)}, trả ${formatDate(row.pay_date)}`}
           <span className="text-muted">{KPI_STATUS[row.status].label}</span>
@@ -188,11 +189,11 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
       <Field label="Nhân viên và KPI trước thuế" hint="Mỗi dòng một người: mã nhân viên, KPI trước thuế, rồi lý do nếu trả thêm. Dán được từ bảng tính.">
         <Textarea rows={8} className="font-mono" value={text} onChange={(event) => setText(event.target.value)} spellCheck={false} />
       </Field>
-      {bad.length ? <p role="alert" className="m-0 text-[13px] text-danger">{`Dòng ${bad.join(', ')} chưa đúng: cần mã nhân viên rồi số tiền nguyên, ví dụ VET001 1.500.000.`}</p> : null}
-      {lines.length ? <p className="m-0 text-[13px] text-muted">{`${formatNumber(lines.length)} người, tổng KPI trước thuế ${formatVnd(lines.reduce((sum, line) => sum + line.kpi, 0))}.`}</p> : null}
+      {bad.length ? <p role="alert" className="m-0 text-sm text-danger">{`Dòng ${bad.join(', ')} chưa đúng: cần mã nhân viên rồi số tiền nguyên, ví dụ VET001 1.500.000.`}</p> : null}
+      {lines.length ? <p className="m-0 text-sm text-muted">{`${formatNumber(lines.length)} người, tổng KPI trước thuế ${formatVnd(lines.reduce((sum, line) => sum + line.kpi, 0))}.`}</p> : null}
       {error ? <ErrorNotice error={error} /> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" size="touch" loading={save.busy} disabled={!lines.length || bad.length > 0 || !month || !payDate}>
+        <Button type="submit" variant="lead" size="touch" loading={save.busy} disabled={!lines.length || bad.length > 0 || !month || !payDate}>
           Tính thuế và lưu nháp
         </Button>
         <Button size="touch" disabled={save.busy} onClick={() => (!dirty || window.confirm(LEAVE_QUESTION)) && onClose()}>
@@ -217,7 +218,7 @@ function Payment({ name, enabled, onEdit, onChanged }: { name: string; enabled: 
               <h2 className="m-0 text-[16px] font-semibold">{`KPI ${monthInText(data.month)}, trả ${formatDate(data.pay_date)}`}</h2>
               <Badge tone={KPI_STATUS[data.status].tone}>{KPI_STATUS[data.status].label}</Badge>
             </div>
-            <p className="m-0 text-[13px] text-muted">
+            <p className="m-0 text-sm text-muted">
               {`Người nhập: ${data.typed_by.join(', ')}.`}
               {data.approved_by ? ` Người duyệt: ${data.approved_by}.` : ''}
             </p>
@@ -256,9 +257,9 @@ function Lines({ data }: { data: KpiPayment }) {
                 <span className="min-w-0 font-medium">{line.employee_name}</span>
                 <strong className="shrink-0 tabular-nums">{formatVnd(line.net)}</strong>
               </div>
-              <span className="text-[13px] text-muted">{`${line.employee} · KPI ${formatVnd(line.kpi)} · thuế ${formatVnd(line.tax)}`}</span>
+              <span className="text-sm text-muted">{`${line.employee} · KPI ${formatVnd(line.kpi)} · thuế ${formatVnd(line.tax)}`}</span>
               {lineNotes(line).map((note) => (
-                <span key={note} className="text-[13px] text-fg-2">
+                <span key={note} className="text-sm text-fg-2">
                   {note}
                 </span>
               ))}
@@ -288,7 +289,7 @@ function Lines({ data }: { data: KpiPayment }) {
             <tr key={line.employee} className="border-t border-divider">
               <td className={TD}>
                 {line.employee_name}
-                <span className="block text-[12.5px] text-muted">{line.employee}</span>
+                <span className="block text-sm text-muted">{line.employee}</span>
               </td>
               <td className={`${TD} ${NUM}`}>{formatVnd(line.kpi)}</td>
               <td className={`${TD} ${NUM}`}>{formatVnd(line.tax)}</td>
@@ -389,7 +390,7 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
             <p className="m-0">Sau khi duyệt, kế toán tải được file chuyển khoản.</p>
           </Step>
         ) : (
-          <p className="m-0 text-[13px] text-muted">{APPROVE_BLOCK[data.approve_block]}</p>
+          <p className="m-0 text-sm text-muted">{APPROVE_BLOCK[data.approve_block]}</p>
         )}
         <SendBack name={data.name} onDone={onChanged} />
         <Cancel name={data.name} onDone={onChanged} />
@@ -399,7 +400,7 @@ function Actions({ data, onEdit, onChanged }: { data: KpiPayment; onEdit: () => 
   if (data.status !== 'Approved') return null
   return (
     <div className="flex flex-col gap-3">
-      {data.can_pay ? null : <p className="m-0 text-[13px] text-muted">Kế toán tải file ngân hàng và ghi nhận đã chuyển.</p>}
+      {data.can_pay ? null : <p className="m-0 text-sm text-muted">Kế toán tải file ngân hàng và ghi nhận đã chuyển.</p>}
       {data.can_correct ? <Money data={data} onChanged={onChanged} /> : null}
       {data.can_correct && untouched ? (
         <div>
@@ -511,7 +512,7 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
             </div>
           </Notice>
         ) : (
-          <p className="m-0 text-[13.5px]">{loaded}</p>
+          <p className="m-0 text-sm">{loaded}</p>
         )}
       </div>
     )
@@ -521,7 +522,7 @@ function Money({ data, onChanged }: { data: KpiPayment; onChanged: () => void })
       {changes}
       <div className="flex flex-wrap gap-2">
         {data.can_pay ? (
-          <Button variant="primary" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
+          <Button variant="lead" size="touch" loading={saving} disabled={left.every((line) => line.no_bank)} onClick={() => void download()}>
             Tải file ngân hàng
           </Button>
         ) : null}

@@ -80,8 +80,8 @@ export function LinkAccountDialog({ employee, onClose, onLinked }: { employee: s
 function Facts({ title, facts }: { title: string; facts: [string, string][] }) {
   return (
     <section aria-label={title}>
-      <h3 className="m-0 text-[12.5px] font-medium text-muted">{title}</h3>
-      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13.5px]">
+      <h3 className="m-0 text-sm font-medium text-muted">{title}</h3>
+      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         {facts.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-muted">{label}</dt>
