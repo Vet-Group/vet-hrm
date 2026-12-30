@@ -11,6 +11,7 @@ What tells a health type apart is left out with it (`_without_type`): its steps,
 
 import json
 from contextlib import contextmanager
+from datetime import date
 from urllib.parse import quote
 
 import frappe
@@ -146,12 +147,35 @@ def not_opened(employee: str, day) -> bool:
 	)
 
 
+def official_from(employee: str) -> date | None:
+	"""The day of the official contract, which annual leave is earned from (`leave_month`)."""
+	day = frappe.db.get_value("Employee", employee, "final_confirmation_date")
+	return getdate(day) if day else None
+
+
+def before_official(employee: str, day) -> bool:
+	"""Whether `day`, in a year opened in ERP, comes before the official contract of the employee: nobody gives them annual
+	leave for it, so none is left, where a missing allocation is otherwise a balance not known yet."""
+	year = getdate(day).year
+	if year < CUTOVER.year or not leave_ledger.year_opened(year) or annual_opened(employee, str(day)):
+		return False
+	official = official_from(employee)
+	return not official or getdate(day) < official
+
+
 def leave_figures(employee: str, day: str | None = None) -> dict:
 	"""hrms's own figures of each leave type allocated on `day`, today by default (the ones of its leave form), by leave
-	type."""
+	type. hrms takes off all posted leave of the year but adds the given days that have started by `day` only: the half
+	Saturdays given back for a leave after it are added here."""
 	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
 
-	return (get_leave_details(employee, day or nowdate()) or {}).get("leave_allocation") or {}
+	day = day or nowdate()
+	figures = (get_leave_details(employee, day) or {}).get("leave_allocation") or {}
+	if (annual := figures.get(R.ANNUAL_LEAVE)) and (period := _annual_period(employee, day)):
+		given_back = leave_ledger.given_back(employee, getdate(day), getdate(period[1]))
+		for field in ("total_leaves", "remaining_leaves"):
+			annual[field] = flt(annual.get(field)) + given_back
+	return figures
 
 
 def annual_left(employee: str, figures: dict | None = None, day: str | None = None) -> float | None:
@@ -1009,11 +1033,11 @@ def _as_system():
 		frappe.set_user(user)
 
 
-def _approved_not_posted(doc, day: str, window: tuple | None = None) -> float:
+def _approved_not_posted(doc, day: str, window: tuple | None = None, earlier: bool = False) -> float:
 	"""The days of annual leave, in the allocation of `day` or in the `window` of it, of the other leaves of the employee whose request is approved
 	and that have no ledger row before HR submits them; as the ledger will count them, half a day for each Saturday, and
 	only the days inside that allocation. (The quarter day of a late or early request is in the ledger as soon as it is
-	approved.)"""
+	approved.) `earlier`: only the leaves asked for before `doc`."""
 	period = window or _annual_period(doc.employee, day)
 	if not period:
 		return 0.0
@@ -1031,6 +1055,8 @@ def _approved_not_posted(doc, day: str, window: tuple | None = None) -> float:
 			leave.half_day,
 			leave.half_day_date,
 			leave.total_leave_days,
+			request.name.as_("request"),
+			request.creation.as_("asked_on"),
 		)
 		.distinct()
 		.where(
@@ -1044,7 +1070,11 @@ def _approved_not_posted(doc, day: str, window: tuple | None = None) -> float:
 		)
 		.run(as_dict=True)
 	)
-	return sum(leave_ledger.days_taken(row, *period) for row in rows)
+	return sum(
+		leave_ledger.days_taken(row, *period)
+		for row in rows
+		if not earlier or (row.asked_on, row.request) < (get_datetime(doc.creation), doc.name)
+	)
 
 
 # ---------------------------------------------------------------- decisions

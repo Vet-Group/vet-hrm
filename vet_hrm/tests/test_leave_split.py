@@ -1,18 +1,16 @@
 """Annual leave never goes below zero: a leave beyond the days left is filed in parts, and neither its approval nor its
 posting takes more than is left. Made-up people only. January 2027: the 4th is a Monday, the year is opened here."""
 
-from unittest.mock import patch
-
 import frappe
 from frappe.utils import flt, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
-from vet_hrm import leave_ledger, portal
+from vet_hrm import leave_ledger, leave_opening, portal
 from vet_hrm.requests import api, approval, rules
 from vet_hrm.requests import self_service as screens
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_request_screens import HR_POSTER, ScreensCase
-from vet_hrm.tests.test_requests import MANAGER, REQUEST, REQUESTER
+from vet_hrm.tests.test_requests import BOARD, HR, MANAGER, REQUEST, REQUESTER
 
 MONDAY, TUESDAY, WEDNESDAY = "2027-01-04", "2027-01-05", "2027-01-06"
 
@@ -21,19 +19,13 @@ class TestLeaveSplit(ScreensCase):
 	def setUp(self):
 		super().setUp()
 		leave_ledger.set_opened(self.requester, 2027)
+		self.official("2020-01-01")
+
+	def official(self, day: str | None) -> None:
+		frappe.db.set_value("Employee", self.requester, "final_confirmation_date", day)
 
 	def allocate(self, days: float) -> None:
-		frappe.get_doc(
-			{
-				"doctype": "Leave Allocation",
-				"employee": self.requester,
-				"leave_type": rules.ANNUAL_LEAVE,
-				"from_date": "2027-01-01",
-				"to_date": "2027-12-31",
-				"new_leaves_allocated": days,
-				"docstatus": 1,
-			}
-		).insert(ignore_permissions=True)
+		fake.open_annual_leave(self.requester, days)
 
 	def ask(self, first: str, last: str, session: str = rules.FULL_DAY, annual: int = 1) -> list[str]:
 		return self.as_user(
@@ -178,23 +170,70 @@ class TestLeaveSplit(ScreensCase):
 		self.post(name)
 		self.assertEqual(self.balance(), 0.0)
 
-	def carried(self):
-		"""Two carried days until 31 March and one new one: three days left in March and one from April on."""
+	def test_a_saturday_alone_with_nothing_left_is_half_a_day_without_pay(self):
+		self.allocate(0)
+		names = self.ask("2027-01-09", "2027-01-09")
+		self.assertEqual(self.leaves(names), [(rules.UNPAID, "2027-01-09", "2027-01-09", rules.MORNING)])
+		self.assertEqual(frappe.db.get_value(REQUEST, names[0], "request_type"), rules.HALF_DAY_LEAVE)
 
-		def left(who, figures=None, day=None):
-			return 3.0 if day <= "2027-03-31" else 1.0
+	def test_an_unpaid_run_with_a_saturday_keeps_the_type_of_the_whole_leave(self):
+		"""Half a Thursday and Friday to Monday are three workdays: hrms counts the Saturday without pay whole."""
+		self.allocate(0)
+		self.ask("2027-01-07", "2027-01-07", rules.AFTERNOON)
+		[name] = self.ask("2027-01-08", "2027-01-11")
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "request_type"), rules.SHORT_LEAVE)
 
-		self.allocate(1)
-		return (
-			patch.object(screens, "annual_left", side_effect=left),
-			patch.object(leave_ledger, "_carry", return_value=(2.0, getdate("2027-03-31"))),
+	def test_the_half_saturdays_of_a_later_leave_are_not_missing_from_the_days_left(self):
+		self.allocate(9)
+		# Friday to the Monday after the next: eight workdays, of which hrms counts the second Saturday whole
+		[later] = self.ask("2027-06-04", "2027-06-14")
+		for user in (MANAGER, HR, BOARD):
+			self.as_user(user, approval.approve, REQUEST, later)
+		self.post(later)
+		self.assertEqual(screens.annual_left(self.requester, day="2027-05-10"), 1.0)
+		self.assertEqual(
+			self.leaves(self.ask("2027-05-10", "2027-05-10")),
+			[(rules.ANNUAL_LEAVE, "2027-05-10", "2027-05-10", None)],
 		)
 
+	def test_two_leaves_approved_before_the_opening_do_not_hold_each_other(self):
+		"""Three days for four: the one asked for first is posted, the other is over."""
+		first, second = self.ask(MONDAY, TUESDAY)[0], self.ask("2027-01-12", "2027-01-13")[0]
+		for name in (first, second):
+			self.as_user(MANAGER, approval.approve, REQUEST, name)
+		self.allocate(3)
+		self.refused(self.post, second)
+		self.post(first)
+		self.refused(self.post, second)
+		self.assertEqual(self.balance(), 1.0)
+
+	def test_the_days_before_the_official_contract_are_unpaid(self):
+		self.official(None)  # still on trial
+		self.assertEqual(self.leaves(self.ask(MONDAY, MONDAY)), [(rules.UNPAID, MONDAY, MONDAY, None)])
+		self.official(WEDNESDAY)
+		doc = {"from_date": WEDNESDAY, "to_date": "2027-12-31", "new_leaves_allocated": 1, "docstatus": 1}
+		allocation = {
+			"doctype": "Leave Allocation",
+			"employee": self.requester,
+			"leave_type": rules.ANNUAL_LEAVE,
+		}
+		frappe.get_doc(allocation | doc).insert(ignore_permissions=True)
+		self.assertEqual(
+			self.leaves(self.ask(TUESDAY, WEDNESDAY)),
+			[(rules.UNPAID, TUESDAY, TUESDAY, None), (rules.ANNUAL_LEAVE, WEDNESDAY, WEDNESDAY, None)],
+		)
+
+	def carry(self) -> None:
+		"""As the opening does it: two carried days until 31 March and one new day."""
+		kind = frappe.get_doc("Leave Type", rules.ANNUAL_LEAVE)
+		kind.update(leave_opening._leave_type_changes(2027)).save(ignore_permissions=True)
+		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
+		leave_opening._create(row | {"seniority": 1, "carry": 2}, None, "made up")
+
 	def test_a_leave_over_the_day_the_carried_days_expire_takes_each_from_its_side(self):
-		left, carry = self.carried()
-		with left, carry:
-			# Tuesday 30 March to Friday 2 April: two carried days, the new one, and a day nobody has
-			names = self.ask("2027-03-30", "2027-04-02")
+		self.carry()
+		# Tuesday 30 March to Friday 2 April: two carried days, the new one, and a day nobody has
+		names = self.ask("2027-03-30", "2027-04-02")
 		self.assertEqual(
 			self.leaves(names),
 			[
@@ -207,7 +246,23 @@ class TestLeaveSplit(ScreensCase):
 	def test_the_approval_reads_the_balance_after_the_carried_days_expired_too(self):
 		"""Three days fit the balance of the first day, but two of them fall after 31 March, where one day is left."""
 		[name] = self.ask("2027-03-31", "2027-04-02")  # no balance yet, so it is filed whole
-		left, carry = self.carried()
-		with left, carry:
-			self.refused(self.as_user, MANAGER, approval.approve, REQUEST, name)
+		self.carry()
+		self.refused(self.as_user, MANAGER, approval.approve, REQUEST, name)
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.PENDING)
+
+	def test_a_leave_before_the_carried_days_expire_leaves_the_new_day_for_after(self):
+		self.carry()
+		march, june = self.ask("2027-03-29", "2027-03-30"), self.ask("2027-06-10", "2027-06-10")
+		self.assertEqual(self.leaves(june), [(rules.ANNUAL_LEAVE, "2027-06-10", "2027-06-10", None)])
+		for name in (*march, *june):
+			self.as_user(MANAGER, approval.approve, REQUEST, name)
+		# a late arrival of May gives way to the leave of June
+		day = getdate("2027-05-05")
+		leave_ledger._insert(self.requester, "VETHRM:LATE:gone", -0.25, day, day)
+		for name in (*march, *june):
+			self.post(name)
+		self.assertEqual(self.balance(), 0.0)
+		self.assertEqual(
+			self.leaves(self.ask("2027-06-11", "2027-06-11")),
+			[(rules.UNPAID, "2027-06-11", "2027-06-11", None)],
+		)

@@ -694,7 +694,8 @@ def _open_days(employee: str, first: date, last: date, waiting_only: bool = Fals
 		filters={
 			"employee": employee,
 			"leave_type": R.ANNUAL_LEAVE,
-			"status": "Open",
+			"docstatus": 0,
+			"status": ["in", ["Open", R.APPROVED]],
 			"from_date": ["<=", last],
 			"to_date": [">=", first],
 		},

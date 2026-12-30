@@ -258,9 +258,12 @@ def _run(doc, without=()) -> tuple[float, list]:
 	these applications: they touch it, or only Sundays and holidays lie between. A draft counts once it has a live
 	approval, so a forgotten draft cannot push a new leave over the limit of its type. The leaves named in `without` are left
 	out."""
-	from vet_hrm.leave_ledger import DAY_FIELDS, days_taken  # it reaches this module on import
+	from vet_hrm.leave_ledger import DAY_FIELDS, leave_credit  # it reaches this module on import
 
-	start, end, total = getdate(doc.from_date), getdate(doc.to_date), days_taken(doc)
+	def workdays(leave) -> float:  # a Saturday is half a workday in leave without pay too
+		return flt(leave.total_leave_days) - leave_credit(leave)
+
+	start, end, total = getdate(doc.from_date), getdate(doc.to_date), workdays(doc)
 	window = (add_days(start, -45), add_days(end, 45))
 	others = frappe.get_all(
 		"Leave Application",
@@ -310,7 +313,7 @@ def _run(doc, without=()) -> tuple[float, list]:
 		for other in list(others):
 			if bridged(getdate(other.to_date), start) and bridged(end, getdate(other.from_date)):
 				start, end = min(start, getdate(other.from_date)), max(end, getdate(other.to_date))
-				total += days_taken(other)
+				total += workdays(other)
 				others.remove(other)
 				beside.append(other)
 				joined = True

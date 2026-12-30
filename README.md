@@ -817,7 +817,9 @@ not opened) nothing is cut: the leave may be approved, and HR posts it once the 
 posting by HR, of a leave beyond what is left at that moment is refused (`leave_split.refuse_over_balance`): it is
 rejected or cancelled and filed again. The Lark carry-over is outside the rule, and so is a negative balance carried from the year
 before. A late arrival or an early leave is not cut: its quarter day is taken only while days are left
-(`leave_ledger`).
+(`leave_ledger`). In a year that is opened, a day before the official contract has no annual leave, so it is filed without pay
+(`self_service.before_official`). Of two leaves approved before the opening, the one asked for first is posted first; the
+other is refused when the days do not cover both.
 
 A request that takes more annual leave than is left is flagged to who decides it
 ("Vượt phép: còn X, xin Y"). What is left (`self_service._balance_for_decider`) is the

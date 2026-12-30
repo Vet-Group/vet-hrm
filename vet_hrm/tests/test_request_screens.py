@@ -1251,6 +1251,7 @@ class TestApproveMany(ScreensCase):
 		self.assertEqual(self.approve(MANAGER, crossing), {crossing: None})
 		figures = [(1.0, 1.0, False), (9.5, 1.0, False)]
 		self.assertEqual([self.shown(december), self.shown(january)], figures)
+		leave_ledger.set_opened(self.other, 2027)
 		fake.make_user(HR_POSTER, "HR User")
 		self.as_user(
 			HR_POSTER, screens.submit_leave, frappe.db.get_value(REQUEST, crossing, "leave_application")
@@ -1279,6 +1280,7 @@ class TestApproveMany(ScreensCase):
 			with patch.object(screens, "nowdate", return_value=today):
 				self.assertEqual(self.approve(MANAGER, name), {name: frappe._(self.OPENS).format(2027)})
 		# Opened for the others: this person was left out.
+		frappe.db.set_value("Employee", self.requester, "final_confirmation_date", "2020-01-01")
 		leave_ledger.set_opened(self.other, 2027)
 		with patch.object(screens, "nowdate", return_value="2027-01-04"):
 			self.assertEqual(
@@ -1333,6 +1335,7 @@ class TestApproveMany(ScreensCase):
 		"""The annual leave of `year` as the opening makes it, with `carry` days brought in until 31 March."""
 		row = {"employee": self.requester, "from_date": f"{year}-01-01", "to_date": f"{year}-12-31"}
 		leave_opening._create(row | {"seniority": new, "carry": carry}, None, "made up")
+		leave_ledger.set_opened(self.other, year)
 		filters = {"employee": self.requester, "docstatus": 1, "from_date": f"{year}-01-01"}
 		return frappe.db.get_value("Leave Allocation", filters)
 
@@ -1519,7 +1522,7 @@ class TestApproveMany(ScreensCase):
 		self.assertEqual(self.carried_and_new(), (2, 2))
 
 	def test_a_year_that_closed_below_zero_is_closed(self):
-		self.allocate(2026, 1)
+		self.allocate(2026, 2)
 		posted, waiting = self.leave("2026-12-30", "2026-12-30"), self.leave("2026-12-31", "2026-12-31")
 		self.decide(MANAGER, approval.approve, posted)
 		# As the opening does it: the days below zero are a row of the new year, also for who gets no allocation of it, and the
@@ -1527,7 +1530,7 @@ class TestApproveMany(ScreensCase):
 		leave_ledger.set_negative(self.requester, 2027, 2)
 		leave_ledger.set_opened(self.requester, 2027)
 		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
-		self.open_year(2027, carry=0, new=2)
+		self.open_year(2027, carry=0, new=3)
 		self.assert_refused(2026, self.decide, MANAGER, approval.approve, waiting)
 		self.assert_refused(2026, self.post, posted)
 		of_the_new_year = self.leave("2027-01-05", "2027-01-05")
@@ -1553,13 +1556,21 @@ class TestApproveMany(ScreensCase):
 		self.assertNotIn(self.requester, [row["employee"] for row in report["errors"]])
 		return report
 
+	def take(self, days: float, year: int = 2026) -> None:
+		"""`days` of the year are taken by hand, instead of those taken by hand before."""
+		leave_ledger.set_manual(self.requester, "made-up", days, f"{year}-01-01")
+
 	def ended_at_zero(self) -> tuple[str, str]:
-		"""The one day of 2026 is taken. Left over: a leave that is approved and not posted, and one that waits."""
-		self.allocate(2026, 1)
-		posted, approved, waiting = (self.leave(f"2026-12-{day}", f"2026-12-{day}") for day in (29, 30, 31))
+		"""All days of 2026 are taken. Left over: a leave that is approved and not posted, and one that waits, both filed
+		while days were left (`early` too)."""
+		self.allocate(2026, 4)
+		self.early, posted, approved, waiting = (
+			self.leave(f"2026-12-{day}", f"2026-12-{day}") for day in (22, 29, 30, 31)
+		)
 		for name in (posted, approved):
 			self.decide(MANAGER, approval.approve, name)
 		self.post(posted)
+		self.take(3)
 		end = "2026-12-31"
 		self.assertEqual(get_leave_balance_on(self.requester, rules.ANNUAL_LEAVE, end, to_date=end), 0)
 		return approved, waiting
@@ -1587,11 +1598,12 @@ class TestApproveMany(ScreensCase):
 
 	def test_a_year_that_ended_at_zero_is_closed_by_the_opening_and_not_by_the_accrual_before_it(self):
 		approved, waiting = self.ended_at_zero()
-		early = self.leave("2026-12-22", "2026-12-22")
 		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
 		leave_opening._create(row | {"seniority": 1, "carry": 0}, None, leave_opening.note(2027))
 		self.assertFalse(self.annual(waiting).get("years"))
-		self.decide(MANAGER, approval.approve, early)
+		self.take(0)
+		self.decide(MANAGER, approval.approve, self.early)
+		self.take(3)
 		self.assertIn(self.requester, self.open_by_the_command()["unchanged"])
 		self.assert_year_closed(approved, waiting)
 
@@ -1604,6 +1616,7 @@ class TestApproveMany(ScreensCase):
 		self.assert_year_closed(approved, waiting)
 		for table, names in before.items():
 			frappe.db.delete(table, {"name": ["not in", names]})
+		self.take(0)
 		self.decide(MANAGER, approval.approve, waiting)
 		self.post(approved)
 		self.assertEqual(self.taken(approved), {"2026-12-30": -1.0})
@@ -1874,6 +1887,7 @@ class TestApproveMany(ScreensCase):
 		self.assertEqual(self.approve(MANAGER, first), {first: None})
 		self.assertEqual(self.shown(second), (0.0, 3.0, True))
 		self.assertEqual(self.approve(MANAGER, second), {second: self.OVER})
+		leave_ledger.set_opened(self.other, 2027)
 		fake.make_user(HR_POSTER, "HR User")
 		self.as_user(
 			HR_POSTER, screens.submit_leave, frappe.db.get_value(REQUEST, first, "leave_application")
@@ -2016,6 +2030,7 @@ class TestLeave(ScreensCase):
 		self.assertEqual(listed[0]["request_type"], rules.SHORT_LEAVE)
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(REQUESTER, screens.submit_leave, leave)
+		fake.open_annual_leave(self.requester)
 		self.as_user(HR_POSTER, screens.submit_leave, leave)
 		self.assertEqual(frappe.db.get_value("Leave Application", leave, "docstatus"), 1)
 		self.assertEqual(self.as_user(HR_POSTER, screens.leave_to_submit), [])

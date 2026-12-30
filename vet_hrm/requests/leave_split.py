@@ -42,6 +42,10 @@ def parts(leave) -> list[dict]:
 		cut = R.cut_days(asked, sum(row[1] for row in asked) if free is None else free)
 		before = sum(row[2] for row in cut if row[0]) if expiry and last == expiry else 0.0
 		found += R.leave_parts(cut)
+	for part in found:
+		if part["from"] == part["to"] and part["days"] == 0.5 and not part["half"]:
+			# a Saturday alone: leave without pay names no half of it by itself (`guards.work_saturdays`)
+			part.update({"half": part["from"], "session": R.MORNING})
 	return found if any(not part["annual"] for part in found) else []
 
 
@@ -85,11 +89,14 @@ def _work_days(employee: str, start: date, end: date, session: str | None) -> li
 
 def _spans(employee: str, start: date, end: date) -> list[tuple]:
 	"""(first, last, day the carried days expire) of each run of days with one balance: cut at the end of the leave year and
-	where the carried days expire."""
+	where the carried days expire, and before the official contract, which the first allocation starts with."""
 	spans = []
 	while start <= end:
 		period = S._annual_period(employee, str(start))
 		last = min(end, getdate(period[1]) if period else date(start.year, 12, 31))
+		official = None if period else S.official_from(employee)
+		if official and start < official <= last:
+			last = official - timedelta(days=1)
 		expiry = (
 			leave_ledger._carry(employee, frappe._dict(from_date=period[0], to_date=period[1]))[1]
 			if period
@@ -106,14 +113,15 @@ def refuse_over_balance(doc, leave=None) -> None:
 	"""No approval of a leave request `doc`, and no posting of its `leave`, takes more annual leave than is left: filing cut
 	it to what was left then, so it is over only when the balance fell since, or was not known. While it is not known the
 	leave may be approved and is not posted. The quarter days of late or early requests do not hold a posting back:
-	they get what the leave leaves (`leave_ledger.sync`). The Lark carry-over does not ask, as for a closed year."""
+	they get what the leave leaves (`leave_ledger.sync`), and neither does an approved leave that was asked for later: two
+	that were approved before the year opened would hold each other. The Lark carry-over does not ask, as for a closed year."""
 	if not (doc.uses_annual_leave and doc.leave_application):
 		return
 	stored = leave or S._stored_leave(doc)
 	before = 0.0
 
 	def approved(first, last) -> float:
-		return S._approved_not_posted(doc, str(first), (first, last))
+		return S._approved_not_posted(doc, str(first), (first, last), earlier=bool(leave))
 
 	for first, last, expiry in _spans(doc.employee, getdate(stored.from_date), getdate(stored.to_date)):
 		with (
@@ -124,7 +132,7 @@ def refuse_over_balance(doc, leave=None) -> None:
 			if free is not None and leave:
 				start, end = S._annual_period(doc.employee, str(first))
 				free += leave_ledger.quarter_days(
-					doc.employee, first if expiry and first > expiry else start, end
+					doc.employee, expiry + timedelta(days=1) if expiry and first > expiry else start, end
 				)
 		before = days if expiry and last == expiry else 0.0
 		if days and free is None and leave:
@@ -144,6 +152,8 @@ def _free(
 ) -> float | None:
 	"""The annual leave left on `day` less what others `asked_for` between two days, None when the balance is not known.
 	`before`: the days the same leave takes of the carried days, before they expire."""
+	if S.before_official(employee, day):
+		return 0.0
 	if S.not_opened(employee, day) or S._closed(employee, day):
 		return None
 	first, last = (getdate(d) for d in S._annual_period(employee, str(day)))

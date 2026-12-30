@@ -140,6 +140,16 @@ def _insert(employee: str, key: str, leaves: float, start, end, leave_type: str 
 	return doc.insert(ignore_permissions=True).name
 
 
+def given_back(employee: str, after: date, until: date) -> float:
+	"""The half Saturdays given back for the leaves that start after `after`, up to `until`: hrms sums the given days that have
+	started by the day it is asked for, so these are not among them."""
+	return sum(
+		leaves
+		for _, (leaves, start, _) in _rows(employee, _key(SATURDAY, "")).values()
+		if after < start <= until
+	)
+
+
 def _balance(employee: str, on, taken_to=None) -> float:
 	"""The hrms balance on `on`: the body of `get_leave_balance_on` without its read check, which an approver's session
 	may fail (the caller has checked what the session may do). `taken_to`: the leaves taken up to that later day count too."""
@@ -151,13 +161,7 @@ def _balance(employee: str, on, taken_to=None) -> float:
 	# The carry expiry is looked up as far as today or `on`, so a request dated after 31 March is judged without the
 	# carried days even when it is approved before.
 	to_date = max(getdate(nowdate()), on)
-	# hrms sums the given days that have started by `on`: the Saturdays given back for a leave after it are not among them
-	given_back = sum(
-		leaves
-		for _, (leaves, start, _) in _rows(employee, _key(SATURDAY, "")).values()
-		if on < start <= taken_to
-	)
-	return given_back + flt(
+	return given_back(employee, on, taken_to) + flt(
 		hrms_leave.get_remaining_leaves(
 			allocation,
 			hrms_leave.get_leaves_for_period(employee, R.ANNUAL_LEAVE, allocation.from_date, taken_to),
