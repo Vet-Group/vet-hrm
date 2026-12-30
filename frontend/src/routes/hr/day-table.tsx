@@ -64,8 +64,8 @@ function DayRow({ day, open, onOpen }: { day: WorkdayDay; open: boolean; onOpen:
         <td className={CELL}>
           <button type="button" aria-expanded={open} onClick={() => onOpen(open ? null : day.date)} className="flex min-h-11 w-full flex-col py-1 items-start justify-center text-left text-fg">
             <span className="underline underline-offset-2">{day.date ? formatDate(day.date) : '—'}</span>
-            {day.short ? <span className="text-sm font-medium text-warn">Chưa đủ công</span> : null}
-            {flags.length ? <span className="text-sm text-muted">{flags.join(' · ')}</span> : null}
+            {day.short ? <span className="text-[12.5px] font-medium text-warn">Chưa đủ công</span> : null}
+            {flags.length ? <span className="text-[12.5px] text-muted">{flags.join(' · ')}</span> : null}
           </button>
         </td>
         <td className={num}>{formatNumber(day.morning)}</td>

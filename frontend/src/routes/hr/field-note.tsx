@@ -2,7 +2,7 @@
  *  break a sentence of the server into five. The field names it with `aria-describedby` and is `aria-invalid`. */
 export function FieldNote({ id, children }: { id: string; children: string }) {
   return (
-    <p id={id} role="alert" className="m-0 text-sm text-danger-strong">
+    <p id={id} role="alert" className="m-0 text-[13px] text-danger-strong">
       {children}
     </p>
   )

@@ -124,7 +124,7 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
           >
             {slips.map((slip, index) => (
               <div key={slip.from} className="flex flex-col gap-2">
-                {slips.length > 1 ? <p className="m-0 text-sm text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
+                {slips.length > 1 ? <p className="m-0 text-[12.5px] text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
                 <Headline label="Thực nhận" value={slip.net} />
                 <dl className="m-0 flex flex-col">
                   <PaidDays slip={slip} />

@@ -16,7 +16,7 @@ const FROM_HOME: readonly string[] = [HR_PATH.toDecide, HR_PATH.myTeam]
 const isCurrent = (to: string, pathname: string) => pathname === to || pathname.startsWith(`${to}/`) || (to === HR_PATH.myHome && FROM_HOME.includes(pathname))
 
 const TAB =
-  'inline-flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-3 text-sm text-fg-2 no-underline hover:text-fg aria-[current=page]:border-fg aria-[current=page]:font-medium aria-[current=page]:text-fg'
+  'inline-flex min-h-11 shrink-0 items-center border-b-2 border-transparent px-3 text-[13.5px] text-fg-2 no-underline hover:text-fg aria-[current=page]:border-fg aria-[current=page]:font-medium aria-[current=page]:text-fg'
 
 const FADE = 28 // px of the strip that fades out where more tabs wait beyond the edge
 

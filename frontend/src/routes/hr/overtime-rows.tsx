@@ -46,7 +46,7 @@ export function OvertimeRows({ type, shifts, tried, own, busy, onChange }: { typ
         {shifts.map((shift, index) => (
           <li key={shift.id} aria-label={`Ngày tăng ca ${index + 1}`} className={shifts.length > 1 ? 'border-t border-divider pt-3 first:border-t-0 first:pt-0' : ''}>
             {shift.sent ? (
-              <p className="m-0 flex flex-wrap justify-between gap-x-4 text-base">
+              <p className="m-0 flex flex-wrap justify-between gap-x-4 text-[14px]">
                 <span className="tabular-nums">{`${formatDate(shift.day)}, ${shift.from} – ${shift.to}`}</span>
                 <span className="font-medium">Đã gửi</span>
               </p>
@@ -120,7 +120,7 @@ function ShiftFields({ type, position, shift, wrong, own, disabled, fresh, onCha
           </Button>
         ) : null}
       </div>
-      {complete && shift.to < shift.from ? <p className="m-0 text-sm text-muted">{`Kết thúc ${shift.to} ngày ${formatDate(endDay(shift))}`}</p> : null}
+      {complete && shift.to < shift.from ? <p className="m-0 text-[13px] text-muted">{`Kết thúc ${shift.to} ngày ${formatDate(endDay(shift))}`}</p> : null}
       {refusal ? (
         <FieldNote id={note}>{shift.unanswered ? `${refusal} Lần gửi trước không nhận được trả lời nên đơn có thể đã gửi rồi: xem ở mục “${own ? 'Đơn từ của tôi' : 'Đơn từ'}”.` : refusal}</FieldNote>
       ) : null}

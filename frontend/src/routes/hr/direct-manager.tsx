@@ -31,10 +31,10 @@ export function DirectManager({ employee, onSaved }: { employee: string; onSaved
 
   return (
     <section aria-label="Quản lý trực tiếp" className="flex flex-col gap-2">
-      <h3 className="m-0 text-base font-semibold">Quản lý trực tiếp</h3>
+      <h3 className="m-0 text-[14px] font-semibold">Quản lý trực tiếp</h3>
       <QueryState query={query}>
         {({ manager, manager_name, other_approver, people }) => {
-          if (!people.length) return <p className="m-0 text-sm">{manager_name || 'Chưa có.'}</p>
+          if (!people.length) return <p className="m-0 text-[13.5px]">{manager_name || 'Chưa có.'}</p>
           const value = picked ?? manager
           // A manager who has left is not among the people to pick, but is still the one on the profile.
           const listed = people.some((person) => person.name === manager)
@@ -62,11 +62,11 @@ export function DirectManager({ employee, onSaved }: { employee: string; onSaved
                 {change.busy ? 'Đang lưu' : 'Lưu quản lý'}
               </Button>
               {other_approver ? (
-                <p className="m-0 basis-full text-sm">
+                <p className="m-0 basis-full text-[13px]">
                   Đơn của người này đang do {other_approver} duyệt. Lưu quản lý để chuyển đơn về quản lý trực tiếp.
                 </p>
               ) : null}
-              {chosen && !chosen.has_account && !saved ? <p className="m-0 basis-full text-sm">{NO_ACCOUNT}</p> : null}
+              {chosen && !chosen.has_account && !saved ? <p className="m-0 basis-full text-[13px]">{NO_ACCOUNT}</p> : null}
             </form>
           )
         }}

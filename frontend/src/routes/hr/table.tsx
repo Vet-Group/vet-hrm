@@ -4,9 +4,9 @@ import { monthOf, weekdayName } from '../../lib/calendar'
 import { REQUEST_STATUS_LABEL, statusLabel, waitingLabel } from '../../lib/hr-api'
 
 /** The look of the lists of the space: the tables of the accounting screens of the shell. */
-export const TH = 'px-4 py-2 text-left text-sm font-medium text-secondary'
+export const TH = 'px-4 py-2 text-left text-[12.5px] font-medium text-muted'
 export const TD = 'px-4 py-2.5 align-top'
-export const TABLE = 'w-full border-collapse text-sm'
+export const TABLE = 'w-full border-collapse text-[13.5px]'
 
 /** The blocks of a list screen, one under the other. The page header brings a margin of its own on top of the gap: taken off. */
 export const SCREEN = 'flex min-w-0 flex-col gap-4 [&>:first-child]:mb-0'

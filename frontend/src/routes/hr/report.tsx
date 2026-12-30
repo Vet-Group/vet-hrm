@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, PageHeader, QueryState, SERIES_FILL, Select, cn, formatNumber, percentOf, share, todayInVietnam, chipClass } from '@vet/ui'
+import { Badge, Button, Field, PageHeader, QueryState, SERIES_FILL, Select, cn, formatNumber, percentOf, share, todayInVietnam } from '@vet/ui'
 import { ATTENDANCE_PATH, askedMonth, monthOptions } from '../../lib/attendance-api'
 import { moveMonth } from '../../lib/calendar'
 import { PRIVATE_LABEL, REQUEST_STATUS_LABEL, monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
@@ -9,7 +9,7 @@ import type { HrMonthReport, ReportCount, ReportDepartment, ReportFigure, Report
 import { Empty, Panel, SCREEN, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
-const TITLE = 'm-0 text-md font-semibold'
+const TITLE = 'm-0 text-[15px] font-semibold'
 const SHEET = `${TABLE} [&_td]:px-2 [&_th]:px-2 [&_th:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:last-child]:pr-4`
 
 /** "Báo cáo": a month of the whole company beside the months before it, then its departments, its requests and its staff. */
@@ -80,19 +80,19 @@ function Headline({ chosen, before }: { chosen: ReportMonth; before: ReportMonth
           const change = chosen.running ? null : changeText(chosen[figure], before[figure])
           return (
             <div key={figure} className="min-w-0 flex-[1_1_150px] bg-surface px-4 py-3 mobile:first:basis-full">
-              <dt className="text-sm text-muted">{label}</dt>
+              <dt className="text-[12.5px] text-muted">{label}</dt>
               <dd className="m-0 font-semibold leading-tight tabular-nums" style={{ fontSize: 'var(--vet-text-kpi)' }}>
                 {figureText(figure, chosen[figure])}
               </dd>
-              {change ? <dd className="m-0 text-sm">{change}</dd> : null}
+              {change ? <dd className="m-0 text-[13px]">{change}</dd> : null}
               {figure === 'people' ? (
-                <dd className="m-0 text-sm text-muted">{`Vào làm ${figureText('joined', chosen.joined)}, nghỉ việc ${figureText('left', chosen.left)}`}</dd>
+                <dd className="m-0 text-[13px] text-muted">{`Vào làm ${figureText('joined', chosen.joined)}, nghỉ việc ${figureText('left', chosen.left)}`}</dd>
               ) : null}
             </div>
           )
         })}
       </dl>
-      {unknown ? <p className="m-0 border-t border-divider px-4 py-3 text-sm text-muted">{unknown}</p> : null}
+      {unknown ? <p className="m-0 border-t border-divider px-4 py-3 text-[13px] text-muted">{unknown}</p> : null}
     </Panel>
   )
 }
@@ -132,7 +132,7 @@ function Months({ months, chosen }: { months: ReportMonth[]; chosen: ReportMonth
             type="button"
             aria-pressed={key === figure}
             onClick={() => setFigure(key)}
-            className={chipClass(key === figure)}
+            className="inline-flex min-h-9 items-center rounded-pill border border-line bg-surface px-3 text-[13px] text-fg hover:bg-selected aria-pressed:border-fg aria-pressed:bg-selected aria-pressed:font-medium mobile:min-h-11"
           >
             {FIGURE_LABEL[key]}
           </button>
@@ -168,11 +168,11 @@ function Bar({ row, figure, most, chosen }: { row: ReportMonth; figure: ReportFi
         aria-current={chosen ? 'true' : undefined}
         aria-label={`${monthLabel(row.month)}${row.running ? ', chưa hết tháng' : ''}: ${value === null ? 'chưa có số liệu' : text}`}
         className={cn(
-          'flex flex-col-reverse items-center gap-1 rounded-control border border-transparent px-1 py-1.5 text-sm text-fg no-underline tabular-nums hover:bg-selected mobile:min-h-11 mobile:flex-row mobile:gap-3 mobile:px-2',
+          'flex flex-col-reverse items-center gap-1 rounded-control border border-transparent px-1 py-1.5 text-[13px] text-fg no-underline tabular-nums hover:bg-selected mobile:min-h-11 mobile:flex-row mobile:gap-3 mobile:px-2',
           chosen && 'border-fg font-semibold',
         )}
       >
-        <span className="text-center text-sm mobile:w-16 mobile:shrink-0 mobile:text-left">
+        <span className="text-center text-[12.5px] mobile:w-16 mobile:shrink-0 mobile:text-left">
           {shortMonth(row.month)}
           {row.running ? <span className="block text-muted">chưa hết</span> : null}
         </span>
@@ -207,7 +207,7 @@ function FigureTable({ label, head, rows, total }: { label: string; head: string
     ))
   return (
     <div className="overflow-x-auto">
-      <p className="sticky left-0 m-0 hidden px-4 pb-2 text-sm text-muted mobile:block">Vuốt ngang để xem thêm cột.</p>
+      <p className="sticky left-0 m-0 hidden px-4 pb-2 text-[12.5px] text-muted mobile:block">Vuốt ngang để xem thêm cột.</p>
       <table aria-label={label} className={SHEET}>
         <thead>
           <tr className="border-t border-divider">
@@ -264,7 +264,7 @@ function Departments({ departments, company }: { departments: ReportDepartment[]
   return (
     <Panel label="Theo phòng ban">
       <h2 className={cn(TITLE, 'px-4 py-3')}>
-        Theo phòng ban <span className="text-sm font-normal text-muted">phòng hiện nay</span>
+        Theo phòng ban <span className="text-[13px] font-normal text-muted">phòng hiện nay</span>
       </h2>
       {departments.length ? (
         <FigureTable label="Theo phòng ban" head="Phòng ban" rows={departments.map((row) => ({ key: row.department ?? '', name: name(row.department), figures: row }))} total={company} />
@@ -286,7 +286,7 @@ function Requests({ requests, month }: { requests: ReportRequests[]; month: stri
   return (
     <Panel label="Đơn từ theo loại">
       <h2 className={cn(TITLE, 'px-4 py-3')}>
-        Đơn từ theo loại <span className="text-sm font-normal text-muted">bắt đầu trong tháng</span>
+        Đơn từ theo loại <span className="text-[13px] font-normal text-muted">bắt đầu trong tháng</span>
       </h2>
       {requests.length ? (
         <table aria-label="Đơn từ theo loại" className={SHEET}>
@@ -330,7 +330,7 @@ function Structure({ structure, people }: { structure: HrMonthReport['structure'
   return (
     <Panel label="Cơ cấu nhân sự">
       <h2 className={cn(TITLE, 'px-4 py-3')}>
-        Cơ cấu nhân sự <span className="text-sm font-normal text-muted">cuối tháng</span>
+        Cơ cấu nhân sự <span className="text-[13px] font-normal text-muted">cuối tháng</span>
       </h2>
       {people ? (
         <div className="grid grid-cols-2 gap-x-6 gap-y-4 px-4 pb-4 mobile:grid-cols-1">
@@ -350,8 +350,8 @@ function Structure({ structure, people }: { structure: HrMonthReport['structure'
 function Trait({ trait, lines, people }: { trait: ReportTrait; lines: ReportCount[]; people: number }) {
   return (
     <div className="min-w-0">
-      <h3 className="m-0 pb-1 text-sm font-medium text-muted">{TRAIT_LABEL[trait]}</h3>
-      <ul aria-label={TRAIT_LABEL[trait]} className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
+      <h3 className="m-0 pb-1 text-[12.5px] font-medium text-muted">{TRAIT_LABEL[trait]}</h3>
+      <ul aria-label={TRAIT_LABEL[trait]} className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13.5px]">
         {lines.map(({ value, count }) => (
           <li key={value ?? ''} className="grid grid-cols-[7.5rem_minmax(0,1fr)_2rem_2.5rem] items-center gap-x-2">
             <span className={cn('min-w-0 [overflow-wrap:anywhere]', value === null && 'text-muted')}>{valueLabel(trait, value)}</span>

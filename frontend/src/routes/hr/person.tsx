@@ -7,7 +7,7 @@ import { cn, initials, personColours } from '@vet/ui'
 export const PersonAvatar = ({ name, className }: { name: string; className?: string }) => {
   const { color, background } = personColours(name)
   return (
-    <span aria-hidden style={{ color, background }} className={cn('grid size-7 shrink-0 place-items-center rounded-full text-xs font-medium leading-none', className)}>
+    <span aria-hidden style={{ color, background }} className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[12px] font-medium leading-none', className)}>
       {initials(name)}
     </span>
   )

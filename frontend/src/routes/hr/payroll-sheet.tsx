@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery, chipClass } from '@vet/ui'
+import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
 import { deskForm, monthInText, useHrPage, usePayrollMonths } from '../../lib/hr-api'
 import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, netChangeText, usePayrollSheet } from '../../lib/payrun'
 import type { PayrollSheet, PayrunRow, SheetGroup, SheetRow } from '../../types/payrun'
@@ -73,8 +73,8 @@ function Missing({ people }: { people: PayrunRow[] }) {
   const title = 'Có phiếu tháng trước, tháng này chưa có'
   return (
     <section aria-label={title} className="rounded-card border border-line bg-surface px-4 py-3">
-      <h2 className="m-0 text-base font-semibold">{`${title}: ${formatNumber(people.length)}`}</h2>
-      <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-5 p-0 text-sm">
+      <h2 className="m-0 text-[14px] font-semibold">{`${title}: ${formatNumber(people.length)}`}</h2>
+      <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-5 p-0 text-[13.5px]">
         {people.map(({ id, name }) => (
           <li key={id} className="min-w-0 break-words">
             {hrPage ? (
@@ -109,7 +109,7 @@ function FlagChip({ label, n, active, onClick }: { label: string; n: number; act
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={chipClass(active, 'gap-2')}
+      className="inline-flex min-h-9 items-center gap-2 mobile:min-h-11 rounded-pill border border-line bg-surface px-3 text-[13px] text-fg aria-pressed:border-fg aria-pressed:font-medium"
     >
       {label}
       <span className="tabular-nums text-muted">{formatNumber(n)}</span>
@@ -189,7 +189,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
                   >
                     {row.employee_name}
                   </button>
-                  <div className="text-xs text-muted">
+                  <div className="text-[12px] text-muted">
                     {row.employee}
                     {row.docstatus === 0 ? ' · Nháp' : ''}
                   </div>
@@ -204,7 +204,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
                 ))}
                 <td className={`${TD} ${NUM} border-l border-divider font-medium`}>
                   {formatVnd(row.net)}
-                  <div className="text-xs font-normal text-muted">{netChangeText(row)}</div>
+                  <div className="text-[12px] font-normal text-muted">{netChangeText(row)}</div>
                 </td>
                 <td className={TD}>
                   <span className="flex flex-wrap gap-1">
@@ -256,8 +256,8 @@ function Lines({ row }: { row: SheetRow }) {
         const lines = row.lines.filter((line) => line.group === group)
         return lines.length ? (
           <section key={group} aria-label={GROUP_LABEL[group]} className="min-w-0">
-            <h3 className="m-0 mb-1 text-sm font-medium text-muted">{group === 'taxable' || group === 'employer' ? `${GROUP_LABEL[group]} (không cộng vào tổng)` : GROUP_LABEL[group]}</h3>
-            <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 text-sm">
+            <h3 className="m-0 mb-1 text-[12.5px] font-medium text-muted">{group === 'taxable' || group === 'employer' ? `${GROUP_LABEL[group]} (không cộng vào tổng)` : GROUP_LABEL[group]}</h3>
+            <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 text-[13px]">
               {lines.map((line) => (
                 <Fragment key={line.abbr}>
                   <dt className="min-w-0 break-words">{line.label}</dt>
@@ -268,7 +268,7 @@ function Lines({ row }: { row: SheetRow }) {
           </section>
         ) : null
       })}
-      {row.previous_net === null ? null : <p className="col-span-full m-0 text-sm">{`Thực nhận tháng trước: ${formatVnd(row.previous_net)}`}</p>}
+      {row.previous_net === null ? null : <p className="col-span-full m-0 text-[13px]">{`Thực nhận tháng trước: ${formatVnd(row.previous_net)}`}</p>}
     </div>
   )
 }
@@ -281,7 +281,7 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
         {rows.map((row) => (
           <li key={row.slip} className="rounded-card border border-line bg-surface p-3">
             <div className="font-medium">{row.employee_name}</div>
-            <div className="text-xs text-muted">
+            <div className="text-[12px] text-muted">
               {row.employee}
               {row.docstatus === 0 ? ' · Nháp' : ''}
               {` · Công ${formatNumber(row.paid_days)} · Phụ thuộc ${formatNumber(row.dependants)}`}
@@ -295,7 +295,7 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
                 ))}
               </span>
             ) : null}
-            <dl className="m-0 mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-sm">
+            <dl className="m-0 mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[13.5px]">
               <dt>{GROUP_LABEL.income}</dt>
               <dd className={`m-0 ${NUM}`}>{formatVnd(row.sums.income)}</dd>
               {DEDUCTIONS.map((group) => (
@@ -314,13 +314,13 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
               )}
             </dl>
             <details className="mt-2">
-              <summary className="cursor-pointer text-sm text-fg-2 mobile:py-3">{`Các khoản của ${row.employee_name}`}</summary>
+              <summary className="cursor-pointer text-[13px] text-fg-2 mobile:py-3">{`Các khoản của ${row.employee_name}`}</summary>
               <Lines row={row} />
             </details>
           </li>
         ))}
       </ul>
-      <p className="m-0 text-sm font-medium">
+      <p className="m-0 text-[13.5px] font-medium">
         {`Cộng: ${formatNumber(total.slips)} phiếu, thực nhận `}
         <span className="whitespace-nowrap">{formatVnd(total.net)}</span>
       </p>

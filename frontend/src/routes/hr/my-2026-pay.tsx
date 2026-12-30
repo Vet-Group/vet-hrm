@@ -81,7 +81,7 @@ const SUMMARY =
 /** A part of a slip that opens under its title. */
 export function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <details className="group text-sm">
+    <details className="group text-[13.5px]">
       <summary className={SUMMARY}>
         <Chevron className="group-open:rotate-90" />
         {title}
@@ -97,7 +97,7 @@ function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
   return (
     <article aria-label="Phiếu lương Lark, số đã trả" className={BLOCK}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-sm font-medium">Phiếu lương Lark</h3>
+        <h3 className="m-0 text-[13.5px] font-medium">Phiếu lương Lark</h3>
         {lark ? <Badge tone="success">Số đã trả</Badge> : null}
       </div>
       {lark ? (
@@ -106,7 +106,7 @@ function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
           <Fold title="Xem từng dòng của phiếu Lark">
             {lark.sections.map((section) => (
               <section key={section.title} aria-label={section.title} className="mt-2 flex flex-col gap-1">
-                <h4 className="m-0 text-sm font-medium text-muted">{section.title}</h4>
+                <h4 className="m-0 text-[12.5px] font-medium text-muted">{section.title}</h4>
                 <dl className="m-0 flex flex-col">
                   {section.lines.map((line, index) => (
                     <Row key={`${line.label}-${index}`} label={line.label} value={lineValue(line)} />
@@ -117,7 +117,7 @@ function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
           </Fold>
         </>
       ) : (
-        <p className="m-0 text-sm text-muted">ERP chưa có phiếu Lark của tháng này. Nếu tháng đã chốt, báo HR kèm tên tháng.</p>
+        <p className="m-0 text-[13.5px] text-muted">ERP chưa có phiếu Lark của tháng này. Nếu tháng đã chốt, báo HR kèm tên tháng.</p>
       )}
     </article>
   )
@@ -127,13 +127,13 @@ function ErpBlock({ slips, erpReady }: { slips: ErpPayslip[]; erpReady: boolean 
   return (
     <article aria-label="Phiếu ERP tính thử, không phải số đã trả" className={cn(BLOCK, 'mobile:border-t mobile:border-divider mobile:pt-3')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-sm font-medium">Phiếu ERP tính thử</h3>
+        <h3 className="m-0 text-[13.5px] font-medium">Phiếu ERP tính thử</h3>
         <Badge tone="warn">Không phải số đã trả</Badge>
       </div>
       {slips.length ? (
         slips.map((slip) => <ErpSlip key={slip.from} slip={slip} several={slips.length > 1} />)
       ) : (
-        <p className="m-0 text-sm text-muted">
+        <p className="m-0 text-[13.5px] text-muted">
           {erpReady ? 'ERP chưa tính thử tháng này.' : 'ERP chưa có bản tính thử nào cho 2026.'} Số bạn nhận vẫn là phiếu Lark.
         </p>
       )}
@@ -144,7 +144,7 @@ function ErpBlock({ slips, erpReady }: { slips: ErpPayslip[]; erpReady: boolean 
 function ErpSlip({ slip, several }: { slip: ErpPayslip; several: boolean }) {
   return (
     <div className="flex flex-col gap-2">
-      {several ? <p className="m-0 text-sm text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
+      {several ? <p className="m-0 text-[12.5px] text-muted">{`Kỳ ${formatDate(slip.from)} – ${formatDate(slip.to)}`}</p> : null}
       <Headline label="Thực nhận (ERP tính thử)" value={slip.net} />
       <dl className="m-0 flex flex-col">
         <Row label="Công tính lương" value={`${formatNumber(slip.payment_days)} công`} />
@@ -171,7 +171,7 @@ function Components({ title, rows }: { title: string; rows: ErpPayslip['earnings
   if (!rows.length) return null
   return (
     <section aria-label={title} className="mt-2 flex flex-col gap-1">
-      <h4 className="m-0 text-sm font-medium text-muted">{title}</h4>
+      <h4 className="m-0 text-[12.5px] font-medium text-muted">{title}</h4>
       <dl className="m-0 flex flex-col">
         {rows.map((row, index) => (
           <Row key={`${row.label}-${index}`} label={row.label} value={formatVnd(row.amount)} />
@@ -184,7 +184,7 @@ function Components({ title, rows }: { title: string; rows: ErpPayslip['earnings
 export function Headline({ label, value }: { label: string; value: number | null }) {
   return (
     <p className="m-0 flex flex-col gap-0.5">
-      <span className="text-sm text-muted">{label}</span>
+      <span className="text-[12.5px] text-muted">{label}</span>
       <strong className="text-[18px] font-semibold tabular-nums">{value === null ? '—' : formatVnd(value)}</strong>
     </p>
   )

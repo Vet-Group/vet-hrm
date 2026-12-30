@@ -160,11 +160,11 @@ function MonthBody({ data, query, phone, create }: { data: PayrunMonth; query: Q
   const holds = held.length ? (
     <Panel label="Đang giữ lương">
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="m-0 text-base font-semibold">Đang giữ lương</h2>
+        <h2 className="m-0 text-[14px] font-semibold">Đang giữ lương</h2>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {held.map((row) => (
             <li key={row.id} className="flex flex-wrap items-center gap-3">
-              <p className="m-0 py-1 text-sm">{`${row.name} (${row.id})`}</p>
+              <p className="m-0 py-1 text-[13.5px]">{`${row.name} (${row.id})`}</p>
               <ReleaseHold month={data.month} row={row} onChanged={query.reload} />
             </li>
           ))}
@@ -245,7 +245,7 @@ function Stepper({ steps, lark, phone }: { steps: PayrunStep[]; lark: boolean; p
 /** The rows a problem counts: a person by name and id, or the month itself. */
 /** `file`: the undecided one, for the rows that name a changed account. */
 const Rows = ({ rows, file = null }: { rows: PayrunRow[]; file?: PayrunMonth['file'] }) => (
-  <ul className="m-0 mt-2 list-none p-0 text-sm text-fg-2">
+  <ul className="m-0 mt-2 list-none p-0 text-[13px] text-fg-2">
     {rows.map((row) => (
       <li key={row.id}>
         {row.name !== row.id ? `${row.name} (${row.id})` : /^\d{4}-\d{2}$/.test(row.id) ? monthLabel(row.id) : row.id}
@@ -305,7 +305,7 @@ function Problems({ month, steps, warnings }: { month: string; steps: PayrunStep
       ) : null}
       {warnings.length ? (
         <section aria-label="Việc cần xem lại" className="flex flex-col gap-2">
-          <h2 className="m-0 text-base font-semibold">Cần xem lại, không chặn bước này</h2>
+          <h2 className="m-0 text-[14px] font-semibold">Cần xem lại, không chặn bước này</h2>
           {warnings.map((problem) => (
             <Problem key={problem.code} month={month} problem={problem} />
           ))}
@@ -363,10 +363,10 @@ function Actions({ data, query }: { data: PayrunMonth; query: Query<PayrunMonth>
         />
       ))}
       {data.status === 'Confirmed' && data.can_run && !data.can_download_bank_file ? (
-        <p className="m-0 text-sm">Kế toán chuyển lương và đánh dấu đã trả.</p>
+        <p className="m-0 text-[13.5px]">Kế toán chuyển lương và đánh dấu đã trả.</p>
       ) : null}
       {data.slips ? (
-        <Link to={`${PAYRUN_PATH.sheet}?month=${data.month}`} className="inline-flex items-center text-sm text-fg underline underline-offset-2 mobile:min-h-11">
+        <Link to={`${PAYRUN_PATH.sheet}?month=${data.month}`} className="inline-flex items-center text-[13.5px] text-fg underline underline-offset-2 mobile:min-h-11">
           {`Bảng lương: ${formatNumber(data.slips)} phiếu`}
         </Link>
       ) : null}
@@ -483,8 +483,8 @@ function BankFile({ month, ready, file, pays, onDownloaded }: { month: string; r
   return (
     <Panel label="Tệp chuyển khoản lương">
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="m-0 text-base font-semibold">Tệp chuyển khoản lương</h2>
-        {ready ? <BankFileBody month={month} file={file} pays={pays} onDownloaded={onDownloaded} /> : <p className="m-0 text-sm">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
+        <h2 className="m-0 text-[14px] font-semibold">Tệp chuyển khoản lương</h2>
+        {ready ? <BankFileBody month={month} file={file} pays={pays} onDownloaded={onDownloaded} /> : <p className="m-0 text-[13.5px]">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
       </div>
     </Panel>
   )
@@ -516,7 +516,7 @@ function BankFileBody({ month, file, pays, onDownloaded }: { month: string; file
   const reasons = (title: string, problems: PayrunProblem[], percent: number) =>
     problems.length ? (
       <section aria-label={title} className="flex flex-col gap-2">
-        <h3 className="m-0 text-sm font-medium">{title}</h3>
+        <h3 className="m-0 text-[13.5px] font-medium">{title}</h3>
         {problems.map((problem) => (
           <Problem key={`${problem.code} ${problem.rows[0]?.id}`} month={month} problem={problem} label={bankFileLabel(problem.code, percent)} file={file} />
         ))}
@@ -526,7 +526,7 @@ function BankFileBody({ month, file, pays, onDownloaded }: { month: string; file
     <QueryState query={query} rows={2} access="đọc tài khoản ngân hàng">
       {(check) => (
         <>
-          <p className="m-0 text-sm">
+          <p className="m-0 text-[13.5px]">
             {`Tệp có ${formatNumber(check.people)}/${formatNumber(check.with_slip)} người có phiếu lương, tổng ${formatVnd(check.total)}. `}
             {check.previous_total === null
               ? 'Không có số tháng trước để so.'
@@ -534,12 +534,12 @@ function BankFileBody({ month, file, pays, onDownloaded }: { month: string; file
           </p>
           {reasons('Không có trong tệp', notInFile(check), check.change_percent)}
           {reasons('Nên xem lại', toLookAt(check), check.change_percent)}
-          {check.blockers.length || check.warnings.length ? null : <p className="m-0 text-sm">Không có điểm nào cần xem lại.</p>}
+          {check.blockers.length || check.warnings.length ? null : <p className="m-0 text-[13.5px]">Không có điểm nào cần xem lại.</p>}
           {file ? <FileNote file={file} /> : null}
           {error ? <ErrorNotice error={error} /> : null}
           <div className="flex flex-wrap items-center gap-3">
             {check.people === 0 ? (
-              <p className="m-0 text-sm">Chưa có ai để chuyển khoản nên chưa có tệp.</p>
+              <p className="m-0 text-[13.5px]">Chưa có ai để chuyển khoản nên chưa có tệp.</p>
             ) : pays ? (
               <DownloadFile
                 month={month}
@@ -554,7 +554,7 @@ function BankFileBody({ month, file, pays, onDownloaded }: { month: string; file
             <Button size="touch" loading={reading} onClick={() => void readAgain()}>
               Kiểm tra lại
             </Button>
-            <span role="status" className="text-sm text-muted">
+            <span role="status" className="text-[13px] text-muted">
               {readAt ? `Kiểm tra lúc ${readAt}` : ''}
             </span>
           </div>
@@ -566,7 +566,7 @@ function BankFileBody({ month, file, pays, onDownloaded }: { month: string; file
 
 /** The bank file downloaded and not yet decided. */
 function FileNote({ file }: { file: NonNullable<PayrunMonth['file']> }) {
-  return <p className="m-0 text-sm">{`Đã tải tệp lúc ${formatServerDayTime(file.on)} (${file.by}) cho ${formatNumber(file.employees.length)} người, chưa ghi nhận.`}</p>
+  return <p className="m-0 text-[13.5px]">{`Đã tải tệp lúc ${formatServerDayTime(file.on)} (${file.by}) cho ${formatNumber(file.employees.length)} người, chưa ghi nhận.`}</p>
 }
 
 /** HR Manager lifts the salary hold of one person, after a question: accounting can then pay them. */
@@ -840,8 +840,8 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
   return (
     <Panel label="Còn phải trả">
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="m-0 text-base font-semibold">Còn phải trả</h2>
-        {data.unpaid === null ? <p className="m-0 text-sm">Tháng này được đánh dấu đã trả trước khi ERP ghi ai đã được chuyển, nên không liệt kê ai.</p> : null}
+        <h2 className="m-0 text-[14px] font-semibold">Còn phải trả</h2>
+        {data.unpaid === null ? <p className="m-0 text-[13.5px]">Tháng này được đánh dấu đã trả trước khi ERP ghi ai đã được chuyển, nên không liệt kê ai.</p> : null}
         <ChangedSlips file={data.file} unpaid={unpaid} />
         {data.file ? (
           <div className="flex flex-wrap items-center gap-3">
@@ -862,8 +862,8 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
         ) : null}
         {unpaid.length ? (
           <>
-            <p className="m-0 text-sm">{`Còn ${formatNumber(unpaid.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>
-            {pays || unpaid.some(waitFor) ? null : <p className="m-0 text-sm">Kế toán chuyển lương cho những người này.</p>}
+            <p className="m-0 text-[13.5px]">{`Còn ${formatNumber(unpaid.length)} người chưa nhận lương của ${monthInText(data.month)}.`}</p>
+            {pays || unpaid.some(waitFor) ? null : <p className="m-0 text-[13.5px]">Kế toán chuyển lương cho những người này.</p>}
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {unpaid.map((row) => {
                 const text = `${row.name} (${row.id}) · ${UNPAID_LABEL[row.reason] ?? row.reason}${
@@ -872,7 +872,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
                 return (
                   <li key={row.id} className="flex flex-wrap items-center gap-x-3">
                     {pays ? (
-                      <label className="flex min-h-9 items-center gap-2.5 text-sm mobile:min-h-11">
+                      <label className="flex min-h-9 items-center gap-2.5 text-[13.5px] mobile:min-h-11">
                         <Checkbox
                           disabled={blocked(row)}
                           checked={picked.includes(row.id) && !blocked(row)}
@@ -881,14 +881,14 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
                         {text}
                       </label>
                     ) : (
-                      <p className="m-0 py-1 text-sm">{text}</p>
+                      <p className="m-0 py-1 text-[13.5px]">{text}</p>
                     )}
                     {data.can_run && row.withheld ? <ReleaseHold month={data.month} row={row} onChanged={onChanged} /> : null}
                   </li>
                 )
               })}
             </ul>
-            {!pays || ids.length ? null : <p className="m-0 text-sm text-muted">Chưa chọn ai. Tích vào tên để dùng nút bên dưới.</p>}
+            {!pays || ids.length ? null : <p className="m-0 text-[13px] text-muted">Chưa chọn ai. Tích vào tên để dùng nút bên dưới.</p>}
             {pays ? (
               <div className="flex flex-wrap items-center gap-3">
                 <DownloadFile month={data.month} label="Tải tệp cho người đã chọn" file={data.file} doubtful={doubtful} saving={saving} disabled={!ids.length} onConfirm={(replaces) => void download(replaces)} />
@@ -960,8 +960,8 @@ function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void 
                 </Field>
               ) : (
                 <>
-                  <span className="text-sm font-medium">{MILESTONE_LABEL[m.key]}</span>
-                  <span className="text-sm">{m.date ? formatDate(m.date) : '—'}</span>
+                  <span className="text-[13px] font-medium">{MILESTONE_LABEL[m.key]}</span>
+                  <span className="text-[13.5px]">{m.date ? formatDate(m.date) : '—'}</span>
                 </>
               )}
               {m.overdue ? <Badge className="self-start" tone="attention">{`Quá hạn, bước ${statusLabel(PAYROLL_STATUS_LABEL, m.step)}`}</Badge> : null}

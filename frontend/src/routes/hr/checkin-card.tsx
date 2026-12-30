@@ -241,7 +241,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
         return (
           <section aria-label="Chấm công" className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface px-4 py-4">
             <div className="flex flex-col items-center gap-0.5">
-              <span className="text-sm text-muted">{dayText(now)}</span>
+              <span className="text-[13px] text-muted">{dayText(now)}</span>
               <span role="timer" aria-label="Giờ máy chủ" className="text-[48px] font-semibold leading-none tabular-nums">
                 {clockText(now)}
               </span>
@@ -274,7 +274,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
               {checkin?.way === 'OUT' ? 'Chấm công ra' : 'Chấm công vào'}
             </Button>
             {block ? (
-              <p id="punch-reason" className="m-0 text-center text-sm text-fg-2">
+              <p id="punch-reason" className="m-0 text-center text-[13px] text-fg-2">
                 {block}
               </p>
             ) : null}
@@ -335,7 +335,7 @@ function DayLine({ now, shift, punches }: { now: Date; shift: DayShift; punches:
   const track = dayTrack(now, shift, punches)
   return (
     <div className="flex flex-col gap-2">
-      <p className="m-0 text-center text-sm">{dayStanding(now, shift)}</p>
+      <p className="m-0 text-center text-[13.5px]">{dayStanding(now, shift)}</p>
       <div aria-hidden className="relative h-3">
         {track.sessions.map((session) => (
           <span key={session.from} className="absolute top-1 h-1 overflow-hidden rounded-pill bg-line" style={{ left: `${session.from}%`, width: `${session.width}%` }}>

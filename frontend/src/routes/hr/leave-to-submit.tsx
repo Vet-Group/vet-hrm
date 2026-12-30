@@ -74,8 +74,8 @@ function LeaveList({ rows, busy, onSubmit }: { rows: LeaveToSubmit[]; busy: bool
             className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t border-divider px-4 py-3 first:border-t-0 mobile:grid-cols-1"
           >
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-medium">{row.employee_name}</span>
-              <span className="text-sm text-muted">{what(row)}</span>
+              <span className="text-[13.5px] font-medium">{row.employee_name}</span>
+              <span className="text-[12.5px] text-muted">{what(row)}</span>
             </span>
             <span>
               <Button size="touch" disabled={busy} onClick={() => onSubmit(row)}>
