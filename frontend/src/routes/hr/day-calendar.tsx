@@ -40,7 +40,7 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
               return (
                 <span className={dayCell('text-muted')} title={holiday ?? (asked ? `Đơn ${asked.type}` : undefined)}>
                   {number}
-                  <span className="text-[12px]">{holiday ? 'Lễ' : asked && weekdayOf(date) !== SUNDAY ? 'Đơn' : ''}</span>
+                  <span className="text-xs">{holiday ? 'Lễ' : asked && weekdayOf(date) !== SUNDAY ? 'Đơn' : ''}</span>
                 </span>
               )
             }
@@ -57,7 +57,7 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
                 className={dayCell(cn('relative cursor-pointer transition-colors hover:bg-selected', day.short && 'bg-warn-bg text-warn', opened && 'border-ink'))}
               >
                 {number}
-                <span className={cn('text-[12px]', !day.short && 'text-muted')}>{day.uncounted ? '…' : holiday && !day.day_final ? 'Lễ' : formatNumber(day.day_final)}</span>
+                <span className={cn('text-xs', !day.short && 'text-muted')}>{day.uncounted ? '…' : holiday && !day.day_final ? 'Lễ' : formatNumber(day.day_final)}</span>
                 {/* A full dot: a short day nobody asked about. A ring: a request for the day waits. */}
                 {waiting || day.short ? <span aria-hidden className={cn('absolute right-1 top-1 rounded-pill', waiting ? 'size-2 border-2 border-warn-dot' : 'size-1.5 bg-warn-dot')} /> : null}
               </button>
@@ -68,10 +68,10 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
       {row?.date ? (
         <section ref={detail} key={row.date} aria-label={`Ngày ${formatDate(row.date)}`} className="col-start-2 flex min-w-0 mobile:scroll-mb-20 animate-fade-in flex-col gap-3 rounded-card mobile:col-start-1 border border-line bg-surface px-4 py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <h2 className="m-0 text-[14px] font-medium">{`${weekdayName(row.date)}, ${formatDate(row.date)}`}</h2>
-            <span className="text-[14px] font-medium tabular-nums">{row.uncounted ? 'Chưa tính công' : `${formatNumber(row.day_final)} công`}</span>
+            <h2 className="m-0 text-base font-medium">{`${weekdayName(row.date)}, ${formatDate(row.date)}`}</h2>
+            <span className="text-base font-medium tabular-nums">{row.uncounted ? 'Chưa tính công' : `${formatNumber(row.day_final)} công`}</span>
           </div>
-          {dayFlags(row).length ? <p className="m-0 text-[12.5px] text-muted">{dayFlags(row).join(' · ')}</p> : null}
+          {dayFlags(row).length ? <p className="m-0 text-sm text-muted">{dayFlags(row).join(' · ')}</p> : null}
           <DayDetail date={row.date} counted={row.uncounted ? null : row.day_final} />
         </section>
       ) : null}

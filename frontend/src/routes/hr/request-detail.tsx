@@ -124,7 +124,7 @@ function RequestPage({ name, onToast }: { name: string; onToast: (text: string |
         </Notice>
         <div className="flex flex-wrap gap-2">
           {list === undefined ? null : (
-            <Button variant="primary" size="touch" asChild>
+            <Button variant="lead" size="touch" asChild>
               <Link to={`${state?.path ?? lists}${list}`}>Về danh sách đơn</Link>
             </Button>
           )}
@@ -174,7 +174,7 @@ function Pager({ queue, locked, state }: { queue: RequestQueue; locked: boolean;
       <PagerLink to={locked ? null : queue.previous} label="Đơn trước" state={state}>
         <Chevron d="M10 3 5 8l5 5" />
       </PagerLink>
-      <span className="text-[13.5px] text-fg-2">
+      <span className="text-sm text-fg-2">
         <span aria-hidden>{`${formatNumber(queue.position)} / ${formatNumber(queue.total)}`}</span>
         <span className="sr-only">{`Đơn ${queue.position} trong ${queue.total} đơn chờ bạn duyệt`}</span>
       </span>
@@ -333,14 +333,14 @@ function AfterApproval({ doc }: { doc: RequestDetail }) {
   if (doc.leave_submitted && doc.leave_application && doc.status !== 'Cancelled')
     return (
       <div className="flex flex-col items-start gap-2">
-        <p className="m-0 text-[13px] text-muted">Đơn nghỉ đã ghi sổ nên chưa huỷ được ở đây. Huỷ đơn nghỉ trong Desk trước, rồi quay lại huỷ đơn này.</p>
+        <p className="m-0 text-sm text-muted">Đơn nghỉ đã ghi sổ nên chưa huỷ được ở đây. Huỷ đơn nghỉ trong Desk trước, rồi quay lại huỷ đơn này.</p>
         <Button size="touch" asChild>
           <a href={deskForm('leave-application', doc.leave_application)}>Mở đơn nghỉ trong Desk</a>
         </Button>
       </div>
     )
   if (!doc.mine || doc.status !== 'Approved' || doc.can_cancel || doc.is_advance || (doc.end ?? '').slice(0, 10) < todayInVietnam()) return null
-  return <p className="m-0 text-[13px] text-muted">Muốn đổi hoặc huỷ đơn đã duyệt? Báo HR để HR huỷ, rồi gửi đơn mới.</p>
+  return <p className="m-0 text-sm text-muted">Muốn đổi hoặc huỷ đơn đã duyệt? Báo HR để HR huỷ, rồi gửi đơn mới.</p>
 }
 
 /** The note and the buttons: decide, withdraw, cancel, or open an advance in the Desk where its deciders read it. */
@@ -426,7 +426,7 @@ function Actions({ doc, moved, decide, onDecided, onDone }: ActionProps) {
           </>
         ) : null}
         {doc.decide_in_desk ? (
-          <Button variant="primary" size="touch" asChild>
+          <Button variant="lead" size="touch" asChild>
             <a href={deskForm('vet-salary-advance', doc.name)}>Mở trong Desk để duyệt</a>
           </Button>
         ) : null}
@@ -444,7 +444,7 @@ function Actions({ doc, moved, decide, onDecided, onDone }: ActionProps) {
       <Dialog open={confirm !== null} onOpenChange={(open) => (open ? undefined : setConfirm(null))}>
         <DialogContent title={confirm === 'withdraw' ? 'Rút đơn này?' : 'Huỷ đơn này?'}>
           <DialogBody>
-            <p className="m-0 text-[13.5px]">{confirm === 'withdraw' ? 'Đơn không còn chờ duyệt nữa.' : 'Đơn chuyển sang Đã huỷ.'}</p>
+            <p className="m-0 text-sm">{confirm === 'withdraw' ? 'Đơn không còn chờ duyệt nữa.' : 'Đơn chuyển sang Đã huỷ.'}</p>
             {error ? <ErrorNotice error={error} /> : null}
           </DialogBody>
           <DialogFooter>
