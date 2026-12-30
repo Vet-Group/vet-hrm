@@ -79,6 +79,12 @@ READERS = (("VET Payroll Month", PAYER), ("Bank", "HR Manager"))
 # (DocType, role) whose standard rule may write and here only reads: a Company holds the default ledger accounts, which
 # are accounting's.
 NO_WRITE = (("Company", "HR Manager"),)
+# (DocType, role) that keeps no rule at any level, while the rules of every other role stay as the site has them: hrms
+# lets System Manager read the attendance (sick leave too), the punches and the leave days of everyone. Their own rows
+# reach a person through the role Employee, whose right to create a check-in the portal punch needs.
+NO_RULES = tuple(
+	(doctype, "System Manager") for doctype in ("Attendance", "Employee Checkin", "Leave Ledger Entry")
+)
 FULL_RULES = (*PAY_DOCTYPES, *EXTRA_PAY_DOCTYPES, BANK_REQUEST, GRIEVANCE, APPRAISAL_CYCLE, *OWN_PAY_DOCTYPES)
 # Frappe's Tag Link is read by the role All, per DocType and not per document: `document_name` is a Dynamic Link, so no
 # User Permission narrows it, and each row keeps the title of its document. A staff user would list the ids, names and
@@ -296,7 +302,7 @@ EMPLOYEE_IMPORT_ROLE = "HR Manager"
 EMPLOYEE_NO_VALUE = ("ctc", *FIELDS["Employee"][BANK])
 
 # Report -> the roles that may run it (a Custom Role, which wins over the report's own roles that hrms re-syncs). Every
-# report over a DocType of FIELDS or FULL_RULES is listed here or in REPORTS_OF_VET_ERP (a test checks it).
+# report over a DocType of FIELDS, FULL_RULES or NO_RULES is listed here or in REPORTS_OF_VET_ERP (a test checks it).
 _PAY_READERS = (*HR, VIEWER)
 _BANK_READERS = ("HR Manager", PAYER)
 REPORT_ROLES = {
@@ -328,6 +334,11 @@ REPORT_ROLES = {
 	"VET Payroll Rehearsal Summary": _PAY_READERS,
 	# Over Leave Allocation: days of old leave to pay out per employee, for HR only.
 	"VET Leave Payout": HR,
+	# Over the attendance, punches and leave ledger of everyone (`NO_RULES`), with queries that check no permission rule.
+	"Employees working on a holiday": HR,
+	"Leave Ledger": HR,
+	"Monthly Attendance Sheet": HR,
+	"Shift Attendance": HR,
 	# These two list bank accounts.
 	"Bank Remittance": _BANK_READERS,
 	"Salary Payments via ECS": _BANK_READERS,

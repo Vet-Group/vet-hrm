@@ -1459,7 +1459,11 @@ class TestAccess(IntegrationTestCase):
 		self.assertNotIn(self.words, indexed())
 
 	def test_every_report_over_a_listed_doctype_has_its_roles(self):
-		doctypes = {*A.FULL_RULES, *(d for d in A.FIELDS if not frappe.get_meta(d).istable)}
+		doctypes = {
+			*A.FULL_RULES,
+			*(d for d, _role in A.NO_RULES),
+			*(d for d in A.FIELDS if not frappe.get_meta(d).istable),
+		}
 		reports = frappe.get_all("Report", {"ref_doctype": ["in", sorted(doctypes)]}, pluck="name")
 		self.assertTrue(reports)
 		self.assertEqual(sorted(set(reports) - set(A.REPORT_ROLES) - set(A.REPORTS_OF_VET_ERP)), [])
@@ -1687,6 +1691,114 @@ class TestAccess(IntegrationTestCase):
 		self.assertIn("rules_differ", report["problems"])
 		access.apply()
 		self.assertEqual(access.current_rules("Tag Link"), access.rule_set("Tag Link"))
+
+	def attendance_rows(self, employee: str) -> dict[str, str]:
+		"""One submitted sick day, one punch and one leave ledger row of `employee`."""
+		return {
+			"Attendance": raw_insert(
+				{
+					"doctype": "Attendance",
+					"employee": employee,
+					"company": COMPANY,
+					"attendance_date": nowdate(),
+					"status": "On Leave",
+					"docstatus": 1,
+				}
+			),
+			"Employee Checkin": raw_insert(
+				{
+					"doctype": "Employee Checkin",
+					"employee": employee,
+					"time": f"{nowdate()} 09:00:00",
+					"log_type": "IN",
+				}
+			),
+			"Leave Ledger Entry": raw_insert(
+				{
+					"doctype": "Leave Ledger Entry",
+					"employee": employee,
+					"company": COMPANY,
+					"from_date": nowdate(),
+					"to_date": nowdate(),
+					"leaves": -1,
+					"docstatus": 1,
+				}
+			),
+		}
+
+	def test_attendance_punches_and_leave_days_are_closed_to_system_manager_alone(self):
+		from frappe.desk.query_report import get_report_doc
+		from frappe.desk.search import search_link
+
+		reports = (
+			"Employees working on a holiday",
+			"Leave Ledger",
+			"Monthly Attendance Sheet",
+			"Shift Attendance",
+		)
+
+		def ways_in(doctype: str, name: str) -> set[str]:
+			"""The ways the session user reaches the row: in a list, as a link and as a form."""
+			found = set()
+			for way, look in {
+				"list": lambda: frappe.get_list(doctype, filters={"name": name}, pluck="name"),
+				"link": lambda: [row["value"] for row in search_link(doctype, name)],
+				"form": lambda: [json.loads(getdoc_response(doctype, name))["docs"][0]["name"]],
+			}.items():
+				try:
+					if look() == [name]:
+						found.add(way)
+				except frappe.PermissionError:
+					pass
+			return found
+
+		admin = "access-system-manager@example.test"
+		make_user(admin, "System Manager")
+		mine, other = self.attendance_rows(self.mine), self.attendance_rows(self.other)
+		every_way = {"list", "link", "form"}
+		frappe.set_user(admin)
+		for doctype, name in other.items():
+			self.assertEqual(ways_in(doctype, name), set(), doctype)
+			for right in ("write", "create", "delete"):
+				self.assertFalse(frappe.has_permission(doctype, right), (doctype, right))
+		for report in reports:
+			with self.assertRaises(frappe.PermissionError, msg=report):
+				get_report_doc(report)
+		frappe.set_user(HR)
+		for doctype, name in other.items():
+			self.assertEqual(ways_in(doctype, name), every_way, doctype)
+		for report in reports:
+			get_report_doc(report)
+		# An employee: their own attendance and punches and nobody else's, and the right to punch.
+		frappe.set_user(LIMITED)
+		for doctype in ("Attendance", "Employee Checkin"):
+			self.assertEqual(ways_in(doctype, mine[doctype]), every_way, doctype)
+			self.assertEqual(ways_in(doctype, other[doctype]), set(), doctype)
+		self.assertTrue(frappe.has_permission("Employee Checkin", "create"))
+
+	def test_the_other_rules_of_attendance_punches_and_leave_days_stay_as_hrms_ships_them(self):
+		for doctype, role in A.NO_RULES:
+			standard = access.current_rules(doctype, "DocPerm")
+			self.assertIn(role, {rule[0] for rule in standard}, doctype)
+			rules = access.current_rules(doctype)
+			# hrms adds a rule of its own for Employee Self Service
+			kept = {rule for rule in rules if rule[0] != "Employee Self Service"}
+			self.assertEqual(kept, {rule for rule in standard if rule[0] != role}, doctype)
+
+	def test_inventory_reports_a_rule_that_system_manager_got_back(self):
+		from frappe.permissions import add_permission
+
+		add_permission("Attendance", "System Manager")
+		with redirect_stdout(io.StringIO()):
+			report = access.inventory()
+		self.assertEqual(report["foreign_readers"], {"Attendance": ["System Manager"]})
+		self.assertIn("foreign_readers", report["problems"])
+		access.apply()
+		self.assertEqual(access.rules_left(), [])
+		access.revert()  # hrms' own rules again
+		self.assertEqual(access.rules_left(), list(A.NO_RULES))
+		access.apply()
+		self.assertEqual(access.rules_left(), [])
 
 	def test_a_journal_that_fails_its_signature_blocks_revert_but_not_apply(self):
 		restore = access.access_restore

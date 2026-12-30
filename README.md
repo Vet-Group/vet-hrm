@@ -44,6 +44,10 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   field of a DocType with an Employee link is neither listed nor declared public. The role Employee and Employee Self Service read
   none of them (not even their own slip, benefit claim or bank change request until the self-service pages: employees
   can no longer raise those requests in the desk), and no rule has the e-mail, share or import right. A later migrate puts back what HR changed in Role Permissions Manager.
+- Attendance (sick leave too), Employee Checkin and Leave Ledger Entry have no rule for System Manager; the rules of
+  HR Manager, HR User, Employee and Employee Self Service stay as hrms ships them, and `inventory` reports the rule if
+  it comes back (`foreign_readers`). A System Manager reads their own rows, and punches, through the role Employee,
+  which needs its User Permission: without one that role reads the attendance and punches of everyone.
 - Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
   (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Level 7 also covers the preferred
   e-mail (it copies the personal one), bio, reason for leaving, the education table, the health insurance fields and the
@@ -60,8 +64,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   `restricted_history`). ERPNext `get_contact_details` returns the phone and e-mails of any Employee its caller may read at level 0, so
   the User Permission on Employee is part of the boundary. vet_erp closes the hrms birthday, profile and heatmap read
   paths since v0.7.11.
-- Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
-  viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
+- Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, on
+  attendance and the leave ledger too, plus the viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
   reads Salary Slip although it is filed under Timesheet); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every
   level (Employee: HR Manager), so a share-key link or any other user gets the standard layout, which hides the levels
   they do not read. Global search drops the rows of a DocType whose personal field leaves it.
@@ -86,8 +90,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
 
 Check a site (read-only; prints counts, flags and role names, never a user):
 `bench --site <site> execute vet_hrm.access.inventory`. When nothing is wrong it records the day as the clean marker
-(`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager reads everything in
-Frappe: review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
+(`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager can give itself
+any right in Frappe (a rule taken away is back until the next migrate): review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
 level 7, 8 or 9 beyond the roles listed for that level, and `version_history_open` for each holder DocType whose form
 history shows a level-0 reader values it cannot read (a holder with `track_changes` that `RESTRICTED_HISTORY` does not
 cover: none while every holder is registered). It also reports `developer_mode_on` (an unexpected error then stores request bodies and local variables in Error Log)
