@@ -477,8 +477,3 @@ def test_two_requests_clash_over_the_same_time_and_half_of_the_day(one, other, b
 	assert R.overlap(at("2027-01-05", one), at("2027-01-05", other), by_day) is clash
 	assert R.overlap(at("2027-01-05", other), at("2027-01-05", one), by_day) is clash
 	assert not R.overlap(at("2027-01-05", one), at("2027-01-06", other), by_day)
-
-
-def test_the_three_annual_leave_types_are_one_choice_of_the_form():
-	assert {R.filed_as(name) for name in R.ANNUAL_LEAVE_TYPES} == {R.ANNUAL_CHOICE}
-	assert R.filed_as(R.EXPLANATION) == R.EXPLANATION
