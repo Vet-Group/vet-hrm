@@ -690,8 +690,8 @@ the gender and photo on the User if the copy overwrote them.
 
 Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 2026-12-31).
 
-- Leave on hrms **Leave Application**: Leave Types `Phép năm` and `Việc riêng có lương` (may go negative, like the
-  Base) and the leave without pay of the company (`Ốm đau`, `Con ốm`, `Thai sản`, `Không lương`, `Tạm hoãn HĐ`).
+- Leave on hrms **Leave Application**: Leave Types `Phép năm` and `Việc riêng có lương` (their Leave Types may go
+  negative, for the Lark carry-over alone: see "Annual leave never goes below zero") and the leave without pay of the company (`Ốm đau`, `Con ốm`, `Thai sản`, `Không lương`, `Tạm hoãn HĐ`).
   Custom fields `custom_request_type` and `custom_session` (morning or afternoon of a half day).
 - Every other request on **VET HR Request**: late, early, explanation, overtime (start/end), go-out, work from home,
   business trip, training, health check, ordered work, resignation. The type rules live in **VET Request Type**,
@@ -806,8 +806,21 @@ choosing it); Desk, carried Lark and existing records are not checked. No reques
 approved one of the same person that asks the same (`approval._refuse_overlap`): overtime over the same hours, designer
 overtime with the same items on the same day, a leave of any type over the same time and half of the
 day, any other of the same type over the same time and half of the day. A leave HR cancelled does not count. The Lark import itself is not checked; a new request is, against carried ones too.
-The refusal names the type and the day of the other request; over a health request only its requester and HR are told them. A request that takes more annual leave than is left is flagged to who decides it
-("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
+The refusal names the type and the day of the other request; over a health request only its requester and HR are told them. 
+
+Annual leave never goes below zero (owner, 2026-12-30). A leave that asks for more days than nobody asked for yet is filed
+in parts (`leave_split`): the days left are used from its first day on, by the half day, and the others are a leave
+without pay (0.5 day left, two days asked: the first morning on annual leave, the rest unpaid). Each part is a request
+of its own with the type, and so the chain, of the whole leave; the form shows the parts before they are sent
+(`parts` of `my_request_preview`) and `file_request` answers all of them (`names`). While the balance is not known (a year
+not opened) nothing is cut: the leave may be approved, and HR posts it once the year is opened. An approval, and the
+posting by HR, of a leave beyond what is left at that moment is refused (`leave_split.refuse_over_balance`): it is
+rejected or cancelled and filed again. The Lark carry-over is outside the rule, and so is a negative balance carried from the year
+before. A late arrival or an early leave is not cut: its quarter day is taken only while days are left
+(`leave_ledger`).
+
+A request that takes more annual leave than is left is flagged to who decides it
+("Vượt phép: còn X, xin Y"). What is left (`self_service._balance_for_decider`) is the
 balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it
 (`leave_ledger.days_taken`): each part is compared with the balance of its own year, the request is over when either is short, and

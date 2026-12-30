@@ -878,7 +878,7 @@ def _overtime(doc) -> dict | None:
 
 def _annual_leave(doc) -> dict | None:
 	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (`_years_for_decider`),
-	the days asked, and whether they are more than is left (`refuse_over_balance` then refuses the approval). A balance of
+	the days asked, and whether they are more than is left (`leave_split.refuse_over_balance` then refuses the approval). A balance of
 	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years, or only of
 	another than the one it starts in, and a request of a closed year, also have "years" (year, balance and days asked of
 	each, "closed" for one whose balance is not to be compared: `_closed`): it is over when either year is short, and its
@@ -987,31 +987,6 @@ def refuse_closed_year(doc, leave=None) -> None:
 			frappe.throw(_closed_reason(day.year), title=_("Phép năm đã đóng"))
 
 
-def refuse_over_balance(doc, leave=None) -> None:
-	"""No approval of a leave, and no posting of its `leave`, takes more annual leave than is left: filing cut it to what was
-	left then (`leave_split`), so it is over only when the balance fell since, or was not known. While it is not known
-	the leave may be approved and is not posted. The quarter days of late or early requests do not hold a posting back: they
-	get what the leave leaves (`leave_ledger.sync`). The Lark carry-over does not ask, as for a closed year."""
-	if not doc.leave_application or (asked := _annual_days(doc, leave)) is None:
-		return
-	for day, days in _annual_parts(doc, asked, leave):
-		if not_opened(doc.employee, day):
-			if leave:
-				frappe.throw(_not_opened(day.year), title=_("Phép năm chưa mở"))
-			continue
-		left = _balance_for_decider(doc, day)
-		if leave:
-			left += leave_ledger.quarter_days(doc.employee, *_annual_period(doc.employee, str(day)))
-		if R.over_balance(left, days):
-			frappe.throw(
-				_(
-					"Phép năm {0} của người này còn {1} ngày, đơn này cần {2} ngày. Hãy từ chối hoặc huỷ đơn để nộp lại: khi "
-					"nộp lại, phần vượt tự tính nghỉ không lương."
-				).format(day.year, *(f"{max(n, 0):g}".replace(".", ",") for n in (left, days))),
-				title=_("Vượt phép năm"),
-			)
-
-
 def _balance_for_decider(doc, day=None) -> float | None:
 	"""The annual leave left for a request, read for who decides it: the balance of the portal, of the year of `day` (the
 	first day of the request by default), less the leave approved already that HR has not posted yet. hrms refuses the number
@@ -1034,12 +1009,12 @@ def _as_system():
 		frappe.set_user(user)
 
 
-def _approved_not_posted(doc, day: str) -> float:
-	"""The days of annual leave, in the allocation of `day`, of the other leaves of the employee whose request is approved
+def _approved_not_posted(doc, day: str, window: tuple | None = None) -> float:
+	"""The days of annual leave, in the allocation of `day` or in the `window` of it, of the other leaves of the employee whose request is approved
 	and that have no ledger row before HR submits them; as the ledger will count them, half a day for each Saturday, and
 	only the days inside that allocation. (The quarter day of a late or early request is in the ledger as soon as it is
 	approved.)"""
-	period = _annual_period(doc.employee, day)
+	period = window or _annual_period(doc.employee, day)
 	if not period:
 		return 0.0
 	leave, request = frappe.qb.DocType(LEAVE), frappe.qb.DocType(REQUEST)

@@ -691,8 +691,9 @@ def _approve(doc) -> str:
 	if not may_decide(doc):
 		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
 	if doctype == REQUEST:
-		# it reaches this module on import
-		from vet_hrm.requests.self_service import refuse_closed_year, refuse_over_balance
+		# they reach this module on import
+		from vet_hrm.requests.leave_split import refuse_over_balance
+		from vet_hrm.requests.self_service import refuse_closed_year
 
 		refuse_closed_year(doc)
 		refuse_over_balance(doc)

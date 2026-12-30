@@ -8,7 +8,7 @@ from frappe.utils import flt, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
 from vet_hrm import leave_ledger, portal
-from vet_hrm.requests import api, approval, leave_split, rules
+from vet_hrm.requests import api, approval, rules
 from vet_hrm.requests import self_service as screens
 from vet_hrm.tests import fake_requests as fake
 from vet_hrm.tests.test_request_screens import HR_POSTER, ScreensCase
@@ -178,22 +178,36 @@ class TestLeaveSplit(ScreensCase):
 		self.post(name)
 		self.assertEqual(self.balance(), 0.0)
 
-	def test_carried_days_are_left_until_they_expire(self):
-		"""Two carried days and one new one; a leave over 31 March takes the carried days before it, the new one after."""
+	def carried(self):
+		"""Two carried days until 31 March and one new one: three days left in March and one from April on."""
+
+		def left(who, figures=None, day=None):
+			return 3.0 if day <= "2027-03-31" else 1.0
+
 		self.allocate(1)
-		with (
-			patch.object(
-				screens,
-				"annual_left",
-				side_effect=lambda who, figures=None, day=None: 3.0 if day <= "2027-03-31" else 1.0,
-			),
+		return (
+			patch.object(screens, "annual_left", side_effect=left),
 			patch.object(leave_ledger, "_carry", return_value=(2.0, getdate("2027-03-31"))),
-		):
-			expiry = getdate("2027-03-31")
-			for day, left in (("2027-03-30", 3.0), ("2027-04-01", 1.0)):
-				self.assertEqual(leave_split._free(self.requester, getdate(day), expiry, 0.0), left)
-			# two days before the expiry use up the carried ones, a third takes the new one
-			self.assertEqual(leave_split._free(self.requester, getdate("2027-04-01"), expiry, 2.0), 1.0)
-			self.assertEqual(leave_split._free(self.requester, getdate("2027-04-01"), expiry, 3.0), 0.0)
-			spans = leave_split._spans(self.requester, getdate("2027-03-30"), getdate("2027-04-02"))
-			self.assertEqual([str(last) for _, last, _ in spans], ["2027-03-31", "2027-04-02"])
+		)
+
+	def test_a_leave_over_the_day_the_carried_days_expire_takes_each_from_its_side(self):
+		left, carry = self.carried()
+		with left, carry:
+			# Tuesday 30 March to Friday 2 April: two carried days, the new one, and a day nobody has
+			names = self.ask("2027-03-30", "2027-04-02")
+		self.assertEqual(
+			self.leaves(names),
+			[
+				(rules.ANNUAL_LEAVE, "2027-03-30", "2027-03-31", None),
+				(rules.ANNUAL_LEAVE, "2027-04-01", "2027-04-01", None),
+				(rules.UNPAID, "2027-04-02", "2027-04-02", None),
+			],
+		)
+
+	def test_the_approval_reads_the_balance_after_the_carried_days_expired_too(self):
+		"""Three days fit the balance of the first day, but two of them fall after 31 March, where one day is left."""
+		[name] = self.ask("2027-03-31", "2027-04-02")  # no balance yet, so it is filed whole
+		left, carry = self.carried()
+		with left, carry:
+			self.refused(self.as_user, MANAGER, approval.approve, REQUEST, name)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), rules.PENDING)

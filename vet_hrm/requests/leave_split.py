@@ -6,11 +6,13 @@ Each part is a Leave Application of its own, so the workday, the payroll and the
 of them keep the request type of the whole leave, and with it its approval chain.
 
 The days left are those nobody asked for yet: what waits for a decision is taken off too. A year whose balance is not known
-(not opened, or closed) cuts nothing here: `self_service.refuse_over_balance` holds that leave before it is posted."""
+(not opened, or closed) cuts nothing here: `refuse_over_balance` holds that leave before it is posted."""
 
+from collections.abc import Callable
 from datetime import date, timedelta
 
 import frappe
+from frappe import _
 from frappe.utils import flt, getdate
 
 from vet_hrm import leave_ledger
@@ -30,9 +32,13 @@ def parts(leave) -> list[dict]:
 	session = leave.custom_session if leave.half_day and start == end else None
 	days = _work_days(leave.employee, start, end, session)
 	found, before = [], 0.0
+
+	def waiting(first, last) -> float:
+		return _open_days(leave.employee, first, last)
+
 	for first, last, expiry in _spans(leave.employee, start, end):
 		asked = [row for row in days if first <= row[0] <= last]
-		free = _free(leave.employee, first, expiry, before) if asked else None
+		free = _free(leave.employee, first, expiry, before, waiting) if asked else None
 		cut = R.cut_days(asked, sum(row[1] for row in asked) if free is None else free)
 		before = sum(row[2] for row in cut if row[0]) if expiry and last == expiry else 0.0
 		found += R.leave_parts(cut)
@@ -96,16 +102,55 @@ def _spans(employee: str, start: date, end: date) -> list[tuple]:
 	return spans
 
 
-def _free(employee: str, day: date, expiry: date | None, before: float) -> float | None:
-	"""The annual leave nobody asked for yet on `day`, None when the balance is not known. `before`: the days the same
-	leave takes of the carried days, before they expire."""
+def refuse_over_balance(doc, leave=None) -> None:
+	"""No approval of a leave request `doc`, and no posting of its `leave`, takes more annual leave than is left: filing cut
+	it to what was left then, so it is over only when the balance fell since, or was not known. While it is not known the
+	leave may be approved and is not posted. The quarter days of late or early requests do not hold a posting back:
+	they get what the leave leaves (`leave_ledger.sync`). The Lark carry-over does not ask, as for a closed year."""
+	if not (doc.uses_annual_leave and doc.leave_application):
+		return
+	stored = leave or S._stored_leave(doc)
+	before = 0.0
+
+	def approved(first, last) -> float:
+		return S._approved_not_posted(doc, str(first), (first, last))
+
+	for first, last, expiry in _spans(doc.employee, getdate(stored.from_date), getdate(stored.to_date)):
+		with (
+			S._as_system()
+		):  # hrms tells these only to who may read the leave: the caller checked what they may decide
+			days = leave_ledger.days_taken(stored, first, last)
+			free = _free(doc.employee, first, expiry, before, approved) if days else None
+			if free is not None and leave:
+				start, end = S._annual_period(doc.employee, str(first))
+				free += leave_ledger.quarter_days(
+					doc.employee, first if expiry and first > expiry else start, end
+				)
+		before = days if expiry and last == expiry else 0.0
+		if days and free is None and leave:
+			frappe.throw(S._not_opened(first.year), title=_("Phép năm chưa mở"))
+		if R.over_balance(free, days):
+			frappe.throw(
+				_(
+					"Phép năm {0} của người này còn {1} ngày, đơn này cần {2} ngày. Hãy từ chối hoặc huỷ đơn để nộp lại: khi "
+					"nộp lại, phần vượt tự tính nghỉ không lương."
+				).format(first.year, *(f"{max(n, 0):g}".replace(".", ",") for n in (free, days))),
+				title=_("Vượt phép năm"),
+			)
+
+
+def _free(
+	employee: str, day: date, expiry: date | None, before: float, asked_for: Callable[[date, date], float]
+) -> float | None:
+	"""The annual leave left on `day` less what others `asked_for` between two days, None when the balance is not known.
+	`before`: the days the same leave takes of the carried days, before they expire."""
 	if S.not_opened(employee, day) or S._closed(employee, day):
 		return None
 	first, last = (getdate(d) for d in S._annual_period(employee, str(day)))
 	left = S.annual_left(employee, day=str(day))
 	if not (expiry and day > expiry):
-		return flt(left - _open_days(employee, first, last), 2)
+		return flt(left - asked_for(first, last), 2)
 	# What was asked for before the carried days expire takes new days only once the carried ones are used up.
 	carried = S.annual_left(employee, day=str(expiry)) - left
-	early = _open_days(employee, first, expiry) + before
-	return flt(left - max(early - carried, 0.0) - _open_days(employee, expiry + timedelta(days=1), last), 2)
+	early = asked_for(first, expiry) + before
+	return flt(left - max(early - carried, 0.0) - asked_for(expiry + timedelta(days=1), last), 2)

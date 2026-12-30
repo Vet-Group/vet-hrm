@@ -378,8 +378,9 @@ def approved_leave(doc, method=None):
 			)
 		)
 	if doc.status == R.APPROVED and not _is_carried(doc):
-		# it reaches this module on import
-		from vet_hrm.requests.self_service import refuse_closed_year, refuse_over_balance
+		# they reach this module on import
+		from vet_hrm.requests.leave_split import refuse_over_balance
+		from vet_hrm.requests.self_service import refuse_closed_year
 
 		request = frappe.get_doc("VET HR Request", approval)
 		refuse_closed_year(request, doc)
