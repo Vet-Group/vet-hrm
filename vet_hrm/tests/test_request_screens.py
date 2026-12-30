@@ -1251,7 +1251,6 @@ class TestApproveMany(ScreensCase):
 		self.assertEqual(self.approve(MANAGER, crossing), {crossing: None})
 		figures = [(1.0, 1.0, False), (9.5, 1.0, False)]
 		self.assertEqual([self.shown(december), self.shown(january)], figures)
-		leave_ledger.set_opened(self.other, 2027)
 		fake.make_user(HR_POSTER, "HR User")
 		self.as_user(
 			HR_POSTER, screens.submit_leave, frappe.db.get_value(REQUEST, crossing, "leave_application")
@@ -1887,7 +1886,6 @@ class TestApproveMany(ScreensCase):
 		self.assertEqual(self.approve(MANAGER, first), {first: None})
 		self.assertEqual(self.shown(second), (0.0, 3.0, True))
 		self.assertEqual(self.approve(MANAGER, second), {second: self.OVER})
-		leave_ledger.set_opened(self.other, 2027)
 		fake.make_user(HR_POSTER, "HR User")
 		self.as_user(
 			HR_POSTER, screens.submit_leave, frappe.db.get_value(REQUEST, first, "leave_application")
@@ -2030,7 +2028,6 @@ class TestLeave(ScreensCase):
 		self.assertEqual(listed[0]["request_type"], rules.SHORT_LEAVE)
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(REQUESTER, screens.submit_leave, leave)
-		fake.open_annual_leave(self.requester)
 		self.as_user(HR_POSTER, screens.submit_leave, leave)
 		self.assertEqual(frappe.db.get_value("Leave Application", leave, "docstatus"), 1)
 		self.assertEqual(self.as_user(HR_POSTER, screens.leave_to_submit), [])
