@@ -349,7 +349,8 @@ class TestFilingTraps(ScreensCase):
 		day = {"start_at": "2027-01-06 00:00:00", "end_at": "2027-01-06 23:59:59"}
 		first = self.file(kind=rules.HALF_DAY_LEAVE, session=rules.MORNING, **day)
 		refused = re.escape(f"Trùng với đơn {rules.HALF_DAY_LEAVE} ngày 06/01/2027")
-		for user in (REQUESTER, HR):
+		fake.make_user(HR_POSTER, "HR User")
+		for user in (REQUESTER, HR_POSTER):
 			frappe.db.savepoint("refused")
 			with self.assertRaisesRegex(approval.SameRequest, refused):
 				self.file(user, TestPrivacy.SICK, session=rules.MORNING, employee=self.requester, **day)
