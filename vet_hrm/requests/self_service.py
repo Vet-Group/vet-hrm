@@ -322,12 +322,14 @@ def file_request(
 	Request. `R.ANNUAL_CHOICE` files the annual leave type its days ask for. `uses_annual_leave` is the "Dùng phép năm"
 	switch; a leave type that takes annual leave goes unpaid when it is off, and takes annual leave when it is left out.
 	`items` are those of designer overtime. Answers the request's name: the page the screen opens next."""
+	employee = _target_employee(employee)
+	approval.take_turn(employee)
 	doc = _filing(
-		_target_employee(employee), request_type, start_at, end_at, session, uses_annual_leave, reason, items
+		employee, request_type, start_at, end_at, session, uses_annual_leave, reason, items
 	).insert()
 	if doc.doctype == LEAVE:
-		return {"name": approval.request_leave_approval(doc.name)}
-	approval.send(REQUEST, doc.name)
+		return {"name": approval.request_leave_approval_in_turn(doc.name)}
+	approval.send_in_turn(REQUEST, doc.name)
 	return {"name": doc.name}
 
 
@@ -517,6 +519,7 @@ def file_advance(kind: str, advance_date: str, amount: float, employee: str | No
 		frappe.throw(_("Loại tạm ứng không hợp lệ."))
 	if flt(amount) <= 0:
 		frappe.throw(_("Số tiền đề nghị phải lớn hơn 0."))
+	approval.take_turn(employee)
 	doc = frappe.get_doc(
 		{
 			"doctype": ADVANCE,
@@ -526,7 +529,7 @@ def file_advance(kind: str, advance_date: str, amount: float, employee: str | No
 			"amount": flt(amount),
 		}
 	).insert()
-	approval.send(ADVANCE, doc.name)
+	approval.send_in_turn(ADVANCE, doc.name)
 	return {"name": doc.name}
 
 
@@ -1091,21 +1094,8 @@ def approve_many(names: list[str] | str) -> dict:
 	seen = {row.name: row for row in rows}
 	mine = sorted(approval.decided_by(rows))
 	if mine:
-		# Another person may be deciding the same ones. Nothing is written yet: this ends the snapshot the reads above
-		# took, so the locks below read each request as it is now instead of failing on the first one that changed since.
-		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- nothing is written yet, only the read snapshot ends
-		# All of them at once and in the order of their names, as every other batch, so two batches do not deadlock on the
-		# requests. They still may on the Employee and the other requests of the person, which each approval locks
-		# (`approval._refuse_overlap`): MariaDB then ends one of the two calls, and that whole call is undone.
-		request = frappe.qb.DocType(REQUEST)
-		(
-			frappe.qb.from_(request)
-			.select(request.name)
-			.where(request.name.isin(mine))
-			.orderby(request.name)
-			.for_update()
-			.run()
-		)
+		# Another person may be deciding the same ones: the turn of all their employees at once, before the first approval.
+		approval.take_turn(*(seen[name].employee for name in mine))
 	results, forwarded = [], 0
 	for name in names:
 		status, reason = _approve_one(name) if name in mine else (None, _not_waiting(seen.get(name)))
@@ -1176,7 +1166,7 @@ def _approve_one(name: str) -> tuple[str | None, str | None]:
 				return None, _closed_reason(closed)
 			if _short(years):
 				return None, _("Vượt phép năm còn lại.")
-		return approval.approve(REQUEST, name), None
+		return approval.approve_in_turn(name), None
 	except approval.SameRequest as error:
 		frappe.db.rollback(save_point=BULK_SAVEPOINT)
 		frappe.clear_messages()
@@ -1230,6 +1220,8 @@ def submit_leave(name: str) -> dict:
 	guard (`guards.approved_leave`) still checks that its approval matches its current details."""
 	if not approval.is_hr():
 		frappe.throw(_("Only HR posts leave."), frappe.PermissionError)
+	if employee := frappe.db.get_value(LEAVE, name, "employee"):
+		approval.take_turn(employee)
 	leave = frappe.get_doc(LEAVE, name, for_update=True)
 	leave.check_permission("submit")
 	if leave.docstatus != 0:

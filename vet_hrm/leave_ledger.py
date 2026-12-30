@@ -467,6 +467,11 @@ def _resync_later(employee: str) -> None:
 
 def sync_request(doc, method=None) -> None:
 	"""Controller hook of a VET HR Request: a late or early request on annual leave moved, so its quarter day does."""
+	before = doc.get_doc_before_save()
+	# Only an approved request holds a day. Else a draft saved from the form would lock the Employee after its own row, the
+	# other way round than `approval.take_turn`.
+	if R.APPROVED not in (doc.status, before and before.status):
+		return
 	if doc.request_type in LATE_EARLY_TYPES and doc.uses_annual_leave:
 		from vet_hrm.requests.approval import CARRY_FLAG  # approval may reach this module on import
 

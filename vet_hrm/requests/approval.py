@@ -318,9 +318,9 @@ def _move_each(employees: list[str], commit: bool) -> None:
 def _move(employee: str) -> None:
 	"""A request that its own rules refuse to save (its leave was edited since) stays where it is and holds back no
 	other."""
-	# The request rows, then the Employee: the order of an approval that moves the annual-leave balance
-	# (`leave_ledger.sync_request`). All the rows of the Employee, so that a `send` not yet committed is waited for.
-	# Both reads lock: of two quick saves, the job that ends last has read the last approver.
+	# After the turn no `send` of theirs is half done, and of two quick saves the job that ends last has read the last
+	# approver.
+	_hold(employee)
 	rows = frappe.db.get_values(
 		REQUEST,
 		{"employee": employee},
@@ -332,7 +332,6 @@ def _move(employee: str) -> None:
 	waiting = [row.name for row in rows if row.status == R.PENDING and row.waiting_on == R.QLTT]
 	if not waiting:
 		return
-	frappe.db.get_value("Employee", employee, "name", for_update=True)
 	approver = first_approver(employee)
 	for name in waiting:
 		doc = _load(REQUEST, name)
@@ -443,10 +442,44 @@ def bell(doc, users, text: str) -> None:
 # ---------------------------------------------------------------- actions
 
 
-def _load(doctype: str, name: str):
+def take_turn(*employees: str) -> None:
+	"""Whatever files, sends, decides or cancels a request of an employee, or posts their leave, calls this before its
+	first write: one at a time per employee, the others wait here. The order of the locks is the Employee, then the Leave
+	Application, then the requests, so no two calls wait for each other. The Employee and not their requests: two people
+	who both file the first one would find no row to wait on.
+
+	Only the outermost call takes the turn, what it calls has it (`send_in_turn`, `approve_in_turn`): a rollback to a
+	savepoint sets the counter below back to zero, so a second one could commit half of the work. A job keeps its own
+	transaction and savepoints: only a web request is ended here, at its start."""
+	if getattr(frappe.local, "request", None) and not frappe.db.transaction_writes:
+		# What this call read before it had to wait is old by then: the next read sees what the one before it saved.
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- nothing is written yet, only the read snapshot ends
+	_hold(*employees)
+
+
+def _hold(*employees: str) -> None:
+	names = {"name": ["in", sorted({*employees})]}
+	frappe.db.get_values("Employee", names, "name", order_by="name", for_update=True)
+
+
+def _check_doctype(doctype: str) -> None:
 	if doctype not in (REQUEST, ADVANCE):
 		frappe.throw(_("Not a request DocType."), frappe.PermissionError)
+
+
+def _load(doctype: str, name: str):
+	"""The record, locked after the Leave Application it approves: the order of a submit, which reads its approval."""
+	_check_doctype(doctype)
+	if doctype == REQUEST and (leave := frappe.db.get_value(REQUEST, name, "leave_application")):
+		frappe.db.get_value("Leave Application", leave, "name", for_update=True)
 	return frappe.get_doc(doctype, name, for_update=True)
+
+
+def _load_in_turn(doctype: str, name: str):
+	_check_doctype(doctype)
+	if employee := frappe.db.get_value(doctype, name, "employee"):
+		take_turn(employee)
+	return _load(doctype, name)
 
 
 def _save(doc, **values) -> None:
@@ -503,12 +536,9 @@ def _refuse_overlap(doc, statuses: tuple[str, ...], lock: bool = True) -> None:
 		)
 	}
 	kind = kinds[doc.request_type]
-	# One at a time per employee, and a locking read below: a plain one would miss what the other just committed. Two at
-	# the very same moment may end in a deadlock error for one of them, which is then sent again; nothing is saved wrong.
-	if lock:
-		frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
 	start, end = frappe.utils.get_datetime(doc.start_at), frappe.utils.get_datetime(doc.end_at)
-	# By employee alone, as `_move` reads them: a filter on the hours could lock the rows of other people.
+	# A locking read: a plain one could be older than the turn (`take_turn`) and miss what the call before just saved. By
+	# employee alone, as `_move` reads them: a filter on the hours could lock the rows of other people.
 	rows = frappe.db.get_values(
 		REQUEST,
 		{"employee": doc.employee},
@@ -578,7 +608,7 @@ def _with_live_leave(rows: list) -> list:
 def check_send(doc, lock: bool = True) -> str | None:
 	"""The refusals of sending `doc`, and the approval chain a request is sent on. `lock` is off for an answer that sends
 	nothing (`self_service.if_filed`): it holds up nobody's send."""
-	# Locked after the request, as `_move` does, so that the approver is not named while the Employee is being saved.
+	# Locked, so that the approver is not named while the Employee is being saved.
 	if frappe.db.get_value("Employee", doc.employee, "status", for_update=lock) != "Active":
 		frappe.throw(_("Only an active employee can send a request."))
 	if doc.doctype != REQUEST:
@@ -600,7 +630,15 @@ def check_send(doc, lock: bool = True) -> str | None:
 @frappe.whitelist(methods=["POST"])
 def send(doctype: str, name: str) -> str:
 	"""The requester (or HR) sends a draft for approval."""
-	doc = _load(doctype, name)
+	return _send(_load_in_turn(doctype, name))
+
+
+def send_in_turn(doctype: str, name: str) -> str:
+	"""`send` for a caller that took the turn of the employee (`take_turn`)."""
+	return _send(_load(doctype, name))
+
+
+def _send(doc) -> str:
 	doc.check_permission("write")
 	if doc.status != R.DRAFT:
 		frappe.throw(_("Only a draft is sent."))
@@ -632,7 +670,16 @@ def approve(doctype: str, name: str) -> str:
 	When the same user decides the next step too, that approval completes it: each such step is saved as approved by
 	them with the note "same approver as the previous step" (one Version row each), so the audit trail keeps every step.
 	Only consecutive steps: a later step another person decides still waits."""
-	doc = _load(doctype, name)
+	return _approve(_load_in_turn(doctype, name))
+
+
+def approve_in_turn(name: str) -> str:
+	"""`approve` of a request, for a caller that took the turn of the employee (`take_turn`)."""
+	return _approve(_load(REQUEST, name))
+
+
+def _approve(doc) -> str:
+	doctype = doc.doctype
 	if doctype == REQUEST:
 		pending_chain(doc)
 	if not may_decide(doc):
@@ -664,7 +711,7 @@ def approve(doctype: str, name: str) -> str:
 def reject(doctype: str, name: str, note: str | None = None) -> str:
 	"""The decider of the current step rejects, with a reason (owner rule: no rejection without one); the requester is
 	told, without the reason."""
-	doc = _load(doctype, name)
+	doc = _load_in_turn(doctype, name)
 	if doctype == REQUEST:
 		pending_chain(doc)
 	if not may_decide(doc):
@@ -690,18 +737,14 @@ def reject(doctype: str, name: str, note: str | None = None) -> str:
 @frappe.whitelist(methods=["POST"])
 def cancel(doctype: str, name: str) -> str:
 	"""The requester cancels a draft or a pending request; HR cancels any that is not cancelled yet."""
-	# The lock order of a submit: the Leave Application first, then its approval. A submit that read this approval
-	# finishes first, or waits for the cancel.
-	leave = frappe.db.get_value(REQUEST, name, "leave_application") if doctype == REQUEST else None
-	submitted = (
-		bool(leave) and frappe.db.get_value("Leave Application", leave, "docstatus", for_update=True) == 1
-	)
-	doc = _load(doctype, name)
+	# A submit of the leave that read this approval finishes first, or waits for the cancel.
+	doc = _load_in_turn(doctype, name)
 	doc.check_permission("read")
 	own = is_requester(doc, frappe.session.user)
 	if doc.status == R.CANCELLED or not (is_hr() or (own and doc.status in R.OPEN)):
 		frappe.throw(_("You cannot cancel this request."), frappe.PermissionError)
-	if doctype == REQUEST and doc.leave_application and (submitted or doc.leave_application != leave):
+	leave = doc.leave_application if doctype == REQUEST else None
+	if leave and frappe.db.get_value("Leave Application", leave, "docstatus", for_update=True) == 1:
 		frappe.throw(_("Cancel the submitted Leave Application before cancelling its approval."))
 	values = {"status": R.CANCELLED}
 	if doctype == REQUEST:
@@ -758,6 +801,13 @@ def leave_request(leave, request_type: str) -> dict:
 # Native leave keeps its ledger; the companion records only the approval chain.
 @frappe.whitelist(methods=["POST"])
 def request_leave_approval(name: str) -> str:
+	if employee := frappe.db.get_value("Leave Application", name, "employee"):
+		take_turn(employee)
+	return request_leave_approval_in_turn(name)
+
+
+def request_leave_approval_in_turn(name: str) -> str:
+	"""`request_leave_approval` for a caller that took the turn of the employee (`take_turn`)."""
 	from vet_hrm.requests.guards import leave_fingerprint, leave_kind
 
 	leave = frappe.get_doc("Leave Application", name, for_update=True)
@@ -799,7 +849,7 @@ def request_leave_approval(name: str) -> str:
 		doc.insert(ignore_permissions=True)
 	finally:
 		doc.flags.pop(DECISION_FLAG, None)
-	send(REQUEST, doc.name)
+	send_in_turn(REQUEST, doc.name)
 	return doc.name
 
 
