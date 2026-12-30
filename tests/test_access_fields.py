@@ -72,6 +72,20 @@ def test_tag_link_is_for_system_manager_and_hr_only():
 	)  # not a pay DocType: no import refusal, field levels or print formats
 
 
+def test_system_manager_keeps_no_rule_on_attendance_check_ins_and_the_leave_ledger():
+	closed = {doctype for doctype, _role in A.NO_RULES}
+	assert closed == {"Attendance", "Employee Checkin", "Leave Ledger Entry"}
+	assert {role for _doctype, role in A.NO_RULES} == {"System Manager"}
+	assert not closed & set(A.RULE_DOCTYPES)  # the rules of the other roles stay the site's own
+	for report in (
+		"Employees working on a holiday",
+		"Leave Ledger",
+		"Monthly Attendance Sheet",
+		"Shift Attendance",
+	):
+		assert A.REPORT_ROLES[report] == A.HR, report
+
+
 def test_every_pay_or_bank_doctype_refuses_a_data_import():
 	assert set(A.IMPORT_REFUSED) == set(A.FULL_RULES)
 
