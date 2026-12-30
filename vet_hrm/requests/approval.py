@@ -691,9 +691,11 @@ def _approve(doc) -> str:
 	if not may_decide(doc):
 		frappe.throw(_("This request does not wait on you."), frappe.PermissionError)
 	if doctype == REQUEST:
-		from vet_hrm.requests.self_service import refuse_closed_year  # it reaches this module on import
+		# it reaches this module on import
+		from vet_hrm.requests.self_service import refuse_closed_year, refuse_over_balance
 
 		refuse_closed_year(doc)
+		refuse_over_balance(doc)
 		_refuse_overlap(doc, (R.APPROVED,))  # of two that wait, the first one approved stands
 		doc.flags[HOLD_TODO_FLAG] = True
 		try:

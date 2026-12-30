@@ -137,6 +137,15 @@ def annual_opened(employee: str, day=None) -> bool:
 	return bool(_annual_period(employee, day))
 
 
+def not_opened(employee: str, day) -> bool:
+	"""Whether the annual leave left on `day` is not known yet: ERP holds no allocation, or only the one the seniority day
+	makes before its year is opened, which is nobody's balance."""
+	year = getdate(day).year
+	return (year >= CUTOVER.year and not leave_ledger.year_opened(year)) or not annual_opened(
+		employee, str(day)
+	)
+
+
 def leave_figures(employee: str, day: str | None = None) -> dict:
 	"""hrms's own figures of each leave type allocated on `day`, today by default (the ones of its leave form), by leave
 	type."""
@@ -321,16 +330,22 @@ def file_request(
 	"""File and send a request of `request_type`: a Leave Application with its approval for a leave type, else a VET HR
 	Request. `R.ANNUAL_CHOICE` files the annual leave type its days ask for. `uses_annual_leave` is the "Dùng phép năm"
 	switch; a leave type that takes annual leave goes unpaid when it is off, and takes annual leave when it is left out.
-	`items` are those of designer overtime. Answers the request's name: the page the screen opens next."""
+	`items` are those of designer overtime. Answers the request's name: the page the screen opens next, and `names`, all of
+	them: a leave that asks more annual leave than is left is filed in parts (`leave_split`)."""
+	from vet_hrm.requests import leave_split  # it reaches this module on import
+
 	employee = _target_employee(employee)
 	approval.take_turn(employee)
-	doc = _filing(
-		employee, request_type, start_at, end_at, session, uses_annual_leave, reason, items
-	).insert()
+	doc = _filing(employee, request_type, start_at, end_at, session, uses_annual_leave, reason, items)
 	if doc.doctype == LEAVE:
-		return {"name": approval.request_leave_approval_in_turn(doc.name)}
-	approval.send_in_turn(REQUEST, doc.name)
-	return {"name": doc.name}
+		names = [
+			approval.request_leave_approval_in_turn(leave.insert().name)
+			for leave in leave_split.documents(doc, leave_split.parts(doc))
+		]
+	else:
+		names = [doc.insert().name]
+		approval.send_in_turn(REQUEST, doc.name)
+	return {"name": names[0], "names": names}
 
 
 def _filing(
@@ -411,20 +426,27 @@ def _filing(
 
 def if_filed(employee: str, request_type: str, *asked) -> dict:
 	"""What `file_request` of the same values would do, saving and sending nothing: the type the request is stored as (None
-	when it is not even built), and the sentence and the field of its refusal, if any. The checks are those of the
-	filing itself, run on the same document: its values, its save and its send."""
+	when it is not even built), the sentence and the field of its refusal, if any, and the `parts` a leave is filed in when
+	it asks more annual leave than is left (`leave_split.parts`, else none). The checks are those of the
+	filing itself, run on the same documents: their values, their save and their send."""
+	from vet_hrm.requests import leave_split  # it reaches this module on import
+
 	doc = refusal = None
+	parts = []
 	try:
 		doc = _filing(employee, request_type, *asked)
-		doc.set("__islocal", True)
-		doc._set_defaults()  # as an insert does: the save checks the status of a new document
-		doc.check_permission("create")
-		doc.run_method("validate")
-		sent = doc
 		if doc.doctype == LEAVE:
-			# `request_leave_approval` asks `leave_kind` once more
-			sent = frappe._dict(approval.leave_request(doc, leave_kind(doc).name))
-		approval.check_send(sent, lock=False)
+			parts = leave_split.parts(doc)
+		for filed in leave_split.documents(doc, parts):
+			filed.set("__islocal", True)
+			filed._set_defaults()  # as an insert does: the save checks the status of a new document
+			filed.check_permission("create")
+			filed.run_method("validate")
+			sent = filed
+			if filed.doctype == LEAVE:
+				# `request_leave_approval` asks `leave_kind` once more
+				sent = frappe._dict(approval.leave_request(filed, leave_kind(filed).name))
+			approval.check_send(sent, lock=False)
 	except (frappe.ValidationError, frappe.PermissionError) as error:
 		field = {NoAnnualLeave: "annual", WrongSession: "session"}.get(type(error), "dates")
 		# A refusal of a right may carry no words of its own.
@@ -433,7 +455,7 @@ def if_filed(employee: str, request_type: str, *asked) -> dict:
 	finally:
 		frappe.clear_messages()  # a refusal or a warning is an answer here, not a message for the person
 	stored = doc and (doc.custom_request_type if doc.doctype == LEAVE else doc.request_type)
-	return {"request_type": stored, "refusal": refusal}
+	return {"request_type": stored, "refusal": refusal, "parts": parts}
 
 
 def _item_rows(items: list | str | None) -> list[dict]:
@@ -493,7 +515,10 @@ def _leave(
 
 def leave_days_if_filed(kind, employee: str, day, session: str, annual: bool) -> float | None:
 	"""The days of annual leave that a request of `kind` for one `session` of `day` would take, or None when filing it
-	would be refused: the checks of the save and of the ask for approval, run on a leave that is not saved."""
+	would be refused or no annual leave is left for it: the checks of the save and of the ask for approval, run on a leave
+	that is not saved."""
+	from vet_hrm.requests import leave_split  # it reaches this module on import
+
 	try:
 		if frappe.db.get_value("Employee", employee, "status") != "Active":  # `approval.send` refuses them
 			return None
@@ -501,6 +526,8 @@ def leave_days_if_filed(kind, employee: str, day, session: str, annual: bool) ->
 			leave = _leave(kind, employee, day, day, session, None, annual)
 			leave.run_method("validate")
 			leave_kind(leave)
+			if leave_split.parts(leave):
+				return None
 			return flt(leave.total_leave_days) if annual else 0.0
 		if annual:
 			refuse_annual_leave(employee, day, day, take=QUARTER_DAY)
@@ -851,7 +878,7 @@ def _overtime(doc) -> dict | None:
 
 def _annual_leave(doc) -> dict | None:
 	"""{"balance", "asked", "over"} of a pending request that takes annual leave: the days left (`_years_for_decider`),
-	the days asked, and whether they are more than is left (the Base warns the approver and does not block). A balance of
+	the days asked, and whether they are more than is left (`refuse_over_balance` then refuses the approval). A balance of
 	None is not opened yet: nothing to take from, so it is over too. A leave that takes days of two years, or only of
 	another than the one it starts in, and a request of a closed year, also have "years" (year, balance and days asked of
 	each, "closed" for one whose balance is not to be compared: `_closed`): it is over when either year is short, and its
@@ -958,6 +985,31 @@ def refuse_closed_year(doc, leave=None) -> None:
 	for day, _days in _annual_parts(doc, asked, leave):
 		if _closed(doc.employee, day):
 			frappe.throw(_closed_reason(day.year), title=_("Phép năm đã đóng"))
+
+
+def refuse_over_balance(doc, leave=None) -> None:
+	"""No approval of a leave, and no posting of its `leave`, takes more annual leave than is left: filing cut it to what was
+	left then (`leave_split`), so it is over only when the balance fell since, or was not known. While it is not known
+	the leave may be approved and is not posted. The quarter days of late or early requests do not hold a posting back: they
+	get what the leave leaves (`leave_ledger.sync`). The Lark carry-over does not ask, as for a closed year."""
+	if not doc.leave_application or (asked := _annual_days(doc, leave)) is None:
+		return
+	for day, days in _annual_parts(doc, asked, leave):
+		if not_opened(doc.employee, day):
+			if leave:
+				frappe.throw(_not_opened(day.year), title=_("Phép năm chưa mở"))
+			continue
+		left = _balance_for_decider(doc, day)
+		if leave:
+			left += leave_ledger.quarter_days(doc.employee, *_annual_period(doc.employee, str(day)))
+		if R.over_balance(left, days):
+			frappe.throw(
+				_(
+					"Phép năm {0} của người này còn {1} ngày, đơn này cần {2} ngày. Hãy từ chối hoặc huỷ đơn để nộp lại: khi "
+					"nộp lại, phần vượt tự tính nghỉ không lương."
+				).format(day.year, *(f"{max(n, 0):g}".replace(".", ",") for n in (left, days))),
+				title=_("Vượt phép năm"),
+			)
 
 
 def _balance_for_decider(doc, day=None) -> float | None:

@@ -270,6 +270,12 @@ def _settle_saturdays(employee: str, allocations: list, lock: bool = True) -> No
 	)
 
 
+def quarter_days(employee: str, first, last) -> float:
+	"""The annual leave the `LATE` rows take from `first` to `last`."""
+	rows = _rows(employee, _key(LATE, "")).values()
+	return -sum(leaves for _, (leaves, day, _) in rows if getdate(first) <= day <= getdate(last))
+
+
 def _late_rows(employee: str, allocations: list) -> tuple[dict, list[str]]:
 	"""The quarter-day rows of the allocations and the requests that were short of balance, decided on hrms's own
 	balance: every row goes in (earliest request first) and stays only if the balance at `on` is not below zero, so the
