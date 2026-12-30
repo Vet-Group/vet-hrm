@@ -819,7 +819,19 @@ export interface MyLeave {
   others: LeaveBalance[]
 }
 
+/** One of the leaves a leave is filed in when it asks more annual leave than is left. */
+export interface LeavePart {
+  annual: boolean
+  from: string
+  to: string
+  /** The day it takes half of, with the `session` of that half. */
+  half: string | null
+  session: string | null
+  days: number
+}
+
 export interface RequestPreview {
+  parts?: LeavePart[]
   employee: boolean
   cong?: number
   leave_days?: number

@@ -215,9 +215,10 @@ def portal(monkeypatch):
 	service._closed = lambda employee, day: day.year in fake.closed_years
 	service._approved_not_posted = lambda doc, day: 0.0
 	service.to_decide_count = lambda: 3
-	fake.refusal, fake.asked = None, []
+	fake.refusal, fake.asked, fake.parts = None, [], []
 	service.if_filed = lambda *asked: (
-		fake.asked.append(asked) or {"request_type": asked[1], "refusal": fake.refusal}
+		fake.asked.append(asked)
+		or {"request_type": asked[1], "refusal": fake.refusal, "parts": list(fake.parts)}
 	)
 	# Refuses nothing: the refusals of filing are tested on a bench.
 	service.leave_days_if_filed = lambda kind, employee, day, session, annual: (
@@ -639,6 +640,35 @@ def test_the_request_preview_counts_the_workdays_and_the_leave_it_would_take(por
 		"Nghỉ phép (≤ 3 ngày)", "2027-01-03 00:00:00", "2027-01-04 23:59:59", "Cả ngày"
 	)
 	assert (answer["cong"], answer["leave_days"]) == (1.0, 1.0)
+
+
+def test_the_request_preview_counts_only_the_days_annual_leave_is_left_for(portal):
+	module, fake = portal
+	monday, tuesday = date(2027, 1, 4), date(2027, 1, 5)
+	days = [(monday, 1.0, "Cả ngày"), (tuesday, 1.0, "Cả ngày")]
+	fake.parts = module.R.leave_parts(module.R.cut_days(days, 0.5))
+	answer = module.my_request_preview(
+		"Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-05 23:59:59", "Cả ngày"
+	)
+	assert (answer["cong"], answer["leave_days"]) == (0.5, 0.5)
+	assert answer["parts"] == [
+		{
+			"annual": True,
+			"from": "2027-01-04",
+			"to": "2027-01-04",
+			"half": "2027-01-04",
+			"session": "Sáng",
+			"days": 0.5,
+		},
+		{
+			"annual": False,
+			"from": "2027-01-04",
+			"to": "2027-01-05",
+			"half": "2027-01-04",
+			"session": "Chiều",
+			"days": 1.5,
+		},
+	]
 
 
 def test_the_request_preview_adds_no_workday_outside_the_employment_dates_and_tells_the_leave_taken(portal):

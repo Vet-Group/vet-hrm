@@ -685,38 +685,43 @@ def my_leave(year: int | None = None) -> dict:
 	return _safe(_leave, employee, year)
 
 
-def _open_days(employee: str, first: date, last: date, waiting_only: bool = False) -> float:
+def _open_days(
+	employee: str, first: date, last: date, waiting_only: bool = False, asked_only: bool = False
+) -> float:
 	"""The days of the open annual leaves from `first` to `last`, as the ledger will count them: hrms counts a leave over
 	the year end whole in both years. A leave stays open until HR posts it; `waiting_only` leaves out the ones whose
-	request is approved."""
+	request is approved, `asked_only` the drafts whose approval nobody asked for."""
 	leaves = frappe.get_all(
 		R.LEAVE_APPLICATION,
 		filters={
 			"employee": employee,
 			"leave_type": R.ANNUAL_LEAVE,
-			"status": "Open",
+			"docstatus": 0,
+			"status": ["in", ["Open", R.APPROVED]],
 			"from_date": ["<=", last],
 			"to_date": [">=", first],
 		},
 		fields=["name", *leave_ledger.DAY_FIELDS],
 	)
-	approved = waiting_only and frappe.get_all(
-		REQUEST,
-		filters={
-			"employee": employee,
-			"leave_application": ["in", [leave.name for leave in leaves]],
-			"status": R.APPROVED,
-		},
-		pluck="leave_application",
-	)
-	return flt(
-		sum(
-			leave_ledger.days_taken(leave, first, last)
-			for leave in leaves
-			if leave.name not in (approved or ())
-		),
-		2,
-	)
+
+	def requested(*statuses) -> list:
+		return frappe.get_all(
+			REQUEST,
+			filters={
+				"employee": employee,
+				"leave_application": ["in", [leave.name for leave in leaves]],
+				"status": ["in", statuses],
+			},
+			pluck="leave_application",
+		)
+
+	if waiting_only:
+		approved = requested(R.APPROVED)
+		leaves = [leave for leave in leaves if leave.name not in approved]
+	if asked_only:
+		asked = requested(R.PENDING, R.APPROVED)
+		leaves = [leave for leave in leaves if leave.name in asked]
+	return flt(sum(leave_ledger.days_taken(leave, first, last) for leave in leaves), 2)
 
 
 def _leave(employee: str, year: int, day: date | None = None) -> dict:
@@ -834,7 +839,8 @@ def my_request_preview(
 	"""What a request of the session user would count if it were filed and approved: the workdays it adds and the days of
 	annual leave it takes. A day outside the employment dates adds no workday; `outside_days` counts them, and their leave
 	is told because the leave ledger takes it. Also what filing would answer (`self_service.if_filed`): the type it is
-	stored as and the refusal, if any; and for a type that may take annual leave, how much of it is left on the first day
+	stored as, the refusal, if any, and the `parts` it is filed in when it asks more annual leave than is left (the days
+	without pay count neither workday nor leave here); and for a type that may take annual leave, how much of it is left on the first day
 	of the request in each year. Annual leave of a closed year is refused here too: filing takes it, but its approval
 	does not (`self_service.refuse_closed_year`). Writes nothing."""
 	employee = _own()
@@ -876,7 +882,7 @@ def my_request_preview(
 	# A leave type that takes annual leave does so unless the switch is off, as filing does.
 	annual = kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
 	filed = _safe(if_filed, employee, request_type, start_at, end_at, session, uses_annual_leave)
-	counted = _safe(_preview, employee, kind, start.date(), end.date(), session, annual)
+	counted = _safe(_preview, employee, kind, start.date(), end.date(), session, annual, filed["parts"])
 	closed = counted.pop("closed_year")
 	if closed and not filed["refusal"]:
 		message = _(
@@ -884,15 +890,21 @@ def my_request_preview(
 			"switch or ask HR."
 		).format(closed)
 		filed["refusal"] = {"message": message, "field": "annual"}
+	filed["parts"] = [
+		part | {day: str(part[day]) for day in ("from", "to", "half") if part[day]} for part in filed["parts"]
+	]
 	return filed | counted
 
 
-def _preview(employee: str, kind, first, last, session: str | None, annual: bool) -> dict:
+def _preview(employee: str, kind, first, last, session: str | None, annual: bool, parts: list[dict]) -> dict:
 	holidays = requests_api._holidays(employee, first, last)
 	dates = workday.employment_dates(employee)
 	outside = {day for day in R.days(first, last) if not engine.employed_on(day, *dates)}
 	cong = 0.0
-	taken = dict.fromkeys(range(first.year, last.year + 1), 0.0)  # the days of annual leave by leave year
+	taken = dict.fromkeys(
+		range(first.year, last.year + 1), 0.0
+	)  # the days of annual leave asked by leave year
+	unpaid = sum(part["days"] for part in parts if not part["annual"])
 	if kind.target_doctype == R.LEAVE_APPLICATION:
 		leave_type = R.filing_leave_type(kind.leave_type, annual)
 		paid = not frappe.db.get_value("Leave Type", leave_type, "is_lwp")
@@ -907,6 +919,9 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 			if day.weekday() == R.SUNDAY or day in holidays:
 				continue
 			credit = R.session_cong(session if half and day == first else R.FULL_DAY, None, day)
+			for part in parts:
+				if not part["annual"] and part["from"] <= day <= part["to"]:
+					credit = max(credit - R.HALF, 0.0) if day == part["half"] else 0.0
 			cong += credit if paid and day not in outside else 0.0
 			whole = 0.5 if day == half_day or day in half_saturdays else 1.0
 			taken[day.year] += whole if leave_type == R.ANNUAL_LEAVE else 0.0
@@ -934,7 +949,7 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 	return {
 		"employee": True,
 		"cong": round(cong, engine.PLACES),
-		"leave_days": round(sum(taken.values()), engine.PLACES),
+		"leave_days": round(sum(taken.values()) - unpaid, engine.PLACES),
 		"leave_type": R.ANNUAL_LEAVE,
 		"outside_days": len(outside),
 		"annual_years": [

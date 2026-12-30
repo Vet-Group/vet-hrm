@@ -258,9 +258,12 @@ def _run(doc, without=()) -> tuple[float, list]:
 	these applications: they touch it, or only Sundays and holidays lie between. A draft counts once it has a live
 	approval, so a forgotten draft cannot push a new leave over the limit of its type. The leaves named in `without` are left
 	out."""
-	from vet_hrm.leave_ledger import DAY_FIELDS, days_taken  # it reaches this module on import
+	from vet_hrm.leave_ledger import DAY_FIELDS, leave_credit  # it reaches this module on import
 
-	start, end, total = getdate(doc.from_date), getdate(doc.to_date), days_taken(doc)
+	def workdays(leave) -> float:  # a Saturday is half a workday in leave without pay too
+		return flt(leave.total_leave_days) - leave_credit(leave)
+
+	start, end, total = getdate(doc.from_date), getdate(doc.to_date), workdays(doc)
 	window = (add_days(start, -45), add_days(end, 45))
 	others = frappe.get_all(
 		"Leave Application",
@@ -310,7 +313,7 @@ def _run(doc, without=()) -> tuple[float, list]:
 		for other in list(others):
 			if bridged(getdate(other.to_date), start) and bridged(end, getdate(other.from_date)):
 				start, end = min(start, getdate(other.from_date)), max(end, getdate(other.to_date))
-				total += days_taken(other)
+				total += workdays(other)
 				others.remove(other)
 				beside.append(other)
 				joined = True
@@ -357,7 +360,7 @@ def leave_privacy(doc, method=None):
 def approved_leave(doc, method=None):
 	"""Submitting a leave posts its ledger: only with an approval of its current details (a carried Lark request is the
 	approval of the Leave Application the carry-over made for it), never on a day another carried request already
-	takes as leave, and never into a closed year. The approval row is read under `FOR UPDATE`, so a cancel of it waits."""
+	takes as leave, never into a closed year and never beyond the annual leave left. The approval row is read under `FOR UPDATE`, so a cancel of it waits."""
 	leave_kind(doc)
 	approval = locked_read(
 		"VET HR Request",
@@ -378,9 +381,13 @@ def approved_leave(doc, method=None):
 			)
 		)
 	if doc.status == R.APPROVED and not _is_carried(doc):
-		from vet_hrm.requests.self_service import refuse_closed_year  # it reaches this module on import
+		# they reach this module on import
+		from vet_hrm.requests.leave_split import refuse_over_balance
+		from vet_hrm.requests.self_service import refuse_closed_year
 
-		refuse_closed_year(frappe.get_doc("VET HR Request", approval), doc)
+		request = frappe.get_doc("VET HR Request", approval)
+		refuse_closed_year(request, doc)
+		refuse_over_balance(request, doc)
 	# Day level on purpose (stricter than sessions): a carried half day still blocks a native half day on that date. Two
 	# carried half days of one date, a morning and an afternoon, are both what Lark approved.
 	leave_kinds = set(

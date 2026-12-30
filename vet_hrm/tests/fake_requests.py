@@ -9,7 +9,9 @@ from datetime import datetime, timedelta, timezone
 import frappe
 from frappe.utils import now_datetime
 
+from vet_hrm import leave_ledger
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
+from vet_hrm.requests import rules
 
 COMPANY = "VET HRM Requests Test Company"
 DEPARTMENT_NAME = "Phòng Đơn Thử"
@@ -177,6 +179,22 @@ def make_employee(first_name: str, user: str | None = None, **values) -> str:
 	if user:  # the identity of a user is its confirmed binding, which only the identity module writes
 		frappe.db.set_value("Employee", name, {CONFIRMED: now_datetime(), CONFIRMED_USER: user})
 	return name
+
+
+def open_annual_leave(employee: str, days: float = 20, year: int = 2027) -> None:
+	"""The annual leave of `year` is opened for the employee, with `days`: a leave of it can be posted from now on."""
+	leave_ledger.set_opened(employee, year)
+	frappe.get_doc(
+		{
+			"doctype": "Leave Allocation",
+			"employee": employee,
+			"leave_type": rules.ANNUAL_LEAVE,
+			"from_date": f"{year}-01-01",
+			"to_date": f"{year}-12-31",
+			"new_leaves_allocated": days,
+			"docstatus": 1,
+		}
+	).insert(ignore_permissions=True)
 
 
 def lark_ms(moment: str) -> int:

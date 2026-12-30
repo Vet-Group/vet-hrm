@@ -487,6 +487,7 @@ class TestMonth(ApprovalCase):
 		companion = approval.request_leave_approval(leave.name)
 		frappe.set_user("Administrator")
 		self.act(MANAGER, approval.approve, REQUEST, companion)
+		fake.open_annual_leave(self.requester)
 		leave.reload()
 		leave.submit()
 		rows = api.month_requests(self.requester, "2027-01")
@@ -1017,6 +1018,7 @@ class TestLeaveInvariants(ApprovalCase):
 		self.assertNotIn(
 			"POST", frappe.allowed_http_methods_for_whitelisted_func[approval.leave_awaiting_submit]
 		)
+		fake.open_annual_leave(self.requester)
 		leave.submit()
 		self.assertTrue(frappe.db.count("Leave Ledger Entry", {"transaction_name": leave.name}))
 
@@ -1340,6 +1342,7 @@ class TestCarriedLeave(ApprovalCase):
 		# With that Leave Application cancelled by hand, the carried request still holds the day.
 		frappe.get_doc("Leave Application", self.carried("recLeaveT08").leave_application).cancel()
 		leave, _name = self.approved_leave(from_date="2027-01-27", to_date="2027-01-27")
+		fake.open_annual_leave(self.requester)
 		with self.assertRaisesRegex(frappe.ValidationError, "already carries leave"):
 			leave.submit()
 		report = self.carry([record])
@@ -1397,6 +1400,7 @@ class TestCarriedLeave(ApprovalCase):
 		)
 		self.assertEqual(self.carry([record], since="2027-01", all_states=1)["created"], 1)
 		leave, _name = self.approved_leave(from_date="2027-01-27", to_date="2027-01-27")
+		fake.open_annual_leave(self.requester)
 		leave.submit()
 		self.assertEqual(leave.docstatus, 1)
 
