@@ -241,6 +241,40 @@ describe('the days of annual leave left', () => {
     expect(screen.queryByText(/nhiều hơn số còn lại/)).toBeNull()
   })
 
+  it('says which days go unpaid when too little is left, and opens the list of what was sent', async () => {
+    run.mockResolvedValue({ name: 'VHR-1', names: ['VHR-1', 'VHR-2'] })
+    form()
+    choose('Nghỉ phép')
+    previews({
+      annual_years: [year({ asked: 2, left: 0.5 })],
+      cong: 0.5,
+      leave_days: 0.5,
+      parts: [
+        { annual: true, from: '2027-01-05', to: '2027-01-05', half: '2027-01-05', session: 'Sáng', days: 0.5 },
+        { annual: false, from: '2027-01-05', to: '2027-01-06', half: '2027-01-05', session: 'Chiều', days: 1.5 },
+      ],
+    })
+    fill('Từ ngày', '2027-01-05')
+    const parts = screen.getByRole('status', { name: 'Phần vượt phép năm' })
+    expect(within(parts).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'Sáng 05/01/2027: 0,5 ngày phép năm',
+      'Chiều 05/01/2027 đến 06/01/2027: 1,5 ngày không lương',
+    ])
+    expect(screen.getByText('Đơn này cộng 0,5 công, trừ 0,5 ngày phép năm.')).toBeTruthy()
+    expect(screen.queryByText(/nhiều hơn số còn lại/)).toBeNull()
+    send('Gửi 2 đơn')
+    expect(await screen.findByRole('heading', { name: 'danh sách' })).toBeTruthy()
+  })
+
+  it('says that the whole leave goes unpaid when not even half a day is left', () => {
+    form()
+    choose('Nghỉ phép')
+    previews({ cong: 0, leave_days: 0, parts: [{ annual: false, from: '2027-01-05', to: '2027-01-05', half: null, session: null, days: 1 }] })
+    fill('Từ ngày', '2027-01-05')
+    expect(screen.getByRole('status', { name: 'Phần vượt phép năm' }).textContent).toBe('Không còn đủ nửa ngày phép năm nên cả đơn này là nghỉ không lương.')
+    expect(screen.getByRole('button', { name: 'Gửi đơn' })).toBeTruthy()
+  })
+
   it('says when a request needs more than is left, and still sends it', async () => {
     run.mockResolvedValue({ name: 'VHR-1' })
     told(year({ asked: 4, left: 3 }))

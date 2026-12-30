@@ -1,4 +1,4 @@
-"""Notices that replace the Base's staff-facing workflows: the check-in reminders (30.A1-A4), the result of a request
+"""Notices that replace the Base's staff-facing workflows (the check-in reminders are in `reminders`): the result of a request
 (37.W2, to the person who filed it), a request that waits for a decision (to the person who decides it), the reminder of 25 March to pay out the old leave (26.A1, to HR only) and the
 monthly cards that ask for the confirmation of the workdays (41.W1), of the payslip (41.W2, 41.W8) and tell the people who pay.
 
@@ -16,22 +16,18 @@ from frappe.utils import cint, getdate, now_datetime, nowdate
 from vet_erp.contract.notices import push
 from vet_erp.contract.ops import log_error_without_locals
 
-from vet_hrm import checkin
 from vet_hrm import confirm_rules as C
 from vet_hrm import notice_rules as N
 from vet_hrm.access_fields import PAYER
-from vet_hrm.attendance import engine, workday
+from vet_hrm.attendance import workday
 from vet_hrm.lark_import import CONFIRMED, CONFIRMED_USER
-from vet_hrm.requests import api as requests_api
 from vet_hrm.requests import approval
-from vet_hrm.requests import rules as R
 
 SETTINGS = "VET HR Settings"
 PUNCH, DECISION, PAYOUT = "punch_reminders", "decision_notices", "leave_payout_reminder"
 WAITING = "approver_notices"
 MONTHLY = "monthly_confirm_notices"
 QUEUE = "notify"
-BUSINESS_TRIP = "Nghỉ đi công tác"
 DAY_SECONDS = 86400
 # Requests that come to wait on one person within this time are one push; the bell and My Work list each of them.
 WAITING_SECONDS = 300
@@ -45,10 +41,6 @@ WORKDAY_PAGE, INCOME_PAGE = "/workspace/hr/my/cong", "/workspace/hr/my/thu-nhap"
 
 def is_on(switch: str) -> bool:
 	return bool(cint(frappe.db.get_single_value(SETTINGS, switch)))
-
-
-def punch_job(slot: str, day) -> str:
-	return f"vet_hrm:punch:{day}:{slot}"
 
 
 def waiting_job(user: str) -> str:
@@ -183,121 +175,6 @@ def remind_waiting() -> int:
 		frappe.cache.srem(WAITING_LATER, user)
 		if request := _waiting_request(user):
 			sent += send_waiting(user, request)
-	return sent
-
-
-# ---------------------------------------------------------------- check-in reminders
-
-
-def remind_morning_in():
-	_queue_reminder("morning_in")
-
-
-def remind_morning_out():
-	_queue_reminder("morning_out")
-
-
-def remind_afternoon_in():
-	_queue_reminder("afternoon_in")
-
-
-def remind_afternoon_out():
-	_queue_reminder("afternoon_out")
-
-
-def _queue_reminder(slot: str) -> None:
-	today = getdate(nowdate())
-	# Holidays are looked up per employee in `send_reminder`; here only the days that no one works.
-	if (
-		not is_on(PUNCH)
-		or not N.slot_runs(slot, today, False, checkin.START)
-		or N.stale(slot, now_datetime())
-	):
-		return
-	frappe.enqueue(
-		"vet_hrm.notices.send_reminder",
-		queue=QUEUE,
-		job_id=punch_job(slot, today),
-		deduplicate=True,
-		slot=slot,
-		day=str(today),
-	)
-
-
-def _away(slot: str, day) -> set[str]:
-	"""Employees with approved leave or an approved business trip on `day` that covers `slot`: no reminder for them."""
-	covers = {"from_date": ["<=", day], "to_date": [">=", day]}
-	fields = ["employee", "half_day", "half_day_date", "custom_session"]
-	leaves = frappe.get_all(
-		"Leave Application", filters={"status": "Approved", "docstatus": 1, **covers}, fields=fields
-	)
-	# Approved, but not posted by HR yet: the draft stays Open, and only its request says it is approved.
-	if approved := frappe.get_all(
-		"VET HR Request",
-		filters={
-			"leave_application": ["is", "set"],
-			"status": R.APPROVED,
-			"start_at": ["<=", f"{day} 23:59:59"],
-			"end_at": [">=", f"{day} 00:00:00"],
-		},
-		pluck="leave_application",
-	):
-		leaves += frappe.get_all(
-			"Leave Application",
-			filters={
-				"name": ["in", approved],
-				"status": ["in", ["Open", "Approved"]],
-				"docstatus": 0,
-				**covers,
-			},
-			fields=fields,
-		)
-	trips = frappe.get_all(
-		"VET HR Request",
-		filters={
-			"request_type": BUSINESS_TRIP,
-			"status": R.APPROVED,
-			"start_at": ["<=", f"{day} 23:59:59"],
-			"end_at": [">=", f"{day} 00:00:00"],
-		},
-		fields=["employee", "session"],
-	)
-	out = {
-		row.employee
-		for row in leaves
-		if N.away(
-			slot,
-			(row.custom_session or R.MORNING) if row.half_day and getdate(row.half_day_date) == day else None,
-		)
-	}
-	return out | {row.employee for row in trips if N.away(slot, row.session)}
-
-
-def send_reminder(slot: str, day: str) -> int:
-	"""Push the check-in reminder `slot` to every employee with a confirmed account who works here on `day` (HR may set the last
-	working day before anyone changes the status) and has no holiday on it;
-	returns how many pushes were handed to the queue (an employee who never subscribed counts). Looks at the switch again: a job queued before it was turned off sends nothing."""
-	day = getdate(day)
-	if not is_on(PUNCH) or not N.slot_runs(slot, day, False, checkin.START):
-		return 0
-	if not _claim(punch_job(slot, day), 3 * DAY_SECONDS):
-		return 0
-	rows = frappe.get_all(
-		"Employee",
-		filters={"status": "Active", "user_id": ["is", "set"], CONFIRMED: ["is", "set"]},
-		fields=["name", "user_id", CONFIRMED_USER, "date_of_joining", "relieving_date"],
-	)
-	away = _away(slot, day)
-	sent = 0
-	for row in rows:
-		if (
-			row.get(CONFIRMED_USER) != row.user_id
-			or not engine.employed_on(day, row.date_of_joining, row.relieving_date)
-			or row.name in away
-			or day in requests_api._holidays(row.name, day, day)
-		):
-			continue
-		sent += tell(row.user_id, _("Nhắc chấm công"), N.PUNCH_TEXT[slot], HOME)
 	return sent
 
 

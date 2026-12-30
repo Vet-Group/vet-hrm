@@ -607,6 +607,21 @@ export interface DayShift {
   afternoon: SessionHours | null
 }
 
+export type DaySlot = 'morning_in' | 'morning_out' | 'afternoon_in' | 'afternoon_out'
+
+/** One punch today asks for, and how it stands at the time of the answer (`vet_hrm/attendance/day_plan.py`). */
+export interface DayStep {
+  slot: DaySlot
+  session: string
+  way: 'IN' | 'OUT'
+  /** When it is due and the last minute a punch counts for it, "HH:MM". */
+  at: string
+  until: string
+  state: 'done' | 'late' | 'early' | 'lost' | 'missed' | 'now' | 'next' | 'off'
+  /** The punch that stands for it. */
+  time: string | null
+}
+
 export interface PortalCheckin {
   /** false: the Employee is not Active (suspended, inactive) or past the last working day, so the button stays disabled. */
   active: boolean
@@ -631,6 +646,12 @@ export interface PortalCheckin {
   fence?: { lat: number; lng: number; radius_m: number }
   /** The request came from the office's own network: a punch needs no position. */
   office_network?: boolean
+  /** The punches today asks for; none on a day off, before check-in opens, or for who need not punch. */
+  steps?: DayStep[]
+  /** The punches the last working day lacks, while no request explains them. */
+  gap?: { day: string; slots: DaySlot[] } | null
+  /** Set while HR reminds of forgotten punches: whether the person turned it off for today. */
+  reminders?: { quiet: boolean } | null
 }
 
 export interface PortalHome {
@@ -819,7 +840,19 @@ export interface MyLeave {
   others: LeaveBalance[]
 }
 
+/** One of the leaves a leave is filed in when it asks more annual leave than is left. */
+export interface LeavePart {
+  annual: boolean
+  from: string
+  to: string
+  /** The day it takes half of, with the `session` of that half. */
+  half: string | null
+  session: string | null
+  days: number
+}
+
 export interface RequestPreview {
+  parts?: LeavePart[]
   employee: boolean
   cong?: number
   leave_days?: number

@@ -18,8 +18,8 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate, strip_html
 
-from vet_hrm import checkin, confirm, leave_ledger, leave_rules, self_2026, vet_contract
-from vet_hrm.attendance import engine, explain, workday
+from vet_hrm import checkin, confirm, leave_ledger, leave_rules, notices, reminders, self_2026, vet_contract
+from vet_hrm.attendance import day_plan, engine, explain, workday
 from vet_hrm.attendance.lark_attendance_map import PUNCH_FROM
 from vet_hrm.errors import safe_error
 from vet_hrm.lark_map import CUTOVER
@@ -196,6 +196,9 @@ def _home(employee: str, now) -> dict:
 	way, no_credit, refresh_at = _way(now, punches)
 	not_working = _not_working(employee, today)
 	shift = _shift(employee, today)
+	stands = [] if not_working else reminders.day_of(employee, now)
+	if (change := day_plan.changes_at(stands, now)) is not None:
+		refresh_at = min(refresh_at, datetime.combine(today, datetime.min.time()) + timedelta(minutes=change))
 	card = {
 		"active": not not_working,
 		"past_last_day": not_working == "past_last_day",
@@ -215,6 +218,13 @@ def _home(employee: str, now) -> dict:
 			for row in punches
 		],
 		"gap_seconds": PUNCH_GAP_SECONDS,
+		"steps": [_step(one) for one in stands],
+		"gap": None if not_working else _gap(employee, today),
+		# The wish of the person for today, also on a day off: a device is set up ahead of the first morning. None: the
+		# switch is off, or this person need not punch.
+		"reminders": {"quiet": reminders.is_quiet(employee, today)}
+		if not not_working and notices.is_on(notices.PUNCH) and (stands or reminders.staff(today, employee))
+		else None,
 	}
 	if not consent:
 		card["notice"] = {"version": checkin.NOTICE_VERSION, "text": _(checkin.NOTICE)}
@@ -241,6 +251,28 @@ def _home(employee: str, now) -> dict:
 			},
 		},
 	}
+
+
+def _step(one: day_plan.Stand) -> dict:
+	"""One punch the day asks for, and how it stands."""
+	return {
+		"slot": one.step.slot,
+		"session": one.step.session,
+		"way": one.step.way,
+		"at": explain.clock(one.step.at),
+		"until": explain.clock(one.step.until),
+		"state": one.state,
+		"time": one.time and _stamp(one.time),
+	}
+
+
+def _gap(employee: str, today) -> dict | None:
+	"""The punches of the last working day that are missing or do not count, until a request explains them."""
+	try:
+		found = reminders.gap_before(employee, today)
+	except (ValueError, KeyError):  # no rule in force
+		return None
+	return found and {"day": str(found[0]), "slots": [step.slot for step in found[1]]}
 
 
 def _waiting(employee: str) -> int:
@@ -347,7 +379,18 @@ def my_punch(latitude: float | None = None, longitude: float | None = None) -> d
 		frappe.db.set_value(PUNCH, doc.name, checkin.BY_NETWORK, 1, update_modified=False)
 	fields = ["time", "log_type", "custom_vet_location_ok", "custom_vet_distance_m"]
 	stored = frappe.db.get_value(PUNCH, doc.name, fields, as_dict=True)
+	reminders.punched(employee, frappe.session.user, stored.log_type, stored.time)
 	return {**_feedback(stored), "office_network": by_network}
+
+
+@frappe.whitelist(methods=["POST"])
+def my_reminders(quiet: bool) -> dict:
+	"""No more check-in reminders today for the session user, or again. Tomorrow they are back by themselves."""
+	employee = _own()
+	if not employee:
+		_refuse_account()
+	reminders.set_quiet(employee, getdate(nowdate()), bool(cint(quiet)))
+	return {"quiet": bool(cint(quiet))}
 
 
 def _same_punch(last, way: str, now) -> bool:
@@ -685,38 +728,43 @@ def my_leave(year: int | None = None) -> dict:
 	return _safe(_leave, employee, year)
 
 
-def _open_days(employee: str, first: date, last: date, waiting_only: bool = False) -> float:
+def _open_days(
+	employee: str, first: date, last: date, waiting_only: bool = False, asked_only: bool = False
+) -> float:
 	"""The days of the open annual leaves from `first` to `last`, as the ledger will count them: hrms counts a leave over
 	the year end whole in both years. A leave stays open until HR posts it; `waiting_only` leaves out the ones whose
-	request is approved."""
+	request is approved, `asked_only` the drafts whose approval nobody asked for."""
 	leaves = frappe.get_all(
 		R.LEAVE_APPLICATION,
 		filters={
 			"employee": employee,
 			"leave_type": R.ANNUAL_LEAVE,
-			"status": "Open",
+			"docstatus": 0,
+			"status": ["in", ["Open", R.APPROVED]],
 			"from_date": ["<=", last],
 			"to_date": [">=", first],
 		},
 		fields=["name", *leave_ledger.DAY_FIELDS],
 	)
-	approved = waiting_only and frappe.get_all(
-		REQUEST,
-		filters={
-			"employee": employee,
-			"leave_application": ["in", [leave.name for leave in leaves]],
-			"status": R.APPROVED,
-		},
-		pluck="leave_application",
-	)
-	return flt(
-		sum(
-			leave_ledger.days_taken(leave, first, last)
-			for leave in leaves
-			if leave.name not in (approved or ())
-		),
-		2,
-	)
+
+	def requested(*statuses) -> list:
+		return frappe.get_all(
+			REQUEST,
+			filters={
+				"employee": employee,
+				"leave_application": ["in", [leave.name for leave in leaves]],
+				"status": ["in", statuses],
+			},
+			pluck="leave_application",
+		)
+
+	if waiting_only:
+		approved = requested(R.APPROVED)
+		leaves = [leave for leave in leaves if leave.name not in approved]
+	if asked_only:
+		asked = requested(R.PENDING, R.APPROVED)
+		leaves = [leave for leave in leaves if leave.name in asked]
+	return flt(sum(leave_ledger.days_taken(leave, first, last) for leave in leaves), 2)
 
 
 def _leave(employee: str, year: int, day: date | None = None) -> dict:
@@ -834,7 +882,8 @@ def my_request_preview(
 	"""What a request of the session user would count if it were filed and approved: the workdays it adds and the days of
 	annual leave it takes. A day outside the employment dates adds no workday; `outside_days` counts them, and their leave
 	is told because the leave ledger takes it. Also what filing would answer (`self_service.if_filed`): the type it is
-	stored as and the refusal, if any; and for a type that may take annual leave, how much of it is left on the first day
+	stored as, the refusal, if any, and the `parts` it is filed in when it asks more annual leave than is left (the days
+	without pay count neither workday nor leave here); and for a type that may take annual leave, how much of it is left on the first day
 	of the request in each year. Annual leave of a closed year is refused here too: filing takes it, but its approval
 	does not (`self_service.refuse_closed_year`). Writes nothing."""
 	employee = _own()
@@ -876,7 +925,7 @@ def my_request_preview(
 	# A leave type that takes annual leave does so unless the switch is off, as filing does.
 	annual = kind.leave_type == R.ANNUAL_LEAVE if uses_annual_leave is None else bool(cint(uses_annual_leave))
 	filed = _safe(if_filed, employee, request_type, start_at, end_at, session, uses_annual_leave)
-	counted = _safe(_preview, employee, kind, start.date(), end.date(), session, annual)
+	counted = _safe(_preview, employee, kind, start.date(), end.date(), session, annual, filed["parts"])
 	closed = counted.pop("closed_year")
 	if closed and not filed["refusal"]:
 		message = _(
@@ -884,15 +933,21 @@ def my_request_preview(
 			"switch or ask HR."
 		).format(closed)
 		filed["refusal"] = {"message": message, "field": "annual"}
+	filed["parts"] = [
+		part | {day: str(part[day]) for day in ("from", "to", "half") if part[day]} for part in filed["parts"]
+	]
 	return filed | counted
 
 
-def _preview(employee: str, kind, first, last, session: str | None, annual: bool) -> dict:
+def _preview(employee: str, kind, first, last, session: str | None, annual: bool, parts: list[dict]) -> dict:
 	holidays = requests_api._holidays(employee, first, last)
 	dates = workday.employment_dates(employee)
 	outside = {day for day in R.days(first, last) if not engine.employed_on(day, *dates)}
 	cong = 0.0
-	taken = dict.fromkeys(range(first.year, last.year + 1), 0.0)  # the days of annual leave by leave year
+	taken = dict.fromkeys(
+		range(first.year, last.year + 1), 0.0
+	)  # the days of annual leave asked by leave year
+	unpaid = sum(part["days"] for part in parts if not part["annual"])
 	if kind.target_doctype == R.LEAVE_APPLICATION:
 		leave_type = R.filing_leave_type(kind.leave_type, annual)
 		paid = not frappe.db.get_value("Leave Type", leave_type, "is_lwp")
@@ -907,6 +962,9 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 			if day.weekday() == R.SUNDAY or day in holidays:
 				continue
 			credit = R.session_cong(session if half and day == first else R.FULL_DAY, None, day)
+			for part in parts:
+				if not part["annual"] and part["from"] <= day <= part["to"]:
+					credit = max(credit - R.HALF, 0.0) if day == part["half"] else 0.0
 			cong += credit if paid and day not in outside else 0.0
 			whole = 0.5 if day == half_day or day in half_saturdays else 1.0
 			taken[day.year] += whole if leave_type == R.ANNUAL_LEAVE else 0.0
@@ -934,7 +992,7 @@ def _preview(employee: str, kind, first, last, session: str | None, annual: bool
 	return {
 		"employee": True,
 		"cong": round(cong, engine.PLACES),
-		"leave_days": round(sum(taken.values()), engine.PLACES),
+		"leave_days": round(sum(taken.values()) - unpaid, engine.PLACES),
 		"leave_type": R.ANNUAL_LEAVE,
 		"outside_days": len(outside),
 		"annual_years": [

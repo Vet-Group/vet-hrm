@@ -2,22 +2,18 @@
 the day.
 
 No rule of its own: the engine reads each punch (`check_of`, `way_of`), the approved requests and leaves say who is away
-(`month_requests_of`, and `notices._away` for a leave HR has not posted yet), and who need not punch is `full_cong`. A
+(`month_requests_of`, and `reminders.asked` for a leave HR has not posted yet), and who need not punch is `full_cong`. A
 person is at work once one punch of today counts; how much of the day it earns is known only after the nightly run. There
 is one schedule for everybody, so no night or flexible shift. No reason, type, distance or place leaves this module.
 """
 
-from collections import defaultdict
-
 import frappe
 from frappe.utils import getdate, now_datetime, strip_html
 
-from vet_hrm import checkin, notices, portal, workspace
+from vet_hrm import checkin, portal, reminders, workspace
 from vet_hrm.attendance import calendar, engine, explain, workday
+from vet_hrm.requests import rules as R
 from vet_hrm.requests.api import month_requests_of
-
-# The sessions of a day with the check-in reminder each belongs to (`notices._away`).
-SLOTS = {engine.MORNING: "morning_in", engine.AFTERNOON: "afternoon_in"}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -38,7 +34,7 @@ def today() -> dict:
 	off = _holiday_names({row.name: row.company for row in staff}, day)
 	if staff and len(off) == len(staff):
 		return answer | {"state": "holiday", "holiday": next(iter(off.values()))}
-	punches = _punches(day)
+	punches = workday.day_punches(day)
 	if day < checkin.START or not (punches or portal._is_open()):
 		return answer | {"state": "closed"}
 	return answer | {"state": "open"} | _figures([r for r in staff if r.name not in off], punches, now)
@@ -80,32 +76,6 @@ def _holiday_names(people: dict[str, str], day) -> dict[str, str | None]:
 	}
 
 
-def _punches(day) -> dict[str, list]:
-	"""The punches of `day` by person, the first one first; None in the place of one that does not count (typed by HR,
-	made outside the office, or not verified)."""
-	rows = frappe.get_all(
-		portal.PUNCH,
-		filters=portal._day_bounds(day),
-		fields=["employee", "time", "creation", workday.CHECKIN_SOURCE, workday.CHECKIN_LOCATION_VALID],
-		order_by="time asc, creation asc",
-	)
-	by_person = defaultdict(list)
-	for row in rows:
-		try:
-			punch = engine.punch_from(
-				{
-					"time": row.time,
-					"source": row.get(workday.CHECKIN_SOURCE),
-					"location_valid": row.get(workday.CHECKIN_LOCATION_VALID),
-				}
-			)
-		except engine.UnverifiedCheckin:
-			punch = None
-		counts = punch and punch.location_ok and not punch.no_credit
-		by_person[row.employee].append(punch if counts else None)
-	return by_person
-
-
 def _figures(staff: list, punches: dict[str, list], now) -> dict:
 	day, settings = getdate(now), workday.settings()
 	schedule = engine.schedule_on(day, settings)
@@ -117,7 +87,7 @@ def _figures(staff: list, punches: dict[str, list], now) -> dict:
 	}
 	half = calendar.standard_credit(day) < 1  # a half Saturday has a morning only
 	sessions = [engine.MORNING] if half else [engine.MORNING, engine.AFTERNOON]
-	away = {session: notices._away(SLOTS[session], day) for session in sessions}
+	away = reminders.asked(day, (R.APPROVED,))
 
 	def due(session: str) -> bool:
 		"""Whether who arrives now for the session is late (`engine._classify`)."""
@@ -128,9 +98,8 @@ def _figures(staff: list, punches: dict[str, list], now) -> dict:
 	for row in staff:
 		requests = asked.get(row.name, [])
 		covering = [r for r in requests if r.voids_punch or r.type in explain.ABSENCES]
-		works = [
-			s for s in sessions if row.name not in away[s] and not any(engine._covers(r, s) for r in covering)
-		]
+		off = away.get(row.name, reminders.NOTHING).off
+		works = [s for s in sessions if s not in off and not any(engine._covers(r, s) for r in covering)]
 		if row.get(workday.WORK_STATUS) == workday.ON_MATERNITY:
 			works = []  # by the profile alone, until HR files the leave (as `workday.unpaid_holidays`)
 		tried = punches.get(row.name, [])

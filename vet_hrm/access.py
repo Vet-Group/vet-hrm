@@ -1,6 +1,7 @@
 """The walls around pay and personal data, from the lists of `access_fields`.
 
-- `apply`: roles, the full permission rules of the pay DocTypes, Employee Grievance, Appraisal Cycle and Tag Link, field levels, list, filter and
+- `apply`: roles, the full permission rules of the pay DocTypes, Employee Grievance, Appraisal Cycle and Tag Link, no rule for
+  System Manager on attendance, check-ins and the leave ledger, field levels, list, filter and
   global-search flags, report roles (Custom Role), print format roles, settings and read tracking. Run by a patch, at install and after
   every migrate (hrms re-syncs its standard records on migrate); it writes only what differs.
 - `revert`: puts back the rules, Property Setters, report roles and print-format roles kept before `apply` first
@@ -15,7 +16,7 @@ import frappe
 import hrms
 from frappe.core.doctype.custom_role.custom_role import get_custom_allowed_roles
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
-from frappe.permissions import add_permission, update_permission_property
+from frappe.permissions import add_permission, setup_custom_perms, update_permission_property
 from frappe.utils import nowdate
 from frappe.utils.global_search import rebuild_for_doctype
 from vet_erp.contract.history import pending
@@ -176,6 +177,24 @@ def _drop_writes() -> None:
 		for level in set(frappe.get_all(_table(doctype), filters=rules, pluck="permlevel")):
 			access_restore.remember("Custom DocPerm", {"parent": doctype})
 			update_permission_property(doctype, role, level, "write", 0)
+
+
+def rules_left() -> list[tuple[str, str]]:
+	"""The (DocType, role) of `NO_RULES` that still have a rule."""
+	return [
+		(doctype, role)
+		for doctype, role in A.NO_RULES
+		if frappe.db.exists(_table(doctype), {"parent": doctype, "role": role})
+	]
+
+
+def _drop_rules() -> None:
+	"""Take the rules of `NO_RULES` out; the rules of the other roles stay as the site has them."""
+	for doctype, role in rules_left():
+		access_restore.remember("Custom DocPerm", {"parent": doctype})
+		setup_custom_perms(doctype)
+		frappe.db.delete("Custom DocPerm", {"parent": doctype, "role": role})
+		frappe.clear_cache(doctype=doctype)
 
 
 def _add_level_rules() -> None:
@@ -351,6 +370,7 @@ def apply() -> None:
 	_add_readers()
 	_add_level_rules()
 	_drop_writes()
+	_drop_rules()
 	# Rebuilding drops the rows that hold the fields just taken out (a child's: its parents').
 	for doctype in sorted(_properties()):
 		rebuild_for_doctype(doctype)
@@ -368,7 +388,7 @@ def managed_scopes() -> dict[str, set]:
 		"Custom DocPerm": {
 			*A.RULE_DOCTYPES,
 			*(doctype for doctype, _ in level_rules_elsewhere()),
-			*(doctype for doctype, _ in (*A.READERS, *A.NO_WRITE)),
+			*(doctype for doctype, _ in (*A.READERS, *A.NO_WRITE, *A.NO_RULES)),
 		},
 		"Property Setter": {(doctype, field, prop) for doctype, field, prop, _ in wanted_properties()},
 		"Custom Role": set(A.REPORT_ROLES),
@@ -486,6 +506,8 @@ def inventory() -> dict:
 			- set(_roles(doctype))
 		)
 	}
+	for doctype, role in rules_left():
+		foreign.setdefault(doctype, []).append(role)
 	email_or_share = sum(
 		1 for rules in effective.values() for _, _, rights in rules if rights & {"email", "share"}
 	)

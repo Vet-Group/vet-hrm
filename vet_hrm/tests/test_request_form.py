@@ -322,14 +322,14 @@ class TestDaysLeft(ScreensCase):
 		kind = frappe.get_doc("Leave Type", rules.ANNUAL_LEAVE)
 		kind.update(leave_opening._leave_type_changes(2027)).save(ignore_permissions=True)
 		row = {"employee": self.requester, "from_date": "2027-01-01", "to_date": "2027-12-31"}
-		leave_opening._create(row | {"seniority": 1, "carry": 5}, None, "made up")
+		leave_opening._create(row | {"seniority": 5, "carry": 5}, None, "made up")
 		leave_ledger.set_opened(self.requester, 2027)
 		with mock.patch.object(portal, "nowdate", return_value="2027-02-01"):
 			[may] = self.years("2027-05-10", "2027-05-13")
 			[march] = self.years("2027-03-29", "2027-03-29")
 			shown = self.as_user(REQUESTER, portal.my_leave)["balance"]
-		self.assertEqual((may["asked"], may["left"], may["pending"]), (4.0, 1.0, 0.0))
-		self.assertEqual((march["left"], shown["left"]), (6.0, 6.0))
+		self.assertEqual((may["asked"], may["left"], may["pending"]), (4.0, 5.0, 0.0))
+		self.assertEqual((march["left"], shown["left"]), (10.0, 10.0))
 		name = self.file(
 			kind=rules.ANNUAL_CHOICE,
 			start_at="2027-05-10 00:00:00",
@@ -339,11 +339,11 @@ class TestDaysLeft(ScreensCase):
 		)
 		self.assertEqual(screens._balance_for_decider(frappe.get_doc(REQUEST, name)), may["left"])
 		[next_one] = self.years("2027-05-17", "2027-05-17")
-		self.assertEqual((next_one["left"], next_one["pending"]), (1.0, 4.0))
+		self.assertEqual((next_one["left"], next_one["pending"]), (5.0, 4.0))
 		# approved, and not posted by HR yet: gone for the approver of the next request, and here too
 		frappe.db.set_value(REQUEST, name, "status", rules.APPROVED)
 		[next_one] = self.years("2027-05-17", "2027-05-17")
-		self.assertEqual((next_one["left"], next_one["pending"]), (-3.0, 0.0))
+		self.assertEqual((next_one["left"], next_one["pending"]), (1.0, 0.0))
 		after = self.file(
 			kind=rules.ANNUAL_CHOICE,
 			start_at="2027-05-17 00:00:00",

@@ -44,6 +44,10 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   field of a DocType with an Employee link is neither listed nor declared public. The role Employee and Employee Self Service read
   none of them (not even their own slip, benefit claim or bank change request until the self-service pages: employees
   can no longer raise those requests in the desk), and no rule has the e-mail, share or import right. A later migrate puts back what HR changed in Role Permissions Manager.
+- Attendance (sick leave too), Employee Checkin and Leave Ledger Entry have no rule for System Manager; the rules of
+  HR Manager, HR User, Employee and Employee Self Service stay as hrms ships them, and `inventory` reports the rule if
+  it comes back (`foreign_readers`). A System Manager reads their own rows, and punches, through the role Employee,
+  which needs its User Permission: without one that role reads the attendance and punches of everyone.
 - Field levels: 7 personal data (HR roles), 8 pay amounts and the `*_in_words` fields (HR roles and the viewer), 9 bank
   (HR Manager; on Salary Slip too, whose bank fields are copied from the Employee). Level 7 also covers the preferred
   e-mail (it copies the personal one), bio, reason for leaving, the education table, the health insurance fields and the
@@ -60,8 +64,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
   `restricted_history`). ERPNext `get_contact_details` returns the phone and e-mails of any Employee its caller may read at level 0, so
   the User Permission on Employee is part of the boundary. vet_erp closes the hrms birthday, profile and heatmap read
   paths since v0.7.11.
-- Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, plus the
-  viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
+- Every report over these DocTypes or Employee runs only for its roles (a Custom Role per report: HR roles, on
+  attendance and the leave ledger too, plus the viewer on pay, except Accrued Earnings Report, over a ledger the viewer does not read, and Project Profitability, which
   reads Salary Slip although it is filed under Timesheet); a print format of these DocTypes, Employee or Salary Structure only for the roles that read every
   level (Employee: HR Manager), so a share-key link or any other user gets the standard layout, which hides the levels
   they do not read. Global search drops the rows of a DocType whose personal field leaves it.
@@ -86,8 +90,8 @@ migrate (hrms re-syncs its standard records on migrate, its Employee Self Servic
 
 Check a site (read-only; prints counts, flags and role names, never a user):
 `bench --site <site> execute vet_hrm.access.inventory`. When nothing is wrong it records the day as the clean marker
-(`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager reads everything in
-Frappe: review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
+(`vet_hrm.access.clean_on`), which the salary import will require; otherwise it clears it. System Manager can give itself
+any right in Frappe (a rule taken away is back until the next migrate): review that list by hand. It also lists, and never deletes, any rule on a holder DocType that reads or writes
 level 7, 8 or 9 beyond the roles listed for that level, and `version_history_open` for each holder DocType whose form
 history shows a level-0 reader values it cannot read (a holder with `track_changes` that `RESTRICTED_HISTORY` does not
 cover: none while every holder is registered). It also reports `developer_mode_on` (an unexpected error then stores request bodies and local variables in Error Log)
@@ -690,8 +694,8 @@ the gender and photo on the User if the copy overwrote them.
 
 Staff file requests on ERP from 2027-01-01 (the Lark Approval forms close on 2026-12-31).
 
-- Leave on hrms **Leave Application**: Leave Types `Phép năm` and `Việc riêng có lương` (may go negative, like the
-  Base) and the leave without pay of the company (`Ốm đau`, `Con ốm`, `Thai sản`, `Không lương`, `Tạm hoãn HĐ`).
+- Leave on hrms **Leave Application**: Leave Types `Phép năm` and `Việc riêng có lương` (their Leave Types may go
+  negative, for the Lark carry-over alone: see "Annual leave never goes below zero") and the leave without pay of the company (`Ốm đau`, `Con ốm`, `Thai sản`, `Không lương`, `Tạm hoãn HĐ`).
   Custom fields `custom_request_type` and `custom_session` (morning or afternoon of a half day).
 - Every other request on **VET HR Request**: late, early, explanation, overtime (start/end), go-out, work from home,
   business trip, training, health check, ordered work, resignation. The type rules live in **VET Request Type**,
@@ -804,10 +808,26 @@ a morning or an afternoon, an explanation of the punches ("Giải trình công")
 less than a day per request (`cong_per_shift`) must name its session when filed from the screens (the whole day only by
 choosing it); Desk, carried Lark and existing records are not checked. No request is sent or approved over a pending or
 approved one of the same person that asks the same (`approval._refuse_overlap`): overtime over the same hours, designer
-overtime with the same items on the same day, any other of the same type over the same time and half of the day (the
-three annual leave types are one). A leave HR cancelled does not count. The Lark import itself is not checked; a new request is, against carried ones too.
-The refusal names the type and the day of the other request; over a health request only its requester and HR are told them. A request that takes more annual leave than is left is flagged to who decides it
-("Vượt phép: còn X, xin Y"); it never blocks the decision. What is left (`self_service._balance_for_decider`) is the
+overtime with the same items on the same day, a leave of any type over the same time and half of the
+day, any other of the same type over the same time and half of the day. A leave HR cancelled does not count. The Lark import itself is not checked; a new request is, against carried ones too.
+The refusal names the type and the day of the other request; over a health request only its requester and HR are told them. 
+
+Annual leave never goes below zero (owner, 2026-12-30). A leave that asks for more days than nobody asked for yet is filed
+in parts (`leave_split`): the days left are used from its first day on, by the half day, and the others are a leave
+without pay (0.5 day left, two days asked: the first morning on annual leave, the rest unpaid). Each part is a request
+of its own with the type, and so the chain, of the whole leave; the form shows the parts before they are sent
+(`parts` of `my_request_preview`) and `file_request` answers all of them (`names`). While the balance is not known (a year
+not opened) nothing is cut and nothing refused: the leave is approved and posted, and the opening takes its days. A balance
+that comes out below zero then is put right by HR: the leave is cancelled and filed again. An approval, and the
+posting by HR, of a leave beyond what is left at that moment is refused (`leave_split.refuse_over_balance`): it is
+rejected or cancelled and filed again. The Lark carry-over is outside the rule, and so is a negative balance carried from the year
+before. A late arrival or an early leave is not cut: its quarter day is taken only while days are left
+(`leave_ledger`). In a year that is opened, a day before the official contract has no annual leave, so it is filed without pay
+(`self_service.before_official`). Of two leaves approved before the opening, the one asked for first is posted first; the
+other is refused when the days do not cover both.
+
+A request that takes more annual leave than is left is flagged to who decides it
+("Vượt phép: còn X, xin Y"). What is left (`self_service._balance_for_decider`) is the
 balance the portal shows (`self_service.annual_left`, one figure for the home and "Phép năm"), of the year the request starts in, less the
 annual leave approved already that HR has not posted yet. A leave over the end of the year is split there, as hrms posts it
 (`leave_ledger.days_taken`): each part is compared with the balance of its own year, the request is over when either is short, and
@@ -857,14 +877,32 @@ There is no rejecting of several.
 Three notices replace Base workflows (30.A1-A4, 37.W2, 26.A1). They go out as Web Push through
 `vet_erp.contract.notices.push` to the people who subscribed in the Workspace; nothing goes to Lark. Each has a switch
 in **VET HR Settings**, **off by default on every site**, to turn on when the Base workflow it replaces is off (the
-runbook of the cutover lists them): `punch_reminders` (07:15 and 11:30 Monday to Saturday, 12:45 and 16:30 Monday to
-Friday; not on Sundays or company holidays, not after a person's last working day, not before check-in opens on 2027-01-01, and not to someone on approved leave or a business trip for that part of the day), `decision_notices` (the person
+runbook of the cutover lists them): `punch_reminders` (see **Punch reminders** below), `decision_notices` (the person
 who filed a request hears it was approved or rejected, kind of request only, never a reason or an amount) and
-`leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). The
-reminders are cron lines of `hooks.py` that queue one job on the `notify` queue (job id per day and slot, so a repeat
-does nothing) and look at the switch again in the job. The report **VET Leave Payout** (Desk, HR only) lists the days
+`leave_payout_reminder` (25 March 09:35: the HR Managers are told how many employees have old leave to pay out). Both
+timed ones are cron lines of `hooks.py` that queue one job on the `notify` queue and look at the switch again in the job. The report **VET Leave Payout** (Desk, HR only) lists the days
 left of the carry-forward that expires on 31 March per employee, as hrms works the expiry out; it stays right after 31
 March. Days only: HR types the days and the unit price in the payroll.
+
+### Punch reminders
+
+`vet_hrm/reminders.py` looks every five minutes, Monday to Saturday, at who still owes a punch, and
+`vet_hrm/attendance/day_plan.py` (pure, `tests/test_day_plan.py`) says what the day asks for and when to ask again:
+
+| Punch | First reminder | Again | Last |
+|---|---|---|---|
+| Check-in | 15 minutes before the session starts | every 10 minutes | 35 minutes after the start, with links to an explanation or a leave request |
+| Check-out | at the end of the session | every 10 minutes for an hour, then every 30 | 2.5 hours after the end; in the morning, before the afternoon check-in is due |
+| Punches missing on the last working day | 10:00 the next working day | never | the same one |
+
+- Nobody is reminded of a punch that is made, on whatever device: every device of the person shows one notification at a
+  time (tag `hr-punch`), and a punch replaces a shown reminder by a silent receipt.
+- Silent: a request of that part of the day that is approved **or still waiting** (leave, business trip, explanation),
+  Sundays, holidays of the person, maternity leave, employees paid the full month, an account HR has not confirmed, a
+  closed check-in, days before 2027-01-01 and after the last working day. Overtime that follows the shift moves the
+  check-out reminders to its end. Without any punch that day the check-out is asked for twice only.
+- The person can stop them for today on the check-in card (`vet_hrm.portal.my_reminders`), and turns notifications of a
+  device on there too (`?push_setup=1` opens the sheet of the Workspace).
 
 A fourth switch, `monthly_confirm_notices`, carries the cards of the confirmation below (41.W1, 41.W2, 41.W8): on the
 1st the workday card of the month that ended (to those whose record is open, not confirmed and not on a

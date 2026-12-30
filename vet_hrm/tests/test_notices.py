@@ -2,13 +2,11 @@
 leave to pay out in March. The Web Push helper is replaced by a recorder: nothing is sent to anyone. Each test is rolled
 back to a savepoint."""
 
-from datetime import datetime
 from unittest import mock
 
 import frappe
 
 from vet_hrm import leave_payout, notices
-from vet_hrm import notice_rules as N
 from vet_hrm.requests import approval, my_work, rules
 from vet_hrm.tests.test_request_approvals import ApprovalCase
 from vet_hrm.tests.test_requests import HR, HR_MANAGER, MANAGER, REQUEST, REQUESTER
@@ -23,9 +21,7 @@ class NoticesCase(ApprovalCase):
 		self.push = patched.start()
 		self.addCleanup(patched.stop)
 
-		for slot, *_ in N.PUNCH_SLOTS:  # the claims live in Redis, which a test's rollback does not reach
-			for day in ("2027-01-05", "2027-01-06", "2027-01-07"):
-				frappe.cache.delete(frappe.cache.make_key(notices.punch_job(slot, day)))
+		# The claims live in Redis, which a test's rollback does not reach.
 		frappe.cache.delete(frappe.cache.make_key(notices.payout_job(2027)))
 
 	def late(self, **values):
@@ -200,98 +196,6 @@ class TestWaitingNotices(NoticesCase):
 		self.assertFalse(notices.send_waiting(MANAGER, first))
 		self.push.return_value = True
 		self.assertTrue(notices.send_waiting(MANAGER, second))
-
-
-class TestPunchReminders(NoticesCase):
-	DAY = "2027-01-05"  # a Tuesday
-
-	def test_a_working_day_reminds_every_confirmed_employee_once_each(self):
-		self.switch(notices.PUNCH)
-		sent = notices.send_reminder("morning_in", self.DAY)
-		self.assertEqual(sent, len(self.push.call_args_list))
-		self.assertIn(REQUESTER, self.pushed_to())
-		for call in self.push.call_args_list:
-			self.assertEqual(call.args[2:], (N.PUNCH_TEXT["morning_in"], notices.HOME))
-		self.push.reset_mock()
-		self.assertEqual(
-			notices.send_reminder("morning_in", self.DAY), 0
-		)  # a replay of the finished job sends nothing
-		self.push.assert_not_called()
-
-	def test_someone_on_approved_leave_or_a_business_trip_is_not_reminded(self):
-		self.switch(notices.PUNCH)
-		leave, _ = self.approved_leave(from_date=self.DAY, to_date=self.DAY)
-		frappe.db.set_value("Leave Application", leave.name, "docstatus", 1)  # HR submits it
-		notices.send_reminder("morning_in", self.DAY)
-		self.assertNotIn(REQUESTER, self.pushed_to())
-		trip = self.request(
-			kind=notices.BUSINESS_TRIP,
-			session=rules.FULL_DAY,
-			start_at="2027-01-06 00:00:00",
-			end_at="2027-01-06 23:59:59",
-		)
-		frappe.db.set_value(REQUEST, trip.name, "status", rules.APPROVED)
-		notices.send_reminder("morning_in", "2027-01-06")
-		self.assertNotIn(REQUESTER, self.pushed_to())
-		notices.send_reminder("morning_in", "2027-01-07")  # the next day, nothing keeps them away
-		self.assertIn(REQUESTER, self.pushed_to())
-
-	def test_someone_outside_their_employment_dates_is_not_reminded(self):
-		self.switch(notices.PUNCH)
-		for slot, values, reminded in (
-			("morning_in", {"relieving_date": "2027-01-04"}, False),
-			("morning_out", {"relieving_date": self.DAY}, True),
-			("afternoon_in", {"relieving_date": None, "date_of_joining": "2027-01-06"}, False),
-			("afternoon_out", {"date_of_joining": self.DAY}, True),
-		):
-			frappe.db.set_value("Employee", self.requester, values)
-			self.push.reset_mock()
-			notices.send_reminder(slot, self.DAY)
-			self.assertEqual(REQUESTER in self.pushed_to(), reminded, slot)
-
-	def test_someone_whose_approved_leave_hr_has_not_posted_yet_is_not_reminded(self):
-		self.switch(notices.PUNCH)
-		leave, name = self.approved_leave(from_date=self.DAY, to_date=self.DAY)
-		# The portal files the draft as Open, and it stays so until HR posts it: only its request says it is approved.
-		frappe.db.set_value("Leave Application", leave.name, "status", "Open")
-		notices.send_reminder("morning_in", self.DAY)
-		self.assertTrue(self.pushed_to())  # the others are reminded
-		self.assertNotIn(REQUESTER, self.pushed_to())
-		frappe.db.set_value("Leave Application", leave.name, "status", "Rejected")  # HR turned the draft down
-		notices.send_reminder("morning_out", self.DAY)
-		self.assertIn(REQUESTER, self.pushed_to())
-		self.push.reset_mock()
-		frappe.db.set_value("Leave Application", leave.name, "status", "Open")
-		self.act(HR, approval.cancel, REQUEST, name)
-		notices.send_reminder("afternoon_in", self.DAY)
-		self.assertIn(REQUESTER, self.pushed_to())
-
-	def test_no_reminder_with_the_switch_off_on_a_sunday_a_holiday_or_before_check_in_opens(self):
-		self.assertEqual(notices.send_reminder("morning_in", self.DAY), 0)
-		self.switch(notices.PUNCH)
-		self.assertEqual(notices.send_reminder("morning_in", "2027-01-10"), 0)
-		self.assertEqual(notices.send_reminder("morning_in", "2026-12-31"), 0)
-		self.holiday(self.DAY)
-		notices.send_reminder("morning_in", self.DAY)
-		self.assertNotIn(REQUESTER, self.pushed_to())  # a holiday of the employee's list
-
-	def test_a_reminder_is_queued_once_a_day_and_only_while_the_switch_is_on(self):
-		on_time = datetime(2027, 1, 5, 16, 31)
-		with (
-			mock.patch("vet_hrm.notices.nowdate", return_value=self.DAY),
-			mock.patch("vet_hrm.notices.now_datetime", return_value=on_time),
-			mock.patch("frappe.enqueue") as enqueue,
-		):
-			notices.remind_afternoon_out()
-			enqueue.assert_not_called()  # the switch is off
-			self.switch(notices.PUNCH)
-			notices.remind_morning_in()
-			enqueue.assert_not_called()  # 07:15 at 16:31 is too late to be of use
-			notices.remind_afternoon_out()
-			(call,) = enqueue.call_args_list
-		self.assertEqual(call.kwargs["queue"], "notify")
-		self.assertEqual(call.kwargs["job_id"], f"vet_hrm:punch:{self.DAY}:afternoon_out")
-		self.assertTrue(call.kwargs["deduplicate"])
 
 
 class TestLeavePayout(NoticesCase):

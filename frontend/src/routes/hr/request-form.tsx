@@ -10,6 +10,7 @@ import {
   QueryState,
   Select,
   Textarea,
+  formatDate,
   formatNumber,
   fromDatetimeLocal,
   scrollBehavior,
@@ -18,7 +19,7 @@ import {
   type UiError,
 } from '@vet/ui'
 import { HR_PATH, LEAVE_NOT_OPENED, REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestPreview, useRequestTypes } from '../../lib/hr-api'
-import type { AnnualYear, RequestPreview, RequestType, RequestTypes } from '../../types/hr'
+import type { AnnualYear, LeavePart, RequestPreview, RequestType, RequestTypes } from '../../types/hr'
 import { DayPicker } from './day-picker'
 import { ErrorNotice } from './error-notice'
 import { FieldNote } from './field-note'
@@ -199,7 +200,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
   useEffect(() => {
     if (error) refused.current?.scrollIntoView?.({ block: 'center', behavior: scrollBehavior() })
   }, [error])
-  const fileRequest = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.file)
+  const fileRequest = useMutation<Record<string, unknown>, { name: string; names?: string[] }>(REQUEST_METHOD.file)
   const fileAdvance = useMutation<Record<string, unknown>, { name: string }>(REQUEST_METHOD.fileAdvance)
   const set = (patch: Partial<Values>) => setValues((old) => ({ ...old, ...patch }))
   const kind = values.choice.startsWith(TYPE) ? types.find((row) => `${TYPE}${row.name}` === values.choice) ?? null : null
@@ -262,6 +263,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
   // An answer kept from other values stays on the screen while the new one loads, but refuses nothing.
   const answered = asked && !preview.loading && preview.data?.employee ? preview.data : null
   const refusal = answered?.refusal ?? null
+  const parts = answered?.parts ?? []
   // Beside the field it is about, or beside the days when that field is not on the screen.
   const sessionShown = leave ? oneDay : true
   const refusedField = !refusal ? null : (refusal.field === 'session' && sessionShown) || (refusal.field === 'annual' && kind?.may_use_annual_leave) ? refusal.field : 'dates'
@@ -329,7 +331,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
     onSending(true)
     try {
       if (kind && overtime) return await sendShifts(kind.name, who)
-      let answer: { name: string }
+      let answer: { name: string; names?: string[] }
       if (advance) {
         answer = await fileAdvance.run({ kind: advance, advance_date: values.from, amount: Number(values.amount), ...who })
       } else if (kind && leave) {
@@ -373,7 +375,8 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
           ...who,
         })
       } else return
-      navigate(requestPath(answer.name, !onBehalf))
+      // A leave filed in parts has no page of its own: the list shows them all.
+      navigate((answer.names?.length ?? 1) > 1 ? (onBehalf ? HR_PATH.requests : HR_PATH.myRequests) : requestPath(answer.name, !onBehalf))
     } catch (failure) {
       setError(failure as UiError)
     } finally {
@@ -431,7 +434,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
           ) : oneDay ? (
             <SessionField value={values.session || 'Cả ngày'} onChange={(session) => set({ session })} options={SESSIONS} error={refusedAt('session')} />
           ) : null}
-          {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} note="Tắt: nghỉ không lương, vẫn đi theo luồng duyệt của loại đơn này." error={refusedAt('annual')} years={answered?.annual_years} /> : null}
+          {kind.may_use_annual_leave ? <AnnualLeaveSwitch checked={annual} onChange={(checked) => set({ annual: checked })} note="Tắt: nghỉ không lương, vẫn đi theo luồng duyệt của loại đơn này." error={refusedAt('annual')} years={answered?.annual_years} split={parts.length > 0} /> : null}
         </>
       ) : null}
 
@@ -494,6 +497,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
         </Field>
       ) : null}
 
+      {refusal ? null : <PartsLine parts={parts} />}
       {refusal ? null : <PreviewLine data={answered} excused={atOneTime && usesAnnualLeave ? kind?.name : undefined} />}
       {firstDay && firstDay < '2027-01-01' ? (
         <p role="status" className="m-0 text-sm text-warn">
@@ -523,7 +527,7 @@ function RequestFields({ data, onBehalf, onSending }: { data: RequestTypes; onBe
           </Button>
         ) : (
           <Button type="submit" variant="primary" size="touch" disabled={busy || sending !== null}>
-            {sending && sending.of > 1 ? `Đang gửi ${sending.at}/${sending.of}…` : busy ? 'Đang gửi…' : !overtime || values.shifts.length === 1 ? 'Gửi đơn' : sentShifts ? `Gửi ${unsent.length} đơn còn lại` : `Gửi ${unsent.length} đơn`}
+            {sending && sending.of > 1 ? `Đang gửi ${sending.at}/${sending.of}…` : busy ? 'Đang gửi…' : !overtime || values.shifts.length === 1 ? (parts.length > 1 ? `Gửi ${parts.length} đơn` : 'Gửi đơn') : sentShifts ? `Gửi ${unsent.length} đơn còn lại` : `Gửi ${unsent.length} đơn`}
           </Button>
         )}
         {overtime && sentShifts && !sending ? <span role="status" className="text-sm">{`Đã gửi ${sentShifts}/${values.shifts.length} đơn.`}</span> : null}
@@ -588,6 +592,33 @@ function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; ro
   )
 }
 
+/** "Sáng 30/12/2026", "Chiều 30/12/2026 đến 31/12/2026": the time of one part; only its first or its last day may be a half. */
+function partTime({ from, to, half, session }: LeavePart): string {
+  const name = (day: string) => (day === half && session ? `${session.toLowerCase()} ${formatDate(day)}` : formatDate(day))
+  const text = from === to ? name(from) : `${name(from)} đến ${name(to)}`
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** A leave that asks more annual leave than is left goes unpaid for the rest: what is sent, said before it is sent. */
+function PartsLine({ parts }: { parts: LeavePart[] }) {
+  if (!parts.length) return null
+  const lead = !parts.some((part) => part.annual)
+    ? 'Không còn đủ nửa ngày phép năm nên cả đơn này là nghỉ không lương.'
+    : `Phép năm không đủ cho cả đơn, phần vượt là nghỉ không lương. Hệ thống gửi thành ${parts.length} đơn:`
+  return (
+    <Box tone="warn" role="status" aria-label="Phần vượt phép năm">
+      {lead}
+      {parts.length > 1 ? (
+        <ul className="m-0 mt-1 pl-5">
+          {parts.map((part) => (
+            <li key={`${part.from}${part.annual}`}>{`${partTime(part)}: ${formatNumber(part.days)} ngày ${part.annual ? 'phép năm' : 'không lương'}`}</li>
+          ))}
+        </ul>
+      ) : null}
+    </Box>
+  )
+}
+
 /** "Tính 1 công, trừ 1 ngày phép năm": what the server says the request would count if it were approved. A late arrival
  *  or an early leave with annual leave (`excused`) adds no workday of its own: it repairs the session's, given its punches. */
 function PreviewLine({ data, excused }: { data: RequestPreview | null; excused?: string }) {
@@ -609,8 +640,8 @@ function PreviewLine({ data, excused }: { data: RequestPreview | null; excused?:
 }
 
 /** "Dùng phép năm": on, the request takes annual leave; `note` says what the switch does for this kind of request, and
- *  `years` how much is left to take. */
-function AnnualLeaveSwitch({ checked, onChange, note, error, years = [] }: { checked: boolean; onChange: (checked: boolean) => void; note?: string; error?: string; years?: AnnualYear[] }) {
+ *  `years` how much is left to take. `split`: the page tells already what becomes of the days beyond it. */
+function AnnualLeaveSwitch({ checked, onChange, note, error, years = [], split = false }: { checked: boolean; onChange: (checked: boolean) => void; note?: string; error?: string; years?: AnnualYear[]; split?: boolean }) {
   const id = useId()
   return (
     <div className="flex flex-col gap-0.5">
@@ -623,7 +654,7 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [] }: { che
       ) : years.length ? (
         <span id={id} className="flex flex-col gap-0.5">
           {years.map((row) => (
-            <YearLeft key={row.year} row={row} />
+            <YearLeft key={row.year} row={row} split={split} />
           ))}
           {years.filter((row) => row.asked > 0).length > 1 ? <span className="text-[13px]">Đơn qua hai năm: nên gửi 2 đơn, mỗi năm một đơn.</span> : null}
         </span>
@@ -634,13 +665,13 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [] }: { che
 }
 
 /** What is left of a year on the first day the request takes in it, or why there is no figure. More days than are left is
- *  said, and holds nothing back: the server takes such a request and its approver reads the balance of the same day. */
-function YearLeft({ row }: { row: AnnualYear }) {
+ *  said, and holds nothing back: a late arrival or an early leave is taken all the same, a leave is `split`. */
+function YearLeft({ row, split }: { row: AnnualYear; split: boolean }) {
   if (row.opening) return <span className="text-sm">{`Phép năm ${row.year} mở sau khi trả xong lương tháng 12/${row.year - 1}`}</span>
   if (row.left === null) return <span className="text-sm">{`Phép năm ${row.year}: ${LEAVE_NOT_OPENED}`}</span>
-  const short = row.asked > 0 && row.asked > row.left
+  const short = !split && row.asked > 0 && row.asked > row.left
   // what waits may still be days that end before this request: a hint, not a fact
-  const maybe = !short && row.asked > 0 && row.asked + row.pending > row.left
+  const maybe = !split && !short && row.asked > 0 && row.asked + row.pending > row.left
   return (
     <span className="text-sm">
       {`Phép năm ${row.year} còn ${formatNumber(row.left)} ngày${row.pending > 0 ? `, đang chờ duyệt ${formatNumber(row.pending)} ngày` : ''}.`}

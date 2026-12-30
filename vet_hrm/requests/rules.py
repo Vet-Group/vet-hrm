@@ -6,6 +6,7 @@ Labels are the Base's own (Vietnamese) so a carried Lark request finds its type 
 """
 
 from datetime import date, datetime, time, timedelta
+from itertools import groupby
 
 from vet_hrm import lark_fields as F
 from vet_hrm import lark_map
@@ -188,13 +189,8 @@ def too_long(request_type: str, leave_days: float) -> bool:
 	return limit is not None and leave_days > limit
 
 
-def filed_as(request_type: str) -> str:
-	"""The type as its filer chose it: the three annual leave types are one choice, their days name the one stored."""
-	return ANNUAL_CHOICE if request_type in ANNUAL_LEAVE_TYPES else request_type
-
-
 def overlap(one: tuple, other: tuple, by_day: bool) -> bool:
-	"""Whether two requests of a type, each (start, end, session), ask the same time: their hours overlap, and so do their
+	"""Whether two requests of a type, or two leaves, each (start, end, session), ask the same time: their hours overlap, and so do their
 	halves of the day (no session is the whole day, as attendance reads it). `by_day`: the hours of the type say nothing, so
 	its days count; so they do for one that starts and ends at midnight, which carries no hours. One that ends at the hour
 	it starts, as the form fills it in at first, asks that minute. Touching ends are no overlap."""
@@ -224,8 +220,44 @@ def filing_leave_type(leave_type: str, uses_annual_leave) -> str:
 
 
 def over_balance(balance: float | None, asked: float) -> bool:
-	"""Whether `asked` days of annual leave exceed the balance (the Base warns the approver and does not block)."""
+	"""Whether `asked` days of annual leave exceed the balance."""
 	return balance is not None and round(asked - balance, 3) > 0
+
+
+def cut_days(days: list[tuple], free: float) -> list[tuple]:
+	"""The `days` of a leave, each (day, days it takes, session), with whether annual leave pays them put before each: the
+	`free` days go to the first ones, by the half day, and nothing after the first day they do not cover."""
+	rows = []
+	for day, count, session in days:
+		if count <= free:
+			rows.append((True, day, count, session))
+			free -= count
+			continue
+		if count > HALF and free >= HALF:
+			rows += [(True, day, HALF, MORNING), (False, day, HALF, AFTERNOON)]
+		else:
+			rows.append((False, day, count, session))
+		free = 0.0
+	return rows
+
+
+def leave_parts(rows: list[tuple]) -> list[dict]:
+	"""The runs of `cut_days` rows with and without annual leave, each what one leave is filed for."""
+	found = []
+	for annual, group in groupby(rows, key=lambda row: row[0]):
+		run = list(group)
+		half = next((row for row in run if row[3] != FULL_DAY), None)
+		found.append(
+			{
+				"annual": annual,
+				"from": run[0][1],
+				"to": run[-1][1],
+				"half": half and half[1],
+				"session": half and half[3],
+				"days": sum(row[2] for row in run),
+			}
+		)
+	return found
 
 
 def approver_candidates(leave_approver, manager_user, department_approvers) -> list[str]:

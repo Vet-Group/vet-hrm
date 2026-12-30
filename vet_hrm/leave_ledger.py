@@ -140,6 +140,16 @@ def _insert(employee: str, key: str, leaves: float, start, end, leave_type: str 
 	return doc.insert(ignore_permissions=True).name
 
 
+def given_back(employee: str, after: date, until: date) -> float:
+	"""The half Saturdays given back for the leaves that start after `after`, up to `until`: hrms sums the given days that have
+	started by the day it is asked for, so these are not among them."""
+	return sum(
+		leaves
+		for _, (leaves, start, _) in _rows(employee, _key(SATURDAY, "")).values()
+		if after < start <= until
+	)
+
+
 def _balance(employee: str, on, taken_to=None) -> float:
 	"""The hrms balance on `on`: the body of `get_leave_balance_on` without its read check, which an approver's session
 	may fail (the caller has checked what the session may do). `taken_to`: the leaves taken up to that later day count too."""
@@ -151,13 +161,7 @@ def _balance(employee: str, on, taken_to=None) -> float:
 	# The carry expiry is looked up as far as today or `on`, so a request dated after 31 March is judged without the
 	# carried days even when it is approved before.
 	to_date = max(getdate(nowdate()), on)
-	# hrms sums the given days that have started by `on`: the Saturdays given back for a leave after it are not among them
-	given_back = sum(
-		leaves
-		for _, (leaves, start, _) in _rows(employee, _key(SATURDAY, "")).values()
-		if on < start <= taken_to
-	)
-	return given_back + flt(
+	return given_back(employee, on, taken_to) + flt(
 		hrms_leave.get_remaining_leaves(
 			allocation,
 			hrms_leave.get_leaves_for_period(employee, R.ANNUAL_LEAVE, allocation.from_date, taken_to),
@@ -268,6 +272,12 @@ def _settle_saturdays(employee: str, allocations: list, lock: bool = True) -> No
 		{k: v for a in allocations for k, v in _saturday_rows(employee, a).items()},
 		lock,
 	)
+
+
+def quarter_days(employee: str, first, last) -> float:
+	"""The annual leave the `LATE` rows take from `first` to `last`."""
+	rows = _rows(employee, _key(LATE, "")).values()
+	return -sum(leaves for _, (leaves, day, _) in rows if getdate(first) <= day <= getdate(last))
 
 
 def _late_rows(employee: str, allocations: list) -> tuple[dict, list[str]]:
@@ -467,6 +477,11 @@ def _resync_later(employee: str) -> None:
 
 def sync_request(doc, method=None) -> None:
 	"""Controller hook of a VET HR Request: a late or early request on annual leave moved, so its quarter day does."""
+	before = doc.get_doc_before_save()
+	# Only an approved request holds a day. Else a draft saved from the form would lock the Employee after its own row, the
+	# other way round than `approval.take_turn`.
+	if R.APPROVED not in (doc.status, before and before.status):
+		return
 	if doc.request_type in LATE_EARLY_TYPES and doc.uses_annual_leave:
 		from vet_hrm.requests.approval import CARRY_FLAG  # approval may reach this module on import
 

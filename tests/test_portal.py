@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from vet_hrm.attendance import base_rules
+from vet_hrm.attendance import base_rules, day_plan
 
 OWN = "EMP-0001"
 NOW = datetime(2027, 1, 4, 9, 30, 0)
@@ -215,9 +215,10 @@ def portal(monkeypatch):
 	service._closed = lambda employee, day: day.year in fake.closed_years
 	service._approved_not_posted = lambda doc, day: 0.0
 	service.to_decide_count = lambda: 3
-	fake.refusal, fake.asked = None, []
+	fake.refusal, fake.asked, fake.parts = None, [], []
 	service.if_filed = lambda *asked: (
-		fake.asked.append(asked) or {"request_type": asked[1], "refusal": fake.refusal}
+		fake.asked.append(asked)
+		or {"request_type": asked[1], "refusal": fake.refusal, "parts": list(fake.parts)}
 	)
 	# Refuses nothing: the refusals of filing are tested on a bench.
 	service.leave_days_if_filed = lambda kind, employee, day, session, annual: (
@@ -241,6 +242,16 @@ def portal(monkeypatch):
 	guards.work_saturdays = lambda employee, leave_type, start, end: fake.saturdays(start, end)
 
 	guards.NoAnnualLeave = type("NoAnnualLeave", (Exception,), {})
+	notices = types.ModuleType("vet_hrm.notices")
+	notices.PUNCH, notices.is_on = "punch_reminders", lambda switch: fake.reminded
+	reminders = types.ModuleType("vet_hrm.reminders")
+	fake.reminded, fake.stands, fake.gap, fake.quiet, fake.told = True, [], None, {}, []
+	reminders.day_of = lambda employee, now: fake.stands
+	reminders.staff = lambda day, employee: [employee] if fake.stands else []
+	reminders.gap_before = lambda employee, day: fake.gap
+	reminders.is_quiet = lambda employee, day: fake.quiet.get((employee, day), False)
+	reminders.set_quiet = lambda employee, day, quiet: fake.quiet.update({(employee, day): quiet})
+	reminders.punched = lambda *punch: fake.told.append(punch)
 	late = types.ModuleType("vet_hrm.late_early_leave")
 	late.DAY = 0.25
 	leave_ledger = types.ModuleType("vet_hrm.leave_ledger")
@@ -264,6 +275,8 @@ def portal(monkeypatch):
 		"vet_hrm.requests.api": api,
 		"vet_hrm.requests.guards": guards,
 		"vet_hrm.late_early_leave": late,
+		"vet_hrm.notices": notices,
+		"vet_hrm.reminders": reminders,
 		"vet_hrm.leave_ledger": leave_ledger,
 	}
 	import vet_hrm
@@ -310,17 +323,19 @@ def test_no_my_method_of_any_module_takes_an_employee_or_a_time():
 		"my_day",
 		"my_leave",
 		"my_calendar",
+		"my_reminders",
 		"my_request_preview",
 		"my_requests",
 	} <= set(found)
 
 
-def test_every_method_names_its_verb_and_only_the_punch_writes(portal):
+def test_every_method_names_its_verb_and_only_the_punch_and_the_quiet_day_write(portal):
 	module, _ = portal
 	methods = _whitelisted(module)
 	assert set(methods) == {
 		"my_home",
 		"my_punch",
+		"my_reminders",
 		"my_workday",
 		"my_day",
 		"my_leave",
@@ -328,7 +343,9 @@ def test_every_method_names_its_verb_and_only_the_punch_writes(portal):
 		"my_request_preview",
 	}
 	for name, method in methods.items():
-		assert method.whitelisted_methods == (["POST"] if name == "my_punch" else ["GET"]), name
+		assert method.whitelisted_methods == (
+			["POST"] if name in ("my_punch", "my_reminders") else ["GET"]
+		), name
 
 
 def test_the_punch_takes_a_position_and_nothing_else(portal):
@@ -342,6 +359,7 @@ def _call(module, name):
 		"my_day": ["2027-01-02"],
 		"my_calendar": ["2027-01-01", "2027-01-31"],
 		"my_punch": [10.0, 100.0],
+		"my_reminders": [True],
 		"my_request_preview": ["Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-04 23:59:59"],
 	}
 	return getattr(module, name)(*arguments.get(name, []))
@@ -363,6 +381,7 @@ def test_no_answer_is_cached(portal):
 		"my_calendar",
 		"my_request_preview",
 		"my_punch",
+		"my_reminders",
 	):
 		fake.local.response_headers.clear()
 		try:
@@ -379,9 +398,70 @@ def test_an_account_without_an_employee_reads_and_writes_nothing(portal):
 	for name in ("my_home", "my_workday", "my_day", "my_leave", "my_calendar", "my_request_preview"):
 		assert _call(module, name)["employee"] is False, name
 	assert module.my_home()["to_decide"] == 3  # the board decides requests and has no Employee
+	for name in ("my_punch", "my_reminders"):
+		with pytest.raises(fake.PermissionError):
+			_call(module, name)
+	assert fake.calls == [] and fake.lookups == [] and fake.inserted == [] and fake.quiet == {}
+
+
+def test_the_home_carries_the_punches_of_the_day_and_asks_again_when_one_changes(portal):
+	module, fake = portal
+	fake.rows = {"Employee Checkin": []}
+	card = module.my_home()["checkin"]
+	assert (card["steps"], card["gap"], card["reminders"]) == ([], None, None)
+	step = day_plan.Step("Sáng", "OUT", 690, 749)
+	fake.stands = [
+		day_plan.Stand(day_plan.Step("Sáng", "IN", 450, 480), "done", datetime(2027, 1, 4, 7, 21, 5)),
+		day_plan.Stand(step, "next"),
+	]
+	fake.gap = (date(2027, 1, 2), [step])
+	card = module.my_home()["checkin"]
+	assert card["steps"] == [
+		{
+			"slot": "morning_in",
+			"session": "Sáng",
+			"way": "IN",
+			"at": "07:30",
+			"until": "08:00",
+			"state": "done",
+			"time": "2027-01-04 07:21:05",
+		},
+		{
+			"slot": "morning_out",
+			"session": "Sáng",
+			"way": "OUT",
+			"at": "11:30",
+			"until": "12:29",
+			"state": "next",
+			"time": None,
+		},
+	]
+	assert card["refresh_at"] == "2027-01-04 11:30:00"  # the check-out is due then
+	assert card["gap"] == {"day": "2027-01-02", "slots": ["morning_out"]}
+	assert card["reminders"] == {"quiet": False}
+	fake.reminded = False  # the switch of HR is off: nobody is reminded, so there is nothing to turn off
+	assert module.my_home()["checkin"]["reminders"] is None
+
+
+def test_a_person_turns_the_reminders_of_today_off_and_on_for_themselves_alone(portal):
+	module, fake = portal
+	fake.rows = {"Employee Checkin": []}
+	fake.stands = [day_plan.Stand(day_plan.Step("Sáng", "OUT", 690, 749), "next")]
+	assert module.my_reminders(True) == {"quiet": True}
+	assert fake.quiet == {(OWN, NOW.date()): True}
+	assert module.my_home()["checkin"]["reminders"] == {"quiet": True}
+	assert module.my_reminders(0) == {"quiet": False}
+	assert module.my_home()["checkin"]["reminders"] == {"quiet": False}
+
+
+def test_a_punch_tells_the_reminders_and_a_refused_one_does_not(portal):
+	module, fake = portal
+	module.my_punch(10.0, 100.0)
+	assert fake.told == [(OWN, "own@example.test", "IN", NOW)]
+	fake.opened = False
 	with pytest.raises(fake.PermissionError):
 		module.my_punch(10.0, 100.0)
-	assert fake.calls == [] and fake.lookups == [] and fake.inserted == []
+	assert len(fake.told) == 1
 
 
 def test_the_other_leave_types_are_listed_also_without_an_annual_allocation(portal):
@@ -639,6 +719,35 @@ def test_the_request_preview_counts_the_workdays_and_the_leave_it_would_take(por
 		"Nghỉ phép (≤ 3 ngày)", "2027-01-03 00:00:00", "2027-01-04 23:59:59", "Cả ngày"
 	)
 	assert (answer["cong"], answer["leave_days"]) == (1.0, 1.0)
+
+
+def test_the_request_preview_counts_only_the_days_annual_leave_is_left_for(portal):
+	module, fake = portal
+	monday, tuesday = date(2027, 1, 4), date(2027, 1, 5)
+	days = [(monday, 1.0, "Cả ngày"), (tuesday, 1.0, "Cả ngày")]
+	fake.parts = module.R.leave_parts(module.R.cut_days(days, 0.5))
+	answer = module.my_request_preview(
+		"Nghỉ phép (≤ 3 ngày)", "2027-01-04 00:00:00", "2027-01-05 23:59:59", "Cả ngày"
+	)
+	assert (answer["cong"], answer["leave_days"]) == (0.5, 0.5)
+	assert answer["parts"] == [
+		{
+			"annual": True,
+			"from": "2027-01-04",
+			"to": "2027-01-04",
+			"half": "2027-01-04",
+			"session": "Sáng",
+			"days": 0.5,
+		},
+		{
+			"annual": False,
+			"from": "2027-01-04",
+			"to": "2027-01-05",
+			"half": "2027-01-04",
+			"session": "Chiều",
+			"days": 1.5,
+		},
+	]
 
 
 def test_the_request_preview_adds_no_workday_outside_the_employment_dates_and_tells_the_leave_taken(portal):

@@ -55,14 +55,11 @@ scheduler_events = {
 		# contracts past their end or of people who left
 		"vet_hrm.vet_hrm.doctype.vet_employment_contract.vet_employment_contract.expire_ended",
 	],
-	# Staff notices that replace Base workflows: the check-in reminders (30.A1-A4, cron lines of `notice_rules.cron`)
-	# and the leave payout reminder of 25 March (26.A1). Each checks its own switch of VET HR Settings (off by default)
+	# Staff notices that replace Base workflows: the check-in reminders (30.A1-A4; `attendance.day_plan` says
+	# whose punch is due) and the leave payout reminder of 25 March (26.A1). Each checks its own switch of VET HR Settings (off by default)
 	# and queues its work on the notify queue.
 	"cron": {
-		"15 7 * * 1-6": ["vet_hrm.notices.remind_morning_in"],
-		"30 11 * * 1-6": ["vet_hrm.notices.remind_morning_out"],
-		"45 12 * * 1-5": ["vet_hrm.notices.remind_afternoon_in"],
-		"30 16 * * 1-5": ["vet_hrm.notices.remind_afternoon_out"],
+		"*/5 6-21 * * 1-6": ["vet_hrm.reminders.tick"],
 		"35 9 25 3 *": ["vet_hrm.notices.remind_leave_payout"],
 		# Requests that came to wait on a person right after a push to them (switch `approver_notices`).
 		"* * * * *": ["vet_hrm.notices.remind_waiting"],
@@ -77,6 +74,9 @@ scheduler_events = {
 # --- save guards: access, requests, payroll and check-in share the one doc_events (begin) ---
 # Every entry is declared in SAVE_GUARDS of vet_contract.py, but `on_update` and `after_rename` of an Employee and
 # `on_update` of a Department, which only queue a job.
+# What the check-in reminders remember of today (who turned them off, what was told) outlives a cleared cache.
+persistent_cache_keys = ["vet_hrm:punch"]
+
 doc_events = {
 	"Data Import": {
 		"before_insert": "vet_hrm.guards.refuse_pay_import",

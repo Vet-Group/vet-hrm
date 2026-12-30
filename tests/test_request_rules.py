@@ -479,6 +479,32 @@ def test_two_requests_clash_over_the_same_time_and_half_of_the_day(one, other, b
 	assert not R.overlap(at("2027-01-05", one), at("2027-01-06", other), by_day)
 
 
-def test_the_three_annual_leave_types_are_one_choice_of_the_form():
-	assert {R.filed_as(name) for name in R.ANNUAL_LEAVE_TYPES} == {R.ANNUAL_CHOICE}
-	assert R.filed_as(R.EXPLANATION) == R.EXPLANATION
+FRIDAY, SATURDAY, MONDAY = date(2027, 1, 8), date(2027, 1, 9), date(2027, 1, 11)
+LONG_WEEKEND = [(FRIDAY, 1.0, R.FULL_DAY), (SATURDAY, 0.5, R.FULL_DAY), (MONDAY, 1.0, R.FULL_DAY)]
+
+
+@pytest.mark.parametrize(
+	("free", "paid", "unpaid"),
+	[
+		(2.5, (FRIDAY, MONDAY, None, 2.5), None),
+		(2.25, (FRIDAY, MONDAY, R.MORNING, 2.0), (MONDAY, MONDAY, R.AFTERNOON, 0.5)),  # by the half day
+		(1.5, (FRIDAY, SATURDAY, None, 1.5), (MONDAY, MONDAY, None, 1.0)),
+		(1.0, (FRIDAY, FRIDAY, None, 1.0), (SATURDAY, MONDAY, None, 1.5)),
+		(0.5, (FRIDAY, FRIDAY, R.MORNING, 0.5), (FRIDAY, MONDAY, R.AFTERNOON, 2.0)),
+		(0.25, None, (FRIDAY, MONDAY, None, 2.5)),
+		(0.0, None, (FRIDAY, MONDAY, None, 2.5)),
+		(-3.0, None, (FRIDAY, MONDAY, None, 2.5)),  # carried from the year before
+	],
+)
+def test_the_days_left_go_to_the_first_days_of_a_leave_and_the_others_are_without_pay(free, paid, unpaid):
+	parts = R.leave_parts(R.cut_days(LONG_WEEKEND, free))
+	shown = {part["annual"]: (part["from"], part["to"], part["session"], part["days"]) for part in parts}
+	assert len(parts) == len(shown)
+	assert (shown.get(True), shown.get(False)) == (paid, unpaid)
+
+
+def test_half_a_day_of_leave_is_never_cut_and_keeps_its_session():
+	asked = [(FRIDAY, 0.5, R.AFTERNOON)]
+	for free, annual in ((0.5, True), (0.25, False)):
+		[part] = R.leave_parts(R.cut_days(asked, free))
+		assert (part["annual"], part["half"], part["session"]) == (annual, FRIDAY, R.AFTERNOON)
