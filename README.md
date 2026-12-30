@@ -355,7 +355,7 @@ Employee rules in Role Permissions Manager with the new standard ones and carry 
    Settings "Employee Naming By" is "Employee Number" (the Employee id is the Lark staff code, `NV-ID`) and site config
    `vet_hrm_import_allowed` is set (every site, `vet_env` "test" too: a restore drill holds production data;
    only the test runner goes without it). A dump of the real Base goes
-   to production only, on a PO order, never to staging: staging gets made-up people only. A second run on the same
+   to production only, on a PO order: a test bench gets made-up people only. A second run on the same
    dump changes nothing; a later dump updates what changed in Lark and never deletes. An apply also refuses a dump
    older than 48 hours, and any dump from 2027-01-01 (the cutover: ERP becomes the master) unless site config
    `vet_hrm_import_after_cutover` is set. An Employee update writes a Version row; an empty education cell in Lark
