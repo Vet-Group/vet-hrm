@@ -179,7 +179,8 @@ def gap_before(employee: str, day) -> tuple | None:
 		punches = workday.day_punches(day, employee).get(employee, [])
 		end = get_datetime(f"{day} 23:59:59")
 		stands = _stands(steps, punches, ask, end, settings)
-		missed = [one.step for one in stands if one.state in (P.MISSED, P.LOST)]
+		# NOW at the last minute of a day that is over: the check-out never came.
+		missed = [one.step for one in stands if one.state in (P.MISSED, P.LOST, P.NOW)]
 		return (day, missed) if missed else None
 	return None
 
