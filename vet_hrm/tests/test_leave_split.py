@@ -2,7 +2,7 @@
 posting takes more than is left. Made-up people only. January 2027: the 4th is a Monday, the year is opened here."""
 
 import frappe
-from frappe.utils import flt, getdate
+from frappe.utils import add_days, flt, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
 from vet_hrm import leave_ledger, leave_opening, portal
@@ -20,6 +20,12 @@ class TestLeaveSplit(ScreensCase):
 		super().setUp()
 		leave_ledger.set_opened(self.requester, 2027)
 		self.official("2020-01-01")
+		holidays = frappe.get_doc("Holiday List", fake.HOLIDAY_LIST)
+		for week in range(52):  # hrms takes a Sunday for a workday unless the list names it
+			holidays.append(
+				"holidays", {"holiday_date": add_days("2027-01-03", 7 * week), "description": "Sunday"}
+			)
+		holidays.save(ignore_permissions=True)
 
 	def official(self, day: str | None) -> None:
 		frappe.db.set_value("Employee", self.requester, "final_confirmation_date", day)
@@ -171,14 +177,14 @@ class TestLeaveSplit(ScreensCase):
 		self.assertEqual(self.balance(), 0.0)
 
 	def test_a_saturday_alone_with_nothing_left_is_half_a_day_without_pay(self):
-		self.allocate(0)
+		self.allocate(0.25)  # less than half a day
 		names = self.ask("2027-01-09", "2027-01-09")
 		self.assertEqual(self.leaves(names), [(rules.UNPAID, "2027-01-09", "2027-01-09", rules.MORNING)])
 		self.assertEqual(frappe.db.get_value(REQUEST, names[0], "request_type"), rules.HALF_DAY_LEAVE)
 
 	def test_an_unpaid_run_with_a_saturday_keeps_the_type_of_the_whole_leave(self):
 		"""Half a Thursday and Friday to Monday are three workdays: hrms counts the Saturday without pay whole."""
-		self.allocate(0)
+		self.allocate(0.25)  # less than half a day
 		self.ask("2027-01-07", "2027-01-07", rules.AFTERNOON)
 		[name] = self.ask("2027-01-08", "2027-01-11")
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "request_type"), rules.SHORT_LEAVE)
@@ -206,6 +212,21 @@ class TestLeaveSplit(ScreensCase):
 		self.post(first)
 		self.refused(self.post, second)
 		self.assertEqual(self.balance(), 1.0)
+
+	def test_a_draft_nobody_asked_approval_for_keeps_no_day(self):
+		self.allocate(1)
+		[name] = self.ask(MONDAY, MONDAY)
+		frappe.db.set_value(REQUEST, name, "status", rules.DRAFT)
+		self.assertEqual(
+			self.leaves(self.ask(TUESDAY, TUESDAY)), [(rules.ANNUAL_LEAVE, TUESDAY, TUESDAY, None)]
+		)
+
+	def test_a_leave_of_the_trial_period_approved_before_the_opening_is_not_posted(self):
+		"""Filed as annual leave while the year was not opened: nothing is left for it once it is."""
+		[name] = self.ask(MONDAY, MONDAY)
+		self.as_user(MANAGER, approval.approve, REQUEST, name)
+		self.official(None)
+		self.refused(self.post, name)
 
 	def test_the_days_before_the_official_contract_are_unpaid(self):
 		self.official(None)  # still on trial

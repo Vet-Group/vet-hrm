@@ -34,7 +34,7 @@ def parts(leave) -> list[dict]:
 	found, before = [], 0.0
 
 	def waiting(first, last) -> float:
-		return _open_days(leave.employee, first, last)
+		return _open_days(leave.employee, first, last, asked_only=True)
 
 	for first, last, expiry in _spans(leave.employee, start, end):
 		asked = [row for row in days if first <= row[0] <= last]
@@ -129,8 +129,8 @@ def refuse_over_balance(doc, leave=None) -> None:
 		):  # hrms tells these only to who may read the leave: the caller checked what they may decide
 			days = leave_ledger.days_taken(stored, first, last)
 			free = _free(doc.employee, first, expiry, before, approved) if days else None
-			if free is not None and leave:
-				start, end = S._annual_period(doc.employee, str(first))
+			if free is not None and leave and (period := S._annual_period(doc.employee, str(first))):
+				start, end = period
 				free += leave_ledger.quarter_days(
 					doc.employee, expiry + timedelta(days=1) if expiry and first > expiry else start, end
 				)

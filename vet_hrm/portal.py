@@ -685,10 +685,12 @@ def my_leave(year: int | None = None) -> dict:
 	return _safe(_leave, employee, year)
 
 
-def _open_days(employee: str, first: date, last: date, waiting_only: bool = False) -> float:
+def _open_days(
+	employee: str, first: date, last: date, waiting_only: bool = False, asked_only: bool = False
+) -> float:
 	"""The days of the open annual leaves from `first` to `last`, as the ledger will count them: hrms counts a leave over
 	the year end whole in both years. A leave stays open until HR posts it; `waiting_only` leaves out the ones whose
-	request is approved."""
+	request is approved, `asked_only` the drafts whose approval nobody asked for."""
 	leaves = frappe.get_all(
 		R.LEAVE_APPLICATION,
 		filters={
@@ -701,23 +703,25 @@ def _open_days(employee: str, first: date, last: date, waiting_only: bool = Fals
 		},
 		fields=["name", *leave_ledger.DAY_FIELDS],
 	)
-	approved = waiting_only and frappe.get_all(
-		REQUEST,
-		filters={
-			"employee": employee,
-			"leave_application": ["in", [leave.name for leave in leaves]],
-			"status": R.APPROVED,
-		},
-		pluck="leave_application",
-	)
-	return flt(
-		sum(
-			leave_ledger.days_taken(leave, first, last)
-			for leave in leaves
-			if leave.name not in (approved or ())
-		),
-		2,
-	)
+
+	def requested(*statuses) -> list:
+		return frappe.get_all(
+			REQUEST,
+			filters={
+				"employee": employee,
+				"leave_application": ["in", [leave.name for leave in leaves]],
+				"status": ["in", statuses],
+			},
+			pluck="leave_application",
+		)
+
+	if waiting_only:
+		approved = requested(R.APPROVED)
+		leaves = [leave for leave in leaves if leave.name not in approved]
+	if asked_only:
+		asked = requested(R.PENDING, R.APPROVED)
+		leaves = [leave for leave in leaves if leave.name in asked]
+	return flt(sum(leave_ledger.days_taken(leave, first, last) for leave in leaves), 2)
 
 
 def _leave(employee: str, year: int, day: date | None = None) -> dict:
