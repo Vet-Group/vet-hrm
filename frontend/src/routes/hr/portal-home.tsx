@@ -4,6 +4,7 @@ import { clockText, parseStamp } from '../../lib/checkin'
 import { HR_PATH, LEAVE_NOT_OPENED, monthLabel, useMyHome } from '../../lib/hr-api'
 import type { PortalHome } from '../../types/hr'
 import { CheckinCard } from './checkin-card'
+import { MissedPunches } from './missed-punches'
 import { Empty, Panel } from './table'
 
 /** "Chấm công": the check-in card, today's punches beside it (under it on a phone) and four summary cards, one more
@@ -34,11 +35,13 @@ export function HrPortalHome() {
 
 function Home({ home, reload }: { home: PortalHome; reload: () => void }) {
   const punches = home.checkin?.punches ?? []
+  const gap = home.checkin?.gap
   return (
     <>
       <div className="grid grid-cols-[minmax(0,440px)_minmax(0,1fr)] items-start gap-4 mobile:grid-cols-1">
         <CheckinCard home={home} reload={reload} />
         <section aria-label="Lượt chấm hôm nay" className="flex min-w-0 flex-col gap-2">
+          {gap ? <MissedPunches day={gap.day} slots={gap.slots} /> : null}
           <h2 className="m-0 text-[14px] font-medium">{`Lượt chấm hôm nay (${punches.length})`}</h2>
           <Panel label="Lượt chấm hôm nay">
             {punches.length ? (
