@@ -147,20 +147,24 @@ def refuse_restricted_property(doc, method=None):
 @save_guard
 def refuse_unlike_employee_code(doc, method=None):
 	"""A new employee gets a code of one form, "VET" and three digits, and a number nobody had before, who left included:
-	the code is the id of the Employee, and "VET59" beside "VET007" sorts wrong and is not found. The message gives the
-	next free code. A code of another scheme passes."""
+	the code is the id of the Employee, and "VET59" beside "VET007" sorts wrong and is not found. Without a code, hrms
+	would name the Employee by a series of its own. The message gives the next free code. A code of another scheme passes."""
 	typed = (doc.employee_number or "").strip()
+	if not typed and frappe.db.get_single_value("HR Settings", "emp_created_by") != "Employee Number":
+		return
 	code = staff_code(f"VET{typed}" if typed.isdecimal() else typed)
 	key = employee_key(code)
-	if not key or key[0] != "VET":
+	if typed and (not key or key[0] != "VET"):
 		return
-	known = map(employee_key, frappe.get_all("Employee", pluck="employee_number"))
+	rows = frappe.get_all("Employee", fields=["name", "employee_number"], as_list=True)
+	known = [employee_key(value) for row in rows for value in row]
 	numbers = {found[1] for found in known if found and found[0] == "VET"}
-	if key[1] in numbers or code != doc.employee_number:
-		raise VetHrmError(
+	if not typed or key[1] in numbers or code != doc.employee_number:
+		frappe.throw(
 			_(
-				"Employee code {0} is already used, or is not VET and three digits. The next free code is {1}."
-			).format(doc.employee_number, staff_code(f"VET{max(numbers, default=0) + 1}"))
+				"Enter {0} as the employee code: a code is VET and three digits, and a number is used only once."
+			).format(staff_code(f"VET{max(numbers, default=0) + 1}")),
+			VetHrmError,
 		)
 
 

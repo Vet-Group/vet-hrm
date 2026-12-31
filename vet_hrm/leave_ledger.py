@@ -367,7 +367,7 @@ def sync(employee: str, apply: bool = True, year: int | None = None) -> list[str
 
 def set_negative(employee: str, year: int, days: float) -> None:
 	"""The negative balance the year opens with: `days` below zero from 1 January to 31 December (none: no row)."""
-	key = _key(NEGATIVE, employee, str(year))
+	key = _key(NEGATIVE, "", str(year))
 	row = {key: (-round(days, L.P), date(year, 1, 1), date(year, 12, 31))} if days > 0 else {}
 	_apply(employee, key, row)
 

@@ -91,7 +91,7 @@ doc_events = {
 		"on_update": "vet_hrm.requests.approval.employee_saved",  # requests: the waiting ones follow a new approver
 		"after_rename": [
 			"vet_hrm.payroll.run.employee_renamed",  # payroll: the payment records keep employee ids
-			"vet_hrm.employee_rename.employee_renamed",  # the records named after the employee
+			"vet_hrm.employee_rename.employee_renamed",  # the records named after the employee, approved leaves
 		],
 	},
 	"Department": {"on_update": "vet_hrm.requests.approval.department_saved"},  # requests: as on an Employee
