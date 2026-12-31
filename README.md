@@ -125,9 +125,11 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - Holiday List: Sundays as weekly offs (`weekly_off`), public holidays without it, and a Holiday List Assignment for the
   company; the overtime multiplier depends on that flag. A weekly off on another day than a Sunday is a day the company
   closes without pay, such as the days it adds to Tết (`attendance/days_off.py`): nobody is reminded to punch, no leave
-  is taken and it shows as a day off, but it earns no công and overtime on it is that of a working day. A leave of just
-  that day, granted before the row was added, still counts. The workdays of a month are not locked while the list in force
-  for somebody, their own or their company's, does not cover the days they are employed in it.
+  is taken and it shows as a day off, but it earns no công and overtime on it is that of a working day. A leave
+  granted before the row was added still counts the day, as it was taken off the balance; only the half of a closed
+  Saturday that the ledger gave back is lost, so look at a longer annual leave over one before you add the row. The
+  workdays of a month are not locked while the list in force for somebody, their own or their company's, does not cover
+  the days they are employed in it.
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
   scope is not submitted through a Payroll Entry (a submit guard).

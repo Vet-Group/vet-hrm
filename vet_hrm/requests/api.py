@@ -83,6 +83,7 @@ def requests_of_months(employees: list[str], months: list) -> list[dict[str, lis
 			"to_date",
 			"half_day",
 			"half_day_date",
+			"total_leave_days",
 		],
 	):
 		leaves[leave.employee].append(leave)
@@ -125,7 +126,6 @@ def requests_of_months(employees: list[str], months: list) -> list[dict[str, lis
 
 def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: dict, first, last) -> list[dict]:
 	"""The rows of `month_requests` for one person's `requests` and `leaves`; `holidays` are their days off by date."""
-	closed = days_off.without_pay(holidays)
 	rows = []
 	for doc in requests:
 		start, end = getdate(doc.start_at), getdate(doc.end_at)
@@ -151,11 +151,9 @@ def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: dict, fi
 		start, end = getdate(leave.from_date), getdate(leave.to_date)
 		paid = leave.leave_type not in unpaid
 		half = getdate(leave.half_day_date or leave.from_date) if leave.half_day else None
-		# hrms refuses a leave of days off only: such a leave was granted, and taken off the balance, before the company
-		# closed its days, so they still count.
-		granted = all(day.weekday() == R.SUNDAY or day in holidays for day in R.days(start, end))
+		kept = days_off.granted(leave, holidays)
 		for day in R.days(max(start, first), min(end, last)):
-			if day.weekday() == R.SUNDAY or (day in holidays and not (granted and day in closed)):
+			if day.weekday() == R.SUNDAY or (day in holidays and day not in kept):
 				continue
 			session = (leave.custom_session or R.MORNING) if day == half else R.FULL_DAY
 			label = leave.custom_request_type or leave.leave_type

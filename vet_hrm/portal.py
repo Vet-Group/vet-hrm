@@ -19,7 +19,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate, strip_html
 
 from vet_hrm import checkin, confirm, leave_ledger, leave_rules, notices, reminders, self_2026, vet_contract
-from vet_hrm.attendance import day_plan, engine, explain, workday
+from vet_hrm.attendance import day_plan, days_off, engine, explain, workday
 from vet_hrm.attendance.lark_attendance_map import PUNCH_FROM
 from vet_hrm.errors import safe_error
 from vet_hrm.lark_map import CUTOVER
@@ -589,6 +589,10 @@ def _explained_day(employee: str, day) -> dict:
 	except UNEXPLAINED:
 		return answer
 	answer["explained"] = True
+	shut = days_off.between(employee, day, day).get(day)
+	if shut and shut.weekly_off:
+		# Closed without pay: its own name says so, where "a holiday" promises the pay of one.
+		answer |= {"off": None, "note": answer["note"] or _named([day])[0][1]}
 	# An approved leave without a request of its own (posted straight to the ledger) is on the day all the same.
 	listed = {row["type"] for row in requests if row["state"] == "approved"}
 	answer["requests"] += [
