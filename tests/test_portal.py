@@ -261,6 +261,7 @@ def portal(monkeypatch):
 	leave_ledger.year_opened = lambda year: year in fake.opened_years
 	days_off = types.ModuleType("vet_hrm.attendance.days_off")
 	days_off.between = lambda employee, start, end: {}
+	days_off.without_pay = lambda days: frozenset()
 	stubs = {
 		"frappe": fake,
 		"frappe.utils": utils,

@@ -589,10 +589,9 @@ def _explained_day(employee: str, day) -> dict:
 	except UNEXPLAINED:
 		return answer
 	answer["explained"] = True
-	shut = days_off.between(employee, day, day).get(day)
-	if shut and shut.weekly_off:
+	if answer["off"] == "holiday" and days_off.without_pay(days_off.between(employee, day, day)):
 		# Closed without pay: its own name says so, where "a holiday" promises the pay of one.
-		answer |= {"off": None, "note": answer["note"] or _named([day])[0][1]}
+		answer |= {"off": None, "note": "\n".join(filter(None, (_named([day])[0][1], answer["note"])))}
 	# An approved leave without a request of its own (posted straight to the ledger) is on the day all the same.
 	listed = {row["type"] for row in requests if row["state"] == "approved"}
 	answer["requests"] += [
