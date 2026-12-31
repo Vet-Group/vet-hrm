@@ -7,12 +7,9 @@ from collections import defaultdict
 
 import frappe
 from frappe.utils import get_datetime, getdate
-from hrms.utils.holiday_list import (
-	get_holiday_dates_between_range,
-	get_holiday_list_ranges_for_employees,
-	get_holidays_in_ranges_map,
-)
+from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees
 
+from vet_hrm.attendance import days_off
 from vet_hrm.requests import rules as R
 
 REQUEST, ADVANCE, TYPE = "VET HR Request", "VET Salary Advance", "VET Request Type"
@@ -20,11 +17,14 @@ ITEM = "VET Designer OT Item"
 
 
 def _holidays(employee: str, start, end) -> set:
-	"""Public holidays (not the weekly offs) of the employee's holiday list between two dates."""
-	dates = get_holiday_dates_between_range(
-		employee, start, end, skip_weekly_offs=True, raise_exception_for_holiday_list=False
-	)
-	return {getdate(d) for d in dates}
+	"""The days off of the employee's holiday list between two dates, but for the Sundays (`days_off`)."""
+	return set(days_off.between(employee, start, end))
+
+
+def _day_type(employee: str, day) -> str:
+	"""The day type of overtime on `day`: a day the company closes without pay is no public holiday."""
+	days = days_off.between(employee, day, day)
+	return R.day_type(day, days.keys() - days_off.without_pay(days))
 
 
 def month_requests(employee: str, month) -> list[dict]:
@@ -105,7 +105,7 @@ def requests_of_months(employees: list[str], months: list) -> list[dict[str, lis
 	lists = get_holiday_list_ranges_for_employees(
 		companies, min(start for start, _ in spans), max(end for _, end in spans)
 	)
-	holidays = get_holidays_in_ranges_map(lists, skip_weekly_offs=True)
+	holidays = days_off.in_ranges(lists)
 	return [
 		{
 			employee: _request_days(
@@ -113,7 +113,7 @@ def requests_of_months(employees: list[str], months: list) -> list[dict[str, lis
 				leaves[employee],
 				kinds,
 				unpaid,
-				{getdate(row.holiday_date) for row in holidays.get(employee, [])},
+				holidays.get(employee, {}),
 				start,
 				end,
 			)
@@ -123,8 +123,9 @@ def requests_of_months(employees: list[str], months: list) -> list[dict[str, lis
 	]
 
 
-def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: set, first, last) -> list[dict]:
-	"""The rows of `month_requests` for one person's `requests` and `leaves`."""
+def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: dict, first, last) -> list[dict]:
+	"""The rows of `month_requests` for one person's `requests` and `leaves`; `holidays` are their days off by date."""
+	closed = days_off.without_pay(holidays)
 	rows = []
 	for doc in requests:
 		start, end = getdate(doc.start_at), getdate(doc.end_at)
@@ -151,7 +152,10 @@ def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: set, fir
 		paid = leave.leave_type not in unpaid
 		half = getdate(leave.half_day_date or leave.from_date) if leave.half_day else None
 		for day in R.days(max(start, first), min(end, last)):
-			if day.weekday() == R.SUNDAY or day in holidays:
+			# hrms refuses a leave of days off only, so a leave of just that day was granted, and taken off the balance,
+			# before the company closed the day: it still counts.
+			granted = start == end and day in closed
+			if day.weekday() == R.SUNDAY or (day in holidays and not granted):
 				continue
 			session = (leave.custom_session or R.MORNING) if day == half else R.FULL_DAY
 			label = leave.custom_request_type or leave.leave_type
@@ -182,7 +186,7 @@ def month_overtime(employee: str, month) -> list[tuple]:
 		start, end = get_datetime(doc.start_at), get_datetime(doc.end_at)
 		if minutes := R.overtime_minutes(start, end):
 			day = start.date()
-			rows.append((day, *minutes, R.day_type(day, _holidays(employee, day, day))))
+			rows.append((day, *minutes, _day_type(employee, day)))
 	return rows
 
 
@@ -265,7 +269,7 @@ def month_design_overtime(month) -> list[dict]:
 			{
 				"employee": doc.employee,
 				"day": day,
-				"day_type": R.day_type(day, _holidays(doc.employee, day, day)),
+				"day_type": _day_type(doc.employee, day),
 				"items": items.get(doc.name, []),
 			}
 		)

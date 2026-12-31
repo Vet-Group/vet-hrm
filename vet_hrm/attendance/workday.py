@@ -140,14 +140,9 @@ def _month_requests(employee: str, month: str) -> list:
 
 
 def _holidays(employee: str, start, end) -> list:
-	from hrms.utils.holiday_list import get_holiday_dates_between_range
+	from vet_hrm.attendance import days_off
 
-	return [
-		getdate(day)
-		for day in get_holiday_dates_between_range(
-			employee, start, end, skip_weekly_offs=True, raise_exception_for_holiday_list=False
-		)
-	]
+	return list(days_off.between(employee, start, end))
 
 
 def holiday_gaps(
@@ -220,9 +215,12 @@ def _maternity_leaves(employee: str, day) -> list:
 
 
 def unpaid_holidays(employee: str, holidays) -> frozenset:
-	"""The holidays, from 2027 on, inside a mother's maternity leave: social insurance pays that leave, the company does
-	not. A profile that says maternity leave with no leave filed yet earns no holiday either, until HR files the leave
-	(its dates then decide) or changes the profile. A father's leave changes nothing."""
+	"""The holidays, from 2027 on, the company does not pay: the days it closes without pay (`days_off`), and those inside
+	a mother's maternity leave, which social insurance pays. A profile that says maternity leave with no leave filed yet
+	earns no holiday either, until HR files the leave (its dates then decide) or changes the profile. A father's leave
+	changes nothing."""
+	from vet_hrm.attendance import days_off
+
 	days = [getdate(day) for day in holidays if getdate(day) >= CUTOVER]
 	if not days:
 		return frozenset()
@@ -231,10 +229,12 @@ def unpaid_holidays(employee: str, holidays) -> frozenset:
 	)  # a leave that ended this month still decides
 	if not leaves and frappe.db.get_value("Employee", employee, WORK_STATUS) == ON_MATERNITY:
 		return frozenset(days)
+	closed = days_off.without_pay(days_off.between(employee, min(days), max(days)))
 	return frozenset(
 		day
 		for day in days
-		if any(
+		if day in closed
+		or any(
 			leave.custom_request_type == MOTHERS_LEAVE
 			and getdate(leave.from_date) <= day <= getdate(leave.to_date)
 			for leave in leaves

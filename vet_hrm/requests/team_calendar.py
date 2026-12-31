@@ -153,14 +153,16 @@ def _reports_of_reader() -> list:
 
 
 def _holidays(companies: set[str], first, last) -> list[dict]:
-	"""The public holidays of the companies between two days, each once with its name. A list of one person's own is not
+	"""The days off of the companies between two days, each once with its name. A list of one person's own is not
 	asked: the calendar shades the days nobody works."""
-	from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
+	from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees
+
+	from vet_hrm.attendance import days_off
 
 	ranges = get_holiday_list_ranges_for_employees(dict.fromkeys(companies), first, last)
 	names = {
-		getdate(row.holiday_date): strip_html(row.description or "").strip()
-		for rows in get_holidays_in_ranges_map(ranges, skip_weekly_offs=True).values()
-		for row in rows
+		day: strip_html(row.description or "").strip()
+		for days in days_off.in_ranges(ranges).values()
+		for day, row in days.items()
 	}
 	return [{"date": day, "label": names[day] or _("Ngày lễ")} for day in sorted(names)]

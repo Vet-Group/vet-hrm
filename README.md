@@ -123,7 +123,10 @@ Found on a throwaway site with hrms v16.61.0; set them on each site before the f
 - From 2027 a public holiday inside an approved mother's maternity leave earns no workday (social insurance pays the leave). While the profile
   says maternity leave and no leave is filed, no holiday is paid either, and the pay run lists the person before the workdays are locked.
 - Holiday List: Sundays as weekly offs (`weekly_off`), public holidays without it, and a Holiday List Assignment for the
-  company; the overtime multiplier depends on that flag. The workdays of a month are not locked while the list in force
+  company; the overtime multiplier depends on that flag. A weekly off on another day than a Sunday is a day the company
+  closes without pay, such as the days it adds to Tết (`attendance/days_off.py`): nobody is reminded to punch, no leave
+  is taken and it shows as a day off, but it earns no công and overtime on it is that of a working day. A leave of just
+  that day, granted before the row was added, still counts. The workdays of a month are not locked while the list in force
   for somebody, their own or their company's, does not cover the days they are employed in it.
 - The pay run makes no Payroll Entry and posts nothing to the ledger: accounting posts one total journal entry a month.
   Leave the company's default payroll payable account and the component accounts empty. A slip of a company in payroll
@@ -1117,7 +1120,7 @@ Where the app differs from the Base on purpose:
   person was employed; a Saturday holiday counts 0.5 from 2026-11-01.
 - Only a check-in the employee made themselves (`custom_vet_source` = self) at a certified location earns công; a
   punch typed by HR or imported is kept but earns nothing, and HR corrects through an approved request. A punch on a
-  Sunday earns nothing unless an approved request covers the day (other weekly offs are not modelled), nor does a punch
+  Sunday earns nothing unless an approved request covers the day (nor on a day the company closed without pay), nor does a punch
   outside the employment dates.
 - The attendance board shows an approved request outside the employment dates with 0 workday and the reason. The
   request preview of the portal counts no workday for those days and says how many they are; it still tells their

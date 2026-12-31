@@ -151,7 +151,7 @@ def _not_working(employee: str, today, for_update: bool = False) -> str | None:
 
 def _shift(employee: str, day) -> dict | None:
 	"""The working hours of `day` as "HH:MM", by session, for the card to tell how the day stands: no afternoon on a half
-	Saturday. None on a Sunday, on a public holiday of the person and without a rule in force. Shown only: the punch is
+	Saturday. None on a Sunday, on a day off of the person and without a rule in force. Shown only: the punch is
 	judged by the engine."""
 	if day.weekday() == R.SUNDAY or day in requests_api._holidays(employee, day, day):
 		return None
@@ -703,8 +703,9 @@ def _named(holidays: list) -> list[tuple]:
 		getdate(row.holiday_date): strip_html(row.description or "").strip()
 		for row in frappe.get_all(
 			"Holiday",
-			filters={"parenttype": "Holiday List", "weekly_off": 0, "holiday_date": ["in", holidays]},
+			filters={"parenttype": "Holiday List", "holiday_date": ["in", holidays]},
 			fields=["holiday_date", "description"],
+			order_by="weekly_off desc",  # the last name stays: that of a public holiday before "Sunday"
 		)
 	}
 	return [(day, names.get(day) or _("Ngày lễ")) for day in holidays]

@@ -63,16 +63,18 @@ def _staff(day) -> list:
 
 
 def _holiday_names(people: dict[str, str], day) -> dict[str, str | None]:
-	"""Whose own list has a public holiday on `day`, with its name."""
-	from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
+	"""Whose own list has `day` off, with its name."""
+	from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees
+
+	from vet_hrm.attendance import days_off
 
 	if not people:
 		return {}
 	ranges = get_holiday_list_ranges_for_employees(people, day, day)
 	return {
-		employee: strip_html(rows[0].description or "").strip() or None
-		for employee, rows in get_holidays_in_ranges_map(ranges, skip_weekly_offs=True).items()
-		if rows
+		employee: strip_html(days[day].description or "").strip() or None
+		for employee, days in days_off.in_ranges(ranges).items()
+		if days
 	}
 
 

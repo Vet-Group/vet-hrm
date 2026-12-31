@@ -476,6 +476,14 @@ def test_a_holiday_the_company_does_not_pay_earns_nothing_and_the_others_stay():
 	assert [d.holiday for d in month.days] == [True, True]  # still a holiday on the board
 
 
+def test_a_leave_granted_before_the_company_closed_the_day_still_counts():
+	leave = E.RequestDay(SAT, E.MORNING, "Phép năm", True, True, True, 0.5)
+	month = run(
+		[at(SAT, "07:20"), at(SAT, "11:35")], [leave], holidays=[SAT], unpaid_holidays=frozenset({SAT})
+	)
+	assert (month.day_total, month.punch_total, month.holiday_credit) == (0.5, 0, 0)
+
+
 def test_month_totals():
 	month = run([at(MON, "07:20"), at(MON, "11:35"), at(MON, "13:00"), at(SAT, "07:20"), at(SAT, "11:35")])
 	assert (month.punch_total, month.day_total) == (1.4, 1.4)
