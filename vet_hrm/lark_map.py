@@ -207,6 +207,13 @@ def config(data: dict, as_of: date) -> dict:
 # ---------------------------------------------------------------- cells
 
 
+def staff_code(code: str) -> str:
+	"""An employee code as ERP keeps it, "VET" and at least three digits: "VET59" and "vet 59" become "VET059". The Base
+	pads the codes typed by hand, never the ones it counts itself. A code of another form stays as it is."""
+	found = re.fullmatch(r"VET[\s-]*(\d+)", code, re.IGNORECASE | re.ASCII)
+	return f"VET{int(found[1]):03d}" if found else code
+
+
 def text(value) -> str:
 	"""The text a cell shows: text segments joined, a select or link by its text, a number as text."""
 	if value is None or isinstance(value, bool):
@@ -393,7 +400,7 @@ def employee(record: dict, rows: list[dict], conf: dict, as_of: date | None = No
 	handover = link_ids(f.get("NV-ID Người nhận bàn giao"))
 	values = {
 		"custom_lark_legacy_key": legacy_key(F.EMPLOYEES, record["record_id"]),
-		"employee_number": text(f.get("2M_NV-ID (manual)")) or (f"VET{int(stt)}" if stt else ""),
+		"employee_number": staff_code(text(f.get("2M_NV-ID (manual)")) or (f"VET{int(stt)}" if stt else "")),
 		"first_name": text(f.get("2M_CN-Họ và tên 2 (manual)")),
 		"gender": GENDER.get(text(f.get("4M_Danh xưng"))) or GENDER.get(text(f.get("4L_CN-Giới tính"))),
 		"date_of_birth": iso(day(f.get("4M_Ngày sinh"))),

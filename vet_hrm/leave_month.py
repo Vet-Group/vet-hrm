@@ -147,7 +147,9 @@ def run(as_of: str | None = None, apply: int = 1, closing: bool = False) -> dict
 		last = min(today, relieved) if relieved else today
 		workdays = flt(
 			frappe.db.get_value(
-				"VET Monthly Workday", f"{e.name}-{last.year}-{last.month:02d}", "month_total"
+				"VET Monthly Workday",
+				{"employee": e.name, "month": f"{last.year}-{last.month:02d}"},
+				"month_total",
 			)
 		)
 		joined = getdate(e.date_of_joining) if e.date_of_joining else None

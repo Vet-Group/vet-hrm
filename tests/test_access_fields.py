@@ -42,6 +42,7 @@ def test_the_save_guards_stay_hooked_and_declared():
 	guards = {
 		("Data Import", "before_insert"): ("vet_hrm.guards.refuse_pay_import",),
 		("Data Import", "before_validate"): ("vet_hrm.guards.refuse_personal_employee_import",),
+		("Employee", "before_insert"): ("vet_hrm.guards.refuse_unlike_employee_code",),
 		("Employee", "validate"): (
 			"vet_hrm.guards.refuse_money_on_employee",
 			"vet_hrm.guards.refuse_personal_values_from_import",

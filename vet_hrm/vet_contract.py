@@ -13,10 +13,11 @@ SAVE_GUARDS = {
 		"before_validate": ("vet_hrm.guards.refuse_personal_employee_import",),
 	},
 	"Employee": {
+		"before_insert": ("vet_hrm.guards.refuse_unlike_employee_code",),
 		"validate": (
 			"vet_hrm.guards.refuse_money_on_employee",
 			"vet_hrm.guards.refuse_personal_values_from_import",
-		)
+		),
 	},
 	"Leave Allocation": {"validate": ("vet_hrm.requests.guards.no_annual_allocation",)},
 	"Leave Ledger Entry": {"validate": ("vet_hrm.requests.guards.no_annual_days_added",)},
