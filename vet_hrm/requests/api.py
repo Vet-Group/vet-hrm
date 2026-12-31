@@ -151,11 +151,11 @@ def _request_days(requests, leaves, kinds: dict, unpaid: set, holidays: dict, fi
 		start, end = getdate(leave.from_date), getdate(leave.to_date)
 		paid = leave.leave_type not in unpaid
 		half = getdate(leave.half_day_date or leave.from_date) if leave.half_day else None
+		# hrms refuses a leave of days off only: such a leave was granted, and taken off the balance, before the company
+		# closed its days, so they still count.
+		granted = all(day.weekday() == R.SUNDAY or day in holidays for day in R.days(start, end))
 		for day in R.days(max(start, first), min(end, last)):
-			# hrms refuses a leave of days off only, so a leave of just that day was granted, and taken off the balance,
-			# before the company closed the day: it still counts.
-			granted = start == end and day in closed
-			if day.weekday() == R.SUNDAY or (day in holidays and not granted):
+			if day.weekday() == R.SUNDAY or (day in holidays and not (granted and day in closed)):
 				continue
 			session = (leave.custom_session or R.MORNING) if day == half else R.FULL_DAY
 			label = leave.custom_request_type or leave.leave_type

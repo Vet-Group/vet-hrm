@@ -6,7 +6,7 @@ from datetime import date, datetime
 import frappe
 
 from vet_hrm import portal, reminders
-from vet_hrm.attendance import engine, presence, workday
+from vet_hrm.attendance import days_off, engine, presence, workday
 from vet_hrm.requests import api, rules, team_calendar
 from vet_hrm.requests.guards import work_saturdays
 from vet_hrm.tests import fake_requests as fake
@@ -66,18 +66,28 @@ class TestDaysOff(ApprovalCase):
 			[rules.WORK_DAY, rules.SUNDAY_DAY, rules.HOLIDAY_DAY],
 		)
 
-	def test_a_leave_of_that_day_counts_and_a_longer_one_goes_over_it(self):
+	def test_a_leave_of_days_off_only_still_counts_and_another_goes_over_them(self):
 		# Granted while the day was a working day; hrms refuses a leave of days off only.
-		self.approved_leave(from_date=str(SATURDAY), to_date=str(SATURDAY))
-		frappe.db.set_value(
-			"Leave Application", {"employee": self.requester}, {"status": "Approved", "docstatus": 1}
-		)
-		[before] = api.month_requests(self.requester, MONTH)
+		half = {"half_day": 1, "half_day_date": str(SATURDAY), "custom_session": rules.MORNING}
+		leave, _name = self.approved_leave(from_date=str(SATURDAY), to_date=str(SATURDAY), **half)
+		frappe.db.set_value("Leave Application", leave.name, {"status": "Approved", "docstatus": 1})
+
+		def credit() -> dict:
+			return {row["date"]: row["cong"] for row in api.month_requests(self.requester, MONTH)}
+
+		self.assertEqual(credit(), {SATURDAY: 0.5})
 		self.close()
-		self.assertEqual(api.month_requests(self.requester, MONTH), [before])
-		self.assertEqual(before["date"], SATURDAY)
-		frappe.db.set_value("Leave Application", {"employee": self.requester}, "to_date", str(MONDAY))
-		self.assertEqual([row["date"] for row in api.month_requests(self.requester, MONTH)], [MONDAY])
+		self.assertEqual(credit(), {SATURDAY: 0.5})
+		inputs = workday.month_inputs(self.requester, MONTH, None, None)
+		self.assertEqual(engine.compute(**inputs, settings=workday.settings()).day_total, 0.5)
+		frappe.db.set_value("Leave Application", leave.name, "to_date", str(MONDAY))
+		self.assertEqual(credit(), {MONDAY: 1.0})
+		self.holiday(str(MONDAY), weekly_off=1)
+		self.assertEqual(credit(), {SATURDAY: 0.5, MONDAY: 1.0})
+
+	def test_a_weekly_off_of_2026_stays_what_it_was(self):
+		rows = [frappe._dict(holiday_date=day, weekly_off=1) for day in ("2026-12-30", "2027-01-06")]
+		self.assertEqual(set(days_off._by_date(rows)), {date(2027, 1, 6)})
 
 	def test_a_new_leave_takes_no_day_for_it(self):
 		self.close()
