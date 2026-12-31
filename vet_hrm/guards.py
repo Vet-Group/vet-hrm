@@ -9,9 +9,10 @@ from frappe.utils import flt, formatdate, getdate
 from vet_erp.contract.guards import save_guard
 
 from vet_hrm.access_fields import BANK, EMPLOYEE_IMPORT_ROLE, EMPLOYEE_NO_VALUE, IMPORT_REFUSED, PII
+from vet_hrm.attendance.lark_attendance_map import employee_key
 from vet_hrm.confirm_rules import confirmed
 from vet_hrm.errors import PayrollCurrencyError, VetHrmError
-from vet_hrm.lark_map import CUTOVER
+from vet_hrm.lark_map import CUTOVER, staff_code
 from vet_hrm.patches.payroll_structure import covered_companies
 from vet_hrm.payroll import month as rules
 from vet_hrm.payroll.rehearsal_rules import regime_of
@@ -141,6 +142,30 @@ def refuse_restricted_property(doc, method=None):
 	}
 	if found := sorted(named & property_refused_fields()):
 		raise VetHrmError(f"{doc.doctype} {doc.name}: {', '.join(found)} cannot be a property of this record")
+
+
+@save_guard
+def refuse_unlike_employee_code(doc, method=None):
+	"""A new employee gets a code of one form, "VET" and three digits, and a number nobody had before, who left included:
+	the code is the id of the Employee, and "VET59" beside "VET007" sorts wrong and is not found. Without a code, hrms
+	would name the Employee by a series of its own. The message gives the next free code. A code of another scheme passes."""
+	typed = (doc.employee_number or "").strip()
+	if not typed and frappe.db.get_single_value("HR Settings", "emp_created_by") != "Employee Number":
+		return
+	code = staff_code(f"VET{typed}" if typed.isdecimal() else typed)
+	key = employee_key(code)
+	if typed and (not key or key[0] != "VET"):
+		return
+	rows = frappe.get_all("Employee", fields=["name", "employee_number"], as_list=True)
+	known = [employee_key(value) for row in rows for value in row]
+	numbers = {found[1] for found in known if found and found[0] == "VET"}
+	if not typed or key[1] in numbers or code != doc.employee_number:
+		frappe.throw(
+			_(
+				"Enter {0} as the employee code: a code is VET and three digits, and a number is used only once."
+			).format(staff_code(f"VET{max(numbers, default=0) + 1}")),
+			VetHrmError,
+		)
 
 
 @save_guard

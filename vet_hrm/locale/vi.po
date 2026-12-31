@@ -940,3 +940,6 @@ msgstr "Mẫu thư bổ nhiệm"
 
 msgid "Appointment Letter content"
 msgstr "Nội dung thư bổ nhiệm"
+
+msgid "Enter {0} as the employee code: a code is VET and three digits, and a number is used only once."
+msgstr "Hãy nhập mã nhân viên {0}: mã gồm VET và 3 chữ số, mỗi số chỉ dùng một lần."

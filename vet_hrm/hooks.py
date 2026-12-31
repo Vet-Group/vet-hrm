@@ -83,12 +83,16 @@ doc_events = {
 		"before_validate": "vet_hrm.guards.refuse_personal_employee_import",
 	},  # access and secrecy
 	"Employee": {
+		"before_insert": "vet_hrm.guards.refuse_unlike_employee_code",  # one form of code for everybody
 		"validate": [
 			"vet_hrm.guards.refuse_money_on_employee",
 			"vet_hrm.guards.refuse_personal_values_from_import",
 		],  # access and secrecy
 		"on_update": "vet_hrm.requests.approval.employee_saved",  # requests: the waiting ones follow a new approver
-		"after_rename": "vet_hrm.payroll.run.employee_renamed",  # payroll: the payment records keep employee ids
+		"after_rename": [
+			"vet_hrm.payroll.run.employee_renamed",  # payroll: the payment records keep employee ids
+			"vet_hrm.employee_rename.employee_renamed",  # the records named after the employee, approved leaves
+		],
 	},
 	"Department": {"on_update": "vet_hrm.requests.approval.department_saved"},  # requests: as on an Employee
 	"Employee Promotion": {

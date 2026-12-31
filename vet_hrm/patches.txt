@@ -83,3 +83,6 @@ vet_hrm.patches.checkin_office_network_field
 # --- day without credit (begin) ---
 vet_hrm.patches.day_without_credit_flag
 # --- day without credit (end) ---
+# --- employee code on the form (begin) ---
+vet_hrm.patches.employee_code_on_the_form
+# --- employee code on the form (end) ---

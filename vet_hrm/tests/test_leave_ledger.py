@@ -169,10 +169,8 @@ class TestLeaveLedger(IntegrationTestCase):
 		self.assertAlmostEqual(self.balance(), 0.25, places=3)
 
 	def negative_rows(self) -> list[float]:
-		name = f"VETHRM:NEG:{self.employee}:2027"
-		return frappe.get_all(
-			"Leave Ledger Entry", {"transaction_name": name, "docstatus": 1}, pluck="leaves"
-		)
+		row = {"employee": self.employee, "transaction_name": "VETHRM:NEG::2027", "docstatus": 1}
+		return frappe.get_all("Leave Ledger Entry", row, pluck="leaves")
 
 	def test_a_negative_balance_carried_in_stays_and_lets_no_quarter_day_through(self):
 		self.allocate(1)

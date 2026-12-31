@@ -120,6 +120,23 @@ def test_config_defaults_and_checks():
 		M.config({"leave_used": "both"}, date(2026, 12, 18))
 
 
+@pytest.mark.parametrize(
+	("typed", "kept"),
+	[
+		("VET59", "VET059"),
+		("vet 7", "VET007"),
+		("VET-60", "VET060"),
+		("VET007", "VET007"),
+		("VET0053", "VET053"),
+		("VET1000", "VET1000"),
+		("NV-T001", "NV-T001"),
+		("", ""),
+	],
+)
+def test_staff_code(typed, kept):
+	assert M.staff_code(typed) == kept
+
+
 def test_employees(planned):
 	employees = by_key(planned["employees"])
 	a = employees[f"{F.EMPLOYEES}:recEmpTA"]

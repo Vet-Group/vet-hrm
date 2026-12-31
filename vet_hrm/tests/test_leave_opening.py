@@ -313,7 +313,7 @@ class TestLeaveOpening(IntegrationTestCase):
 		self.assertIsNone(self.allocation(self.negative))
 		# Its two negative days are a ledger row of the year, which hrms counts: the balance starts at -2, and a second
 		# apply writes nothing new.
-		row = {"transaction_name": f"VETHRM:NEG:{self.negative}:{YEAR}", "docstatus": 1}
+		row = {"employee": self.negative, "transaction_name": f"VETHRM:NEG::{YEAR}", "docstatus": 1}
 		self.assertEqual(frappe.get_all("Leave Ledger Entry", row, pluck="leaves"), [-2.0])
 		self.assertEqual(flt(get_leave_balance_on(self.negative, ANNUAL_LEAVE, "2027-02-01")), -2.0)
 		self.run_opening(self.dump(), apply=True)
