@@ -19,7 +19,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate, strip_html
 
 from vet_hrm import checkin, confirm, leave_ledger, leave_rules, notices, reminders, self_2026, vet_contract
-from vet_hrm.attendance import day_plan, engine, explain, workday
+from vet_hrm.attendance import day_plan, days_off, engine, explain, workday
 from vet_hrm.attendance.lark_attendance_map import PUNCH_FROM
 from vet_hrm.errors import safe_error
 from vet_hrm.lark_map import CUTOVER
@@ -151,7 +151,7 @@ def _not_working(employee: str, today, for_update: bool = False) -> str | None:
 
 def _shift(employee: str, day) -> dict | None:
 	"""The working hours of `day` as "HH:MM", by session, for the card to tell how the day stands: no afternoon on a half
-	Saturday. None on a Sunday, on a public holiday of the person and without a rule in force. Shown only: the punch is
+	Saturday. None on a Sunday, on a day off of the person and without a rule in force. Shown only: the punch is
 	judged by the engine."""
 	if day.weekday() == R.SUNDAY or day in requests_api._holidays(employee, day, day):
 		return None
@@ -589,6 +589,9 @@ def _explained_day(employee: str, day) -> dict:
 	except UNEXPLAINED:
 		return answer
 	answer["explained"] = True
+	if answer["off"] == "holiday" and days_off.without_pay(days_off.between(employee, day, day)):
+		# Closed without pay: its own name says so, where "a holiday" promises the pay of one.
+		answer |= {"off": None, "note": "\n".join(filter(None, (_named([day])[0][1], answer["note"])))}
 	# An approved leave without a request of its own (posted straight to the ledger) is on the day all the same.
 	listed = {row["type"] for row in requests if row["state"] == "approved"}
 	answer["requests"] += [
@@ -703,8 +706,9 @@ def _named(holidays: list) -> list[tuple]:
 		getdate(row.holiday_date): strip_html(row.description or "").strip()
 		for row in frappe.get_all(
 			"Holiday",
-			filters={"parenttype": "Holiday List", "weekly_off": 0, "holiday_date": ["in", holidays]},
+			filters={"parenttype": "Holiday List", "holiday_date": ["in", holidays]},
 			fields=["holiday_date", "description"],
+			order_by="weekly_off desc",  # the last name stays: that of a public holiday before "Sunday"
 		)
 	}
 	return [(day, names.get(day) or _("Ngày lễ")) for day in holidays]

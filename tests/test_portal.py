@@ -259,6 +259,9 @@ def portal(monkeypatch):
 	leave_ledger.DAY_FIELDS, leave_ledger.days_taken = (), lambda leave, first, last: 0.0  # tested on a bench
 	fake.opened_years = {2027}
 	leave_ledger.year_opened = lambda year: year in fake.opened_years
+	days_off = types.ModuleType("vet_hrm.attendance.days_off")
+	days_off.between = lambda employee, start, end: {}
+	days_off.without_pay = lambda days: frozenset()
 	stubs = {
 		"frappe": fake,
 		"frappe.utils": utils,
@@ -270,6 +273,7 @@ def portal(monkeypatch):
 		"vet_hrm.identity": identity,
 		"vet_hrm.checkin": checkin,
 		"vet_hrm.attendance.workday": workday,
+		"vet_hrm.attendance.days_off": days_off,
 		"vet_hrm.requests.self_service": service,
 		"vet_hrm.requests.team_calendar": team,
 		"vet_hrm.requests.api": api,

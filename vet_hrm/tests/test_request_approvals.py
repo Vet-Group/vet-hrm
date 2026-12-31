@@ -47,7 +47,7 @@ class ApprovalCase(RequestsCase):
 			}
 		)
 
-	def holiday(self, day: str) -> None:
+	def holiday(self, day: str, weekly_off: int = 0) -> None:
 		frappe.get_doc(
 			{
 				"doctype": "Holiday",
@@ -56,6 +56,7 @@ class ApprovalCase(RequestsCase):
 				"parentfield": "holidays",
 				"holiday_date": day,
 				"description": "Test holiday",
+				"weekly_off": weekly_off,
 			}
 		).db_insert()
 

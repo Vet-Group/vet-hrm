@@ -344,7 +344,8 @@ def compute(
 	"""Score the punches of one employee-month and total each day and the month.
 
 	`requests` are the approved request days of the month, `holidays` the public holiday dates of the month (weekly
-	offs excluded), `unpaid_holidays` those of them the company does not pay. Only the first valid punch of a session carries the session's score.
+	offs excluded), `unpaid_holidays` those of them the company does not pay, where a leave granted before the company
+	closed the day still counts. Only the first valid punch of a session carries the session's score.
 	"""
 	validate_settings(settings)
 	holiday_set = set(holidays)
@@ -460,7 +461,7 @@ def compute(
 		morning = _round(sum(r["score"] for r in on_day if r["session"] == MORNING))
 		afternoon = _round(sum(r["score"] for r in on_day if r["session"] == AFTERNOON))
 		request_cong = 0.0
-		if day.weekday() != SUNDAY and day not in holiday_set and employed(day):
+		if day.weekday() != SUNDAY and (day not in holiday_set or day in unpaid_holidays) and employed(day):
 			request_cong = _round(sum(r.cong for r in by_day.get(day, ()) if r.counts_as_workday))
 		saturday_cap = day.weekday() == SATURDAY and day >= settings.saturday_cap_from
 		cap = settings.saturday_day_cap if saturday_cap else DAY_CAP
