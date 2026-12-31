@@ -84,10 +84,11 @@ class TestDaysOff(ApprovalCase):
 		self.assertEqual(engine.compute(**inputs, settings=workday.settings()).day_total, 0.5)
 
 	def test_a_longer_leave_granted_before_keeps_every_day_it_took(self):
+		self.holiday(str(SUNDAY), weekly_off=1)
 		self.posted(SATURDAY, TUESDAY)
 		before = self.credit()
 		self.assertEqual(set(before), {SATURDAY, MONDAY, TUESDAY})
-		self.close()
+		self.holiday(str(SATURDAY), weekly_off=1)
 		self.assertEqual(self.credit(), before)
 		self.holiday(str(MONDAY), weekly_off=1)
 		self.assertEqual(self.credit(), before)
