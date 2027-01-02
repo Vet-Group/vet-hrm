@@ -254,7 +254,7 @@ export function RequestList({
         <ul aria-label="Đơn từ" className="m-0 flex list-none flex-col gap-2 p-0">
           {rows.map((row) => (
             <li key={row.name} className="relative">
-              <Link to={requestPath(row.name, false)} state={back} className="flex flex-col gap-1 rounded-card border border-line bg-surface p-3 text-fg no-underline">
+              <Link to={requestPath(row.name, false)} state={back} className="flex flex-col gap-1 vet-card p-3 text-fg">
                 <span className={cn('flex flex-wrap items-center justify-between gap-2', ticks && 'pr-9')}>
                   <span className="flex min-w-0 items-center gap-2 font-medium">
                     <PersonAvatar name={row.employee_name} />

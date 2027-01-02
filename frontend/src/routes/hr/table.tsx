@@ -18,7 +18,7 @@ export const Empty = ({ children }: { children: string }) => <p className="m-0 p
 
 /** A block of a page: a thin line on the surface, as the shell's card. */
 export const Panel = ({ label, children }: { label: string; children: ReactNode }) => (
-  <section aria-label={label} className="min-w-0 overflow-x-auto rounded-card border border-line bg-surface">
+  <section aria-label={label} className="min-w-0 overflow-x-auto vet-card">
     {children}
   </section>
 )

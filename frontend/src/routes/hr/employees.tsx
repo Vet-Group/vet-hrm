@@ -147,7 +147,7 @@ function EmployeeTable({
                 id={rowId(row.name)}
                 onClick={() => onOpen(row.name)}
                 aria-current={open === row.name ? 'true' : undefined}
-                className="flex w-full gap-2.5 rounded-card border border-line bg-surface p-3 text-left text-fg"
+                className="flex w-full gap-2.5 vet-card p-3 text-left text-fg"
               >
                 <PersonAvatar name={row.employee_name} />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">

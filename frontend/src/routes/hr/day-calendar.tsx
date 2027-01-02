@@ -26,7 +26,7 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
   return (
     <div className="grid grid-cols-[minmax(0,460px)_minmax(0,1fr)] grid-rows-[auto_1fr] items-start gap-4 mobile:grid-cols-1">
       <div className="col-start-2 min-w-0 mobile:col-start-1">{total}</div>
-      <div className="col-start-1 row-span-2 row-start-1 rounded-card mobile:row-span-1 mobile:row-start-2 border border-line bg-surface p-3 mobile:p-2">
+      <div className="col-start-1 row-span-2 row-start-1 vet-card p-3 mobile:row-span-1 mobile:row-start-2 mobile:p-2">
         <MonthGrid
           month={month}
           label={label}
@@ -66,9 +66,9 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
         />
       </div>
       {row?.date ? (
-        <section ref={detail} key={row.date} aria-label={`Ngày ${formatDate(row.date)}`} className="col-start-2 flex min-w-0 mobile:scroll-mb-20 animate-fade-in flex-col gap-3 rounded-card mobile:col-start-1 border border-line bg-surface px-4 py-3">
+        <section ref={detail} key={row.date} aria-label={`Ngày ${formatDate(row.date)}`} className="col-start-2 flex min-w-0 mobile:scroll-mb-20 animate-fade-in flex-col gap-3 vet-card mobile:col-start-1 px-4 py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <h2 className="m-0 text-base font-medium">{`${weekdayName(row.date)}, ${formatDate(row.date)}`}</h2>
+            <h2 className="m-0">{`${weekdayName(row.date)}, ${formatDate(row.date)}`}</h2>
             <span className="text-base font-medium tabular-nums">{row.uncounted ? 'Chưa tính công' : `${formatNumber(row.day_final)} công`}</span>
           </div>
           {dayFlags(row).length ? <p className="m-0 text-sm text-muted">{dayFlags(row).join(' · ')}</p> : null}

@@ -37,7 +37,7 @@ export function IncomeYear({ year, months }: { year: string; months: MonthPay[] 
   const max = Math.max(...months.map(total))
   const missing = months.filter((month) => month.salary === null).map(({ month }) => monthInText(month))
   return (
-    <section aria-label={`Thu nhập năm ${year}`} className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface px-4 py-4">
+    <section aria-label={`Thu nhập năm ${year}`} className="flex min-w-0 flex-col gap-3 vet-card px-4 py-4">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <p className="m-0 flex flex-col gap-0.5">
           <span className="text-[13px] text-muted">{`Tổng thực nhận theo phiếu lương năm ${year} (${months.length} tháng)`}</span>

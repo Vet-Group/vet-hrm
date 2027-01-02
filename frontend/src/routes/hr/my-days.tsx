@@ -110,7 +110,7 @@ function YearRow({ row }: { row: WorkdayMonth }) {
     <li className="min-w-0">
       <Link
         to={`${HR_PATH.myDays}?month=${row.month}`}
-        className="flex flex-col gap-1 rounded-card border border-line bg-surface px-4 py-3 text-fg no-underline hover:bg-selected"
+        className="flex flex-col gap-1 vet-card px-4 py-3 text-fg"
       >
         <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <span className="text-base font-medium">{monthLabel(row.month)}</span>
@@ -160,9 +160,9 @@ function Month({
   const rows = shortOnly ? short : data.days
   const label = `Công từng ngày ${monthInText(data.month)}`
   const total = (
-    <section aria-label={`Tổng ${monthInText(data.month)}`} className="flex flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3">
+    <section aria-label={`Tổng ${monthInText(data.month)}`} className="flex flex-col gap-2 vet-card px-4 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="m-0 flex items-center gap-2 text-base font-medium">
+        <h2 className="m-0 flex items-center gap-2">
           {monthLabel(data.month)}
           <Badge tone={totals.locked ? 'neutral' : 'info'}>{totals.locked ? 'Đã chốt' : 'Chưa chốt'}</Badge>
         </h2>

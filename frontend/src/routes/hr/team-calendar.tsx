@@ -104,7 +104,7 @@ function Month({ calendar }: { calendar: TeamCalendar }) {
   return (
     <>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h2 className="m-0 text-md font-semibold">{`${formatNumber(away)}/${formatNumber(calendar.size)} người nghỉ trong ${monthInText(calendar.month)}`}</h2>
+        <h2 className="m-0">{`${formatNumber(away)}/${formatNumber(calendar.size)} người nghỉ trong ${monthInText(calendar.month)}`}</h2>
         {peak ? (
           <p className="m-0 text-sm text-fg-2">
             {`Nhiều nhất ${peak.count} người: ${busiest.slice(0, 3).map((date) => `${WEEKDAYS[weekdayOf(date)]?.short} ${shortDate(date)}`).join(', ')}${busiest.length > 3 ? ` và ${busiest.length - 3} ngày khác` : ''}`}
@@ -250,7 +250,7 @@ function PhoneMonth({ calendar, days, peak }: DaysProps) {
   const others = calendar.everyone || calendar.more ? [] : calendar.people.filter(({ absences }) => !absencesOn(absences, chosen).length)
   return (
     <>
-      <div className="rounded-card border border-line bg-surface p-2">
+      <div className="vet-card p-2">
         <MonthGrid
           month={calendar.month}
           label={`Lịch nghỉ ${monthInText(calendar.month)}`}
@@ -275,8 +275,8 @@ function PhoneMonth({ calendar, days, peak }: DaysProps) {
           }}
         />
       </div>
-      <section aria-live="polite" aria-label={`Ngày ${formatDate(chosen)}`} className="flex flex-col rounded-card border border-line bg-surface">
-        <h3 className="m-0 px-4 py-3 text-base font-medium">{`${weekdayName(chosen)}, ${formatDate(chosen)}${day.off?.word === 'Lễ' ? ` · ${day.off.label}` : ''}`}</h3>
+      <section aria-live="polite" aria-label={`Ngày ${formatDate(chosen)}`} className="flex flex-col vet-card">
+        <h3 className="m-0 px-4 py-3">{`${weekdayName(chosen)}, ${formatDate(chosen)}${day.off?.word === 'Lễ' ? ` · ${day.off.label}` : ''}`}</h3>
         {day.away.length ? (
           <ul aria-label="Người nghỉ" className="m-0 list-none p-0">
             {day.away.map(({ name, absences }, index) => (

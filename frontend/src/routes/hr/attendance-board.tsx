@@ -146,7 +146,7 @@ function People({ month, board, open, day, onOpen }: { month: string; board: Att
   const shown = found.people.length
   return (
     <section aria-label={`Bảng công ${monthInText(month)}`} className="flex min-w-0 flex-col gap-3">
-      <h2 className="m-0 text-[15px] font-semibold" aria-live="polite">{`Công từng người (${shown === all ? all : `${shown} trong ${all}`})`}</h2>
+      <h2 className="m-0" aria-live="polite">{`Công từng người (${shown === all ? all : `${shown} trong ${all}`})`}</h2>
       <ListFilters
         active={Number(department !== '') + Number(show !== null)}
         search={
@@ -323,7 +323,7 @@ function LockDialog({ month, queued, onClose, onDone }: { month: string; queued:
 function Queue({ board, onOpen }: { board: AttendanceBoard; onOpen: (employee: string, date: string | null) => void }) {
   return (
     <section aria-label="Việc cần xử lý" className="flex min-w-0 flex-col gap-2">
-      <h2 className="m-0 text-md font-semibold">{`Việc cần xử lý (${board.queue.length})`}</h2>
+      <h2 className="m-0">{`Việc cần xử lý (${board.queue.length})`}</h2>
       <Panel label="Danh sách việc cần xử lý">
         {board.queue.length ? (
           <ul className="m-0 max-h-[320px] list-none overflow-y-auto p-0">

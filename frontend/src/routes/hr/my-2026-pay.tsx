@@ -97,7 +97,7 @@ function LarkBlock({ lark }: { lark: LarkPayslip | null }) {
   return (
     <article aria-label="Phiếu lương Lark, số đã trả" className={BLOCK}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-sm font-medium">Phiếu lương Lark</h3>
+        <h3 className="m-0">Phiếu lương Lark</h3>
         {lark ? <Badge tone="success">Số đã trả</Badge> : null}
       </div>
       {lark ? (
@@ -127,7 +127,7 @@ function ErpBlock({ slips, erpReady }: { slips: ErpPayslip[]; erpReady: boolean 
   return (
     <article aria-label="Phiếu ERP tính thử, không phải số đã trả" className={cn(BLOCK, 'mobile:border-t mobile:border-divider mobile:pt-3')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-sm font-medium">Phiếu ERP tính thử</h3>
+        <h3 className="m-0">Phiếu ERP tính thử</h3>
         <Badge tone="warn">Không phải số đã trả</Badge>
       </div>
       {slips.length ? (

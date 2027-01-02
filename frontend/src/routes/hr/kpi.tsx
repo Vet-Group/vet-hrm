@@ -166,7 +166,7 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
   return (
     <form
       aria-label={draft ? 'Sửa đợt trả KPI' : 'Lập đợt trả KPI'}
-      className="flex min-w-0 flex-col gap-4 rounded-card border border-line bg-surface p-4"
+      className="flex min-w-0 flex-col gap-4 vet-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
         void submit()
@@ -215,7 +215,7 @@ function Payment({ name, enabled, onEdit, onChanged }: { name: string; enabled: 
       {(data) => (
           <section aria-label={`KPI ${monthInText(data.month)}`} className="flex min-w-0 flex-col gap-4">
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="m-0 text-[16px] font-semibold">{`KPI ${monthInText(data.month)}, trả ${formatDate(data.pay_date)}`}</h2>
+              <h2 className="m-0">{`KPI ${monthInText(data.month)}, trả ${formatDate(data.pay_date)}`}</h2>
               <Badge tone={KPI_STATUS[data.status].tone}>{KPI_STATUS[data.status].label}</Badge>
             </div>
             <p className="m-0 text-sm text-muted">
