@@ -42,7 +42,7 @@ export function PlacePanel({
   const againText = place.state === 'blocked' && place.by === 'question' ? 'Hỏi lại quyền vị trí' : 'Đọc lại vị trí'
   const Icon = network ? Wifi : good ? MapPinCheck : ICON[place.state]
   return (
-    <div className={cn('flex min-w-0 flex-col gap-3 rounded-control px-3 py-3 text-sm transition-colors duration-150 motion-reduce:transition-none', TONE[tone])}>
+    <div className={cn('flex min-w-0 flex-col gap-3 rounded-control px-3 py-3 text-sm', TONE[tone])}>
       <div className="flex items-center gap-3">
         <span aria-hidden className={cn('flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface', INK[tone])}>
           <Icon key={tone} className={cn('size-5', reading ? 'animate-pulse motion-reduce:animate-none' : 'animate-fade-in')} />

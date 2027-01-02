@@ -36,7 +36,7 @@ export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string;
 
   return (
     <section aria-label="Cùng nhóm nghỉ" className="flex flex-col gap-2">
-      <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.06em] text-muted">
+      <h3 className="m-0 uppercase text-muted">
         {`Cùng nhóm nghỉ (${people.size}/${team.size} người)${cut ? ' · 14 ngày đầu' : ''}`}
       </h3>
       <div aria-hidden className={ROW}>
@@ -59,7 +59,7 @@ export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string;
             </span>
             <div aria-hidden className="grid h-5" style={columns}>
               {days.map((day, index) => (
-                <span key={day} style={{ gridColumn: index + 1, gridRow: 1 }} className={cn('mx-px rounded-[4px] bg-selected', asked(day) && 'bg-info-bg')} />
+                <span key={day} style={{ gridColumn: index + 1, gridRow: 1 }} className={cn('mx-px rounded-mark bg-selected', asked(day) && 'bg-info-bg')} />
               ))}
               {absences.map((absence, index) => (
                 <Bar key={index} absence={absence} days={days} />
@@ -102,14 +102,14 @@ function Bar({ absence, days }: { absence: TeamAbsence; days: string[] }) {
     <span
       data-status={absence.status}
       style={{ gridColumn: `${start + 1} / span ${covered.length}`, gridRow: 1 }}
-      className={cn('mx-0.5 h-3 self-center rounded-[4px]', BAR[absence.status], half && 'w-[calc(50%-2px)]', half && absence.session === 'Chiều' && 'justify-self-end')}
+      className={cn('mx-0.5 h-3 self-center rounded-mark', BAR[absence.status], half && 'w-[calc(50%-2px)]', half && absence.session === 'Chiều' && 'justify-self-end')}
     />
   )
 }
 
 export const Key = ({ className, children }: { className: string; children: string }) => (
   <span className="inline-flex items-center gap-1.5">
-    <span className={cn('h-3 w-4 rounded-[4px]', className)} />
+    <span className={cn('h-3 w-4 rounded-mark', className)} />
     {children}
   </span>
 )

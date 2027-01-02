@@ -5,18 +5,19 @@ import {
   Button,
   Field,
   FieldRow,
-  Input,
-  PageHeader,
-  QueryState,
-  Select,
-  Textarea,
   formatDate,
   formatNumber,
   fromDatetimeLocal,
+  Input,
+  PageHeader,
+  QueryState,
   scrollBehavior,
+  Select,
+  Textarea,
+  Tick,
   todayInVietnam,
-  useMutation,
   type UiError,
+  useMutation,
 } from '@vet/ui'
 import { HR_PATH, LEAVE_NOT_OPENED, REQUEST_METHOD, requestPath, stepLabel, useHrEmployees, useRequestPreview, useRequestTypes } from '../../lib/hr-api'
 import type { AnnualYear, LeavePart, RequestPreview, RequestType, RequestTypes } from '../../types/hr'
@@ -576,7 +577,7 @@ function DesignItems({ choices, rows, tried, onChange }: { choices: string[]; ro
               <Input type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} step={1} value={row.quantity} onChange={(event) => patch(index, { quantity: event.target.value })} />
             </Field>
             {rows.length > 1 ? (
-              <Button type="button" size="touch" className="mt-[22px]" aria-label={`Xoá dòng ${index + 1}`} onClick={() => onChange(rows.filter((_, at) => at !== index))}>
+              <Button type="button" size="touch" className="mt-5.5" aria-label={`Xoá dòng ${index + 1}`} onClick={() => onChange(rows.filter((_, at) => at !== index))}>
                 Xoá
               </Button>
             ) : null}
@@ -646,7 +647,7 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [], split =
   return (
     <div className="flex flex-col gap-0.5">
       <label className="flex items-center gap-2 text-sm mobile:min-h-11">
-        <input type="checkbox" className="size-4" checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error || years.length ? id : undefined} onChange={(event) => onChange(event.target.checked)} />
+        <Tick checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error || years.length ? id : undefined} onChange={(event) => onChange(event.target.checked)} />
         Dùng phép năm
       </label>
       {error ? (
@@ -656,7 +657,7 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [], split =
           {years.map((row) => (
             <YearLeft key={row.year} row={row} split={split} />
           ))}
-          {years.filter((row) => row.asked > 0).length > 1 ? <span className="text-[13px]">Đơn qua hai năm: nên gửi 2 đơn, mỗi năm một đơn.</span> : null}
+          {years.filter((row) => row.asked > 0).length > 1 ? <span className="text-label">Đơn qua hai năm: nên gửi 2 đơn, mỗi năm một đơn.</span> : null}
         </span>
       ) : null}
       {note ? <span className="text-sm text-muted">{note}</span> : null}

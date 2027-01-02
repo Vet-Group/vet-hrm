@@ -43,13 +43,13 @@ export function MonthFold({
         <summary className="flex min-h-12 cursor-pointer list-none items-center gap-x-3 px-4 py-2 hover:bg-selected focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <Chevron className="group-open/month:rotate-90" />
           {/* a summary takes a heading as its own child, not inside a span */}
-          <h2 className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[14px] font-medium">
+          <h2 className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
             <span className="whitespace-nowrap">{monthLabel(month)}</span>
             {state}
           </h2>
           <span className={cn('ml-auto flex shrink-0 flex-col items-end tabular-nums', !several && 'group-open/month:hidden')}>
-            <strong className="text-[14px] font-semibold">{net === null ? '—' : formatVnd(net)}</strong>
-            {kpi ? <span className="text-[12.5px] text-muted group-open/month:hidden">{`KPI ${formatVnd(kpi)}`}</span> : null}
+            <strong className="text-sm font-semibold">{net === null ? '—' : formatVnd(net)}</strong>
+            {kpi ? <span className="text-label text-muted group-open/month:hidden">{`KPI ${formatVnd(kpi)}`}</span> : null}
           </span>
         </summary>
         <div className="flex min-w-0 flex-col gap-3 px-4 pb-4 pt-1">{children}</div>
@@ -60,5 +60,5 @@ export function MonthFold({
 
 /** The months of a year in one card. */
 export function MonthList({ children }: { children: ReactNode }) {
-  return <div className="min-w-0 overflow-hidden rounded-card border border-line bg-surface">{children}</div>
+  return <div className="min-w-0 overflow-hidden vet-card">{children}</div>
 }

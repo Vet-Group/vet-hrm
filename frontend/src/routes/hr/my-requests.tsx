@@ -108,7 +108,7 @@ function MyRow({ row }: { row: MyRequestRow }) {
           <span className="text-sm text-secondary">{spanText(row.start, row.end, row.session)}</span>
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-          {row.progress && row.progress.steps > 1 ? <span className="text-sm text-muted">{`Bước ${row.progress.step}/${row.progress.steps} · `}</span> : null}
+          {row.progress && row.progress.steps > 1 ? <span className="text-sm text-muted">{`Bước ${row.progress.step}/${row.progress.steps}`}<span className="mobile:sr-only"> · </span></span> : null}
           <RequestStatus status={row.status} waitingOn={row.waiting_on} approver={row.approver_name} />
         </span>
       </Link>

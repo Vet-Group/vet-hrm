@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery, chipClass } from '@vet/ui'
+import { Badge, Button, chipClass, formatNumber, formatVnd, MOBILE_QUERY, PageHeader, Press, QueryState, Table, useMediaQuery } from '@vet/ui'
 import { deskForm, monthInText, useHrPage, usePayrollMonths } from '../../lib/hr-api'
 import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, netChangeText, usePayrollSheet } from '../../lib/payrun'
 import type { PayrollSheet, PayrunRow, SheetGroup, SheetRow } from '../../types/payrun'
@@ -72,8 +72,8 @@ function Missing({ people }: { people: PayrunRow[] }) {
   if (!people.length) return null
   const title = 'Có phiếu tháng trước, tháng này chưa có'
   return (
-    <section aria-label={title} className="rounded-card border border-line bg-surface px-4 py-3">
-      <h2 className="m-0 text-base font-semibold">{`${title}: ${formatNumber(people.length)}`}</h2>
+    <section aria-label={title} className="vet-card px-4 py-3">
+      <h2 className="m-0">{`${title}: ${formatNumber(people.length)}`}</h2>
       <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-5 p-0 text-sm">
         {people.map(({ id, name }) => (
           <li key={id} className="min-w-0 break-words">
@@ -154,7 +154,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
   }
   return (
     <Panel label="Bảng lương">
-      <table aria-label="Bảng lương" className={SHEET}>
+      <Table aria-label="Bảng lương" className={SHEET}>
         <thead>
           <tr>
             <th rowSpan={2} className={`${TH} ${STICKY}`}>Nhân viên</th>
@@ -181,14 +181,13 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
             <Fragment key={row.slip}>
               <tr className="border-t border-divider">
                 <td className={`${TD} ${STICKY} min-w-44`}>
-                  <button
-                    type="button"
+                  <Press
                     aria-expanded={open === row.slip}
                     onClick={() => setOpen(open === row.slip ? null : row.slip)}
                     className="text-left font-medium text-fg underline-offset-2 hover:underline"
                   >
                     {row.employee_name}
-                  </button>
+                  </Press>
                   <div className="text-xs text-muted">
                     {row.employee}
                     {row.docstatus === 0 ? ' · Nháp' : ''}
@@ -241,7 +240,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
             <td className={TD} />
           </tr>
         </tfoot>
-      </table>
+      </Table>
     </Panel>
   )
 }
@@ -256,7 +255,7 @@ function Lines({ row }: { row: SheetRow }) {
         const lines = row.lines.filter((line) => line.group === group)
         return lines.length ? (
           <section key={group} aria-label={GROUP_LABEL[group]} className="min-w-0">
-            <h3 className="m-0 mb-1 text-sm font-medium text-muted">{group === 'taxable' || group === 'employer' ? `${GROUP_LABEL[group]} (không cộng vào tổng)` : GROUP_LABEL[group]}</h3>
+            <h3 className="m-0 mb-1 text-muted">{group === 'taxable' || group === 'employer' ? `${GROUP_LABEL[group]} (không cộng vào tổng)` : GROUP_LABEL[group]}</h3>
             <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 text-sm">
               {lines.map((line) => (
                 <Fragment key={line.abbr}>
@@ -279,7 +278,7 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
     <section aria-label="Bảng lương" className="flex flex-col gap-3">
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {rows.map((row) => (
-          <li key={row.slip} className="rounded-card border border-line bg-surface p-3">
+          <li key={row.slip} className="vet-card p-3">
             <div className="font-medium">{row.employee_name}</div>
             <div className="text-xs text-muted">
               {row.employee}

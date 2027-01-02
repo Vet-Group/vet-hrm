@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, cn, formatDate, todayInVietnam } from '@vet/ui'
+import { Button, cn, formatDate, Press, todayInVietnam } from '@vet/ui'
 import { SUNDAY, daysOf, monthOf, moveMonth, weekdayName, weekdayOf } from '../../lib/calendar'
 import { monthLabel, useMyCalendar } from '../../lib/hr-api'
 import type { MyCalendar } from '../../types/hr'
@@ -48,7 +48,7 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
   }
 
   return (
-    <section aria-label="Lịch chọn ngày" className="flex flex-col gap-2 rounded-card border border-line bg-surface p-3 mobile:p-2">
+    <section aria-label="Lịch chọn ngày" className="flex flex-col gap-2 vet-card p-3 mobile:p-2">
       <div className="flex items-center justify-between">
         <Button size="icon" variant="ghost" aria-label="Tháng trước" onClick={() => setMonth(moveMonth(month, -1))}>
           ‹
@@ -71,16 +71,15 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
           const within = from !== '' && from <= date && date <= end
           const says = [mark?.says, ...asked.map((row) => `đã có đơn ${row.type}, ${STATE[row.state]}`)].filter(Boolean)
           return (
-            <button
-              type="button"
+            <Press
               aria-pressed={within}
               aria-label={`${formatDate(date)}, ${weekdayName(date)}${says.map((text) => `, ${text}`).join('')}`}
               onClick={() => pick(date)}
-              className={dayCell(cn('cursor-pointer transition-colors hover:bg-selected', off && 'text-muted', within && 'border-line-strong bg-selected text-fg', edge && 'bg-ink font-semibold text-on-ink hover:bg-ink-hover'))}
+              className={dayCell(cn('cursor-pointer hover:bg-selected', off && 'text-muted', within && 'border-line-strong bg-selected text-fg', edge && 'bg-ink font-semibold text-on-ink hover:bg-ink-hover'))}
             >
               {Number(date.slice(8))}
               <span className={cn('text-xs font-normal', edge ? 'text-on-ink' : 'text-muted')}>{asked.length ? 'Đơn' : (mark?.word ?? '')}</span>
-            </button>
+            </Press>
           )
         }}
       />

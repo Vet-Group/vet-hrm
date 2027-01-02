@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Button, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatDate, formatNumber, useDebounced, useMediaQuery } from '@vet/ui'
+import { Button, cn, Field, formatDate, formatNumber, Input, MOBILE_QUERY, PageHeader, Press, QueryState, Select, Table, useDebounced, useMediaQuery } from '@vet/ui'
 import { EMPLOYEE_STATUS_LABEL, deskForm, statusLabel, useHrEmployees, useHrOps } from '../../lib/hr-api'
 import type { EmployeeList, EmployeeRow } from '../../types/hr'
 import { EmployeeHistoryPanel } from './employee-history'
@@ -135,19 +135,18 @@ function EmployeeTable({
   const all = total ?? rows.length
   return (
     <>
-      <p role="status" className="m-0 text-[13.5px] text-muted">
+      <p role="status" className="m-0 text-sm text-muted">
         {all > rows.length ? `Hiện ${formatNumber(rows.length)} trong ${formatNumber(all)} người. Tìm theo tên để thấy người còn lại.` : `${formatNumber(all)} người`}
       </p>
       {phone ? (
         <ul aria-label="Nhân viên" className="m-0 flex list-none flex-col gap-2 p-0">
           {rows.map((row) => (
             <li key={row.name}>
-              <button
-                type="button"
+              <Press
                 id={rowId(row.name)}
                 onClick={() => onOpen(row.name)}
                 aria-current={open === row.name ? 'true' : undefined}
-                className="flex w-full gap-2.5 rounded-card border border-line bg-surface p-3 text-left text-fg"
+                className="flex w-full gap-2.5 vet-card p-3 text-left text-fg"
               >
                 <PersonAvatar name={row.employee_name} />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -155,16 +154,16 @@ function EmployeeTable({
                     <span className="font-medium">{row.employee_name}</span>
                     {mixed ? <EmployeeStatus row={row} /> : null}
                   </span>
-                  <span className="text-[13.5px]">{[row.department, row.designation].filter(Boolean).join(' · ') || '—'}</span>
-                  <span className="text-[12.5px] text-muted">{`Quản lý: ${row.manager_name ?? 'chưa có'} · Vào làm: ${row.date_of_joining ? formatDate(row.date_of_joining) : '—'}`}</span>
+                  <span className="text-sm">{[row.department, row.designation].filter(Boolean).join(' · ') || '—'}</span>
+                  <span className="text-label text-muted">{`Quản lý: ${row.manager_name ?? 'chưa có'} · Vào làm: ${row.date_of_joining ? formatDate(row.date_of_joining) : '—'}`}</span>
                 </span>
-              </button>
+              </Press>
             </li>
           ))}
         </ul>
       ) : (
         <Panel label="Nhân viên">
-          <table aria-label="Nhân viên" className={TABLE}>
+          <Table aria-label="Nhân viên" className={TABLE}>
             <thead>
               <tr>
                 <th className={TH}>Họ tên</th>
@@ -187,9 +186,9 @@ function EmployeeTable({
                   <td className={CELL}>
                     <span className="flex items-center gap-2.5">
                       <PersonAvatar name={row.employee_name} />
-                      <button type="button" id={rowId(row.name)} className="text-left font-medium text-fg underline-offset-2 hover:underline">
+                      <Press id={rowId(row.name)} className="text-left font-medium text-fg underline-offset-2 hover:underline">
                         {row.employee_name}
-                      </button>
+                      </Press>
                     </span>
                   </td>
                   <td className={CELL}>{row.department ?? '—'}</td>
@@ -204,7 +203,7 @@ function EmployeeTable({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         </Panel>
       )}
     </>

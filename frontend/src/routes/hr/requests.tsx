@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Checkbox, Field, Input, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatNumber, onPlainClick, useMediaQuery, chipClass } from '@vet/ui'
+import { Badge, Button, Checkbox, chipClass, cn, Field, formatNumber, Input, MOBILE_QUERY, onPlainClick, PageHeader, QueryState, Select, Table, useMediaQuery } from '@vet/ui'
 import { HR_PATH, REQUEST_PAGE, REQUEST_STATUS_LABEL, itemsText, requestPath, spanText, statusLabel, useHrOps, useHrRequestFilters, useHrRequestSummary, useHrRequests, waitedLabel } from '../../lib/hr-api'
 import type { HrRequestFilter, HrRequestRow, HrRequestSummary } from '../../types/hr'
 import { ChipRow, FILTER_WIDTH, ListFilters, SEARCH_WIDTH } from './list-filters'
@@ -245,7 +245,7 @@ export function RequestList({
   return (
     <>
       {phone && ticks ? (
-        <label className="-mb-2 flex min-h-11 items-center gap-2.5 self-start text-[13.5px]">
+        <label className="-mb-2 flex min-h-11 items-center gap-2.5 self-start text-sm">
           <Checkbox className="size-6" checked={picked.all} onCheckedChange={picked.toggleAll} />
           Chọn tất cả
         </label>
@@ -254,7 +254,7 @@ export function RequestList({
         <ul aria-label="Đơn từ" className="m-0 flex list-none flex-col gap-2 p-0">
           {rows.map((row) => (
             <li key={row.name} className="relative">
-              <Link to={requestPath(row.name, false)} state={back} className="flex flex-col gap-1 rounded-card border border-line bg-surface p-3 text-fg no-underline">
+              <Link to={requestPath(row.name, false)} state={back} className="flex flex-col gap-1 vet-card p-3 text-fg">
                 <span className={cn('flex flex-wrap items-center justify-between gap-2', ticks && 'pr-9')}>
                   <span className="flex min-w-0 items-center gap-2 font-medium">
                     <PersonAvatar name={row.employee_name} />
@@ -278,7 +278,7 @@ export function RequestList({
         </ul>
       ) : (
         <Panel label="Đơn từ">
-          <table aria-label="Đơn từ" className={TABLE}>
+          <Table aria-label="Đơn từ" className={TABLE}>
             <thead>
               <tr>
                 {ticks ? (
@@ -323,7 +323,7 @@ export function RequestList({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         </Panel>
       )}
       {hasMore ? (

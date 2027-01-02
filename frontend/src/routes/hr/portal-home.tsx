@@ -42,7 +42,7 @@ function Home({ home, reload }: { home: PortalHome; reload: () => void }) {
         <CheckinCard home={home} reload={reload} />
         <section aria-label="Lượt chấm hôm nay" className="flex min-w-0 flex-col gap-2">
           {gap ? <MissedPunches day={gap.day} slots={gap.slots} /> : null}
-          <h2 className="m-0 text-base font-medium">{`Lượt chấm hôm nay (${punches.length})`}</h2>
+          <h2 className="m-0">{`Lượt chấm hôm nay (${punches.length})`}</h2>
           <Panel label="Lượt chấm hôm nay">
             {punches.length ? (
               <ul aria-label="Lượt chấm hôm nay" className="m-0 list-none p-0">
@@ -75,7 +75,7 @@ function Cards({ home }: { home: PortalHome }) {
         <li key={item.label} className="min-w-0 mobile:last:odd:col-span-2">
           <Link
             to={item.to}
-            className="flex min-h-11 flex-col gap-0.5 rounded-card border border-line bg-surface px-3 py-3 text-fg no-underline hover:bg-selected"
+            className="flex min-h-11 flex-col gap-0.5 vet-card px-3 py-3 text-fg"
           >
             <span className="text-sm text-muted">{item.label}</span>
             <span className="text-xl font-semibold tabular-nums">{item.value}</span>

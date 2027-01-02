@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { formatDate, formatNumber } from '@vet/ui'
+import { formatDate, formatNumber, Press, Table } from '@vet/ui'
 import type { WorkdayDay } from '../../types/hr'
 import { DayDetail } from './day-detail'
 import { TABLE, TH } from './table'
@@ -30,7 +30,7 @@ export function dayFlags(day: WorkdayDay): string[] {
 export function DayRows({ days, label, open, onOpen }: { days: WorkdayDay[]; label: string; open: string | null; onOpen: (date: string | null) => void }) {
   const num = `${TH} mobile:px-2 text-right`
   return (
-    <table aria-label={label} className={TABLE}>
+    <Table aria-label={label} className={TABLE}>
       <thead>
         <tr>
           <th className={`${TH} mobile:px-2`}>Ngày</th>
@@ -45,7 +45,7 @@ export function DayRows({ days, label, open, onOpen }: { days: WorkdayDay[]; lab
           <DayRow key={day.date ?? ''} day={day} open={day.date !== null && day.date === open} onOpen={onOpen} />
         ))}
       </tbody>
-    </table>
+    </Table>
   )
 }
 
@@ -62,11 +62,11 @@ function DayRow({ day, open, onOpen }: { day: WorkdayDay; open: boolean; onOpen:
     <>
       <tr ref={row} className="border-t border-divider">
         <td className={CELL}>
-          <button type="button" aria-expanded={open} onClick={() => onOpen(open ? null : day.date)} className="flex min-h-11 w-full flex-col py-1 items-start justify-center text-left text-fg">
+          <Press aria-expanded={open} onClick={() => onOpen(open ? null : day.date)} className="flex min-h-11 w-full flex-col py-1 items-start justify-center text-left text-fg">
             <span className="underline underline-offset-2">{day.date ? formatDate(day.date) : '—'}</span>
             {day.short ? <span className="text-sm font-medium text-warn">Chưa đủ công</span> : null}
             {flags.length ? <span className="text-sm text-muted">{flags.join(' · ')}</span> : null}
-          </button>
+          </Press>
         </td>
         <td className={num}>{formatNumber(day.morning)}</td>
         <td className={num}>{formatNumber(day.afternoon)}</td>

@@ -19,7 +19,7 @@ export function HrSettings() {
   return (
     <div className={cn(SCREEN, 'max-w-[560px]')}>
       <PageHeader title="Cài đặt" />
-      <h2 className="m-0 text-base font-medium">Mở trong Desk</h2>
+      <h2 className="m-0">Mở trong Desk</h2>
       <Panel label="Mở trong Desk">
         <ul className="m-0 list-none p-0">
           {MASTERS.map(([label, slug]) => (

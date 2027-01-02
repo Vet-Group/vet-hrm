@@ -33,12 +33,12 @@ export function HrOverview() {
           <PresencePanel query={presence} />
         </div>
         <Panel label="Việc hôm nay">
-          <h2 className="m-0 px-4 py-3 text-md font-semibold">Việc hôm nay</h2>
+          <h2 className="m-0 px-4 py-3">Việc hôm nay</h2>
           <QueryState query={today}>{(data) => <Work data={data} onRetry={today.reload} />}</QueryState>
         </Panel>
         <div className="row-span-2 min-w-0 mid:row-span-1">
           <Panel label="Vắng mặt">
-            <h2 className="m-0 px-4 py-3 text-md font-semibold">Vắng mặt</h2>
+            <h2 className="m-0 px-4 py-3">Vắng mặt</h2>
             <QueryState query={absences}>
               {({ today, upcoming }) => (
                 <>
@@ -52,7 +52,7 @@ export function HrOverview() {
           </Panel>
         </div>
         <Panel label="Hạn sắp tới">
-          <h2 className="m-0 px-4 py-3 text-md font-semibold">Hạn sắp tới</h2>
+          <h2 className="m-0 px-4 py-3">Hạn sắp tới</h2>
           {linked ? (
             <div ref={notice} tabIndex={-1} className="px-4 pb-3">
               <Notice tone="success" title={linked}>
@@ -203,7 +203,7 @@ function WorkRow({ work }: { work: TodayWork }) {
   const look = 'grid min-h-11 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-fg no-underline'
   const body = (
     <>
-      <span className="text-right text-[18px] font-semibold tabular-nums">{formatNumber(work.count)}</span>{' '}
+      <span className="text-right text-lg font-semibold tabular-nums">{formatNumber(work.count)}</span>{' '}
       <span className="min-w-0">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="text-base font-medium">{label}</span> {work.urgent ? <Badge tone="warn">Gấp</Badge> : null}
@@ -236,7 +236,7 @@ function WorkRow({ work }: { work: TodayWork }) {
   )
 }
 
-const GroupTitle = ({ children }: { children: string }) => <h2 className="m-0 px-4 pt-3 pb-1 text-sm font-medium text-muted">{children}</h2>
+const GroupTitle = ({ children }: { children: string }) => <h2 className="m-0 px-4 pt-3 pb-1 text-muted">{children}</h2>
 
 /** "19/12" for a day, "19/12 – 21/12" for a stretch of days. */
 const dates = (row: AbsenceRow): string => {

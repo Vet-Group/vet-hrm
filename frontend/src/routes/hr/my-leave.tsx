@@ -81,7 +81,7 @@ function Leave({ data }: { data: MyLeave }) {
       <div className="flex min-w-0 flex-col gap-4">
         <OtherLeave balances={data.others} />
         <section aria-label="Sổ phép" className="flex min-w-0 flex-col gap-2">
-          <h2 className="m-0 text-base font-medium">Sổ phép</h2>
+          <h2 className="m-0">Sổ phép</h2>
           <Panel label="Sổ phép">
             {data.ledger.length ? (
               <ul aria-label="Sổ phép" className="m-0 list-none p-0">
@@ -114,7 +114,7 @@ function OtherLeave({ balances }: { balances: LeaveBalance[] }) {
   if (!balances.length) return null
   return (
     <section aria-label="Loại phép khác" className="flex min-w-0 flex-col gap-2">
-      <h2 className="m-0 text-base font-medium">Loại phép khác</h2>
+      <h2 className="m-0">Loại phép khác</h2>
       <Panel label="Loại phép khác">
         <ul aria-label="Loại phép khác" className="m-0 list-none p-0">
           {balances.map((balance) => (
@@ -154,7 +154,7 @@ function Balance({ balance }: { balance: MyLeaveBalance }) {
     ...(balance.expired > 0 ? ([['Đã hết hạn', days(balance.expired)]] as [string, string][]) : []),
   ]
   return (
-    <section aria-label="Số dư phép năm" className="rounded-card border border-line bg-surface">
+    <section aria-label="Số dư phép năm" className="vet-card">
       <div className="flex flex-col gap-3 px-4 py-4">
         <p className="m-0 flex items-baseline gap-2">
           <span className="text-base font-medium">Còn lại</span>

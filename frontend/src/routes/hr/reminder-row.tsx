@@ -44,12 +44,9 @@ export function ReminderRow({ quiet, waiting, reload }: { quiet: boolean; waitin
           <p className="m-0 text-xs text-muted">{quiet ? 'Ngày làm việc sau sẽ nhắc lại như thường.' : off ? off.text : 'Chưa chấm thì nhắc lại, chấm rồi thì thôi.'}</p>
         </div>
         {off && !quiet ? (
-          <Link
-            to="?push_setup=1"
-            className="inline-flex min-h-11 shrink-0 items-center rounded-control border border-line-control bg-surface px-3 text-sm font-medium text-fg no-underline hover:bg-selected"
-          >
-            {off.link}
-          </Link>
+          <Button size="touch" className="shrink-0" asChild>
+            <Link to="?push_setup=1">{off.link}</Link>
+          </Button>
         ) : (
           <Button size="touch" className="shrink-0" disabled={turn.busy} onClick={() => void change()}>
             {quiet ? 'Nhắc lại' : 'Tắt hôm nay'}

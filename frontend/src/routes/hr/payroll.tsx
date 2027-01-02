@@ -5,25 +5,26 @@ import {
   Badge,
   Button,
   Checkbox,
-  Field,
-  Input,
-  MOBILE_QUERY,
-  Notice,
-  PageHeader,
-  Select,
-  QueryState,
-  ReasonDialog,
   cn,
+  Field,
   formatClock,
   formatDate,
   formatNumber,
   formatServerDayTime,
   formatVnd,
+  Input,
+  MOBILE_QUERY,
+  Notice,
+  PageHeader,
+  type Query,
+  QueryState,
+  ReasonDialog,
+  Select,
+  Tick,
   todayInVietnam,
+  type UiError,
   useMediaQuery,
   useMutation,
-  type Query,
-  type UiError,
 } from '@vet/ui'
 import { ATTENDANCE_PATH } from '../../lib/attendance-api'
 import { PAYROLL_STATUS_LABEL, monthInText, monthLabel, statusLabel, useHrOps, useHrPage, usePayrollMonths } from '../../lib/hr-api'
@@ -160,7 +161,7 @@ function MonthBody({ data, query, phone, create }: { data: PayrunMonth; query: Q
   const holds = held.length ? (
     <Panel label="Đang giữ lương">
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="m-0 text-base font-semibold">Đang giữ lương</h2>
+        <h2 className="m-0">Đang giữ lương</h2>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {held.map((row) => (
             <li key={row.id} className="flex flex-wrap items-center gap-3">
@@ -209,7 +210,7 @@ function Stepper({ steps, lark, phone }: { steps: PayrunStep[]; lark: boolean; p
         <li
           key={step.status}
           aria-current={step.state === 'current' ? 'step' : undefined}
-          className={cn('flex min-w-0 flex-col gap-1.5 text-[13px]', step.state === 'current' ? 'font-semibold' : 'text-muted')}
+          className={cn('flex min-w-0 flex-col gap-1.5 text-label', step.state === 'current' ? 'font-semibold' : 'text-muted')}
         >
           {phone ? null : <span className="flex">{bar(step)}</span>}
           <span className="pr-1">
@@ -226,7 +227,7 @@ function Stepper({ steps, lark, phone }: { steps: PayrunStep[]; lark: boolean; p
       {phone ? (
         <details className="group">
           <summary className="flex cursor-pointer list-none flex-col gap-2.5 px-4 py-3 [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center justify-between gap-2 text-[14px] font-semibold">
+            <span className="flex items-center justify-between gap-2 text-sm font-semibold">
               {at < 0 ? `${steps.length} bước` : `Bước ${at + 1}/${steps.length}: ${statusLabel(PAYROLL_STATUS_LABEL, steps[at]!.status)}`}
               <ChevronDown aria-hidden className="size-4 shrink-0 text-muted group-open:rotate-180" />
             </span>
@@ -268,7 +269,7 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
         : null
   if (place)
     return (
-      <p className="m-0 flex flex-wrap items-center gap-x-3 rounded-control border border-line bg-surface px-3 py-2 text-[13.5px]">
+      <p className="vet-card m-0 flex flex-wrap items-center gap-x-3 px-3 py-2 text-sm">
         <span>
           {`${label}: `}
           <strong>{formatNumber(problem.count)}</strong>
@@ -280,8 +281,8 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
     )
   return (
     // A changed account is read before the file, not found after it: it starts open.
-    <details open={problem.code === 'account_changed'} className="rounded-control border border-line bg-surface px-3 py-2">
-      <summary className="cursor-pointer text-[13.5px] mobile:py-3">
+    <details open={problem.code === 'account_changed'} className="vet-card px-3 py-2">
+      <summary className="cursor-pointer text-sm mobile:py-3">
         {`${label}: `}
         <strong>{formatNumber(problem.count)}</strong>
       </summary>
@@ -297,7 +298,7 @@ function Problems({ month, steps, warnings }: { month: string; steps: PayrunStep
     <div className="flex min-w-0 flex-col gap-3">
       {blockers.length ? (
         <section aria-label="Việc chặn bước này" className="flex flex-col gap-2">
-          <h2 className="m-0 text-[14px] font-semibold text-danger-strong">Chặn bước này</h2>
+          <h2 className="m-0 text-danger-strong">Chặn bước này</h2>
           {blockers.map((problem) => (
             <Problem key={problem.code} month={month} problem={problem} />
           ))}
@@ -305,7 +306,7 @@ function Problems({ month, steps, warnings }: { month: string; steps: PayrunStep
       ) : null}
       {warnings.length ? (
         <section aria-label="Việc cần xem lại" className="flex flex-col gap-2">
-          <h2 className="m-0 text-base font-semibold">Cần xem lại, không chặn bước này</h2>
+          <h2 className="m-0">Cần xem lại, không chặn bước này</h2>
           {warnings.map((problem) => (
             <Problem key={problem.code} month={month} problem={problem} />
           ))}
@@ -483,7 +484,7 @@ function BankFile({ month, ready, file, pays, onDownloaded }: { month: string; r
   return (
     <Panel label="Tệp chuyển khoản lương">
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="m-0 text-base font-semibold">Tệp chuyển khoản lương</h2>
+        <h2 className="m-0">Tệp chuyển khoản lương</h2>
         {ready ? <BankFileBody month={month} file={file} pays={pays} onDownloaded={onDownloaded} /> : <p className="m-0 text-sm">Chưa có tệp. Tệp có sau bước “Chốt phiếu lương”.</p>}
       </div>
     </Panel>
@@ -516,7 +517,7 @@ function BankFileBody({ month, file, pays, onDownloaded }: { month: string; file
   const reasons = (title: string, problems: PayrunProblem[], percent: number) =>
     problems.length ? (
       <section aria-label={title} className="flex flex-col gap-2">
-        <h3 className="m-0 text-sm font-medium">{title}</h3>
+        <h3 className="m-0">{title}</h3>
         {problems.map((problem) => (
           <Problem key={`${problem.code} ${problem.rows[0]?.id}`} month={month} problem={problem} label={bankFileLabel(problem.code, percent)} file={file} />
         ))}
@@ -755,7 +756,7 @@ function PaidQuestion({ pay, sent, onSent }: { pay: Pick<PayrunMonth, 'file' | '
           </legend>
           {SENT_CHOICES.map(([value, label]) => (
             <label key={label} className="flex min-h-9 items-center gap-2.5 mobile:min-h-11">
-              <input type="radio" name="file-sent" checked={sent === value} onChange={() => onSent(value)} className="size-4 shrink-0 accent-accent" />
+              <Tick type="radio" name="file-sent" checked={sent === value} onChange={() => onSent(value)} />
               {label}
             </label>
           ))}
@@ -840,7 +841,7 @@ function StillToPay({ data, onChanged }: { data: PayrunMonth; onChanged: () => v
   return (
     <Panel label="Còn phải trả">
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="m-0 text-base font-semibold">Còn phải trả</h2>
+        <h2 className="m-0">Còn phải trả</h2>
         {data.unpaid === null ? <p className="m-0 text-sm">Tháng này được đánh dấu đã trả trước khi ERP ghi ai đã được chuyển, nên không liệt kê ai.</p> : null}
         <ChangedSlips file={data.file} unpaid={unpaid} />
         {data.file ? (
@@ -950,7 +951,7 @@ function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void 
   return (
     <Panel label="Ngày mốc">
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="m-0 text-[14px] font-semibold">Ngày mốc</h2>
+        <h2 className="m-0">Ngày mốc</h2>
         <ul className="m-0 grid list-none grid-cols-4 gap-3 p-0 mobile:grid-cols-2">
           {data.milestones.map((m) => (
             <li key={m.key} className="flex min-w-0 flex-col gap-1">
@@ -964,7 +965,7 @@ function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void 
                   <span className="text-sm">{m.date ? formatDate(m.date) : '—'}</span>
                 </>
               )}
-              {m.overdue ? <Badge className="self-start" tone="attention">{`Quá hạn, bước ${statusLabel(PAYROLL_STATUS_LABEL, m.step)}`}</Badge> : null}
+              {m.overdue ? <Badge className="self-start mobile:whitespace-normal" tone="attention">{`Quá hạn, bước ${statusLabel(PAYROLL_STATUS_LABEL, m.step)}`}</Badge> : null}
             </li>
           ))}
         </ul>

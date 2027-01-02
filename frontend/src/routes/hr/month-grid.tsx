@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { cn, todayInVietnam } from '@vet/ui'
+import { cn, Table, todayInVietnam } from '@vet/ui'
 import { WEEKDAYS, weeksOf } from '../../lib/calendar'
 
 /** The look of one day, a button or a plain cell: the number of the day over a short word. 44px to touch. */
@@ -10,7 +10,7 @@ export const dayCell = (over?: string): string =>
 export function MonthGrid({ month, label, day }: { month: string; label: string; day: (date: string) => ReactNode }) {
   const today = todayInVietnam()
   return (
-    <table aria-label={label} className="w-full table-fixed border-separate border-spacing-0.5 mobile:border-spacing-x-0">
+    <Table aria-label={label} className="table-fixed border-separate border-spacing-0.5 mobile:border-spacing-x-0">
       <thead>
         <tr>
           {WEEKDAYS.map(({ short, name }) => (
@@ -31,6 +31,6 @@ export function MonthGrid({ month, label, day }: { month: string; label: string;
           </tr>
         ))}
       </tbody>
-    </table>
+    </Table>
   )
 }

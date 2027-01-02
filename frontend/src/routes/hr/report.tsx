@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, PageHeader, QueryState, SERIES_FILL, Select, cn, formatNumber, percentOf, share, todayInVietnam, chipClass } from '@vet/ui'
+import { Badge, Button, chipClass, cn, Field, formatNumber, PageHeader, percentOf, QueryState, Select, SERIES_FILL, share, Table, todayInVietnam } from '@vet/ui'
 import { ATTENDANCE_PATH, askedMonth, monthOptions } from '../../lib/attendance-api'
 import { moveMonth } from '../../lib/calendar'
 import { PRIVATE_LABEL, REQUEST_STATUS_LABEL, monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
@@ -9,7 +9,6 @@ import type { HrMonthReport, ReportCount, ReportDepartment, ReportFigure, Report
 import { Empty, Panel, SCREEN, TABLE, TD, TH } from './table'
 
 const NUM = 'whitespace-nowrap text-right tabular-nums'
-const TITLE = 'm-0 text-md font-semibold'
 const SHEET = `${TABLE} [&_td]:px-2 [&_th]:px-2 [&_th:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:last-child]:pr-4`
 
 /** "Báo cáo": a month of the whole company beside the months before it, then its departments, its requests and its staff. */
@@ -71,7 +70,7 @@ function Headline({ chosen, before }: { chosen: ReportMonth; before: ReportMonth
   return (
     <Panel label="Số liệu của tháng">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-        <h2 className={TITLE}>{chosen.running ? monthLabel(chosen.month) : `${monthLabel(chosen.month)} so với ${monthInText(before.month)}`}</h2>
+        <h2 className="m-0">{chosen.running ? monthLabel(chosen.month) : `${monthLabel(chosen.month)} so với ${monthInText(before.month)}`}</h2>
         {chosen.running ? <Badge tone="neutral">Chưa hết tháng</Badge> : null}
       </div>
       <dl className="m-0 flex flex-wrap gap-px border-t border-divider bg-divider">
@@ -120,7 +119,7 @@ function Months({ months, chosen }: { months: ReportMonth[]; chosen: ReportMonth
   return (
     <Panel label="12 tháng gần đây">
       <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 pt-2">
-        <h2 className={TITLE}>12 tháng gần đây</h2>
+        <h2 className="m-0">12 tháng gần đây</h2>
         <Button size="touch" variant="ghost" aria-expanded={table} onClick={() => setTable(!table)}>
           {table ? 'Ẩn bảng' : 'Xem bảng'}
         </Button>
@@ -138,7 +137,7 @@ function Months({ months, chosen }: { months: ReportMonth[]; chosen: ReportMonth
           </button>
         ))}
       </div>
-      <p className="m-0 px-4 pb-2 text-[13px] text-muted">{CHART[figure]}</p>
+      <p className="m-0 px-4 pb-2 text-label text-muted">{CHART[figure]}</p>
       <div className="overflow-x-auto px-4 pt-1 pb-3">
         <ol aria-label={`${FIGURE_LABEL[figure]} theo tháng`} className="m-0 flex min-w-[640px] list-none gap-1 p-0 mobile:min-w-0 mobile:flex-col mobile:gap-0">
           {months.map((row) => (
@@ -181,7 +180,7 @@ function Bar({ row, figure, most, chosen }: { row: ReportMonth; figure: ReportFi
             <span
               style={{ '--share': share(value, most, 1) } as CSSProperties}
               className={cn(
-                'h-(--share) w-full max-w-9 rounded-t-[4px] mobile:h-full mobile:w-(--share) mobile:max-w-none mobile:rounded-t-none mobile:rounded-r-[4px]',
+                'h-(--share) w-full max-w-9 rounded-t-mark mobile:h-full mobile:w-(--share) mobile:max-w-none mobile:rounded-t-none mobile:rounded-r-mark',
                 row.running ? 'border border-series-1' : SERIES_FILL[1],
                 // The other months step back, so the chosen one is found at a glance.
                 !chosen && 'opacity-50',
@@ -208,7 +207,7 @@ function FigureTable({ label, head, rows, total }: { label: string; head: string
   return (
     <div className="overflow-x-auto">
       <p className="sticky left-0 m-0 hidden px-4 pb-2 text-sm text-muted mobile:block">Vuốt ngang để xem thêm cột.</p>
-      <table aria-label={label} className={SHEET}>
+      <Table aria-label={label} className={SHEET}>
         <thead>
           <tr className="border-t border-divider">
             <th scope="col" className={cn(TH, FIRST)}>
@@ -241,7 +240,7 @@ function FigureTable({ label, head, rows, total }: { label: string; head: string
             </tr>
           </tfoot>
         ) : null}
-      </table>
+      </Table>
     </div>
   )
 }
@@ -263,7 +262,7 @@ function Departments({ departments, company }: { departments: ReportDepartment[]
   }
   return (
     <Panel label="Theo phòng ban">
-      <h2 className={cn(TITLE, 'px-4 py-3')}>
+      <h2 className="m-0 px-4 py-3">
         Theo phòng ban <span className="text-sm font-normal text-muted">phòng hiện nay</span>
       </h2>
       {departments.length ? (
@@ -285,11 +284,11 @@ function Requests({ requests, month }: { requests: ReportRequests[]; month: stri
   const hr = useHrOps()
   return (
     <Panel label="Đơn từ theo loại">
-      <h2 className={cn(TITLE, 'px-4 py-3')}>
+      <h2 className="m-0 px-4 py-3">
         Đơn từ theo loại <span className="text-sm font-normal text-muted">bắt đầu trong tháng</span>
       </h2>
       {requests.length ? (
-        <table aria-label="Đơn từ theo loại" className={SHEET}>
+        <Table aria-label="Đơn từ theo loại" className={SHEET}>
           <thead>
             <tr className="border-t border-divider">
               <th scope="col" className={TH}>
@@ -316,7 +315,7 @@ function Requests({ requests, month }: { requests: ReportRequests[]; month: stri
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       ) : (
         <Empty>{`ERP không có đơn nào bắt đầu trong ${monthInText(month)}.`}</Empty>
       )}
@@ -329,7 +328,7 @@ function Structure({ structure, people }: { structure: HrMonthReport['structure'
   const unread = TRAITS.filter((trait) => structure[trait] === null)
   return (
     <Panel label="Cơ cấu nhân sự">
-      <h2 className={cn(TITLE, 'px-4 py-3')}>
+      <h2 className="m-0 px-4 py-3">
         Cơ cấu nhân sự <span className="text-sm font-normal text-muted">cuối tháng</span>
       </h2>
       {people ? (
@@ -350,13 +349,13 @@ function Structure({ structure, people }: { structure: HrMonthReport['structure'
 function Trait({ trait, lines, people }: { trait: ReportTrait; lines: ReportCount[]; people: number }) {
   return (
     <div className="min-w-0">
-      <h3 className="m-0 pb-1 text-sm font-medium text-muted">{TRAIT_LABEL[trait]}</h3>
+      <h3 className="m-0 pb-1 text-muted">{TRAIT_LABEL[trait]}</h3>
       <ul aria-label={TRAIT_LABEL[trait]} className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
         {lines.map(({ value, count }) => (
           <li key={value ?? ''} className="grid grid-cols-[7.5rem_minmax(0,1fr)_2rem_2.5rem] items-center gap-x-2">
             <span className={cn('min-w-0 [overflow-wrap:anywhere]', value === null && 'text-muted')}>{valueLabel(trait, value)}</span>
             <span aria-hidden className="h-2">
-              <span className={cn('block h-full rounded-r-[4px]', SERIES_FILL[1])} style={{ width: share(count, people, 1) }} />
+              <span className={cn('block h-full rounded-r-mark', SERIES_FILL[1])} style={{ width: share(count, people, 1) }} />
             </span>
             <span className={NUM}>{formatNumber(count)}</span>
             <span className={cn(NUM, 'text-muted')}>{percentOf(count, people)}</span>

@@ -3,7 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   Badge,
   Button,
+  chipClass,
   Field,
+  formatDate,
+  formatNumber,
+  formatServerDayTime,
+  formatVnd,
   Input,
   MOBILE_QUERY,
   Notice,
@@ -11,16 +16,12 @@ import {
   QueryState,
   ReasonDialog,
   Select,
+  Table,
   Textarea,
-  formatDate,
-  formatNumber,
-  formatServerDayTime,
-  formatVnd,
   todayInVietnam,
+  type UiError,
   useMediaQuery,
   useMutation,
-  type UiError,
-  chipClass,
 } from '@vet/ui'
 import { monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
 import { KPI_FILE_URL, KPI_METHOD, KPI_MISA_URL, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
@@ -166,7 +167,7 @@ function Editor({ months, draft, onSaved, onClose }: { months: string[]; draft?:
   return (
     <form
       aria-label={draft ? 'Sửa đợt trả KPI' : 'Lập đợt trả KPI'}
-      className="flex min-w-0 flex-col gap-4 rounded-card border border-line bg-surface p-4"
+      className="flex min-w-0 flex-col gap-4 vet-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
         void submit()
@@ -215,7 +216,7 @@ function Payment({ name, enabled, onEdit, onChanged }: { name: string; enabled: 
       {(data) => (
           <section aria-label={`KPI ${monthInText(data.month)}`} className="flex min-w-0 flex-col gap-4">
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="m-0 text-[16px] font-semibold">{`KPI ${monthInText(data.month)}, trả ${formatDate(data.pay_date)}`}</h2>
+              <h2 className="m-0">{`KPI ${monthInText(data.month)}, trả ${formatDate(data.pay_date)}`}</h2>
               <Badge tone={KPI_STATUS[data.status].tone}>{KPI_STATUS[data.status].label}</Badge>
             </div>
             <p className="m-0 text-sm text-muted">
@@ -274,7 +275,7 @@ function Lines({ data }: { data: KpiPayment }) {
     )
   return (
     <Panel label="Nhân viên trong đợt">
-      <table className={TABLE} aria-label="Nhân viên trong đợt">
+      <Table className={TABLE} aria-label="Nhân viên trong đợt">
         <thead>
           <tr>
             <th className={TH}>Nhân viên</th>
@@ -307,7 +308,7 @@ function Lines({ data }: { data: KpiPayment }) {
             <td className={TD} />
           </tr>
         </tfoot>
-      </table>
+      </Table>
     </Panel>
   )
 }

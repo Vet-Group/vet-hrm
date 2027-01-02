@@ -56,7 +56,6 @@ export function DayDetail({ date, counted }: { date: string; counted: number | n
   return <QueryState query={query}>{(day) => <Explained day={day} counted={counted} />}</QueryState>
 }
 
-const HEADING = 'm-0 text-sm font-medium'
 const LINE = 'm-0 text-sm'
 
 function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
@@ -65,7 +64,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
     <div className="flex min-w-0 flex-col gap-4">
       {day.note ? (
         <section className="flex flex-col gap-1">
-          <h3 className={HEADING}>Ghi chú của HR</h3>
+          <h3 className="m-0">Ghi chú của HR</h3>
           <p className={`${LINE} whitespace-pre-line break-words`}>{day.note}</p>
         </section>
       ) : null}
@@ -86,7 +85,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
       ))}
       {day.punches.length ? (
         <section className="flex flex-col gap-1">
-          <h3 className={HEADING}>Các lần chấm công</h3>
+          <h3 className="m-0">Các lần chấm công</h3>
           <ul aria-label="Các lần chấm công" className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
             {day.punches.map((punch, index) => (
               <li key={`${punch.time}-${index}`} className="grid grid-cols-[3rem_2rem_minmax(0,1fr)] gap-x-2">
@@ -100,7 +99,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
       ) : null}
       {day.requests.length ? (
         <section className="flex flex-col gap-1">
-          <h3 className={HEADING}>Đơn của ngày này</h3>
+          <h3 className="m-0">Đơn của ngày này</h3>
           <ul aria-label="Đơn của ngày này" className="m-0 flex list-none flex-col p-0 text-sm">
             {day.requests.map((request, index) => (
               <li key={request.name ?? `${request.type}-${index}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
@@ -126,7 +125,7 @@ function Explained({ day, counted }: { day: MyDay; counted: number | null }) {
 function ShortSession({ date, session, closed }: { date: string; session: DaySession; closed: boolean }) {
   return (
     <section aria-label={`${session.session}, ${formatDate(date)}`} className="flex flex-col gap-1">
-      <h3 className={HEADING}>{`${session.session}: ${formatNumber(session.cong)} trên ${formatNumber(session.full)} công`}</h3>
+      <h3 className="m-0">{`${session.session}: ${formatNumber(session.cong)} trên ${formatNumber(session.full)} công`}</h3>
       {session.reasons.map((reason) => (
         <p key={reason.code} className={LINE}>
           {reasonText(reason)}

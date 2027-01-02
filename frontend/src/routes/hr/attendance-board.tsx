@@ -146,7 +146,7 @@ function People({ month, board, open, day, onOpen }: { month: string; board: Att
   const shown = found.people.length
   return (
     <section aria-label={`Bảng công ${monthInText(month)}`} className="flex min-w-0 flex-col gap-3">
-      <h2 className="m-0 text-[15px] font-semibold" aria-live="polite">{`Công từng người (${shown === all ? all : `${shown} trong ${all}`})`}</h2>
+      <h2 className="m-0" aria-live="polite">{`Công từng người (${shown === all ? all : `${shown} trong ${all}`})`}</h2>
       <ListFilters
         active={Number(department !== '') + Number(show !== null)}
         search={
@@ -233,14 +233,14 @@ function Month({ board, onLock, onUnlock }: { board: AttendanceBoard; onLock: ()
             <Button size="touch" onClick={onUnlock}>
               Mở khoá tháng
             </Button>
-            {partly ? <span className="text-[13px] text-danger-strong">{`Còn ${board.people.length - board.locked_count} bản ghi chưa khoá: mở khoá rồi khoá lại.`}</span> : null}
+            {partly ? <span className="text-label text-danger-strong">{`Còn ${board.people.length - board.locked_count} bản ghi chưa khoá: mở khoá rồi khoá lại.`}</span> : null}
           </>
         ) : (
           <>
             <Button variant="primary" size="touch" disabled={blocked > 0} onClick={onLock}>
               Khoá tháng
             </Button>
-            {blocked > 0 ? <span className="text-[13px] text-danger-strong">{`Còn ${blocked} người có lần chấm công chưa xác thực.`}</span> : null}
+            {blocked > 0 ? <span className="text-label text-danger-strong">{`Còn ${blocked} người có lần chấm công chưa xác thực.`}</span> : null}
           </>
         )
       ) : null}
@@ -323,10 +323,10 @@ function LockDialog({ month, queued, onClose, onDone }: { month: string; queued:
 function Queue({ board, onOpen }: { board: AttendanceBoard; onOpen: (employee: string, date: string | null) => void }) {
   return (
     <section aria-label="Việc cần xử lý" className="flex min-w-0 flex-col gap-2">
-      <h2 className="m-0 text-md font-semibold">{`Việc cần xử lý (${board.queue.length})`}</h2>
+      <h2 className="m-0">{`Việc cần xử lý (${board.queue.length})`}</h2>
       <Panel label="Danh sách việc cần xử lý">
         {board.queue.length ? (
-          <ul className="m-0 max-h-[320px] list-none overflow-y-auto p-0">
+          <ul className="m-0 max-h-80 list-none overflow-y-auto p-0">
             {board.queue.map((row, index) => (
               <li
                 key={`${row.kind}-${row.employee}-${row.date ?? index}-${row.kind === 'pending' ? row.request : ''}`}
