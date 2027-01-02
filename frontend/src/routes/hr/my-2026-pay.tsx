@@ -51,7 +51,7 @@ function PayslipMonths({ data, only }: { data: MyPayslips; only: string | null }
               net={month.lark?.paid ?? null}
               state={
                 month.lark?.paid === null ? null : (
-                  <span className="text-[12.5px] font-normal text-muted group-open/month:hidden">{month.lark ? 'Đã trả' : 'Chưa có phiếu Lark'}</span>
+                  <span className="text-label font-normal text-muted group-open/month:hidden">{month.lark ? 'Đã trả' : 'Chưa có phiếu Lark'}</span>
                 )
               }
             >
@@ -76,7 +76,7 @@ function PayslipMonths({ data, only }: { data: MyPayslips; only: string | null }
 // A bordered, chevron-led row (full width, with the border of the workday tab's button): the native marker is gone with
 // `flex`, so the chevron says "opens", and it turns down while the <details> is open.
 const SUMMARY =
-  'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-card border border-line px-3 text-fg-2 hover:bg-selected focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden'
+  'flex min-h-11 cursor-pointer list-none items-center gap-2 vet-inset px-3 text-fg-2 hover:bg-selected focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden'
 
 /** A part of a slip that opens under its title. */
 export function Fold({ title, children }: { title: string; children: ReactNode }) {
@@ -185,7 +185,7 @@ export function Headline({ label, value }: { label: string; value: number | null
   return (
     <p className="m-0 flex flex-col gap-0.5">
       <span className="text-sm text-muted">{label}</span>
-      <strong className="text-[18px] font-semibold tabular-nums">{value === null ? '—' : formatVnd(value)}</strong>
+      <strong className="text-lg font-semibold tabular-nums">{value === null ? '—' : formatVnd(value)}</strong>
     </p>
   )
 }

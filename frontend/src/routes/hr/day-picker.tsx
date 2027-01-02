@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, cn, formatDate, todayInVietnam } from '@vet/ui'
+import { Button, cn, formatDate, Press, todayInVietnam } from '@vet/ui'
 import { SUNDAY, daysOf, monthOf, moveMonth, weekdayName, weekdayOf } from '../../lib/calendar'
 import { monthLabel, useMyCalendar } from '../../lib/hr-api'
 import type { MyCalendar } from '../../types/hr'
@@ -71,8 +71,7 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
           const within = from !== '' && from <= date && date <= end
           const says = [mark?.says, ...asked.map((row) => `đã có đơn ${row.type}, ${STATE[row.state]}`)].filter(Boolean)
           return (
-            <button
-              type="button"
+            <Press
               aria-pressed={within}
               aria-label={`${formatDate(date)}, ${weekdayName(date)}${says.map((text) => `, ${text}`).join('')}`}
               onClick={() => pick(date)}
@@ -80,7 +79,7 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
             >
               {Number(date.slice(8))}
               <span className={cn('text-xs font-normal', edge ? 'text-on-ink' : 'text-muted')}>{asked.length ? 'Đơn' : (mark?.word ?? '')}</span>
-            </button>
+            </Press>
           )
         }}
       />

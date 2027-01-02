@@ -48,8 +48,8 @@ export function MonthFold({
             {state}
           </h2>
           <span className={cn('ml-auto flex shrink-0 flex-col items-end tabular-nums', !several && 'group-open/month:hidden')}>
-            <strong className="text-[14px] font-semibold">{net === null ? '—' : formatVnd(net)}</strong>
-            {kpi ? <span className="text-[12.5px] text-muted group-open/month:hidden">{`KPI ${formatVnd(kpi)}`}</span> : null}
+            <strong className="text-sm font-semibold">{net === null ? '—' : formatVnd(net)}</strong>
+            {kpi ? <span className="text-label text-muted group-open/month:hidden">{`KPI ${formatVnd(kpi)}`}</span> : null}
           </span>
         </summary>
         <div className="flex min-w-0 flex-col gap-3 px-4 pb-4 pt-1">{children}</div>

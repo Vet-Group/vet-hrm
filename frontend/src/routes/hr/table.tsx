@@ -14,7 +14,7 @@ export const SCREEN = 'flex min-w-0 flex-col gap-4 [&>:first-child]:mb-0'
 /** "Thứ Tư, 10/03/2027": under a date field, which writes its date in the order of the browser's language, not of this screen. Nothing while a year is half typed. */
 export const dayHint = (date: string): string | undefined => (monthOf(date) ? `${weekdayName(date)}, ${formatDate(date)}` : undefined)
 
-export const Empty = ({ children }: { children: string }) => <p className="m-0 px-4 py-4 text-[13.5px] text-muted">{children}</p>
+export const Empty = ({ children }: { children: string }) => <p className="m-0 px-4 py-4 text-sm text-muted">{children}</p>
 
 /** A block of a page: a thin line on the surface, as the shell's card. */
 export const Panel = ({ label, children }: { label: string; children: ReactNode }) => (

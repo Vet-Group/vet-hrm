@@ -115,7 +115,7 @@ function ShiftFields({ type, position, shift, wrong, own, disabled, fresh, onCha
           <Input type="time" value={shift.to} disabled={disabled} onChange={(event) => onChange({ to: event.target.value })} />
         </Field>
         {onRemove ? (
-          <Button size="touch" className="mt-[22px] mobile:order-1 mobile:justify-self-end" aria-label={`Xoá ngày tăng ca ${position}`} disabled={disabled} onClick={onRemove}>
+          <Button size="touch" className="mt-5.5 mobile:order-1 mobile:justify-self-end" aria-label={`Xoá ngày tăng ca ${position}`} disabled={disabled} onClick={onRemove}>
             Xoá
           </Button>
         ) : null}

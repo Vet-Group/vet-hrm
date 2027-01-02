@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Input } from '@vet/ui'
+import { Button, Input, Press } from '@vet/ui'
 import { plain } from '../../lib/attendance-api'
 import { Panel } from './table'
 
@@ -69,8 +69,7 @@ export function TypePicker({ value, groups, onChoose }: { value: string; groups:
               <ul className="m-0 list-none p-0 pb-1">
                 {group.rows.map((row) => (
                   <li key={row.value}>
-                    <button
-                      type="button"
+                    <Press
                       aria-current={row.value === value ? true : undefined}
                       className="flex min-h-9 w-full touch-manipulation items-center justify-between gap-3 border-0 bg-transparent px-4 py-1.5 text-left text-base text-fg hover:bg-selected active:bg-selected mobile:min-h-11"
                       onClick={() => {
@@ -82,7 +81,7 @@ export function TypePicker({ value, groups, onChoose }: { value: string; groups:
                     >
                       {row.label}
                       {row.value === value ? <span className="shrink-0 text-sm text-muted">Đang chọn</span> : null}
-                    </button>
+                    </Press>
                   </li>
                 ))}
               </ul>

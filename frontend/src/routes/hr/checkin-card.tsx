@@ -242,7 +242,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
           <section aria-label="Chấm công" className="flex min-w-0 flex-col gap-3 vet-card px-4 py-4">
             <div className="flex flex-col items-center gap-0.5">
               <span className="text-sm text-muted">{dayText(now)}</span>
-              <span role="timer" aria-label="Giờ máy chủ" className="text-[48px] font-semibold leading-none tabular-nums">
+              <span role="timer" aria-label="Giờ máy chủ" className="text-clock font-semibold leading-none tabular-nums">
                 {clockText(now)}
               </span>
             </div>
@@ -265,7 +265,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
             {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : <MissedPunches today day={home.now.slice(0, 10)} slots={lacking(steps)} />}
             <Button
               variant={steps.length && !waits ? 'secondary' : 'primary'}
-              className="h-16 w-full text-[16px] transition-[scale] duration-150 active:scale-[0.98] active:bg-accent-hover motion-reduce:active:scale-100"
+              className="h-16 w-full text-md transition-[scale] duration-150 active:scale-[0.98] active:bg-accent-hover motion-reduce:active:scale-100"
               loading={punch.busy}
               disabled={block !== null || away}
               aria-describedby={block || away ? 'punch-reason' : undefined}
@@ -367,10 +367,10 @@ function Feedback({ answer }: { answer: PunchAnswer }) {
       </Notice>
     )
   return (
-    <div role="status" className="flex animate-fade-in items-center gap-3 rounded-control bg-success-bg px-3 py-3 text-[13px] motion-reduce:animate-none">
+    <div role="status" className="flex animate-fade-in items-center gap-3 rounded-control bg-success-bg px-3 py-3 text-label motion-reduce:animate-none">
       <DrawnCheck />
       <div className="min-w-0 flex-1">
-        <p className="m-0 text-[14px] font-semibold text-success">{title}</p>
+        <p className="m-0 text-sm font-semibold text-success">{title}</p>
         <p className="m-0 tabular-nums text-fg-2">{detail}</p>
       </div>
     </div>

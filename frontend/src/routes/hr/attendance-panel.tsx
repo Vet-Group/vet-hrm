@@ -199,7 +199,7 @@ function AdjustForm({ person, standardDays, onDirty, onClose, onDone }: { person
 
   const limit = `Từ 0 đến ${formatNumber(standardDays)} công.`
   return (
-    <section aria-label="Sửa công HR" className="flex flex-col gap-3 rounded-card border border-line p-3">
+    <section aria-label="Sửa công HR" className="flex flex-col gap-3 vet-inset p-3">
       {error ? <ErrorNotice error={error} /> : null}
       <Field label="HR thêm (công)" error={tried && extraBad ? limit : undefined}>
         <Input type="number" inputMode="decimal" step="0.5" min={0} max={standardDays} value={extra} onChange={(event) => setExtra(event.target.value)} />

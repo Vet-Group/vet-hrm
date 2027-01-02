@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { Button, Field, MOBILE_QUERY, PageHeader, QueryState, Select, cn, formatDate, formatNumber, todayInVietnam, useMediaQuery } from '@vet/ui'
+import { Button, cn, Field, formatDate, formatNumber, MOBILE_QUERY, PageHeader, Press, QueryState, Select, Table, todayInVietnam, useMediaQuery } from '@vet/ui'
 import { askedMonth } from '../../lib/attendance-api'
 import { WEEKDAYS, moveMonth, weekdayName, weekdayOf } from '../../lib/calendar'
 import { HR_PATH, REQUEST_STATUS_LABEL, monthInText, monthLabel, useTeamCalendar } from '../../lib/hr-api'
@@ -142,7 +142,7 @@ function TeamGrid({ calendar, days, peak }: DaysProps) {
       <Panel label={label}>
         {/* Focusable, so the keyboard scrolls it too. */}
         <div tabIndex={0} role="group" aria-label={`Bảng ${label.toLowerCase()}`} className="max-h-[max(320px,calc(100dvh-96px))] overflow-auto">
-          <table aria-label={label} style={{ minWidth: NAME + DAY * days.length }} className="w-full table-fixed border-separate border-spacing-0 text-sm">
+          <Table aria-label={label} style={{ minWidth: NAME + DAY * days.length }} className="table-fixed border-separate border-spacing-0 text-sm">
             <thead className="sticky top-0 z-20">
               <tr>
                 <th scope="col" style={{ width: NAME }} className="sticky left-0 z-10 bg-surface px-3 py-1.5 text-left text-sm font-medium text-muted">
@@ -186,7 +186,7 @@ function TeamGrid({ calendar, days, peak }: DaysProps) {
                 <PersonRow key={index} person={person} days={days} today={today} />
               ))}
             </tbody>
-          </table>
+          </Table>
         </div>
       </Panel>
       {shown.length ? (
@@ -228,7 +228,7 @@ function PersonRow({ person, days, today }: { person: TeamCalendarPerson; days: 
                 <span className="sr-only">{text}</span>
                 <span aria-hidden className="mx-0.5 grid h-4 grid-cols-2 gap-px">
                   {absences.map(({ session, status }) => (
-                    <span key={session ?? ''} data-status={status} className={cn('rounded-[4px]', BAR[status], session === null ? 'col-span-2' : session === 'Chiều' && 'col-start-2')} />
+                    <span key={session ?? ''} data-status={status} className={cn('rounded-mark', BAR[status], session === null ? 'col-span-2' : session === 'Chiều' && 'col-start-2')} />
                   ))}
                 </span>
               </>
@@ -259,8 +259,7 @@ function PhoneMonth({ calendar, days, peak }: DaysProps) {
             const most = peak.includes(date)
             const says = off?.word === 'Lễ' ? off.label : off ? '' : away.length ? `${away.length} người nghỉ${most ? ', nhiều nhất' : ''}` : 'không ai nghỉ'
             return (
-              <button
-                type="button"
+              <Press
                 aria-pressed={date === chosen}
                 aria-label={`${weekdayName(date)}, ${formatDate(date)}${says ? `: ${says}` : ''}`}
                 onClick={() => setChosen(date)}
@@ -270,7 +269,7 @@ function PhoneMonth({ calendar, days, peak }: DaysProps) {
                 <span className={cn('min-h-4 min-w-5 rounded-pill px-1 text-center text-xs', off || !away.length ? 'font-normal text-muted' : most ? 'bg-warn-bg font-semibold text-warn underline underline-offset-2' : 'bg-info-bg font-medium text-info')}>
                   {off ? off.word : away.length || ''}
                 </span>
-              </button>
+              </Press>
             )
           }}
         />

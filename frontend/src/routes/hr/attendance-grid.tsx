@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react'
-import { Badge, formatNumber, todayInVietnam } from '@vet/ui'
+import { Badge, formatNumber, Press, Table, todayInVietnam } from '@vet/ui'
 import { CHIP, CHIP_ORDER, WEEKDAY, daysOf, holidaysOf } from '../../lib/attendance-api'
 import type { BoardPerson, BoardTotals, Chip } from '../../types/attendance'
 
@@ -20,7 +20,7 @@ function partsText(totals: BoardTotals): string {
     .join(' · ')
 }
 
-const MARK = 'inline-flex min-w-5 justify-center rounded-pill px-1 text-xs leading-[18px] font-medium'
+const MARK = 'inline-flex min-w-5 justify-center rounded-pill px-1 text-xs leading-4.5 font-medium'
 
 /** What a legend and a cell share: the letter of a chip on its tone; the words are on what holds it. */
 const ChipMark = ({ chip }: { chip: Chip }) => (
@@ -159,7 +159,7 @@ export function BoardGrid({
   return (
     <div ref={box} className="max-h-[max(320px,calc(100dvh-96px))] overflow-auto mobile:hidden">
       <div className="overflow-clip" style={width}>
-        <table aria-label={`Bảng công ${month}`} className="w-full table-fixed border-separate border-spacing-0 text-sm">
+        <Table aria-label={`Bảng công ${month}`} className="table-fixed border-separate border-spacing-0 text-sm">
           <thead>
             <tr>
               <th scope="col" style={{ width: NAME }} className={`${HEAD} left-0 z-30 bg-surface px-3 text-left`}>
@@ -189,7 +189,7 @@ export function BoardGrid({
               <PersonRow key={person.employee} person={person} columns={columns} open={open === person.employee} openDay={open === person.employee && day ? Number(day.slice(8)) : null} />
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
     </div>
   )
@@ -201,9 +201,9 @@ const PersonRow = memo(function PersonRow({ person, columns, open, openDay }: { 
   return (
     <tr data-employee={person.employee} aria-current={open ? 'true' : undefined} className={`group h-9 ${open ? 'bg-selected' : 'hover:bg-selected'}`}>
       <th scope="row" className={`${side} left-0 px-3 py-0.5 text-left font-normal`}>
-        <button type="button" title={person.employee_name} className="line-clamp-3 min-h-6 text-left leading-4 font-medium text-fg underline-offset-2 hover:underline">
+        <Press title={person.employee_name} className="line-clamp-3 min-h-6 text-left leading-4 font-medium text-fg underline-offset-2 hover:underline">
           {person.employee_name}
-        </button>
+        </Press>
         <StateBadges person={person} />
       </th>
       {columns.map((column) => (
@@ -240,19 +240,18 @@ export function BoardCards({ people, open, onOpen }: { people: BoardPerson[]; op
     <ul aria-label="Công từng người" className="m-0 hidden list-none flex-col gap-2 p-0 mobile:flex">
       {people.map((person) => (
         <li key={person.employee}>
-          <button
-            type="button"
+          <Press
             onClick={() => onOpen(person.employee)}
             aria-current={open === person.employee ? 'true' : undefined}
             className="flex min-h-11 w-full flex-col gap-1.5 vet-card px-4 py-3 text-left"
           >
             <span className="flex items-baseline justify-between gap-3">
               <span className="font-medium">{person.employee_name}</span>
-              <strong className={`shrink-0 text-[18px] font-semibold ${NUMBER}`}>{`${formatNumber(person.totals.month_total)} công`}</strong>
+              <strong className={`shrink-0 text-lg font-semibold ${NUMBER}`}>{`${formatNumber(person.totals.month_total)} công`}</strong>
             </span>
-            {partsText(person.totals) ? <span className="text-[13px] text-muted">{partsText(person.totals)}</span> : null}
+            {partsText(person.totals) ? <span className="text-label text-muted">{partsText(person.totals)}</span> : null}
             <StateBadges person={person} />
-          </button>
+          </Press>
         </li>
       ))}
     </ul>

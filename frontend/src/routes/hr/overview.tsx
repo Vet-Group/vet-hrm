@@ -203,7 +203,7 @@ function WorkRow({ work }: { work: TodayWork }) {
   const look = 'grid min-h-11 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-fg no-underline'
   const body = (
     <>
-      <span className="text-right text-[18px] font-semibold tabular-nums">{formatNumber(work.count)}</span>{' '}
+      <span className="text-right text-lg font-semibold tabular-nums">{formatNumber(work.count)}</span>{' '}
       <span className="min-w-0">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="text-base font-medium">{label}</span> {work.urgent ? <Badge tone="warn">Gấp</Badge> : null}

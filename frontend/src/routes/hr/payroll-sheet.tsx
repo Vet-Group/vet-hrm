@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, MOBILE_QUERY, PageHeader, QueryState, formatNumber, formatVnd, useMediaQuery, chipClass } from '@vet/ui'
+import { Badge, Button, chipClass, formatNumber, formatVnd, MOBILE_QUERY, PageHeader, Press, QueryState, Table, useMediaQuery } from '@vet/ui'
 import { deskForm, monthInText, useHrPage, usePayrollMonths } from '../../lib/hr-api'
 import { FLAG_LABEL, GROUP_LABEL, PAYRUN_PATH, netChangeText, usePayrollSheet } from '../../lib/payrun'
 import type { PayrollSheet, PayrunRow, SheetGroup, SheetRow } from '../../types/payrun'
@@ -154,7 +154,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
   }
   return (
     <Panel label="Bảng lương">
-      <table aria-label="Bảng lương" className={SHEET}>
+      <Table aria-label="Bảng lương" className={SHEET}>
         <thead>
           <tr>
             <th rowSpan={2} className={`${TH} ${STICKY}`}>Nhân viên</th>
@@ -181,14 +181,13 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
             <Fragment key={row.slip}>
               <tr className="border-t border-divider">
                 <td className={`${TD} ${STICKY} min-w-44`}>
-                  <button
-                    type="button"
+                  <Press
                     aria-expanded={open === row.slip}
                     onClick={() => setOpen(open === row.slip ? null : row.slip)}
                     className="text-left font-medium text-fg underline-offset-2 hover:underline"
                   >
                     {row.employee_name}
-                  </button>
+                  </Press>
                   <div className="text-xs text-muted">
                     {row.employee}
                     {row.docstatus === 0 ? ' · Nháp' : ''}
@@ -241,7 +240,7 @@ function SheetTable({ month, rows, onClear }: { month: string; rows: SheetRow[];
             <td className={TD} />
           </tr>
         </tfoot>
-      </table>
+      </Table>
     </Panel>
   )
 }

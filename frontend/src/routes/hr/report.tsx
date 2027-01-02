@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Field, PageHeader, QueryState, SERIES_FILL, Select, cn, formatNumber, percentOf, share, todayInVietnam, chipClass } from '@vet/ui'
+import { Badge, Button, chipClass, cn, Field, formatNumber, PageHeader, percentOf, QueryState, Select, SERIES_FILL, share, Table, todayInVietnam } from '@vet/ui'
 import { ATTENDANCE_PATH, askedMonth, monthOptions } from '../../lib/attendance-api'
 import { moveMonth } from '../../lib/calendar'
 import { PRIVATE_LABEL, REQUEST_STATUS_LABEL, monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
@@ -137,7 +137,7 @@ function Months({ months, chosen }: { months: ReportMonth[]; chosen: ReportMonth
           </button>
         ))}
       </div>
-      <p className="m-0 px-4 pb-2 text-[13px] text-muted">{CHART[figure]}</p>
+      <p className="m-0 px-4 pb-2 text-label text-muted">{CHART[figure]}</p>
       <div className="overflow-x-auto px-4 pt-1 pb-3">
         <ol aria-label={`${FIGURE_LABEL[figure]} theo tháng`} className="m-0 flex min-w-[640px] list-none gap-1 p-0 mobile:min-w-0 mobile:flex-col mobile:gap-0">
           {months.map((row) => (
@@ -180,7 +180,7 @@ function Bar({ row, figure, most, chosen }: { row: ReportMonth; figure: ReportFi
             <span
               style={{ '--share': share(value, most, 1) } as CSSProperties}
               className={cn(
-                'h-(--share) w-full max-w-9 rounded-t-[4px] mobile:h-full mobile:w-(--share) mobile:max-w-none mobile:rounded-t-none mobile:rounded-r-[4px]',
+                'h-(--share) w-full max-w-9 rounded-t-mark mobile:h-full mobile:w-(--share) mobile:max-w-none mobile:rounded-t-none mobile:rounded-r-mark',
                 row.running ? 'border border-series-1' : SERIES_FILL[1],
                 // The other months step back, so the chosen one is found at a glance.
                 !chosen && 'opacity-50',
@@ -207,7 +207,7 @@ function FigureTable({ label, head, rows, total }: { label: string; head: string
   return (
     <div className="overflow-x-auto">
       <p className="sticky left-0 m-0 hidden px-4 pb-2 text-sm text-muted mobile:block">Vuốt ngang để xem thêm cột.</p>
-      <table aria-label={label} className={SHEET}>
+      <Table aria-label={label} className={SHEET}>
         <thead>
           <tr className="border-t border-divider">
             <th scope="col" className={cn(TH, FIRST)}>
@@ -240,7 +240,7 @@ function FigureTable({ label, head, rows, total }: { label: string; head: string
             </tr>
           </tfoot>
         ) : null}
-      </table>
+      </Table>
     </div>
   )
 }
@@ -288,7 +288,7 @@ function Requests({ requests, month }: { requests: ReportRequests[]; month: stri
         Đơn từ theo loại <span className="text-sm font-normal text-muted">bắt đầu trong tháng</span>
       </h2>
       {requests.length ? (
-        <table aria-label="Đơn từ theo loại" className={SHEET}>
+        <Table aria-label="Đơn từ theo loại" className={SHEET}>
           <thead>
             <tr className="border-t border-divider">
               <th scope="col" className={TH}>
@@ -315,7 +315,7 @@ function Requests({ requests, month }: { requests: ReportRequests[]; month: stri
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       ) : (
         <Empty>{`ERP không có đơn nào bắt đầu trong ${monthInText(month)}.`}</Empty>
       )}
@@ -355,7 +355,7 @@ function Trait({ trait, lines, people }: { trait: ReportTrait; lines: ReportCoun
           <li key={value ?? ''} className="grid grid-cols-[7.5rem_minmax(0,1fr)_2rem_2.5rem] items-center gap-x-2">
             <span className={cn('min-w-0 [overflow-wrap:anywhere]', value === null && 'text-muted')}>{valueLabel(trait, value)}</span>
             <span aria-hidden className="h-2">
-              <span className={cn('block h-full rounded-r-[4px]', SERIES_FILL[1])} style={{ width: share(count, people, 1) }} />
+              <span className={cn('block h-full rounded-r-mark', SERIES_FILL[1])} style={{ width: share(count, people, 1) }} />
             </span>
             <span className={NUM}>{formatNumber(count)}</span>
             <span className={cn(NUM, 'text-muted')}>{percentOf(count, people)}</span>

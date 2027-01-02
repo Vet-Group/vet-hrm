@@ -5,25 +5,26 @@ import {
   Badge,
   Button,
   Checkbox,
-  Field,
-  Input,
-  MOBILE_QUERY,
-  Notice,
-  PageHeader,
-  Select,
-  QueryState,
-  ReasonDialog,
   cn,
+  Field,
   formatClock,
   formatDate,
   formatNumber,
   formatServerDayTime,
   formatVnd,
+  Input,
+  MOBILE_QUERY,
+  Notice,
+  PageHeader,
+  type Query,
+  QueryState,
+  ReasonDialog,
+  Select,
+  Tick,
   todayInVietnam,
+  type UiError,
   useMediaQuery,
   useMutation,
-  type Query,
-  type UiError,
 } from '@vet/ui'
 import { ATTENDANCE_PATH } from '../../lib/attendance-api'
 import { PAYROLL_STATUS_LABEL, monthInText, monthLabel, statusLabel, useHrOps, useHrPage, usePayrollMonths } from '../../lib/hr-api'
@@ -209,7 +210,7 @@ function Stepper({ steps, lark, phone }: { steps: PayrunStep[]; lark: boolean; p
         <li
           key={step.status}
           aria-current={step.state === 'current' ? 'step' : undefined}
-          className={cn('flex min-w-0 flex-col gap-1.5 text-[13px]', step.state === 'current' ? 'font-semibold' : 'text-muted')}
+          className={cn('flex min-w-0 flex-col gap-1.5 text-label', step.state === 'current' ? 'font-semibold' : 'text-muted')}
         >
           {phone ? null : <span className="flex">{bar(step)}</span>}
           <span className="pr-1">
@@ -226,7 +227,7 @@ function Stepper({ steps, lark, phone }: { steps: PayrunStep[]; lark: boolean; p
       {phone ? (
         <details className="group">
           <summary className="flex cursor-pointer list-none flex-col gap-2.5 px-4 py-3 [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center justify-between gap-2 text-[14px] font-semibold">
+            <span className="flex items-center justify-between gap-2 text-sm font-semibold">
               {at < 0 ? `${steps.length} bước` : `Bước ${at + 1}/${steps.length}: ${statusLabel(PAYROLL_STATUS_LABEL, steps[at]!.status)}`}
               <ChevronDown aria-hidden className="size-4 shrink-0 text-muted group-open:rotate-180" />
             </span>
@@ -268,7 +269,7 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
         : null
   if (place)
     return (
-      <p className="m-0 flex flex-wrap items-center gap-x-3 rounded-control border border-line bg-surface px-3 py-2 text-[13.5px]">
+      <p className="vet-inset m-0 flex flex-wrap items-center gap-x-3 px-3 py-2 text-sm">
         <span>
           {`${label}: `}
           <strong>{formatNumber(problem.count)}</strong>
@@ -280,8 +281,8 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
     )
   return (
     // A changed account is read before the file, not found after it: it starts open.
-    <details open={problem.code === 'account_changed'} className="rounded-control border border-line bg-surface px-3 py-2">
-      <summary className="cursor-pointer text-[13.5px] mobile:py-3">
+    <details open={problem.code === 'account_changed'} className="vet-inset px-3 py-2">
+      <summary className="cursor-pointer text-sm mobile:py-3">
         {`${label}: `}
         <strong>{formatNumber(problem.count)}</strong>
       </summary>
@@ -755,7 +756,7 @@ function PaidQuestion({ pay, sent, onSent }: { pay: Pick<PayrunMonth, 'file' | '
           </legend>
           {SENT_CHOICES.map(([value, label]) => (
             <label key={label} className="flex min-h-9 items-center gap-2.5 mobile:min-h-11">
-              <input type="radio" name="file-sent" checked={sent === value} onChange={() => onSent(value)} />
+              <Tick type="radio" name="file-sent" checked={sent === value} onChange={() => onSent(value)} />
               {label}
             </label>
           ))}

@@ -1,4 +1,4 @@
-import { MOBILE_QUERY, PageHeader, QueryState, formatDate, formatNumber, formatVnd, useMediaQuery } from '@vet/ui'
+import { formatDate, formatNumber, formatVnd, MOBILE_QUERY, PageHeader, QueryState, Table, useMediaQuery } from '@vet/ui'
 import { AREA_LABEL, ruleLabel, useStatutoryRules } from '../../lib/payrun'
 import type { StatutoryRow } from '../../types/payrun'
 import { Empty, Panel, SCREEN, TABLE, TD, TH } from './table'
@@ -74,7 +74,7 @@ export function HrPayrollRules() {
               if (phone) return <RuleList key={area} label={label} rows={own} />
               return (
                 <Panel key={area} label={label}>
-                  <table aria-label={label} className={`${TABLE} min-w-[720px]`}>
+                  <Table aria-label={label} className={`${TABLE} min-w-[720px]`}>
                     <caption className="px-4 pt-3 text-left text-base font-semibold">{label}</caption>
                     <thead>
                       <tr>
@@ -96,7 +96,7 @@ export function HrPayrollRules() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </Table>
                 </Panel>
               )
             })}

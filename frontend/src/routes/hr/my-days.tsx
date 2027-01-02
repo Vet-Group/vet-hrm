@@ -114,7 +114,7 @@ function YearRow({ row }: { row: WorkdayMonth }) {
       >
         <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <span className="text-base font-medium">{monthLabel(row.month)}</span>
-          <strong className="text-[16px] font-semibold tabular-nums">{`${formatNumber(row.month_total)} công`}</strong>
+          <strong className="text-md font-semibold tabular-nums">{`${formatNumber(row.month_total)} công`}</strong>
         </span>
         <span className="text-sm text-muted">
           {`Công chấm ${formatNumber(row.punch_total)} · Công theo ngày ${formatNumber(row.day_total)} · Công lễ ${formatNumber(row.holiday_credit)}`}

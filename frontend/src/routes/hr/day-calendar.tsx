@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
-import { cn, formatDate, formatNumber } from '@vet/ui'
+import { cn, formatDate, formatNumber, Press } from '@vet/ui'
 import { SUNDAY, daysOf, weekdayName, weekdayOf } from '../../lib/calendar'
 import { useMyCalendar } from '../../lib/hr-api'
 import type { WorkdayDay } from '../../types/hr'
@@ -48,8 +48,7 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
             const says = [...(day.uncounted ? [] : [`${formatNumber(day.day_final)} công`]), ...(day.short ? ['Chưa đủ công'] : []), ...flags, ...(asked ? [`Đơn ${asked.type}${waiting ? ' chờ duyệt' : ''}`] : [])]
             const opened = date === open
             return (
-              <button
-                type="button"
+              <Press
                 aria-expanded={opened}
                 aria-label={`${formatDate(date)}, ${weekdayName(date)}: ${says.join(' · ')}`}
                 title={says.join(' · ')}
@@ -60,7 +59,7 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
                 <span className={cn('text-xs', !day.short && 'text-muted')}>{day.uncounted ? '…' : holiday && !day.day_final ? 'Lễ' : formatNumber(day.day_final)}</span>
                 {/* A full dot: a short day nobody asked about. A ring: a request for the day waits. */}
                 {waiting || day.short ? <span aria-hidden className={cn('absolute right-1 top-1 rounded-pill', waiting ? 'size-2 border-2 border-warn-dot' : 'size-1.5 bg-warn-dot')} /> : null}
-              </button>
+              </Press>
             )
           }}
         />

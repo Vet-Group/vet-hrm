@@ -3,7 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   Badge,
   Button,
+  chipClass,
   Field,
+  formatDate,
+  formatNumber,
+  formatServerDayTime,
+  formatVnd,
   Input,
   MOBILE_QUERY,
   Notice,
@@ -11,16 +16,12 @@ import {
   QueryState,
   ReasonDialog,
   Select,
+  Table,
   Textarea,
-  formatDate,
-  formatNumber,
-  formatServerDayTime,
-  formatVnd,
   todayInVietnam,
+  type UiError,
   useMediaQuery,
   useMutation,
-  type UiError,
-  chipClass,
 } from '@vet/ui'
 import { monthInText, monthLabel, useHrOps } from '../../lib/hr-api'
 import { KPI_FILE_URL, KPI_METHOD, KPI_MISA_URL, KPI_PATH, KPI_STATUS, readLines, useKpiPayment, useKpiPayments, writeLines } from '../../lib/kpi'
@@ -274,7 +275,7 @@ function Lines({ data }: { data: KpiPayment }) {
     )
   return (
     <Panel label="Nhân viên trong đợt">
-      <table className={TABLE} aria-label="Nhân viên trong đợt">
+      <Table className={TABLE} aria-label="Nhân viên trong đợt">
         <thead>
           <tr>
             <th className={TH}>Nhân viên</th>
@@ -307,7 +308,7 @@ function Lines({ data }: { data: KpiPayment }) {
             <td className={TD} />
           </tr>
         </tfoot>
-      </table>
+      </Table>
     </Panel>
   )
 }

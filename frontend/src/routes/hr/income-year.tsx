@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { SERIES_FILL, cn, formatVnd, share } from '@vet/ui'
+import { cn, formatVnd, SERIES_FILL, share, Tick } from '@vet/ui'
 import { monthInText, monthLabel } from '../../lib/hr-api'
 
 /** What a month brought: the net pay of its payslips (null: a payslip without that figure, which is not 0) and the KPI paid apart. */
@@ -40,18 +40,18 @@ export function IncomeYear({ year, months }: { year: string; months: MonthPay[] 
     <section aria-label={`Thu nhập năm ${year}`} className="flex min-w-0 flex-col gap-3 vet-card px-4 py-4">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <p className="m-0 flex flex-col gap-0.5">
-          <span className="text-[13px] text-muted">{`Tổng thực nhận theo phiếu lương năm ${year} (${months.length} tháng)`}</span>
-          <strong className="text-[26px] font-semibold leading-tight tabular-nums">{formatVnd(salary + kpi)}</strong>
+          <span className="text-label text-muted">{`Tổng thực nhận theo phiếu lương năm ${year} (${months.length} tháng)`}</span>
+          <strong className="text-metric font-semibold leading-tight tabular-nums">{formatVnd(salary + kpi)}</strong>
         </p>
         {kpi ? (
-          <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+          <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1 text-label">
             <Part label="Lương" value={salary} fill={SERIES_FILL[1]} />
             <Part label="KPI trả riêng" value={kpi} fill={SERIES_FILL[3]} />
           </dl>
         ) : null}
       </div>
-      {missing.length ? <p className="m-0 text-[13px] text-warn">{`Chưa gồm lương ${missing.join(', ')}: phiếu chưa có số thực nhận.`}</p> : null}
-      <p className={cn('m-0 text-[13px] tabular-nums', kpi ? 'mobile:min-h-10' : '', shown ? 'text-fg' : 'text-muted')}>
+      {missing.length ? <p className="m-0 text-label text-warn">{`Chưa gồm lương ${missing.join(', ')}: phiếu chưa có số thực nhận.`}</p> : null}
+      <p className={cn('m-0 text-label tabular-nums', kpi ? 'mobile:min-h-10' : '', shown ? 'text-fg' : 'text-muted')}>
         {shown ? `${monthLabel(shown.month)}: ${payText(shown)}` : 'Chọn một cột để xem số của tháng đó.'}
       </p>
       <fieldset className="m-0 flex min-w-0 border-0 p-0">
@@ -59,7 +59,7 @@ export function IncomeYear({ year, months }: { year: string; months: MonthPay[] 
         {MONTHS.map((number) => {
           const pay = months.find(({ month }) => month === `${year}-${number}`)
           const on = pay !== undefined && pay === shown
-          const tick = <span aria-hidden className={cn('py-1 text-center text-[12px] tabular-nums', on ? 'font-medium text-fg' : 'text-muted')}>{Number(number)}</span>
+          const tick = <span aria-hidden className={cn('py-1 text-center text-xs tabular-nums', on ? 'font-medium text-fg' : 'text-muted')}>{Number(number)}</span>
           if (!pay)
             return (
               <span key={number} className="flex flex-1 flex-col">
@@ -73,11 +73,11 @@ export function IncomeYear({ year, months }: { year: string; months: MonthPay[] 
               onPointerEnter={(event) => event.pointerType === 'mouse' && setOver(pay.month)}
               onPointerLeave={() => setOver(null)}
               className={cn(
-                'relative flex flex-1 cursor-pointer flex-col rounded-[4px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring',
+                'relative flex flex-1 cursor-pointer flex-col rounded-mark has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring',
                 on && 'bg-selected',
               )}
             >
-              <input
+              <Tick
                 type="radio"
                 name={`income-${year}`}
                 className="sr-only"
@@ -86,10 +86,10 @@ export function IncomeYear({ year, months }: { year: string; months: MonthPay[] 
                 onChange={() => pick(pay.month)}
                 onFocus={() => pick(pay.month)}
               />
-              <span aria-hidden className="flex h-28 flex-col items-center justify-end gap-0.5 border-b border-line px-[3px]">
-                {pay.kpi > 0 ? <span className={cn('w-full max-w-7 rounded-t-[4px]', SERIES_FILL[3])} style={{ height: share(pay.kpi, max) }} /> : null}
+              <span aria-hidden className="flex h-28 flex-col items-center justify-end gap-0.5 border-b border-line px-0.75">
+                {pay.kpi > 0 ? <span className={cn('w-full max-w-7 rounded-t-mark', SERIES_FILL[3])} style={{ height: share(pay.kpi, max) }} /> : null}
                 {(pay.salary ?? 0) > 0 ? (
-                  <span className={cn('w-full max-w-7', !pay.kpi && 'rounded-t-[4px]', SERIES_FILL[1])} style={{ height: share(pay.salary ?? 0, max) }} />
+                  <span className={cn('w-full max-w-7', !pay.kpi && 'rounded-t-mark', SERIES_FILL[1])} style={{ height: share(pay.salary ?? 0, max) }} />
                 ) : null}
               </span>
               {tick}
@@ -105,7 +105,7 @@ function Part({ label, value, fill }: { label: string; value: number; fill: stri
   return (
     <div className="flex items-center gap-1.5">
       <dt className="flex items-center gap-1.5 text-fg-2">
-        <span aria-hidden className={cn('size-2.5 rounded-[3px]', fill)} />
+        <span aria-hidden className={cn('size-2.5 rounded-mark', fill)} />
         {label}
       </dt>
       <dd className="m-0 font-medium tabular-nums">{formatVnd(value)}</dd>

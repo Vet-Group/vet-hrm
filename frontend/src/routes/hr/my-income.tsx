@@ -120,7 +120,7 @@ function Months({ data, year, month: only, reload }: { data: MyIncome; year: str
             net={pay.salary}
             kpi={pay.kpi}
             several={slips.length > 1}
-            state={state.confirmed_on ? <span className="text-[12.5px] font-normal text-muted group-open/month:hidden">Đã xác nhận</span> : <Badge tone="warn">Chưa xác nhận</Badge>}
+            state={state.confirmed_on ? <span className="text-label font-normal text-muted group-open/month:hidden">Đã xác nhận</span> : <Badge tone="warn">Chưa xác nhận</Badge>}
           >
             {slips.map((slip, index) => (
               <div key={slip.from} className="flex flex-col gap-2">

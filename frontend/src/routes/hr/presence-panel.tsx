@@ -20,7 +20,7 @@ export function PresencePanel({ query }: { query: Query<Presence> }) {
     <Panel label="Chấm công hôm nay">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 py-3">
         <h2 className="m-0">Chấm công hôm nay</h2>
-        {query.data ? <span className="text-[13px] text-muted">{`Cập nhật lúc ${query.data.now.slice(11, 16)}`}</span> : null}
+        {query.data ? <span className="text-label text-muted">{`Cập nhật lúc ${query.data.now.slice(11, 16)}`}</span> : null}
       </div>
       {unknown ? (
         <Empty>Máy chủ chưa có phần này. Số liệu sẽ hiện sau lần cập nhật ERP tới.</Empty>
@@ -47,21 +47,21 @@ function Figures({ data }: { data: PresenceOpen }) {
     <>
       <div className="flex flex-col gap-2.5 px-4 pb-3">
         {expected ? (
-          <p className="m-0 text-[14px]">
-            <span className="text-[22px] font-semibold tabular-nums">{`${formatNumber(punched)}/${formatNumber(expected)}`}</span> người đã chấm công
+          <p className="m-0 text-sm">
+            <span className="text-xl font-semibold tabular-nums">{`${formatNumber(punched)}/${formatNumber(expected)}`}</span> người đã chấm công
             {starts_at ? <span className="text-muted">{` · vào ca lúc ${starts_at}`}</span> : null}
           </p>
         ) : null}
         {/* The legend below says the same in words. */}
         <div aria-hidden className="flex h-3 gap-0.5">
           {parts.map(({ label, count, fill }) => (
-            <span key={label} className={`min-w-1 rounded-[3px] ${fill}`} style={{ flexGrow: count, flexBasis: 0 }} />
+            <span key={label} className={`min-w-1 rounded-mark ${fill}`} style={{ flexGrow: count, flexBasis: 0 }} />
           ))}
         </div>
-        <ul aria-label="Chấm công hôm nay" className="m-0 flex list-none flex-wrap items-center gap-x-5 gap-y-1 p-0 text-[13.5px]">
+        <ul aria-label="Chấm công hôm nay" className="m-0 flex list-none flex-wrap items-center gap-x-5 gap-y-1 p-0 text-sm">
           {parts.map(({ label, count, fill, to }) => (
             <li key={label} className="flex items-center gap-1.5">
-              <span aria-hidden className={`inline-block size-2.5 rounded-[3px] ${fill}`} />
+              <span aria-hidden className={`inline-block size-2.5 rounded-mark ${fill}`} />
               {label} <span className="font-semibold tabular-nums">{formatNumber(count)}</span>
               {/* Not everybody counted is in that list (an approved explanation is no absence), so the link names the list. */}
               {to ? (
@@ -94,13 +94,13 @@ function People<T extends PresencePerson>({ title, rows, note }: { title: string
           </Button>
         ) : null}
       </div>
-      <ul aria-label={title} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-x-6 gap-y-2 p-0 pt-2 text-[13.5px]">
+      <ul aria-label={title} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-x-6 gap-y-2 p-0 pt-2 text-sm">
         {(all ? rows : rows.slice(0, SHOWN)).map((row) => {
           const facts = [row.department, note(row)].filter(Boolean).join(' · ')
           return (
             <li key={row.employee} className="min-w-0">
               <span className="font-medium">{row.employee_name}</span>
-              {facts ? <span className="block text-[13px] text-muted">{facts}</span> : null}
+              {facts ? <span className="block text-label text-muted">{facts}</span> : null}
             </li>
           )
         })}
