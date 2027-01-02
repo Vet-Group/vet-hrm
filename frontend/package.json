@@ -21,7 +21,7 @@
     "@types/node": "26.6.3",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@vet/ui": "https://codeload.github.com/Vet-Group/vet-ui/tar.gz/c83d25e1f5425194aaad6723378560b20d2f2030",
+    "@vet/ui": "https://codeload.github.com/Vet-Group/vet-ui/tar.gz/179b9f4e26f1e9b32eacf9cb9179fd9a38f089f0",
     "@vitejs/plugin-react": "6.1.1",
     "eslint": "9.39.5",
     "eslint-plugin-react-hooks": "7.1.1",
