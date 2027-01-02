@@ -48,7 +48,7 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
   }
 
   return (
-    <section aria-label="Lịch chọn ngày" className="flex flex-col gap-2 rounded-card border border-line bg-surface p-3 mobile:p-2">
+    <section aria-label="Lịch chọn ngày" className="flex flex-col gap-2 vet-card p-3 mobile:p-2">
       <div className="flex items-center justify-between">
         <Button size="icon" variant="ghost" aria-label="Tháng trước" onClick={() => setMonth(moveMonth(month, -1))}>
           ‹

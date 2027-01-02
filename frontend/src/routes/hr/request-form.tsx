@@ -646,7 +646,7 @@ function AnnualLeaveSwitch({ checked, onChange, note, error, years = [], split =
   return (
     <div className="flex flex-col gap-0.5">
       <label className="flex items-center gap-2 text-sm mobile:min-h-11">
-        <input type="checkbox" className="size-4" checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error || years.length ? id : undefined} onChange={(event) => onChange(event.target.checked)} />
+        <input type="checkbox" checked={checked} aria-invalid={error ? true : undefined} aria-describedby={error || years.length ? id : undefined} onChange={(event) => onChange(event.target.checked)} />
         Dùng phép năm
       </label>
       {error ? (

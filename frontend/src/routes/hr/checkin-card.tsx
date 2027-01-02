@@ -239,7 +239,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
         const block = punchBlock({ employee: home.employee, checkin, now, busy: punch.busy })
         const away = !(network || inside)
         return (
-          <section aria-label="Chấm công" className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface px-4 py-4">
+          <section aria-label="Chấm công" className="flex min-w-0 flex-col gap-3 vet-card px-4 py-4">
             <div className="flex flex-col items-center gap-0.5">
               <span className="text-sm text-muted">{dayText(now)}</span>
               <span role="timer" aria-label="Giờ máy chủ" className="text-[48px] font-semibold leading-none tabular-nums">
@@ -265,7 +265,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
             {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : <MissedPunches today day={home.now.slice(0, 10)} slots={lacking(steps)} />}
             <Button
               variant={steps.length && !waits ? 'secondary' : 'primary'}
-              className="h-16 w-full text-[16px] transition-[scale] duration-150 active:scale-[0.98] active:border-accent-hover active:bg-accent-hover motion-reduce:active:scale-100"
+              className="h-16 w-full text-[16px] transition-[scale] duration-150 active:scale-[0.98] active:bg-accent-hover motion-reduce:active:scale-100"
               loading={punch.busy}
               disabled={block !== null || away}
               aria-describedby={block || away ? 'punch-reason' : undefined}

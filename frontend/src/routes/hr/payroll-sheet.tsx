@@ -72,8 +72,8 @@ function Missing({ people }: { people: PayrunRow[] }) {
   if (!people.length) return null
   const title = 'Có phiếu tháng trước, tháng này chưa có'
   return (
-    <section aria-label={title} className="rounded-card border border-line bg-surface px-4 py-3">
-      <h2 className="m-0 text-base font-semibold">{`${title}: ${formatNumber(people.length)}`}</h2>
+    <section aria-label={title} className="vet-card px-4 py-3">
+      <h2 className="m-0">{`${title}: ${formatNumber(people.length)}`}</h2>
       <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-5 p-0 text-sm">
         {people.map(({ id, name }) => (
           <li key={id} className="min-w-0 break-words">
@@ -256,7 +256,7 @@ function Lines({ row }: { row: SheetRow }) {
         const lines = row.lines.filter((line) => line.group === group)
         return lines.length ? (
           <section key={group} aria-label={GROUP_LABEL[group]} className="min-w-0">
-            <h3 className="m-0 mb-1 text-sm font-medium text-muted">{group === 'taxable' || group === 'employer' ? `${GROUP_LABEL[group]} (không cộng vào tổng)` : GROUP_LABEL[group]}</h3>
+            <h3 className="m-0 mb-1 text-muted">{group === 'taxable' || group === 'employer' ? `${GROUP_LABEL[group]} (không cộng vào tổng)` : GROUP_LABEL[group]}</h3>
             <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 text-sm">
               {lines.map((line) => (
                 <Fragment key={line.abbr}>
@@ -279,7 +279,7 @@ function SheetCards({ rows, total }: { rows: SheetRow[]; total: ReturnType<typeo
     <section aria-label="Bảng lương" className="flex flex-col gap-3">
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {rows.map((row) => (
-          <li key={row.slip} className="rounded-card border border-line bg-surface p-3">
+          <li key={row.slip} className="vet-card p-3">
             <div className="font-medium">{row.employee_name}</div>
             <div className="text-xs text-muted">
               {row.employee}

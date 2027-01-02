@@ -36,7 +36,7 @@ export function TeamStrip({ team, from, to }: { team: RequestTeam; from: string;
 
   return (
     <section aria-label="Cùng nhóm nghỉ" className="flex flex-col gap-2">
-      <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.06em] text-muted">
+      <h3 className="m-0 uppercase text-muted">
         {`Cùng nhóm nghỉ (${people.size}/${team.size} người)${cut ? ' · 14 ngày đầu' : ''}`}
       </h3>
       <div aria-hidden className={ROW}>

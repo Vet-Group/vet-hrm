@@ -244,7 +244,7 @@ export function BoardCards({ people, open, onOpen }: { people: BoardPerson[]; op
             type="button"
             onClick={() => onOpen(person.employee)}
             aria-current={open === person.employee ? 'true' : undefined}
-            className="flex min-h-11 w-full flex-col gap-1.5 rounded-card border border-line bg-surface px-4 py-3 text-left"
+            className="flex min-h-11 w-full flex-col gap-1.5 vet-card px-4 py-3 text-left"
           >
             <span className="flex items-baseline justify-between gap-3">
               <span className="font-medium">{person.employee_name}</span>

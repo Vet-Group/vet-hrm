@@ -19,7 +19,7 @@ export function PresencePanel({ query }: { query: Query<Presence> }) {
   return (
     <Panel label="Chấm công hôm nay">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 py-3">
-        <h2 className="m-0 text-[15px] font-semibold">Chấm công hôm nay</h2>
+        <h2 className="m-0">Chấm công hôm nay</h2>
         {query.data ? <span className="text-[13px] text-muted">{`Cập nhật lúc ${query.data.now.slice(11, 16)}`}</span> : null}
       </div>
       {unknown ? (
@@ -87,7 +87,7 @@ function People<T extends PresencePerson>({ title, rows, note }: { title: string
   return (
     <div className="border-t border-divider px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <h3 className="m-0 text-[12.5px] font-medium text-muted">{title}</h3>
+        <h3 className="m-0 text-muted">{title}</h3>
         {rows.length > SHOWN ? (
           <Button size="touch" aria-expanded={all} aria-label={`${all ? 'Thu gọn' : 'Xem tất cả'}: ${title}`} onClick={() => setAll(!all)}>
             {all ? 'Thu gọn' : 'Xem tất cả'}
