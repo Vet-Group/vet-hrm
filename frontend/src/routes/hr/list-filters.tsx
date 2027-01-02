@@ -12,7 +12,7 @@ export function ListFilters({ search, active, children }: { search: ReactNode; a
     <div className="flex flex-wrap items-end gap-3">
       <div className="contents mobile:flex mobile:w-full mobile:items-end mobile:gap-2">
         {search}
-        <Button size="touch" className="hidden shrink-0 mobile:inline-flex" aria-expanded={open} aria-controls={block} onClick={() => setOpen(!open)}>
+        <Button size="touch" className={cn('hidden shrink-0 mobile:inline-flex', active > 0 && 'border-fg')} aria-expanded={open} aria-controls={block} onClick={() => setOpen(!open)}>
           {active ? `Bộ lọc (${active})` : 'Bộ lọc'}
         </Button>
       </div>
