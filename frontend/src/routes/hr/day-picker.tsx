@@ -76,7 +76,7 @@ export function DayPicker({ from, to, range, onPick }: { from: string; to: strin
               aria-pressed={within}
               aria-label={`${formatDate(date)}, ${weekdayName(date)}${says.map((text) => `, ${text}`).join('')}`}
               onClick={() => pick(date)}
-              className={dayCell(cn('cursor-pointer transition-colors hover:bg-selected', off && 'text-muted', within && 'border-line-strong bg-selected text-fg', edge && 'bg-ink font-semibold text-on-ink hover:bg-ink-hover'))}
+              className={dayCell(cn('cursor-pointer hover:bg-selected', off && 'text-muted', within && 'border-line-strong bg-selected text-fg', edge && 'bg-ink font-semibold text-on-ink hover:bg-ink-hover'))}
             >
               {Number(date.slice(8))}
               <span className={cn('text-xs font-normal', edge ? 'text-on-ink' : 'text-muted')}>{asked.length ? 'Đơn' : (mark?.word ?? '')}</span>

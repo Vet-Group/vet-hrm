@@ -54,7 +54,7 @@ export function DayCalendar({ month, days, label, open, onOpen, total }: { month
                 aria-label={`${formatDate(date)}, ${weekdayName(date)}: ${says.join(' · ')}`}
                 title={says.join(' · ')}
                 onClick={() => onOpen(opened ? null : date)}
-                className={dayCell(cn('relative cursor-pointer transition-colors hover:bg-selected', day.short && 'bg-warn-bg text-warn', opened && 'border-ink'))}
+                className={dayCell(cn('relative cursor-pointer hover:bg-selected', day.short && 'bg-warn-bg text-warn', opened && 'border-ink'))}
               >
                 {number}
                 <span className={cn('text-xs', !day.short && 'text-muted')}>{day.uncounted ? '…' : holiday && !day.day_final ? 'Lễ' : formatNumber(day.day_final)}</span>

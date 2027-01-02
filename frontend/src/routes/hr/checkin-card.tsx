@@ -265,7 +265,7 @@ export function CheckinCard({ home, reload }: { home: PortalHome; reload: () => 
             {checkin?.no_credit ? <NoCreditNotice limits={checkin.no_credit} /> : <MissedPunches today day={home.now.slice(0, 10)} slots={lacking(steps)} />}
             <Button
               variant={steps.length && !waits ? 'secondary' : 'primary'}
-              className="h-16 w-full text-[16px] transition-[color,background-color,border-color,scale] duration-150 active:scale-[0.98] active:border-accent-hover active:bg-accent-hover motion-reduce:active:scale-100"
+              className="h-16 w-full text-[16px] transition-[scale] duration-150 active:scale-[0.98] active:border-accent-hover active:bg-accent-hover motion-reduce:active:scale-100"
               loading={punch.busy}
               disabled={block !== null || away}
               aria-describedby={block || away ? 'punch-reason' : undefined}
