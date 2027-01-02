@@ -965,7 +965,7 @@ function Milestones({ data, onSaved }: { data: PayrunMonth; onSaved: () => void 
                   <span className="text-sm">{m.date ? formatDate(m.date) : '—'}</span>
                 </>
               )}
-              {m.overdue ? <Badge className="self-start" tone="attention">{`Quá hạn, bước ${statusLabel(PAYROLL_STATUS_LABEL, m.step)}`}</Badge> : null}
+              {m.overdue ? <Badge className="self-start mobile:whitespace-normal" tone="attention">{`Quá hạn, bước ${statusLabel(PAYROLL_STATUS_LABEL, m.step)}`}</Badge> : null}
             </li>
           ))}
         </ul>

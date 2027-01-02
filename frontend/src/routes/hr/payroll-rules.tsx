@@ -39,8 +39,8 @@ function RuleList({ label, rows }: { label: string; rows: StatutoryRow[] }) {
         {rows.map((row, index) => (
           <li key={keyOf(row, index)} className="flex flex-col gap-1 border-t border-divider px-4 py-2.5 text-sm">
             <div className="flex items-start justify-between gap-3">
-              <span className="min-w-0">{ruleLabel(row.code, row.region, row.side)}</span>
-              <div className="shrink-0 text-right tabular-nums">
+              <span className="max-w-[55%] shrink-0">{ruleLabel(row.code, row.region, row.side)}</span>
+              <div className="min-w-0 text-right tabular-nums [overflow-wrap:anywhere]">
                 <RuleValue row={row} />
               </div>
             </div>
