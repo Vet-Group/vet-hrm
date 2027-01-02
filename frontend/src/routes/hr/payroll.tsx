@@ -269,7 +269,7 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
         : null
   if (place)
     return (
-      <p className="vet-inset m-0 flex flex-wrap items-center gap-x-3 px-3 py-2 text-sm">
+      <p className="vet-card m-0 flex flex-wrap items-center gap-x-3 px-3 py-2 text-sm">
         <span>
           {`${label}: `}
           <strong>{formatNumber(problem.count)}</strong>
@@ -281,7 +281,7 @@ function Problem({ month, problem, label = PROBLEM_LABEL[problem.code] ?? proble
     )
   return (
     // A changed account is read before the file, not found after it: it starts open.
-    <details open={problem.code === 'account_changed'} className="vet-inset px-3 py-2">
+    <details open={problem.code === 'account_changed'} className="vet-card px-3 py-2">
       <summary className="cursor-pointer text-sm mobile:py-3">
         {`${label}: `}
         <strong>{formatNumber(problem.count)}</strong>
